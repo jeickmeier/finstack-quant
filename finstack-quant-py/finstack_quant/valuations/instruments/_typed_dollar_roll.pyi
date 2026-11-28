@@ -9,6 +9,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
 class DollarRoll:
     """Paired agency TBA sale and purchase with different settlement months.
@@ -877,12 +878,12 @@ class DollarRollBuilder:
         """
         ...
 
-    def prepayment_spec(self, value: dict[str, object] | None) -> DollarRollBuilder:
+    def prepayment_spec(self, value: PrepaymentModelSpec | None) -> DollarRollBuilder:
         """Set the contract's prepayment spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : PrepaymentModelSpec | None
             Prepayment model of the generic pool both legs deliver. None uses the embedded generic PSA assumption of the TBA legs.
 
         Returns

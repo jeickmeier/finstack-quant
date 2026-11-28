@@ -4,6 +4,10 @@
 Two fixture modules hold inputs the bindings accept and inputs they reject. Each is type-checked with the
 project's checker and then run against the bindings, so a wire type that drifts from the runtime in either
 direction fails here.
+
+The builder setters typed from the schemas are checked against real values as well: for every instrument that
+has an `example()`, each field the example holds is type-checked under its setter's annotation and passed to
+the setter. The setters are read from the stubs, so one typed later is covered without a change here.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from typing import Any
 import pytest
 
 from finstack_quant.core.money import Money
+from finstack_quant.valuations import instruments
 from finstack_quant.valuations.instruments import (
     Bond,
     CdsIndex,
@@ -30,6 +35,7 @@ from finstack_quant.valuations.instruments import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
+STUBS = REPO / "finstack-quant-py" / "finstack_quant"
 CASES = Path(__file__).parent / "wire_types"
 ACCEPTED = CASES / "accepted_inputs.py"
 REJECTED = CASES / "rejected_inputs.py"
@@ -138,3 +144,80 @@ def test_the_bindings_reject_every_rejected_input(name: str) -> None:
     """Each rejected fixture value raises the bindings' validation error."""
     with pytest.raises(ValueError, match="invalid"):
         _use(name, getattr(_load(REJECTED), name))
+
+
+def _setter_examples() -> list[tuple[str, str, str, dict[str, str], Any]]:
+    """Each builder setter annotated with a wire type whose instrument example holds a value for its field.
+
+    One entry is (builder, setter, annotation, {wire name: wire module}, value).
+    """
+    found = []
+    for stub in sorted(STUBS.rglob("*.pyi")):
+        if "_wire" in stub.parts:
+            continue
+        tree = ast.parse(stub.read_text(encoding="utf-8"))
+        wire = {
+            alias.name: node.module.rsplit(".", 1)[-1]
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("finstack_quant._wire.")
+            for alias in node.names
+        }
+        for node in tree.body:
+            if not (isinstance(node, ast.ClassDef) and node.name.endswith("Builder") and wire):
+                continue
+            owner = getattr(instruments, node.name.removesuffix("Builder"), None)
+            if owner is None or not hasattr(owner, "example"):
+                continue
+            fields = owner.example().to_dict()
+            for method in node.body:
+                if not isinstance(method, ast.FunctionDef) or len(method.args.args) != 2:
+                    continue
+                annotation = method.args.args[1].annotation
+                value = fields.get(method.name)
+                if annotation is None or value is None:
+                    continue
+                names = {part.id for part in ast.walk(annotation) if isinstance(part, ast.Name)} & set(wire)
+                if names:
+                    imports = {name: wire[name] for name in sorted(names)}
+                    found.append((node.name, method.name, ast.unparse(annotation), imports, value))
+    return found
+
+
+SETTER_EXAMPLES = _setter_examples()
+
+
+def test_the_type_checker_accepts_every_example_field_under_its_setter(tmp_path: Path) -> None:
+    """A setter annotation narrower than the field it sets fails here.
+
+    Two of the examples hold the shapes the generator widens for: an optional `Tenor` given as its dict, and
+    date-value pairs given as lists.
+    """
+    covered = {(builder, setter) for builder, setter, _, _, _ in SETTER_EXAMPLES}
+    assert {("CallableRangeAccrualBuilder", "range_accrual"), ("LeveredRealEstateEquityBuilder", "asset")} <= covered
+    imports: dict[str, set[str]] = {}
+    lines = []
+    for builder, setter, annotation, names, value in SETTER_EXAMPLES:
+        for name, module in names.items():
+            imports.setdefault(module, set()).add(name)
+        lines.append(f"{builder}_{setter}: {annotation} = {value!r}")
+    header = ["from typing import TYPE_CHECKING", "", "if TYPE_CHECKING:"]
+    header += [
+        f"    from finstack_quant._wire.{module} import {', '.join(sorted(imports[module]))}"
+        for module in sorted(imports)
+    ]
+    path = tmp_path / "setter_examples.py"
+    path.write_text("\n".join([*header, "", *lines, ""]), encoding="utf-8")
+    status, flagged = _diagnostic_lines(path)
+    rejected = [lines[line - len(header) - 2].split(":", 1)[0] for line in flagged]
+    assert (status, rejected) == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("builder", "setter", "value"),
+    [(builder, setter, value) for builder, setter, _, _, value in SETTER_EXAMPLES],
+    ids=[f"{builder}.{setter}" for builder, setter, _, _, _ in SETTER_EXAMPLES],
+)
+def test_the_setter_accepts_its_example_field(builder: str, setter: str, value: Any) -> None:
+    """Each example field is taken by the setter whose annotation it was checked under."""
+    owner = getattr(instruments, builder.removesuffix("Builder"))
+    getattr(owner.builder(), setter)(value)

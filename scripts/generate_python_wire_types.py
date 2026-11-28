@@ -21,6 +21,15 @@ descriptions.
 - after: where a binding coerces one key of a dict parameter before serde, so that the parameter accepts more
   than the key's wire type, an input variant `<Type>Input` is emitted with that key widened. The table is
   `COERCED_KEYS_FILE`, written by hand from the binding source; tests run every accepted kind.
+- after: a fixed-length array (a Rust tuple) is emitted as `tuple[A, B]`; a list is added beside it
+  (`tuple[A, B] | list[A | B]`), because a JSON array reaches Python as a list (it is what `to_dict()` returns)
+  and the bindings take either.
+- after: every alias is written `X: TypeAlias = ...`, not `type X = ...`. The project's type checker does not
+  match a dict literal against a `TypedDict` behind a `type` alias once that alias sits in a union, and every
+  optional key is such a union (`Tenor | None`).
+
+`finstack-quant-py/tests/test_wire_types.py` type-checks every instrument example field under its setter's
+annotation; two of those fields are the cases the last two steps exist for.
 
     uv run --no-sync python scripts/generate_python_wire_types.py            # write
     uv run --no-sync python scripts/generate_python_wire_types.py --check    # compare byte for byte
@@ -29,6 +38,7 @@ descriptions.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 from pathlib import Path
 import re
@@ -378,11 +388,72 @@ def input_variants(text: str, module: str, coerced: list[dict]) -> tuple[str, li
     return text, imports, names
 
 
+def widen_fixed_arrays(text: str) -> str:
+    """Add the list form beside every fixed-length `tuple[A, B]`: `tuple[A, B] | list[A | B]`."""
+    data = text.encode()
+    starts = [0]
+    for line in data.split(b"\n"):
+        starts.append(starts[-1] + len(line) + 1)
+
+    def begin(node: ast.expr) -> int:
+        return starts[node.lineno - 1] + node.col_offset
+
+    def end(node: ast.expr) -> int:
+        return starts[node.end_lineno - 1] + node.end_col_offset
+
+    def fixed(node: ast.AST) -> bool:
+        return (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "tuple"
+            and isinstance(node.slice, ast.Tuple)
+            and bool(node.slice.elts)
+            and not any(isinstance(item, ast.Constant) and item.value is Ellipsis for item in node.slice.elts)
+        )
+
+    def outermost(node: ast.AST):
+        for child in ast.iter_child_nodes(node):
+            if fixed(child):
+                yield child
+            else:
+                yield from outermost(child)
+
+    def spliced(node: ast.AST, first: int, last: int) -> bytes:
+        pieces, cursor = [], first
+        for child in outermost(node):
+            pieces.append(data[cursor : begin(child)])
+            pieces.append(widened(child))
+            cursor = end(child)
+        pieces.append(data[cursor:last])
+        return b"".join(pieces)
+
+    def member(node: ast.expr) -> bytes:
+        return widened(node) if fixed(node) else spliced(node, begin(node), end(node))
+
+    def widened(node: ast.Subscript) -> bytes:
+        members = [member(item) for item in node.slice.elts]
+        return b"tuple[" + b", ".join(members) + b"] | list[" + b" | ".join(dict.fromkeys(members)) + b"]"
+
+    return spliced(ast.parse(text), 0, len(data)).decode()
+
+
+def plain_aliases(text: str) -> tuple[str, bool]:
+    """Write every `type X = ...` as `X: TypeAlias = ...` (see the module docstring for why)."""
+    text, count = re.subn(r"^type (\w+) = ", r"\1: TypeAlias = ", text, flags=re.M)
+    if re.search(r"^type \w+\[", text, re.M):
+        raise SystemExit("a generic `type` alias reached the output; `plain_aliases` does not handle one")
+    return text, count > 0
+
+
 def finish(crate: dict, text: str, def_names: set[str], host_types: dict[str, str], coerced: list[dict]) -> str:
     """Apply the overlays, drop the generator scaffolding and add the module header and `__all__`."""
     text, extra_imports = overlay(text, def_names, host_types)
     text, variant_imports, variants = input_variants(text, crate["module"], coerced)
     extra_imports = [*extra_imports, *(imp for imp in variant_imports if imp not in extra_imports)]
+    text = widen_fixed_arrays(text)
+    text, aliased = plain_aliases(text)
+    if aliased:
+        extra_imports.append("from typing import TypeAlias")
     # The bundle root is scaffolding for the generator.
     text = re.sub(r"\n\nclass FinstackWireBundle\(TypedDict\):\n    pass\n", "\n", text)
     if "FinstackWireBundle" in text:

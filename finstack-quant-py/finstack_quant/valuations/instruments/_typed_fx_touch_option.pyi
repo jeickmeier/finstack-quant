@@ -10,7 +10,13 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    BarrierDirection,
+    InstrumentPricingOverrides,
+    PayoutTiming,
+    ScenarioPricingOverrides,
+    TouchType,
+)
 
 class FxTouchOption:
     """Currency option whose payout depends on whether a monitored exchange-rate barrier was reached.
@@ -636,12 +642,12 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def touch_type(self, value: object) -> FxTouchOptionBuilder:
+    def touch_type(self, value: TouchType) -> FxTouchOptionBuilder:
         """Set the contract's touch type.
 
         Parameters
         ----------
-        value : object
+        value : TouchType
             Touch type (one-touch or no-touch)
 
         Returns
@@ -656,12 +662,12 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def barrier_direction(self, value: object) -> FxTouchOptionBuilder:
+    def barrier_direction(self, value: BarrierDirection) -> FxTouchOptionBuilder:
         """Set the contract's barrier direction.
 
         Parameters
         ----------
-        value : object
+        value : BarrierDirection
             Barrier direction (up or down)
 
         Returns
@@ -696,12 +702,12 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def payout_timing(self, value: object) -> FxTouchOptionBuilder:
+    def payout_timing(self, value: PayoutTiming) -> FxTouchOptionBuilder:
         """Set the contract's payout timing.
 
         Parameters
         ----------
-        value : object
+        value : PayoutTiming
             Payout timing (at hit or at expiry)
 
         Returns

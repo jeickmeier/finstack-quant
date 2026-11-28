@@ -30,6 +30,7 @@ from finstack_quant.models.factor.risk import FactorContribution as _host_Factor
 from finstack_quant.models.factor.risk import RiskDecomposition as _host_RiskDecomposition
 from finstack_quant.models.monte_carlo import MoneyEstimate as _host_MoneyEstimate
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
+from typing import TypeAlias
 import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
@@ -47,7 +48,7 @@ class AdderVolSourceBucketPeerProxy(TypedDict):
 
     bucket_peer_proxy: BucketPeerProxy
 
-type AdderVolSource = (
+AdderVolSource: TypeAlias = (
     Literal["from_history"] | AdderVolSourceBucketPeerProxy | Literal["caller_supplied"] | Literal["default"]
 )
 """
@@ -147,7 +148,7 @@ class AltmanZScoreInput(TypedDict):
     X1: Working Capital / Total Assets.
     """
 
-type ArbitrageSeverity = Literal["negligible", "minor", "major", "critical"]
+ArbitrageSeverity: TypeAlias = Literal["negligible", "minor", "major", "critical"]
 """
 Categorical severity of an arbitrage violation.
 
@@ -158,7 +159,7 @@ Use the `Ord` derive to filter or sort: `Negligible` < `Minor` < `Major`
 < `Critical`.
 """
 
-type ArbitrageType = Literal[
+ArbitrageType: TypeAlias = Literal[
     "butterfly",
     "calendar_spread",
     "local_vol_density",
@@ -216,7 +217,7 @@ class AssetDynamicsCreditGrades(TypedDict):
 
     credit_grades: CreditGrades
 
-type AssetDynamics = (
+AssetDynamics: TypeAlias = (
     _host_AssetDynamics | Literal["geometric_brownian"] | AssetDynamicsJumpDiffusion | AssetDynamicsCreditGrades
 )
 """
@@ -232,7 +233,7 @@ class AttributeFilter(TypedDict):
     All configured conditions are combined with logical AND.
     """
 
-    meta: NotRequired[list[tuple[str, str]]]
+    meta: NotRequired[list[tuple[str, str] | list[str]]]
     """
     Metadata key/value pairs that must all match exactly.
     """
@@ -241,7 +242,7 @@ class AttributeFilter(TypedDict):
     Tags that must all be present on the instrument.
     """
 
-type AveragingMethod = Literal["arithmetic", "geometric"]
+AveragingMethod: TypeAlias = Literal["arithmetic", "geometric"]
 """
 Asian averaging method.
 """
@@ -255,7 +256,7 @@ class BaseVolatilityLinear(TypedDict):
     variance-state drift.
     """
 
-    amplitudes: list[tuple[float, float]]
+    amplitudes: list[tuple[float, float] | list[float]]
     interpolation: Literal["linear"]
 
 class BaseVolatilityConstantIntervals(TypedDict):
@@ -267,10 +268,10 @@ class BaseVolatilityConstantIntervals(TypedDict):
     variance-state drift.
     """
 
-    amplitudes: list[tuple[float, float]]
+    amplitudes: list[tuple[float, float] | list[float]]
     interpolation: Literal["constant_intervals"]
 
-type BaseVolatility = BaseVolatilityLinear | BaseVolatilityConstantIntervals
+BaseVolatility: TypeAlias = BaseVolatilityLinear | BaseVolatilityConstantIntervals
 """
 Cheyette base volatility in decimal rate units per square-root model year.
 
@@ -279,7 +280,7 @@ the amplitude at the left endpoint of each step and squares it for the
 variance-state drift.
 """
 
-type BasisKind = Literal["laguerre", "polynomial", "normalized_polynomial"]
+BasisKind: TypeAlias = Literal["laguerre", "polynomial", "normalized_polynomial"]
 """
 Supported regression basis families for LSMC pricers.
 """
@@ -323,7 +324,7 @@ class BetaShrinkageTowardOne(TypedDict):
 
     toward_one: TowardOne
 
-type BetaShrinkage = Literal["none"] | BetaShrinkageTowardOne
+BetaShrinkage: TypeAlias = Literal["none"] | BetaShrinkageTowardOne
 """
 OLS β shrinkage rule.
 """
@@ -402,7 +403,7 @@ class BucketSizeThresholds(TypedDict):
     default of 5.
     """
 
-type BucketWeighting = Literal["equal", "dts"]
+BucketWeighting: TypeAlias = Literal["equal", "dts"]
 """
 How bucket factor means are weighted across issuers in the bucket.
 
@@ -456,7 +457,7 @@ class BumpSizeConfig(TypedDict):
     `0.01` absolute vol).
     """
 
-type BumpUnits = Literal["rate_bp", "percent", "fraction", "factor"]
+BumpUnits: TypeAlias = Literal["rate_bp", "percent", "fraction", "factor"]
 """
 Units for the bump magnitude. These control normalization to fraction or factor.
 """
@@ -479,7 +480,7 @@ class ButterflyViolation(TypedDict):
     Strike at which the violation occurs
     """
 
-type CashflowType = Literal[
+CashflowType: TypeAlias = Literal[
     "principal",
     "interest",
     "commitment_fee",
@@ -515,7 +516,7 @@ class CirParams(TypedDict):
     Long-term mean (θ)
     """
 
-type ClosedUnitIntervalF64Wire = float
+ClosedUnitIntervalF64Wire: TypeAlias = float
 """
 Finite JSON number in the closed interval `[0, 1]`.
 """
@@ -571,7 +572,7 @@ class CopulaSpecMultiFactor(TypedDict):
 
     type: Literal["multi_factor"]
 
-type CopulaSpec = (
+CopulaSpec: TypeAlias = (
     _host_CopulaSpec | CopulaSpecGaussian | CopulaSpecStudentT | CopulaSpecRandomFactorLoading | CopulaSpecMultiFactor
 )
 """
@@ -609,12 +610,12 @@ class CorrelationStructureMatrix(TypedDict):
     labels: list[str]
     structure: Literal["matrix"]
 
-type CorrelationStructure = CorrelationStructureFlat | CorrelationStructureSectored | CorrelationStructureMatrix
+CorrelationStructure: TypeAlias = CorrelationStructureFlat | CorrelationStructureSectored | CorrelationStructureMatrix
 """
 Correlation structure specification.
 """
 
-type CorrelationWire = float
+CorrelationWire: TypeAlias = float
 """
 Finite correlation coefficient in the closed interval `[-1, 1]`.
 """
@@ -649,7 +650,7 @@ class CovarianceStrategyRidge(TypedDict):
 
     ridge: Ridge
 
-type CovarianceStrategy = (
+CovarianceStrategy: TypeAlias = (
     Literal["diagonal"] | CovarianceStrategyRidge | Literal["full_sample_repaired"] | Literal["ledoit_wolf"]
 )
 """
@@ -692,7 +693,7 @@ class CreditExposure(TypedDict):
     Non-negative exposure notional in one caller-defined unit.
     """
 
-type CreditFactorModelSchema = Literal["finstack_quant.credit_factor_model/1"]
+CreditFactorModelSchema: TypeAlias = Literal["finstack_quant.credit_factor_model/1"]
 """
 Sole supported credit-factor-model contract marker.
 """
@@ -759,12 +760,12 @@ class CreditState(TypedDict):
     Leverage ratio (debt / assets).
     """
 
-type CreditStateVariable = Literal["hazard_rate", "distance_to_default", "leverage"]
+CreditStateVariable: TypeAlias = Literal["hazard_rate", "distance_to_default", "leverage"]
 """
 Which credit metric drives the toggle decision.
 """
 
-type Currency = (
+Currency: TypeAlias = (
     _host_Currency
     | Literal[
         "AED",
@@ -934,17 +935,17 @@ type Currency = (
 ISO 4217 currency enumeration
 """
 
-type CurveType = Literal["discount", "forward", "hazard", "inflation", "base_correlation"]
+CurveType: TypeAlias = Literal["discount", "forward", "hazard", "inflation", "base_correlation"]
 """
 Classification of a curve dependency's role.
 """
 
-type DateWire = datetime.date | str
+DateWire: TypeAlias = datetime.date | str
 """
 ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
 """
 
-type DecimalWire = Decimal | str
+DecimalWire: TypeAlias = Decimal | str
 """
 Exact decimal encoded only as a JSON string.
 
@@ -955,7 +956,7 @@ fixed-point text with trailing zeros removed and signed zero normalized
 (`"1.5"`, `"0"`), never scientific notation.
 """
 
-type DecompositionMethod = Literal["parametric", "historical"]
+DecompositionMethod: TypeAlias = Literal["parametric", "historical"]
 """
 Method used for position-level VaR/ES decomposition.
 """
@@ -1035,7 +1036,7 @@ class DefaultModelSpecTiming(TypedDict):
     """
     curve: Literal["timing"]
 
-type DefaultModelSpec = (
+DefaultModelSpec: TypeAlias = (
     _host_DefaultModelSpec
     | DefaultModelSpecConstant
     | DefaultModelSpecSda
@@ -1047,16 +1048,16 @@ type DefaultModelSpec = (
 Default curve shape.
 """
 
-type DependencyType = Literal["discount", "forward", "credit", "spot", "vol", "fx", "series"]
+DependencyType: TypeAlias = Literal["discount", "forward", "credit", "spot", "vol", "fx", "series"]
 """
 Classification used by dependency filters and declarative matching config.
 """
 
-type MuItem = int
+MuItem: TypeAlias = int
 
-type PhiItem = int
+PhiItem: TypeAlias = int
 
-type QCovItem = int
+QCovItem: TypeAlias = int
 
 class DividendCash(TypedDict):
     """
@@ -1072,7 +1073,7 @@ class DividendProportional(TypedDict):
 
     proportional: float
 
-type Dividend = DividendCash | DividendProportional
+Dividend: TypeAlias = DividendCash | DividendProportional
 """
 Dividend payment specification.
 """
@@ -1134,7 +1135,7 @@ class DownturnMethodRegulatoryFloor(TypedDict):
 
     regulatory_floor: RegulatoryFloor
 
-type DownturnMethod = DownturnMethodStressedApproximation | DownturnMethodRegulatoryFloor
+DownturnMethod: TypeAlias = DownturnMethodStressedApproximation | DownturnMethodRegulatoryFloor
 """
 Method for computing downturn LGD from base (through-the-cycle) LGD.
 """
@@ -1182,7 +1183,7 @@ class DynamicRecoveryModelLinearDecline(TypedDict):
 
     linear_decline: LinearDecline
 
-type DynamicRecoveryModel = (
+DynamicRecoveryModel: TypeAlias = (
     Literal["constant"]
     | Literal["inverse_linear"]
     | DynamicRecoveryModelInversePower
@@ -1216,7 +1217,7 @@ class Estimate(TypedDict):
     Numeric Monte Carlo estimate for discounted path values.
     """
 
-    ci_95: tuple[float, float]
+    ci_95: tuple[float, float] | list[float]
     """
     95% confidence interval for the discounted mean.
     """
@@ -1273,7 +1274,7 @@ class Estimate(TypedDict):
     Standard error of the discounted mean.
     """
 
-type ExchangeType = Literal["par_for_par", "discount", "uptier", "downtier"]
+ExchangeType: TypeAlias = Literal["par_for_par", "discount", "uptier", "downtier"]
 """
 Structure of a distressed exchange offer.
 
@@ -1340,7 +1341,7 @@ class ExerciseBoundaryPoint(TypedDict):
     Years from simulation inception.
     """
 
-type ExerciseStyle = Literal["european", "american", "bermudan"]
+ExerciseStyle: TypeAlias = Literal["european", "american", "bermudan"]
 """
 Exercise schedule convention for option models.
 """
@@ -1371,14 +1372,14 @@ class FactorHistories(TypedDict):
     Each vector must have `dates.len()` entries.
     """
 
-type FactorModelConfigSchema = Literal["finstack_quant.factor_model_config/1"]
+FactorModelConfigSchema: TypeAlias = Literal["finstack_quant.factor_model_config/1"]
 """
 Exact schema marker accepted by [`FactorModelConfigEnvelope`].
 """
 
-type Factor = int
+Factor: TypeAlias = int
 
-type Residual = int
+Residual: TypeAlias = int
 
 class FactorTimeSeries(TypedDict):
     """
@@ -1390,7 +1391,7 @@ class FactorTimeSeries(TypedDict):
     Observation dates copied from the source [`YieldPanel`] (length T)
     when the panel carried them; `None` for unlabeled panels.
     """
-    factors: tuple[list[float], Factor, Factor]
+    factors: tuple[list[float], Factor, Factor] | list[list[float] | Factor]
     """
     Factor matrix: T rows x 3 columns [beta1, beta2, beta3].
     beta1 = level, beta2 = slope, beta3 = curvature.
@@ -1403,7 +1404,7 @@ class FactorTimeSeries(TypedDict):
     """
     Overall cross-sectional R-squared (average across tenors).
     """
-    residuals: tuple[list[float], Residual, Residual]
+    residuals: tuple[list[float], Residual, Residual] | list[list[float] | Residual]
     """
     Residuals from OLS factor extraction: T x N.
     """
@@ -1415,7 +1416,7 @@ class FactorTypeCustom(TypedDict):
 
     custom: str
 
-type FactorType = (
+FactorType: TypeAlias = (
     Literal["rates"]
     | Literal["credit"]
     | Literal["equity"]
@@ -1462,7 +1463,7 @@ class FbmSpecWindowedConditional(TypedDict):
     """
     type: Literal["windowed_conditional"]
 
-type FbmSpec = FbmSpecVolterra | FbmSpecCholesky | FbmSpecWindowedConditional
+FbmSpec: TypeAlias = FbmSpecVolterra | FbmSpecCholesky | FbmSpecWindowedConditional
 """
 Generator of the fractional increments consumed by the rough-volatility processes.
 """
@@ -1524,7 +1525,7 @@ class GbmParams(TypedDict):
     Volatility (annual)
     """
 
-type Datum = int
+Datum: TypeAlias = int
 
 class GenericFactorSpec(TypedDict):
     """
@@ -1617,7 +1618,7 @@ class HierarchyDimensionCustom(TypedDict):
 
     custom: str
 
-type HierarchyDimension = Literal["rating"] | Literal["region"] | Literal["sector"] | HierarchyDimensionCustom
+HierarchyDimension: TypeAlias = Literal["rating"] | Literal["region"] | Literal["sector"] | HierarchyDimensionCustom
 """
 A single level in the credit factor hierarchy.
 
@@ -1674,7 +1675,7 @@ class HurstExponent(TypedDict):
 
     h: float
 
-type Id = str
+Id: TypeAlias = str
 """
 A phantom-typed identifier that prevents mixing different kinds of IDs.
 
@@ -1730,16 +1731,16 @@ class ImpactEstimate(TypedDict):
     units.
     """
 
-type Interpolation = Literal["linear", "constant_intervals"]
+Interpolation: TypeAlias = Literal["linear", "constant_intervals"]
 
-type IssuerBetaMode = Literal["issuer_beta", "bucket_only"]
+IssuerBetaMode: TypeAlias = Literal["issuer_beta", "bucket_only"]
 """
 Resolved regression mode stored in the calibrated artifact.
 
 A `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.
 """
 
-type IssuerBetaOverride = Literal["auto", "force_issuer_beta", "force_bucket_only"]
+IssuerBetaOverride: TypeAlias = Literal["auto", "force_issuer_beta", "force_bucket_only"]
 """
 Per-issuer regression behavior override supplied by the user before calibration.
 
@@ -1771,7 +1772,7 @@ class IssuerBetaPolicyDynamic(TypedDict):
 
     dynamic: Dynamic
 
-type IssuerBetaPolicy = IssuerBetaPolicyDynamic | Literal["globally_off"]
+IssuerBetaPolicy: TypeAlias = IssuerBetaPolicyDynamic | Literal["globally_off"]
 """
 Calibration policy governing which issuers receive a per-issuer regression.
 
@@ -1811,7 +1812,7 @@ class IssuerBetas(TypedDict):
     Beta on the generic credit PC factor.
     """
 
-type IssuerTags = dict[str, str]
+IssuerTags: TypeAlias = dict[str, str]
 """
 Flat key-value taxonomy tags for an issuer.
 
@@ -1969,7 +1970,7 @@ class LeverageHazardMapTabular(TypedDict):
 
     tabular: Tabular
 
-type LeverageHazardMap = LeverageHazardMapPowerLaw | LeverageHazardMapExponential | LeverageHazardMapTabular
+LeverageHazardMap: TypeAlias = LeverageHazardMapPowerLaw | LeverageHazardMapExponential | LeverageHazardMapTabular
 """
 Map from leverage to hazard rate.
 """
@@ -2004,12 +2005,12 @@ class LeverageImpact(TypedDict):
     Gross debt of the target instrument before the exercise.
     """
 
-type LiquidityTier = Literal["tier1", "tier2", "tier3", "tier4", "tier5"]
+LiquidityTier: TypeAlias = Literal["tier1", "tier2", "tier3", "tier4", "tier5"]
 """
 Liquidity tier classification based on days-to-liquidate.
 """
 
-type LmeType = Literal["open_market_repurchase", "tender_offer", "amend_and_extend", "dropdown"]
+LmeType: TypeAlias = Literal["open_market_repurchase", "tender_offer", "amend_and_extend", "dropdown"]
 """
 Structure of a liability management exercise.
 
@@ -2200,7 +2201,7 @@ class MarketDependencySeries(TypedDict):
 
     series: Series
 
-type MarketDependency = (
+MarketDependency: TypeAlias = (
     MarketDependencyCurve
     | MarketDependencyCreditCurve
     | MarketDependencySpot
@@ -2234,7 +2235,7 @@ class CurveBucketed(TypedDict):
     """
     Curve receiving the bucketed bump.
     """
-    tenor_weights: list[tuple[float, float]]
+    tenor_weights: list[tuple[float, float] | list[float]]
     """
     `(tenor_years, weight)` pairs describing the bucketed shift.
 
@@ -2264,7 +2265,7 @@ class MarketMappingEquitySpot(TypedDict):
     equity_spot: EquitySpot
 
 class FxRate(TypedDict):
-    pair: tuple[Currency, Currency]
+    pair: tuple[Currency, Currency] | list[Currency]
     """
     Currency pair moved by the factor.
     """
@@ -2293,7 +2294,7 @@ class MarketMappingVolShift(TypedDict):
 
     vol_shift: VolShift
 
-type MarketMapping = (
+MarketMapping: TypeAlias = (
     _host_MarketMapping
     | MarketMappingCurveParallel
     | MarketMappingCurveBucketed
@@ -2363,7 +2364,7 @@ class MertonBarrierTypeFirstPassage(TypedDict):
 
     first_passage: FirstPassage
 
-type MertonBarrierType = _host_MertonBarrierType | Literal["terminal"] | MertonBarrierTypeFirstPassage
+MertonBarrierType: TypeAlias = _host_MertonBarrierType | Literal["terminal"] | MertonBarrierTypeFirstPassage
 """
 Barrier monitoring type for default determination.
 """
@@ -2541,7 +2542,7 @@ class MertonReportSourceEquity(TypedDict):
     no long-term debt.
     """
 
-type MertonReportSource = MertonReportSourceModel | MertonReportSourceEquity
+MertonReportSource: TypeAlias = MertonReportSourceModel | MertonReportSourceEquity
 """
 Where a [`merton_report`] takes its model from.
 """
@@ -2577,7 +2578,7 @@ class MoneyEstimateDict(TypedDict):
     `f64` values in the same currency unit as `mean.amount()`.
     """
 
-    ci_95: tuple[Money, Money]
+    ci_95: tuple[Money, Money] | list[Money]
     """
     95% confidence interval for the discounted mean present value.
     """
@@ -2676,12 +2677,12 @@ class MultiOuParams(TypedDict):
     Long-run means `θ_i` in state units.
     """
 
-type NonFiniteSentinel = Literal["inf", "-inf", "nan"]
+NonFiniteSentinel: TypeAlias = Literal["inf", "-inf", "nan"]
 """
 Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
 """
 
-type NonNegativeF64Wire = float
+NonNegativeF64Wire: TypeAlias = float
 """
 Finite JSON number greater than or equal to zero.
 """
@@ -2849,7 +2850,7 @@ class OptionGreeksForward(TypedDict):
     Sensitivity of the undiscounted premium to a unit (1.0) change in vol.
     """
 
-type OptionGreeks = OptionGreeksBlackScholes | OptionGreeksForward
+OptionGreeks: TypeAlias = OptionGreeksBlackScholes | OptionGreeksForward
 """
 Greeks of the calculated option, by model family.
 """
@@ -2940,7 +2941,7 @@ class OptionModelBachelier(TypedDict):
     Exercise price in the forward's units; any sign.
     """
 
-type OptionModel = OptionModelBlackScholes | OptionModelBlack76 | OptionModelBachelier
+OptionModel: TypeAlias = OptionModelBlackScholes | OptionModelBlack76 | OptionModelBachelier
 """
 A closed-form model and the option terms it reads.
 """
@@ -2970,17 +2971,17 @@ class OptionSolveImpliedVol(TypedDict):
     Black-Scholes and Black-76, undiscounted for Bachelier.
     """
 
-type OptionSolve = OptionSolvePrice | OptionSolveImpliedVol
+OptionSolve: TypeAlias = OptionSolvePrice | OptionSolveImpliedVol
 """
 What the calculation solves for.
 """
 
-type OptionType = Literal["call", "put"]
+OptionType: TypeAlias = Literal["call", "put"]
 """
 Option payoff direction used by analytical and numerical model engines.
 """
 
-type PanelFrequency = Literal["daily", "monthly", "quarterly"]
+PanelFrequency: TypeAlias = Literal["daily", "monthly", "quarterly"]
 """
 Observation frequency of a complete, regular credit history panel.
 
@@ -2989,7 +2990,7 @@ is derived from this enum (`252` / `12` / `4`). There is no free
 annualization float.
 """
 
-type PanelSpace = Literal["returns", "levels"]
+PanelSpace: TypeAlias = Literal["returns", "levels"]
 """
 Whether the calibrator works in price-difference (return) or raw-level space.
 
@@ -3012,7 +3013,7 @@ class PathPoint(TypedDict):
     [`PathDataset::state_var_keys`].
     """
 
-    cashflows: NotRequired[list[tuple[float, float, CashflowType]]]
+    cashflows: NotRequired[list[tuple[float, float, CashflowType] | list[float | CashflowType]]]
     """
     Typed cashflows generated at this time step as `(time, amount, type)`.
 
@@ -3061,7 +3062,7 @@ class PathSamplingMethodRandomSample(TypedDict):
 
     random_sample: RandomSample
 
-type PathSamplingMethod = Literal["all"] | PathSamplingMethodRandomSample
+PathSamplingMethod: TypeAlias = Literal["all"] | PathSamplingMethodRandomSample
 """
 Records how a captured dataset was selected from the full simulation.
 """
@@ -3131,9 +3132,9 @@ PeriodDecomposition = TypedDict(
     },
 )
 
-type Time = float
+Time: TypeAlias = float
 
-type Value = float
+Value: TypeAlias = float
 
 class PiecewiseConstantCurve(TypedDict):
     """
@@ -3143,7 +3144,7 @@ class PiecewiseConstantCurve(TypedDict):
     times: list[Time]
     values: list[Value]
 
-type PoolGranularity = Literal["per_name", "large_homogeneous"]
+PoolGranularity: TypeAlias = Literal["per_name", "large_homogeneous"]
 """
 AssetPool-granularity policy for the structured-credit default engine.
 """
@@ -3302,7 +3303,7 @@ class PositionRiskSourceHistorical(TypedDict):
     scenario, losses negative.
     """
 
-type PositionRiskSource = PositionRiskSourceParametric | PositionRiskSourceHistorical
+PositionRiskSource: TypeAlias = PositionRiskSourceParametric | PositionRiskSourceHistorical
 """
 Where a position VaR/ES decomposition comes from.
 """
@@ -3434,7 +3435,7 @@ class PrepaymentModelSpecVector(TypedDict):
     Annual CPR per month of seasoning as decimals, month 1 first.
     """
 
-type PrepaymentModelSpec = (
+PrepaymentModelSpec: TypeAlias = (
     _host_PrepaymentModelSpec
     | PrepaymentModelSpecConstant
     | PrepaymentModelSpecPsa
@@ -3502,7 +3503,7 @@ class ProcessSpecGbmWithDividends(TypedDict):
     State: `[spot]`, which must start strictly positive.
     """
 
-    dividends: list[tuple[float, Dividend]]
+    dividends: list[tuple[float, Dividend] | list[float | Dividend]]
     """
     Dividend schedule as `[time, dividend]` pairs. `time` is the
     ex-dividend time in years: strictly positive and distinct, in any
@@ -3918,7 +3919,7 @@ class RatingFactorTableDict(TypedDict):
     """
     methodology: str
 
-type Transition = int
+Transition: TypeAlias = int
 
 class RatingScaleDict(TypedDict):
     """
@@ -4040,7 +4041,7 @@ class RecoverySpecMarketCorrelated(TypedDict):
     """
     type: Literal["market_correlated"]
 
-type RecoverySpec = _host_RecoverySpec | RecoverySpecConstant | RecoverySpecMarketCorrelated
+RecoverySpec: TypeAlias = _host_RecoverySpec | RecoverySpecConstant | RecoverySpecMarketCorrelated
 """
 Recovery model specification for configuration and serialization.
 """
@@ -4087,7 +4088,7 @@ class ResidualContributionSourceOther(TypedDict):
 
     kind: Literal["other"]
 
-type ResidualContributionSource = ResidualContributionSourceFromCreditModel | ResidualContributionSourceOther
+ResidualContributionSource: TypeAlias = ResidualContributionSourceFromCreditModel | ResidualContributionSourceOther
 """
 Source of a per-position residual variance contribution.
 
@@ -4137,7 +4138,7 @@ class RiskMeasureExpectedShortfall(TypedDict):
 
     expected_shortfall: ExpectedShortfall
 
-type RiskMeasure = Literal["variance"] | Literal["volatility"] | RiskMeasureVar | RiskMeasureExpectedShortfall
+RiskMeasure: TypeAlias = Literal["variance"] | Literal["volatility"] | RiskMeasureVar | RiskMeasureExpectedShortfall
 """
 Risk measure used when aggregating factor exposures.
 """
@@ -4271,7 +4272,7 @@ class SabrParametersDict(TypedDict):
     Optional finite displacement applied to forward and strike.
     """
 
-type SchemeSpec = Literal["default", "euler", "log_euler", "milstein"]
+SchemeSpec: TypeAlias = Literal["default", "euler", "log_euler", "milstein"]
 """
 Time-discretization scheme used to advance the process.
 """
@@ -4310,7 +4311,7 @@ class SchwartzSmithParams(TypedDict):
     Volatility of long-term component (σ_Y)
     """
 
-type ScoringZone = Literal["safe", "grey", "distress"]
+ScoringZone: TypeAlias = Literal["safe", "grey", "distress"]
 """
 Zone classification across all scoring models.
 
@@ -4320,7 +4321,7 @@ Represents the risk category derived from a model's score:
 - `Distress`: high bankruptcy probability.
 """
 
-type SeniorityClass = Literal[
+SeniorityClass: TypeAlias = Literal[
     "1st_lien_secured",
     "2nd_lien_secured",
     "senior_secured",
@@ -4369,7 +4370,7 @@ class SimulatedPaths(TypedDict):
     num_steps: int
     times: list[float]
 
-type SpreadVolatilityKind = Literal["relative", "absolute"]
+SpreadVolatilityKind: TypeAlias = Literal["relative", "absolute"]
 """
 How [`LiquidityProfile::spread_volatility`] should be interpreted.
 
@@ -4534,7 +4535,7 @@ class StochasticDefaultSpecFactorCorrelated(TypedDict):
     """
     model: Literal["factor_correlated"]
 
-type StochasticDefaultSpec = (
+StochasticDefaultSpec: TypeAlias = (
     StochasticDefaultSpecDeterministic
     | StochasticDefaultSpecDeterministic1
     | StochasticDefaultSpecDeterministic2
@@ -4711,7 +4712,7 @@ class StochasticPrepaySpecRegimeSwitching(TypedDict):
     Transition probability: low -> high (per month)
     """
 
-type StochasticPrepaySpec = (
+StochasticPrepaySpec: TypeAlias = (
     StochasticPrepaySpecDeterministic
     | StochasticPrepaySpecDeterministic1
     | StochasticPrepaySpecDeterministic2
@@ -4811,7 +4812,7 @@ class TailScenarioBreakdown(TypedDict):
     Scenario index in the original history.
     """
 
-type ThresholdDirection = Literal["above", "below"]
+ThresholdDirection: TypeAlias = Literal["above", "below"]
 """
 Direction for threshold comparison.
 """
@@ -4861,7 +4862,7 @@ class TimeGridSpecTimes(TypedDict):
     """
     type: Literal["times"]
 
-type TimeGridSpec = TimeGridSpecUniform | TimeGridSpecTimes
+TimeGridSpec: TypeAlias = TimeGridSpecUniform | TimeGridSpecTimes
 """
 Simulation dates, as year fractions from the simulation start.
 """
@@ -4887,7 +4888,7 @@ class ToggleExerciseModelOptimalExercise(TypedDict):
 
     optimal_exercise: OptimalToggle
 
-type ToggleExerciseModel = (
+ToggleExerciseModel: TypeAlias = (
     ToggleExerciseModelThreshold | ToggleExerciseModelStochastic | ToggleExerciseModelOptimalExercise
 )
 """
@@ -4949,11 +4950,11 @@ class TransitionMatrix(TypedDict):
     Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.
     """
 
-    data: tuple[list[float], Datum, Datum]
+    data: tuple[list[float], Datum, Datum] | list[list[float] | Datum]
     horizon: float
     scale: RatingScale
 
-type UnmatchedPolicy = Literal["strict", "warn"]
+UnmatchedPolicy: TypeAlias = Literal["strict", "warn"]
 """
 Policy for handling dependencies that do not match any factor.
 
@@ -5047,7 +5048,7 @@ class VolModelEwma(TypedDict):
 
     ewma: Ewma
 
-type VolModel = VolModelSample | VolModelEwma
+VolModel: TypeAlias = VolModelSample | VolModelEwma
 """
 Volatility model for a systematic factor or an issuer's idiosyncratic adder.
 
@@ -5079,7 +5080,7 @@ class VolModelChoiceEwma(TypedDict):
 
     ewma: Ewma1
 
-type VolModelChoice = Literal["sample"] | VolModelChoiceEwma
+VolModelChoice: TypeAlias = Literal["sample"] | VolModelChoiceEwma
 """
 Volatility model selector for the per-factor variance forecast.
 
@@ -5133,12 +5134,12 @@ class VolatilityConventionShiftedLognormal(TypedDict):
 
     shifted_lognormal: ShiftedLognormal
 
-type VolatilityConvention = Literal["normal"] | Literal["lognormal"] | VolatilityConventionShiftedLognormal
+VolatilityConvention: TypeAlias = Literal["normal"] | Literal["lognormal"] | VolatilityConventionShiftedLognormal
 """
 Volatility quoting convention.
 """
 
-type WorkoutCollateralType = Literal[
+WorkoutCollateralType: TypeAlias = Literal[
     "cash",
     "securities",
     "receivables",
@@ -5221,7 +5222,7 @@ class YieldForecast(TypedDict):
     Point forecast: zero rates at each tenor (length N).
     """
 
-type Yield = int
+Yield: TypeAlias = int
 
 class YieldPanel(TypedDict):
     """
@@ -5236,17 +5237,17 @@ class YieldPanel(TypedDict):
     """
     Tenor grid in years, length N. Must be sorted ascending, all > 0.
     """
-    yields: tuple[list[float], Yield, Yield]
+    yields: tuple[list[float], Yield, Yield] | list[list[float] | Yield]
     """
     Yield matrix: T rows (dates) x N columns (tenors).
     Entry (t, i) is the zero rate at observation t for tenor i.
     """
 
-type Loading = int
+Loading: TypeAlias = int
 
-type MeanChangeItem = int
+MeanChangeItem: TypeAlias = int
 
-type Score = int
+Score: TypeAlias = int
 
 class YieldPca(TypedDict):
     """
@@ -5261,15 +5262,15 @@ class YieldPca(TypedDict):
     """
     Eigenvalues in descending order (one per tenor, including zero-variance components).
     """
-    loadings: tuple[list[float], Loading, Loading]
+    loadings: tuple[list[float], Loading, Loading] | list[list[float] | Loading]
     """
     Loadings matrix: N tenors x K components (columns are eigenvectors).
     """
-    mean_change: tuple[list[float], MeanChangeItem, None]
+    mean_change: tuple[list[float], MeanChangeItem, None] | list[list[float] | MeanChangeItem | None]
     """
     Mean yield change vector (length N), subtracted before PCA.
     """
-    scores: tuple[list[float], Score, Score]
+    scores: tuple[list[float], Score, Score] | list[list[float] | Score]
     """
     Scores matrix: (T-1) dates x K components.
     """
@@ -5509,7 +5510,7 @@ class CreditScoreRequestZmijewskiScore(TypedDict):
     input: ZmijewskiInput
     model: Literal["zmijewski_score"]
 
-type CreditScoreRequest = (
+CreditScoreRequest: TypeAlias = (
     CreditScoreRequestAltmanZScore
     | CreditScoreRequestAltmanZPrime
     | CreditScoreRequestAltmanZDoublePrime
@@ -5564,9 +5565,9 @@ DieboldLi = TypedDict(
     {
         "factors": NotRequired[FactorTimeSeries | None],
         "lambda": float,
-        "mu": NotRequired[tuple[list[float], MuItem, None] | None],
-        "phi": NotRequired[tuple[list[float], PhiItem, PhiItem] | None],
-        "q_cov": NotRequired[tuple[list[float], QCovItem, QCovItem] | None],
+        "mu": NotRequired[tuple[list[float], MuItem, None] | list[list[float] | MuItem | None] | None],
+        "phi": NotRequired[tuple[list[float], PhiItem, PhiItem] | list[list[float] | PhiItem] | None],
+        "q_cov": NotRequired[tuple[list[float], QCovItem, QCovItem] | list[list[float] | QCovItem] | None],
         "tenors": list[float],
     },
 )
@@ -5955,7 +5956,7 @@ class GeneratorMatrix(TypedDict):
       26(2-3), 423-444. `docs/REFERENCES.md#lando-skodeberg-2002`
     """
 
-    data: tuple[list[float], Datum, Datum]
+    data: tuple[list[float], Datum, Datum] | list[list[float] | Datum]
     regularization_l1: NotRequired[float]
     round_trip_error: NotRequired[float]
     scale: RatingScale
@@ -6136,7 +6137,7 @@ class LatentFactorSpecMultiFactor(TypedDict):
     One finite non-negative decimal volatility per factor.
     """
 
-type LatentFactorSpec = LatentFactorSpecSingleFactor | LatentFactorSpecTwoFactor | LatentFactorSpecMultiFactor
+LatentFactorSpec: TypeAlias = LatentFactorSpecSingleFactor | LatentFactorSpecTwoFactor | LatentFactorSpecMultiFactor
 """
 Factor model specification for configuration and serialization.
 """
@@ -6399,7 +6400,7 @@ class MigrationSimulator(TypedDict):
     generator: GeneratorMatrix
     horizon: float
 
-type NonFiniteF64Wire = float | NonFiniteSentinel
+NonFiniteF64Wire: TypeAlias = float | NonFiniteSentinel
 """
 An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
 otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
@@ -6709,7 +6710,7 @@ class ProcessSpecRoughBergomi(TypedDict):
     Initial forward variance curve ξ₀(t).
     """
 
-type ProcessSpec = (
+ProcessSpec: TypeAlias = (
     ProcessSpecGbm
     | ProcessSpecGbmWithDividends
     | ProcessSpecMultiGbm
@@ -6751,7 +6752,7 @@ class RatingPath(TypedDict):
     re-allocating the labels `Vec` and rebuilding the index map. The serde
     "rc" feature keeps the wire format identical to an inline `RatingScale`.
     """
-    transitions: list[tuple[float, Transition]]
+    transitions: list[tuple[float, Transition] | list[float | Transition]]
     """
     Transition events as (time, state_index) pairs, starting with (0.0, s₀).
     """
@@ -6923,7 +6924,7 @@ class SeniorityCalibration(TypedDict):
     Historical recovery calibration by seniority class.
     """
 
-    classes: list[tuple[SeniorityClass, BetaRecovery]]
+    classes: list[tuple[SeniorityClass, BetaRecovery] | list[SeniorityClass | BetaRecovery]]
     """
     Per-seniority Beta recovery parameters.
     """
@@ -7491,40 +7492,40 @@ class MatchingConfigCascade(TypedDict):
 
     cascade: list[MatchingConfig]
 
-type MatchingConfig = (
+MatchingConfig: TypeAlias = (
     MatchingConfigMappingTable | MatchingConfigCascade | MatchingConfigHierarchical | MatchingConfigCreditHierarchical
 )
 """
 Declarative matcher configuration that can be serialized and rebuilt.
 """
 
-type CreditFactorModel = _host_CreditFactorModel | CreditFactorModelDict
+CreditFactorModel: TypeAlias = _host_CreditFactorModel | CreditFactorModelDict
 
-type DownturnLgd = _host_DownturnLgd | DownturnLgdDict
+DownturnLgd: TypeAlias = _host_DownturnLgd | DownturnLgdDict
 
-type FactorContribution = _host_FactorContribution | FactorContributionDict
+FactorContribution: TypeAlias = _host_FactorContribution | FactorContributionDict
 
-type FactorCovarianceMatrix = _host_FactorCovarianceMatrix | FactorCovarianceMatrixDict
+FactorCovarianceMatrix: TypeAlias = _host_FactorCovarianceMatrix | FactorCovarianceMatrixDict
 
-type FactorDefinition = _host_FactorDefinition | FactorDefinitionDict
+FactorDefinition: TypeAlias = _host_FactorDefinition | FactorDefinitionDict
 
-type FactorModelConfig = _host_FactorModelConfig | FactorModelConfigDict
+FactorModelConfig: TypeAlias = _host_FactorModelConfig | FactorModelConfigDict
 
-type MasterScale = _host_MasterScale | MasterScaleDict
+MasterScale: TypeAlias = _host_MasterScale | MasterScaleDict
 
-type Money = _host_Money | MoneyDict
+Money: TypeAlias = _host_Money | MoneyDict
 
-type MoneyEstimate = _host_MoneyEstimate | MoneyEstimateDict
+MoneyEstimate: TypeAlias = _host_MoneyEstimate | MoneyEstimateDict
 
-type RatingFactorTable = _host_RatingFactorTable | RatingFactorTableDict
+RatingFactorTable: TypeAlias = _host_RatingFactorTable | RatingFactorTableDict
 
-type RatingScale = _host_RatingScale | RatingScaleDict
+RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
 
-type RiskDecomposition = _host_RiskDecomposition | RiskDecompositionDict
+RiskDecomposition: TypeAlias = _host_RiskDecomposition | RiskDecompositionDict
 
-type SabrParameters = _host_SabrParameters | SabrParametersDict
+SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 
-type WorkoutCosts = _host_WorkoutCosts | WorkoutCostsDict
+WorkoutCosts: TypeAlias = _host_WorkoutCosts | WorkoutCostsDict
 
 __all__ = [
     "AdderVolSource",

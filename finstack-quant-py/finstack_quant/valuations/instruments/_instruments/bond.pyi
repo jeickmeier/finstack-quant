@@ -12,8 +12,10 @@ from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    CashflowSpec,
     FloatingBondParamsInput,
     InstrumentPricingOverrides,
+    ReturnFloorSpec,
     ScenarioPricingOverrides,
 )
 
@@ -1257,13 +1259,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
         """
         ...
-    def cashflow_spec(self, value: dict[str, object]) -> BondBuilder:
+    def cashflow_spec(self, value: CashflowSpec) -> BondBuilder:
         """
         Set the coupon/cashflow specification.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CashflowSpec
             Rust ``CashflowSpec`` in serde form (a ``dict``), e.g. ``{"fixed": {"coupon_type": "cash", "rate": "0.05", "schedule": {...}}}`` (copy ``Bond.example().cashflow_spec``).
 
         Returns
@@ -1379,13 +1381,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CallPutSchedule``.
         """
         ...
-    def return_floor(self, value: dict[str, object]) -> BondBuilder:
+    def return_floor(self, value: ReturnFloorSpec) -> BondBuilder:
         """
         Set the return-floor specification (minimum MOIC / XIRR on early redemption).
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ReturnFloorSpec
             Rust ``ReturnFloorSpec`` in serde form (a ``dict``), e.g. ``Bond.example().min_moic(1.25).return_floor``.
 
         Returns

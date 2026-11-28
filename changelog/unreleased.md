@@ -14,12 +14,17 @@ accepted and the same errors are raised.
 
 Typed so far: `InterestRateSwap.from_conventions`, `FxForward.from_trade_date`,
 `FxOption.european`, `CdsIndex.from_preset`, `Bond.floating`,
-`Bond.floating_with_convention`, and `instrument_pricing_overrides` and
-`scenario_pricing_overrides` on every instrument builder.
+`Bond.floating_with_convention`, `instrument_pricing_overrides` and
+`scenario_pricing_overrides` on every instrument builder, and 84 builder
+setters that take a nested spec (`BondBuilder.cashflow_spec`,
+`FxOptionBuilder.delivery`, `XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params`
+and so on). Two of those were annotated wrongly before: `accrual_fractions` on
+`CmsSwapBuilder` and `CmsOptionBuilder` is a list of numbers, not a dict.
 
 A key may hold its wire value or the host object the bindings accept for it
 (a `Money`, a `Tenor`, a `DayCount`, a `datetime.date`, a `Decimal`), and the
-types say so. `Bond.floating` takes `FloatingBondParamsInput`, whose
+types say so. A pair such as a dated amount may be a tuple or a list, so the
+output of `to_dict()` passes as it is. `Bond.floating` takes `FloatingBondParamsInput`, whose
 `spread_bp` also accepts `Bps`, `Rate` and plain numbers, as the binding does.
 
 The wire modules are private and have no runtime module. To annotate your own

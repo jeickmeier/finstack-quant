@@ -8,7 +8,13 @@ from typing import Any
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    EquityUnderlyingParams,
+    FinancingLegSpec,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    TrsScheduleSpec,
+)
 
 class EquityTotalReturnSwap:
     """Swap exchanging equity price and net dividend return for floating-rate financing and a spread.
@@ -527,12 +533,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def underlying(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def underlying(self, value: EquityUnderlyingParams) -> EquityTotalReturnSwapBuilder:
         """Set the contract's underlying.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : EquityUnderlyingParams
             Underlying equity parameters (spot ID, dividend yield, contract size).
 
         Returns
@@ -547,12 +553,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def financing_leg(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def financing_leg(self, value: FinancingLegSpec) -> EquityTotalReturnSwapBuilder:
         """Set the contract's financing leg.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FinancingLegSpec
             Financing leg specification (curves, spread, day count).
 
         Returns
@@ -567,12 +573,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def schedule(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def schedule(self, value: TrsScheduleSpec) -> EquityTotalReturnSwapBuilder:
         """Set the contract's schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : TrsScheduleSpec
             Schedule specification (payment dates and frequency).
 
         Returns

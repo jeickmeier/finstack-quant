@@ -18,7 +18,12 @@ from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool i
 from finstack_quant.valuations.instruments._typed_structured_credit.diagnostics import SimulationDiagnostics
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    BorrowingBaseRules,
+    DealFees,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class AssetBackedFacility:
     """
@@ -880,13 +885,13 @@ class AssetBackedFacilityBuilder:
             If the builder was already consumed.
         """
         ...
-    def borrowing_base_rules(self, value: dict[str, Any]) -> AssetBackedFacilityBuilder:
+    def borrowing_base_rules(self, value: BorrowingBaseRules) -> AssetBackedFacilityBuilder:
         """
         Set the advance rates, eligibility and concentration limits.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : BorrowingBaseRules
             ``BorrowingBaseRules`` serde object: ``advance_rates`` (each with
             an ``asset_class`` wire name or ``"*"``, a decimal ``rate`` and an
             optional ``eligibility``) and ``concentration_limits`` (each with
@@ -1185,14 +1190,14 @@ class AssetBackedFacilityBuilder:
         """
         ...
 
-    def fees(self, value: dict[str, Any]) -> AssetBackedFacilityBuilder:
+    def fees(self, value: DealFees) -> AssetBackedFacilityBuilder:
         """
         Set the transaction fees paid through the waterfall ahead of the
         facility's interest.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : DealFees
             ``DealFees`` serde object (``trustee_fee`` Money per annum,
             ``senior_mgmt_fee_bp``, ``subordinated_mgmt_fee_bp``,
             ``servicing_fee_bp``, optional ``master_servicer_fee_bp`` /

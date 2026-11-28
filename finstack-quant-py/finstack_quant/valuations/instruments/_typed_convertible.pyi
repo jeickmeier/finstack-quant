@@ -9,7 +9,13 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    CashflowSpec,
+    ConvertibleSettlement,
+    InstrumentPricingOverrides,
+    PriceTrigger,
+    ScenarioPricingOverrides,
+)
 
 class ConvertibleBond:
     """
@@ -962,13 +968,13 @@ class ConvertibleBondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not match the ``CallPutSchedule`` shape.
         """
         ...
-    def soft_call_trigger(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def soft_call_trigger(self, value: PriceTrigger) -> ConvertibleBondBuilder:
         """
         Set the soft-call trigger condition.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : PriceTrigger
             ``PriceTrigger`` as a dict object string with ``threshold_pct`` (percent of conversion price, e.g. ``130.0``), ``observation_days`` and ``required_days_above``.
 
         Returns
@@ -1022,12 +1028,12 @@ class ConvertibleBondBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def resolved_settlement(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def resolved_settlement(self, value: ConvertibleSettlement) -> ConvertibleBondBuilder:
         """Record the claim remaining after exercise extinguishes the debt.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ConvertibleSettlement
             Canonical ConvertibleSettlement dict: ISO ``exercise_date``
             and ``delivery_date``, nonnegative ``shares``, currency-tagged
             ``cash`` and ``recovery_basis``. Cash includes retained coupons;
@@ -1045,13 +1051,13 @@ class ConvertibleBondBuilder:
             If the builder was consumed or the record cannot be deserialized.
         """
         ...
-    def cashflow_spec(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def cashflow_spec(self, value: CashflowSpec) -> ConvertibleBondBuilder:
         """
         Set the coupon/cashflow specification.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CashflowSpec
             Rust ``CashflowSpec`` as a dict object string (the same
             shape as ``Bond.cashflow_spec``, e.g. ``{"fixed": {"coupon_type":
             "cash", "rate": "0.05", ...schedule}}``); a zero-coupon convertible

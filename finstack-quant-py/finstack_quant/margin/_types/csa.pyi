@@ -10,6 +10,7 @@ from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.enums import CollateralAssetClass, ImCollateralResult, ImMethodology, MarginTenor
+from finstack_quant._wire.margin import ImParameters, VmParameters
 
 class CsaSpec:
     """
@@ -946,12 +947,12 @@ class CsaSpecBuilder:
         """
         ...
 
-    def vm_params(self, value: dict[str, object]) -> CsaSpecBuilder:
+    def vm_params(self, value: VmParameters) -> CsaSpecBuilder:
         """Set the agreement's vm params.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : VmParameters
             Threshold, minimum transfer, rounding and frequency under the canonical variation-margin contract.
 
         Returns
@@ -966,12 +967,12 @@ class CsaSpecBuilder:
         """
         ...
 
-    def im_params(self, value: dict[str, object] | None) -> CsaSpecBuilder:
+    def im_params(self, value: ImParameters | None) -> CsaSpecBuilder:
         """Set the agreement's im params.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : ImParameters | None
             Method, MPOR, threshold, transfer minimum and segregation terms. None explicitly clears IM.
 
         Returns

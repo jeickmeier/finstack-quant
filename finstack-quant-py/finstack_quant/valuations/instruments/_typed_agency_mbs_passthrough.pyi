@@ -10,6 +10,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
 class AgencyMbsPassthrough:
     """Agency mortgage pass-through with a generic or specified pool.
@@ -878,12 +879,12 @@ class AgencyMbsPassthroughBuilder:
         """
         ...
 
-    def prepayment_spec(self, value: dict[str, object]) -> AgencyMbsPassthroughBuilder:
+    def prepayment_spec(self, value: PrepaymentModelSpec) -> AgencyMbsPassthroughBuilder:
         """Set the contract's prepayment spec.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : PrepaymentModelSpec
             Prepayment model specification.
 
         Returns

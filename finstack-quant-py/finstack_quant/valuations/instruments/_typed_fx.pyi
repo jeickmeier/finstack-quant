@@ -13,8 +13,11 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    FxDeltaConvention,
     FxForwardTradeDateParams,
+    FxOptionDelivery,
     FxOptionParams,
+    FxSpotBasis,
     InstrumentPricingOverrides,
     ScenarioPricingOverrides,
 )
@@ -663,12 +666,12 @@ class FxForwardBuilder:
     1.12
     """
 
-    def spot_basis(self, value: dict[str, Any]) -> FxForwardBuilder:
+    def spot_basis(self, value: FxSpotBasis) -> FxForwardBuilder:
         """Set the spot basis election.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxSpotBasis
             Wire dict containing ``{"type": "cash"}`` or ``{"type": "value_date", "date": "YYYY-MM-DD"}``.
 
         Returns
@@ -1668,12 +1671,12 @@ class FxOptionBuilder:
     'desk'
     """
 
-    def delivery(self, value: dict[str, Any]) -> FxOptionBuilder:
+    def delivery(self, value: FxOptionDelivery) -> FxOptionBuilder:
         """Set the delivery election.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxOptionDelivery
             Wire dict containing ``{"type": "cash_at_expiry"}`` or ``{"type": "physical", "date": "YYYY-MM-DD", "position": "long", "exercised": None}``. The position can be ``"long"`` or ``"short"``. Use a bool for a confirmed expiry outcome.
 
         Returns
@@ -1688,12 +1691,12 @@ class FxOptionBuilder:
         """
         ...
 
-    def spot_basis(self, value: dict[str, Any]) -> FxOptionBuilder:
+    def spot_basis(self, value: FxSpotBasis) -> FxOptionBuilder:
         """Set the spot basis election.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxSpotBasis
             Wire dict containing ``{"type": "cash"}`` or ``{"type": "value_date", "date": "YYYY-MM-DD"}``.
 
         Returns
@@ -1808,13 +1811,13 @@ class FxOptionBuilder:
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized option type.
         """
         ...
-    def delta_convention(self, value: dict[str, Any]) -> FxOptionBuilder:
+    def delta_convention(self, value: FxDeltaConvention) -> FxOptionBuilder:
         """
         Set the pair/venue delta convention and premium currency.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxDeltaConvention
             ``FxDeltaConvention`` serde form, as a ``dict``,
             every key required: ``kind`` (``"spot"``, ``"forward"``,
             ``"premium_adjusted_spot"`` or ``"premium_adjusted_forward"``),

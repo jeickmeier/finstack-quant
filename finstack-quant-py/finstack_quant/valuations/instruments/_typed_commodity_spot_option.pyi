@@ -7,7 +7,11 @@ from typing import Any
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    CommoditySpotOptionExercise,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class CommoditySpotOption:
     """Option on a spot commodity price.
@@ -746,12 +750,12 @@ class CommoditySpotOptionBuilder:
         """
         ...
 
-    def exercise(self, value: dict[str, object] | None) -> CommoditySpotOptionBuilder:
+    def exercise(self, value: CommoditySpotOptionExercise | None) -> CommoditySpotOptionBuilder:
         """Set the contract's exercise.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : CommoditySpotOptionExercise | None
             Recorded exercise or expiry; required after expiry while settlement remains unpaid.
 
         Returns

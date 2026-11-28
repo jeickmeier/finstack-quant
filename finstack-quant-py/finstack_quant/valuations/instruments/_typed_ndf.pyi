@@ -9,7 +9,12 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    NdfFixingSource,
+    NdfQuoteConvention,
+    ScenarioPricingOverrides,
+)
 
 class Ndf:
     """Cash-settled currency forward with separate fixing and settlement terms.
@@ -708,12 +713,12 @@ class NdfBuilder:
         """
         ...
 
-    def quote_convention(self, value: object) -> NdfBuilder:
+    def quote_convention(self, value: NdfQuoteConvention) -> NdfBuilder:
         """Set the contract's quote convention.
 
         Parameters
         ----------
-        value : object
+        value : NdfQuoteConvention
             Quote convention for contract_rate and observed_fixing.
 
         Returns
@@ -768,12 +773,12 @@ class NdfBuilder:
         """
         ...
 
-    def fixing_source(self, value: object | None) -> NdfBuilder:
+    def fixing_source(self, value: NdfFixingSource | None) -> NdfBuilder:
         """Set the contract's fixing source.
 
         Parameters
         ----------
-        value : object | None
+        value : NdfFixingSource | None
             Official fixing source/benchmark enum for type-safe specification. Use this field for validated fixing sources. See NdfFixingSource for supported benchmarks and their typical currencies.
 
         Returns

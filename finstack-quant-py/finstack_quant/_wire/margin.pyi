@@ -31,17 +31,18 @@ from finstack_quant.margin import SaCcrTrade as _host_SaCcrTrade
 from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
 from finstack_quant.margin import VmResult as _host_VmResult
 from finstack_quant.margin import XvaResult as _host_XvaResult
+from typing import TypeAlias
 
 from typing import Literal, NotRequired, TypedDict
 
 from finstack_quant._wire.valuations import Currency, DateWire, Id, Money
 
-type BuiltInScheduleAssetClass = Literal["interest_rate", "credit", "equity", "commodity", "fx", "other"]
+BuiltInScheduleAssetClass: TypeAlias = Literal["interest_rate", "credit", "equity", "commodity", "fx", "other"]
 """
 Built-in [`ScheduleAssetClass`] spellings.
 """
 
-type CcpMethodology = Literal[
+CcpMethodology: TypeAlias = Literal[
     "lch_swap_clear",
     "lch_cds_clear",
     "cme",
@@ -71,7 +72,7 @@ class ClearingStatusCleared(TypedDict):
 
     cleared: Cleared
 
-type ClearingStatus = Literal["bilateral"] | ClearingStatusCleared
+ClearingStatus: TypeAlias = Literal["bilateral"] | ClearingStatusCleared
 """
 Clearing status for OTC derivatives.
 
@@ -79,7 +80,7 @@ Determines whether a trade is cleared through a CCP or remains bilateral
 under a CSA agreement.
 """
 
-type CollateralAssetClass = Literal[
+CollateralAssetClass: TypeAlias = Literal[
     "cash",
     "government_bonds",
     "agency_bonds",
@@ -123,7 +124,7 @@ class ConcentrationBreach(TypedDict):
     Allowed concentration limit
     """
 
-type CorrelationScenario = Literal["low", "medium", "high"]
+CorrelationScenario: TypeAlias = Literal["low", "medium", "high"]
 """
 FRTB correlation scenario for capital charge aggregation.
 
@@ -196,12 +197,12 @@ class CreditXvaRow(TypedDict):
     Bucket end in years from the valuation date.
     """
 
-type DrcSector = Literal["sovereign", "corporate", "local_government"]
+DrcSector: TypeAlias = Literal["sovereign", "corporate", "local_government"]
 """
 DRC sector classification.
 """
 
-type DrcSeniority = Literal["covered_bond", "senior_unsecured", "subordinated", "equity"]
+DrcSeniority: TypeAlias = Literal["covered_bond", "senior_unsecured", "subordinated", "equity"]
 """
 DRC seniority for LGD assignment.
 """
@@ -269,7 +270,7 @@ class ExposureBasisSimulatedCashVm(TypedDict):
     Fingerprint of the market, priced book, simulation and CSA.
     """
 
-type ExposureBasis = ExposureBasisExternal | ExposureBasisSimulatedUncollateralized | ExposureBasisSimulatedCashVm
+ExposureBasis: TypeAlias = ExposureBasisExternal | ExposureBasisSimulatedUncollateralized | ExposureBasisSimulatedCashVm
 """
 Provenance and basis of all observations in an XVA exposure profile.
 """
@@ -339,7 +340,7 @@ class ExposureProfileDict(TypedDict):
     Aligned model year fractions, starting at zero and strictly increasing.
     """
 
-type FrtbRiskClass = Literal["girr", "csr_non_sec", "csr_sec_ctp", "csr_sec_non_ctp", "equity", "commodity", "fx"]
+FrtbRiskClass: TypeAlias = Literal["girr", "csr_non_sec", "csr_sec_ctp", "csr_sec_non_ctp", "equity", "commodity", "fx"]
 """
 FRTB risk classes per BCBS d457.
 """
@@ -366,37 +367,37 @@ class FrtbScenarioCharges(TypedDict):
     Vega risk charge by risk class under this scenario.
     """
 
-type CommodityCurvatureItem = int
+CommodityCurvatureItem: TypeAlias = int
 
-type CommodityDeltaItem = int
+CommodityDeltaItem: TypeAlias = int
 
-type CommodityVegaItem = int
+CommodityVegaItem: TypeAlias = int
 
-type CsrNonsecCurvatureItem = int
+CsrNonsecCurvatureItem: TypeAlias = int
 
-type CsrNonsecDeltaItem = int
+CsrNonsecDeltaItem: TypeAlias = int
 
-type CsrNonsecVegaItem = int
+CsrNonsecVegaItem: TypeAlias = int
 
-type CsrSecCtpCurvatureItem = int
+CsrSecCtpCurvatureItem: TypeAlias = int
 
-type CsrSecCtpDeltaItem = int
+CsrSecCtpDeltaItem: TypeAlias = int
 
-type CsrSecCtpVegaItem = int
+CsrSecCtpVegaItem: TypeAlias = int
 
-type CsrSecNonctpCurvatureItem = int
+CsrSecNonctpCurvatureItem: TypeAlias = int
 
-type CsrSecNonctpDeltaItem = int
+CsrSecNonctpDeltaItem: TypeAlias = int
 
-type CsrSecNonctpVegaItem = int
+CsrSecNonctpVegaItem: TypeAlias = int
 
-type EquityCurvatureItem = int
+EquityCurvatureItem: TypeAlias = int
 
-type EquityDeltaItem = int
+EquityDeltaItem: TypeAlias = int
 
-type EquityRepoDeltaItem = int
+EquityRepoDeltaItem: TypeAlias = int
 
-type EquityVegaItem = int
+EquityVegaItem: TypeAlias = int
 
 class FundingXvaRow(TypedDict):
     """
@@ -530,7 +531,7 @@ class ImDecayProfileSqrtTime(TypedDict):
 
     sqrt_time: SqrtTime
 
-type ImDecayProfile = (
+ImDecayProfile: TypeAlias = (
     _host_ImDecayProfile | Literal["constant"] | ImDecayProfileLinearToMaturity | ImDecayProfileSqrtTime
 )
 """
@@ -549,7 +550,7 @@ remaining risk runs off.
 | `SqrtTime` | `sqrt(max(1 − t/T, 0))` | DV01-style risk ∝ √(remaining time) |
 """
 
-type ImMethodology = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+ImMethodology: TypeAlias = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
 """
 Initial margin calculation methodology.
 
@@ -636,7 +637,7 @@ class MarginCallTiming(TypedDict):
     Response deadline (hours after notification)
     """
 
-type MarginCallType = Literal[
+MarginCallType: TypeAlias = Literal[
     "initial_margin",
     "variation_margin_post",
     "variation_margin_collect",
@@ -689,23 +690,23 @@ class MarginFundingSpreadDated(TypedDict):
     """
 
     kind: Literal["dated"]
-    knots: list[tuple[DateWire, float]]
+    knots: list[tuple[DateWire, float] | list[DateWire | float]]
     """
     Calendar dates and spread quotes in basis points. The dates must
     cover the open and close of the admitted IM horizon.
     """
 
-type MarginFundingSpread = MarginFundingSpreadFlat | MarginFundingSpreadDated
+MarginFundingSpread: TypeAlias = MarginFundingSpreadFlat | MarginFundingSpreadDated
 """
 Funding-spread election in basis points for a dated IM profile.
 """
 
-type MarginSchema = Literal["finstack_quant.margin/1"]
+MarginSchema: TypeAlias = Literal["finstack_quant.margin/1"]
 """
 Typed value of the required margin schema marker.
 """
 
-type MarginTenor = Literal["daily", "weekly", "monthly", "on_demand"]
+MarginTenor: TypeAlias = Literal["daily", "weekly", "monthly", "on_demand"]
 """
 Margin call frequency.
 
@@ -794,7 +795,7 @@ class NettingSetIdCleared(TypedDict):
     """
     kind: Literal["cleared"]
 
-type NettingSetId = _host_NettingSetId | NettingSetIdBilateral | NettingSetIdCleared
+NettingSetId: TypeAlias = _host_NettingSetId | NettingSetIdBilateral | NettingSetIdCleared
 """
 Identifies a margin netting set.
 
@@ -806,7 +807,7 @@ variants rather than as a struct with two `Option<String>` fields
 that could in principle both be set or both be unset.
 """
 
-type PositiveF64Wire = float
+PositiveF64Wire: TypeAlias = float
 """
 Finite JSON number that is strictly greater than zero.
 
@@ -814,7 +815,7 @@ This type is used by serde field adapters so runtime deserialization and
 generated schemas enforce the same positive-number contract.
 """
 
-type RepoMarginType = Literal["none", "mark_to_market", "net_exposure", "triparty"]
+RepoMarginType: TypeAlias = Literal["none", "mark_to_market", "net_exposure", "triparty"]
 """
 Repo margin type.
 
@@ -822,7 +823,9 @@ Different margin mechanisms offer varying levels of protection
 and operational complexity.
 """
 
-type RoundingMode = _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+RoundingMode: TypeAlias = (
+    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+)
 """
 Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 
@@ -852,7 +855,7 @@ class RraoPosition(TypedDict):
     Gross notional amount.
     """
 
-type SaCcrAssetClass = Literal["interest_rate", "foreign_exchange", "credit", "equity", "commodity"]
+SaCcrAssetClass: TypeAlias = Literal["interest_rate", "foreign_exchange", "credit", "equity", "commodity"]
 """
 SA-CCR asset class for add-on computation.
 
@@ -902,12 +905,12 @@ class SaCcrNettingSetConfigDict(TypedDict):
     Threshold amount (TH) under the margin agreement.
     """
 
-type SaCcrOptionType = Literal["call_long", "call_short", "put_long", "put_short"]
+SaCcrOptionType: TypeAlias = Literal["call_long", "call_short", "put_long", "put_short"]
 """
 SA-CCR option type for delta computation.
 """
 
-type SaCcrSupervisoryCategory = Literal[
+SaCcrSupervisoryCategory: TypeAlias = Literal[
     "credit_aa",
     "credit_a",
     "credit_bbb",
@@ -993,7 +996,7 @@ class SaCcrTradeDict(TypedDict):
     Underlier reference (e.g., currency pair, issuer, equity name, commodity).
     """
 
-type ScheduleAssetClass = BuiltInScheduleAssetClass | str
+ScheduleAssetClass: TypeAlias = BuiltInScheduleAssetClass | str
 """
 Asset class for schedule-based IM calculation.
 """
@@ -1005,7 +1008,7 @@ class SimmCreditClassificationNonQualifying(TypedDict):
 
     risk_class: Literal["non_qualifying"]
 
-type SimmCreditSector = Literal[
+SimmCreditSector: TypeAlias = Literal[
     "sovereign",
     "financial",
     "basic_materials",
@@ -1027,7 +1030,7 @@ Maps reference entities to ISDA SIMM credit qualifying buckets.
 See ISDA SIMM v2.6 Table 2.
 """
 
-type SimmRiskClass = Literal[
+SimmRiskClass: TypeAlias = Literal[
     "interest_rate",
     "credit_qualifying",
     "credit_non_qualifying",
@@ -1039,7 +1042,7 @@ type SimmRiskClass = Literal[
 Risk classes for SIMM categorization.
 """
 
-type SimmVersion = Literal["v2_6"]
+SimmVersion: TypeAlias = Literal["v2_6"]
 """
 SIMM version identifier.
 """
@@ -1391,31 +1394,41 @@ class FrtbSensitivitiesDict(TypedDict):
     """
 
     base_currency: Currency
-    commodity_curvature: list[tuple[str, CommodityCurvatureItem, float, float]]
-    commodity_delta: list[tuple[str, CommodityDeltaItem, str, str, float]]
-    commodity_vega: list[tuple[str, CommodityVegaItem, str, float]]
-    csr_nonsec_curvature: list[tuple[str, CsrNonsecCurvatureItem, float, float]]
-    csr_nonsec_delta: list[tuple[str, CsrNonsecDeltaItem, str, str, float]]
-    csr_nonsec_vega: list[tuple[str, CsrNonsecVegaItem, str, float]]
-    csr_sec_ctp_curvature: list[tuple[str, CsrSecCtpCurvatureItem, float, float]]
-    csr_sec_ctp_delta: list[tuple[str, CsrSecCtpDeltaItem, str, str, float]]
-    csr_sec_ctp_vega: list[tuple[str, CsrSecCtpVegaItem, str, float]]
-    csr_sec_nonctp_curvature: list[tuple[str, CsrSecNonctpCurvatureItem, float, float]]
-    csr_sec_nonctp_delta: list[tuple[str, CsrSecNonctpDeltaItem, str, str, float]]
-    csr_sec_nonctp_vega: list[tuple[str, CsrSecNonctpVegaItem, str, float]]
+    commodity_curvature: list[
+        tuple[str, CommodityCurvatureItem, float, float] | list[str | CommodityCurvatureItem | float]
+    ]
+    commodity_delta: list[tuple[str, CommodityDeltaItem, str, str, float] | list[str | CommodityDeltaItem | float]]
+    commodity_vega: list[tuple[str, CommodityVegaItem, str, float] | list[str | CommodityVegaItem | float]]
+    csr_nonsec_curvature: list[
+        tuple[str, CsrNonsecCurvatureItem, float, float] | list[str | CsrNonsecCurvatureItem | float]
+    ]
+    csr_nonsec_delta: list[tuple[str, CsrNonsecDeltaItem, str, str, float] | list[str | CsrNonsecDeltaItem | float]]
+    csr_nonsec_vega: list[tuple[str, CsrNonsecVegaItem, str, float] | list[str | CsrNonsecVegaItem | float]]
+    csr_sec_ctp_curvature: list[
+        tuple[str, CsrSecCtpCurvatureItem, float, float] | list[str | CsrSecCtpCurvatureItem | float]
+    ]
+    csr_sec_ctp_delta: list[tuple[str, CsrSecCtpDeltaItem, str, str, float] | list[str | CsrSecCtpDeltaItem | float]]
+    csr_sec_ctp_vega: list[tuple[str, CsrSecCtpVegaItem, str, float] | list[str | CsrSecCtpVegaItem | float]]
+    csr_sec_nonctp_curvature: list[
+        tuple[str, CsrSecNonctpCurvatureItem, float, float] | list[str | CsrSecNonctpCurvatureItem | float]
+    ]
+    csr_sec_nonctp_delta: list[
+        tuple[str, CsrSecNonctpDeltaItem, str, str, float] | list[str | CsrSecNonctpDeltaItem | float]
+    ]
+    csr_sec_nonctp_vega: list[tuple[str, CsrSecNonctpVegaItem, str, float] | list[str | CsrSecNonctpVegaItem | float]]
     drc_positions: list[DrcPosition]
-    equity_curvature: list[tuple[str, EquityCurvatureItem, float, float]]
-    equity_delta: list[tuple[str, EquityDeltaItem, float]]
-    equity_repo_delta: list[tuple[str, EquityRepoDeltaItem, float]]
-    equity_vega: list[tuple[str, EquityVegaItem, str, float]]
-    fx_curvature: list[tuple[Currency, Currency, float, float]]
-    fx_delta: list[tuple[Currency, Currency, float]]
-    fx_vega: list[tuple[Currency, Currency, str, float]]
-    girr_curvature: list[tuple[Currency, float, float]]
-    girr_delta: list[tuple[Currency, Id, str, float]]
-    girr_inflation_delta: list[tuple[Currency, float]]
-    girr_vega: list[tuple[Currency, str, str, float]]
-    girr_xccy_basis_delta: list[tuple[Currency, float]]
+    equity_curvature: list[tuple[str, EquityCurvatureItem, float, float] | list[str | EquityCurvatureItem | float]]
+    equity_delta: list[tuple[str, EquityDeltaItem, float] | list[str | EquityDeltaItem | float]]
+    equity_repo_delta: list[tuple[str, EquityRepoDeltaItem, float] | list[str | EquityRepoDeltaItem | float]]
+    equity_vega: list[tuple[str, EquityVegaItem, str, float] | list[str | EquityVegaItem | float]]
+    fx_curvature: list[tuple[Currency, Currency, float, float] | list[Currency | float]]
+    fx_delta: list[tuple[Currency, Currency, float] | list[Currency | float]]
+    fx_vega: list[tuple[Currency, Currency, str, float] | list[Currency | str | float]]
+    girr_curvature: list[tuple[Currency, float, float] | list[Currency | float]]
+    girr_delta: list[tuple[Currency, Id, str, float] | list[Currency | Id | str | float]]
+    girr_inflation_delta: list[tuple[Currency, float] | list[Currency | float]]
+    girr_vega: list[tuple[Currency, str, str, float] | list[Currency | str | float]]
+    girr_xccy_basis_delta: list[tuple[Currency, float] | list[Currency | float]]
     rrao_exotic_notionals: list[RraoPosition]
 
 class ImProjectionBasisExternal(TypedDict):
@@ -1456,7 +1469,7 @@ class ImProjectionBasisSimmDecay(TypedDict):
     Selected historical margin parameter version.
     """
 
-type ImProjectionBasis = ImProjectionBasisExternal | ImProjectionBasisSimmDecay
+ImProjectionBasis: TypeAlias = ImProjectionBasisExternal | ImProjectionBasisSimmDecay
 """
 Source of the expected posted initial margin on a dated grid.
 """
@@ -1769,7 +1782,7 @@ class SimmCreditClassificationQualifying(TypedDict):
     Sector bucket used for credit-qualifying delta aggregation.
     """
 
-type SimmCreditClassification = (
+SimmCreditClassification: TypeAlias = (
     _host_SimmCreditClassification | SimmCreditClassificationQualifying | SimmCreditClassificationNonQualifying
 )
 """
@@ -1864,27 +1877,31 @@ class SimmSensitivitiesJson(TypedDict):
     """
     Base currency for the sensitivities.
     """
-    commodity_delta: NotRequired[list[tuple[str, float]]]
+    commodity_delta: NotRequired[list[tuple[str, float] | list[str | float]]]
     """
     Commodity delta buckets as `(bucket, amount)`.
     """
-    commodity_vega: NotRequired[list[tuple[str, float]]]
+    commodity_vega: NotRequired[list[tuple[str, float] | list[str | float]]]
     """
     Commodity vega buckets as `(bucket, amount)`.
     """
-    credit_non_qualifying_delta: NotRequired[list[tuple[str, str, float]]]
+    credit_non_qualifying_delta: NotRequired[list[tuple[str, str, float] | list[str | float]]]
     """
     Credit non-qualifying delta buckets as `(name, tenor, amount)`.
     """
-    credit_non_qualifying_vega: NotRequired[list[tuple[str, str, float]]]
+    credit_non_qualifying_vega: NotRequired[list[tuple[str, str, float] | list[str | float]]]
     """
     Credit non-qualifying vega buckets as `(name, tenor, amount)`.
     """
-    credit_qualifying_delta: NotRequired[list[tuple[SimmCreditSector, str, str, float]]]
+    credit_qualifying_delta: NotRequired[
+        list[tuple[SimmCreditSector, str, str, float] | list[SimmCreditSector | str | float]]
+    ]
     """
     Credit qualifying deltas as `(sector, name, tenor, amount)`.
     """
-    credit_qualifying_vega: NotRequired[list[tuple[SimmCreditSector, str, str, float]]]
+    credit_qualifying_vega: NotRequired[
+        list[tuple[SimmCreditSector, str, str, float] | list[SimmCreditSector | str | float]]
+    ]
     """
     Credit qualifying vegas as `(sector, name, tenor, amount)`.
     """
@@ -1892,27 +1909,27 @@ class SimmSensitivitiesJson(TypedDict):
     """
     Expiry-resolved volatility-weighted vega inputs before curvature scaling.
     """
-    equity_delta: NotRequired[list[tuple[str, float]]]
+    equity_delta: NotRequired[list[tuple[str, float] | list[str | float]]]
     """
     Equity delta buckets as `(underlier, amount)`.
     """
-    equity_vega: NotRequired[list[tuple[str, float]]]
+    equity_vega: NotRequired[list[tuple[str, float] | list[str | float]]]
     """
     Equity vega buckets as `(underlier, amount)`.
     """
-    fx_delta: NotRequired[list[tuple[Currency, float]]]
+    fx_delta: NotRequired[list[tuple[Currency, float] | list[Currency | float]]]
     """
     FX delta buckets as `(currency, amount)`.
     """
-    fx_vega: NotRequired[list[tuple[Currency, Currency, float]]]
+    fx_vega: NotRequired[list[tuple[Currency, Currency, float] | list[Currency | float]]]
     """
     FX vega buckets as `(ccy1, ccy2, amount)`.
     """
-    ir_delta: NotRequired[list[tuple[Currency, str, float]]]
+    ir_delta: NotRequired[list[tuple[Currency, str, float] | list[Currency | str | float]]]
     """
     Interest-rate delta buckets as `(currency, tenor, amount)`.
     """
-    ir_vega: NotRequired[list[tuple[Currency, str, float]]]
+    ir_vega: NotRequired[list[tuple[Currency, str, float] | list[Currency | str | float]]]
     """
     Interest-rate vega buckets as `(currency, tenor, amount)`.
     """
@@ -2210,7 +2227,7 @@ class XvaResultDict(TypedDict):
     - BCBS 279 (2014). "The standardised approach for measuring
       counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
     """
-    effective_epe_profile: list[tuple[float, float]]
+    effective_epe_profile: list[tuple[float, float] | list[float]]
     """
     Effective EPE profile: `(time, Effective_EPE(t))`.
 
@@ -2222,14 +2239,14 @@ class XvaResultDict(TypedDict):
     - BCBS 279 (2014). "The standardised approach for measuring
       counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
     """
-    ene_profile: list[tuple[float, float]]
+    ene_profile: list[tuple[float, float] | list[float]]
     """
     Expected Negative Exposure profile: `(time, ENE(t))`.
 
     ENE(t) = E[max(-V(t), 0)] — the average negative mark-to-market
     at each time point (own-default exposure).
     """
-    epe_profile: list[tuple[float, float]]
+    epe_profile: list[tuple[float, float] | list[float]]
     """
     Expected Positive Exposure profile: `(time, EPE(t))`.
 
@@ -2448,50 +2465,50 @@ class MarginEnvelope1(TypedDict):
     Required contract marker.
     """
 
-type MarginEnvelope = MarginEnvelope1 | MarginEnvelope2 | MarginEnvelope3
+MarginEnvelope: TypeAlias = MarginEnvelope1 | MarginEnvelope2 | MarginEnvelope3
 """
 OTC derivative margin specifications including CSA terms, thresholds, and collateral eligibility. Covers ISDA CSA, BCBS-IOSCO regulatory margin, and CCP clearing requirements.
 """
 
-type CsaSpec = _host_CsaSpec | CsaSpecDict
+CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 
-type EadResult = _host_EadResult | EadResultDict
+EadResult: TypeAlias = _host_EadResult | EadResultDict
 
-type EligibleCollateralSchedule = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
+EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
 
-type ExcessCollateral = _host_ExcessCollateral | ExcessCollateralDict
+ExcessCollateral: TypeAlias = _host_ExcessCollateral | ExcessCollateralDict
 
-type ExposureDiagnostics = _host_ExposureDiagnostics | ExposureDiagnosticsDict
+ExposureDiagnostics: TypeAlias = _host_ExposureDiagnostics | ExposureDiagnosticsDict
 
-type ExposureProfile = _host_ExposureProfile | ExposureProfileDict
+ExposureProfile: TypeAlias = _host_ExposureProfile | ExposureProfileDict
 
-type FrtbSbaResult = _host_FrtbSbaResult | FrtbSbaResultDict
+FrtbSbaResult: TypeAlias = _host_FrtbSbaResult | FrtbSbaResultDict
 
-type FrtbSensitivities = _host_FrtbSensitivities | FrtbSensitivitiesDict
+FrtbSensitivities: TypeAlias = _host_FrtbSensitivities | FrtbSensitivitiesDict
 
-type FundingConfig = _host_FundingConfig | FundingConfigDict
+FundingConfig: TypeAlias = _host_FundingConfig | FundingConfigDict
 
-type Haircut01 = _host_Haircut01 | Haircut01Dict
+Haircut01: TypeAlias = _host_Haircut01 | Haircut01Dict
 
-type ImProfile = _host_ImProfile | ImProfileDict
+ImProfile: TypeAlias = _host_ImProfile | ImProfileDict
 
-type ImResult = _host_ImResult | ImResultDict
+ImResult: TypeAlias = _host_ImResult | ImResultDict
 
-type MarginFundingCost = _host_MarginFundingCost | MarginFundingCostDict
+MarginFundingCost: TypeAlias = _host_MarginFundingCost | MarginFundingCostDict
 
-type MarginUtilization = _host_MarginUtilization | MarginUtilizationDict
+MarginUtilization: TypeAlias = _host_MarginUtilization | MarginUtilizationDict
 
-type MvaResult = _host_MvaResult | MvaResultDict
+MvaResult: TypeAlias = _host_MvaResult | MvaResultDict
 
-type SaCcrNettingSetConfig = _host_SaCcrNettingSetConfig | SaCcrNettingSetConfigDict
+SaCcrNettingSetConfig: TypeAlias = _host_SaCcrNettingSetConfig | SaCcrNettingSetConfigDict
 
-type SaCcrTrade = _host_SaCcrTrade | SaCcrTradeDict
+SaCcrTrade: TypeAlias = _host_SaCcrTrade | SaCcrTradeDict
 
-type ToleranceConfig = _host_ToleranceConfig | ToleranceConfigDict
+ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
-type VmResult = _host_VmResult | VmResultDict
+VmResult: TypeAlias = _host_VmResult | VmResultDict
 
-type XvaResult = _host_XvaResult | XvaResultDict
+XvaResult: TypeAlias = _host_XvaResult | XvaResultDict
 
 __all__ = [
     "BuiltInScheduleAssetClass",

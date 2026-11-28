@@ -12,7 +12,14 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_revolving_credit.results import EnhancedMonteCarloResult
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    DrawRepaySpec,
+    InstrumentPricingOverrides,
+    LetterOfCreditSpec,
+    OidEirSpec,
+    RevolvingCreditFees,
+    ScenarioPricingOverrides,
+)
 
 class RevolvingCredit:
     """
@@ -1037,13 +1044,13 @@ class RevolvingCreditBuilder:
             If ``value`` is neither ``Tenor`` nor ``str``.
         """
         ...
-    def fees(self, value: dict[str, Any]) -> RevolvingCreditBuilder:
+    def fees(self, value: RevolvingCreditFees) -> RevolvingCreditBuilder:
         """
         Set the fee structure from its serde shape.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : RevolvingCreditFees
             ``RevolvingCreditFees`` as a ``dict``
             (``upfront_fee`` as ``None``, ``{"amount": Money-dict}`` or
             ``{"fraction_of_commitment": 0.02}``; ``commitment_fee_tiers``,
@@ -1112,13 +1119,13 @@ class RevolvingCreditBuilder:
             already consumed; date and sign checks fail at ``build()``.
         """
         ...
-    def oid_eir(self, value: dict[str, Any] | None) -> RevolvingCreditBuilder:
+    def oid_eir(self, value: OidEirSpec | None) -> RevolvingCreditBuilder:
         """
         Set the effective-interest-rate reporting switch.
 
         Parameters
         ----------
-        value : dict[str, Any] | None
+        value : OidEirSpec | None
             ``{"include_fees": bool}`` as a ``dict``; ``None``
             (the default) includes fees in the effective yield.
 
@@ -1134,13 +1141,13 @@ class RevolvingCreditBuilder:
             already consumed.
         """
         ...
-    def lc(self, value: dict[str, Any] | None) -> RevolvingCreditBuilder:
+    def lc(self, value: LetterOfCreditSpec | None) -> RevolvingCreditBuilder:
         """
         Set the letter-of-credit sub-facility.
 
         Parameters
         ----------
-        value : dict[str, Any] | None
+        value : LetterOfCreditSpec | None
             ``LetterOfCreditSpec`` as a ``dict`` with
             ``sublimit`` and ``outstanding`` (Money dicts), ``events`` (rows
             of ``{"date", "amount", "is_issue"}``), ``fee_bp`` (``None``
@@ -1185,13 +1192,13 @@ class RevolvingCreditBuilder:
             already consumed; ordering fails at ``build()``.
         """
         ...
-    def draw_repay_spec(self, value: dict[str, Any]) -> RevolvingCreditBuilder:
+    def draw_repay_spec(self, value: DrawRepaySpec) -> RevolvingCreditBuilder:
         """
         Set the draw/repay specification from its serde shape.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : DrawRepaySpec
             ``DrawRepaySpec`` as a ``dict``:
             ``{"deterministic": [{"date": ..., "amount": Money, "is_draw": bool}, ...]}``
             or ``{"stochastic": {"utilization_process": {...}, "mc_config": ...}}``.

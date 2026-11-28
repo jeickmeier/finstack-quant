@@ -10,7 +10,13 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    CollateralSpec,
+    InstrumentPricingOverrides,
+    RepoMarginSpec,
+    RepoType,
+    ScenarioPricingOverrides,
+)
 
 class Repo:
     """Secured financing contract with purchase, repurchase and collateral terms.
@@ -559,12 +565,12 @@ class RepoBuilder:
         """
         ...
 
-    def collateral(self, value: object) -> RepoBuilder:
+    def collateral(self, value: CollateralSpec) -> RepoBuilder:
         """Set the contract's collateral.
 
         Parameters
         ----------
-        value : object
+        value : CollateralSpec
             Collateral specification
 
         Returns
@@ -659,12 +665,12 @@ class RepoBuilder:
         """
         ...
 
-    def repo_type(self, value: object) -> RepoBuilder:
+    def repo_type(self, value: RepoType) -> RepoBuilder:
         """Set the contract's repo type.
 
         Parameters
         ----------
-        value : object
+        value : RepoType
             Type of repo
 
         Returns
@@ -779,12 +785,12 @@ class RepoBuilder:
         """
         ...
 
-    def margin_spec(self, value: object | None) -> RepoBuilder:
+    def margin_spec(self, value: RepoMarginSpec | None) -> RepoBuilder:
         """Set the contract's margin spec.
 
         Parameters
         ----------
-        value : object | None
+        value : RepoMarginSpec | None
             Optional margin specification for mark-to-market margining. When present, enables margin call generation, collateral valuation, and margin interest calculations. See RepoMarginSpec for details.
 
         Returns

@@ -8,7 +8,7 @@ from typing import Any
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides, XccySwapLeg
 
 class XccySwap:
     """Floating-for-floating swap whose legs are denominated in different currencies.
@@ -417,12 +417,12 @@ class XccySwapBuilder:
         """
         ...
 
-    def leg1(self, value: dict[str, object]) -> XccySwapBuilder:
+    def leg1(self, value: XccySwapLeg) -> XccySwapBuilder:
         """Set the contract's leg1.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : XccySwapLeg
             First leg.
 
         Returns
@@ -437,12 +437,12 @@ class XccySwapBuilder:
         """
         ...
 
-    def leg2(self, value: dict[str, object]) -> XccySwapBuilder:
+    def leg2(self, value: XccySwapLeg) -> XccySwapBuilder:
         """Set the contract's leg2.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : XccySwapLeg
             Second leg.
 
         Returns

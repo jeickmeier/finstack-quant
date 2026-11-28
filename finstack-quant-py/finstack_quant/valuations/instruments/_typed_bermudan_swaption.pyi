@@ -10,7 +10,7 @@ from finstack_quant.valuations.instruments._typed_legs import FloatLegSpec
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import BermudanSchedule, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class BermudanSwaption:
     """Interest-rate swap option exercisable on specified dates.
@@ -544,12 +544,12 @@ class BermudanSwaptionBuilder:
         """
         ...
 
-    def exercise_schedule(self, value: dict[str, object]) -> BermudanSwaptionBuilder:
+    def exercise_schedule(self, value: BermudanSchedule) -> BermudanSwaptionBuilder:
         """Set the contract's exercise schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : BermudanSchedule
             Bermudan exercise schedule
 
         Returns

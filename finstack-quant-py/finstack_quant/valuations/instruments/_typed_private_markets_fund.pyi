@@ -9,7 +9,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, PeFundWaterfallSpec, ScenarioPricingOverrides
 
 class PrivateMarketsFund:
     """Private markets fund interest valued from its capital and distribution cashflows.
@@ -438,12 +438,12 @@ class PrivateMarketsFundBuilder:
         """
         ...
 
-    def waterfall_spec(self, value: dict[str, object]) -> PrivateMarketsFundBuilder:
+    def waterfall_spec(self, value: PeFundWaterfallSpec) -> PrivateMarketsFundBuilder:
         """Set the contract's waterfall spec.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : PeFundWaterfallSpec
             Waterfall specification defining LP/GP allocation tiers.
 
         Returns

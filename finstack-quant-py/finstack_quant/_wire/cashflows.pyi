@@ -32,6 +32,7 @@ from finstack_quant.cashflows.builder import ScheduleParams as _host_SchedulePar
 from finstack_quant.cashflows.builder import StepUpCouponSpec as _host_StepUpCouponSpec
 from finstack_quant.core.cashflow import CashFlow as _host_CashFlow
 from finstack_quant.core.dates import StubKind as _host_StubKind
+from typing import TypeAlias
 
 from typing import Literal, NotRequired, TypedDict
 
@@ -45,7 +46,7 @@ from finstack_quant._wire.valuations import (
     Tenor,
 )
 
-type AccrualMethod = Literal["linear", "compounded"]
+AccrualMethod: TypeAlias = Literal["linear", "compounded"]
 """
 Generic accrual method usable across instruments.
 
@@ -68,7 +69,7 @@ class AmortizationSpecLinearTo(TypedDict):
     linear_to: LinearTo
 
 class StepRemaining(TypedDict):
-    schedule: list[tuple[DateWire, Money]]
+    schedule: list[tuple[DateWire, Money] | list[DateWire | Money]]
     """
     Ordered list of `(date, remaining_principal_after_date)`.
     """
@@ -144,7 +145,7 @@ class AmortizationSpecLinearBetween(TypedDict):
     linear_between: LinearBetween
 
 class CustomPrincipal(TypedDict):
-    items: list[tuple[DateWire, Money]]
+    items: list[tuple[DateWire, Money] | list[DateWire | Money]]
     """
     List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
     """
@@ -159,7 +160,7 @@ class AmortizationSpecCustomPrincipal(TypedDict):
 
     custom_principal: CustomPrincipal
 
-type AmortizationSpec = (
+AmortizationSpec: TypeAlias = (
     _host_AmortizationSpec
     | Literal["none"]
     | AmortizationSpecLinearTo
@@ -173,7 +174,7 @@ type AmortizationSpec = (
 Cashflow amortization specification.
 """
 
-type CFKind = Literal[
+CFKind: TypeAlias = Literal[
     "fixed",
     "floating",
     "inflation_coupon",
@@ -246,7 +247,7 @@ case-insensitive and ignores surrounding whitespace; serde accepts only
 the canonical label.
 """
 
-type CashflowRepresentation = Literal["contractual", "projected", "placeholder", "no_residual"]
+CashflowRepresentation: TypeAlias = Literal["contractual", "projected", "placeholder", "no_residual"]
 """
 Meaning of the emitted schedule relative to pricing and waterfall policy.
 """
@@ -270,7 +271,7 @@ class CouponTypeSplit(TypedDict):
 
     split: Split
 
-type CouponType = Literal["cash"] | Literal["pik"] | CouponTypeSplit
+CouponType: TypeAlias = Literal["cash"] | Literal["pik"] | CouponTypeSplit
 """
 Coupon cashflow type for fixed/floating coupons.
 
@@ -299,7 +300,7 @@ class DayCountContextState(TypedDict):
     """
     Optional calendar code (e.g. "target2").
     """
-    coupon_period: NotRequired[tuple[DateWire, DateWire] | None]
+    coupon_period: NotRequired[tuple[DateWire, DateWire] | list[DateWire] | None]
     """
     Optional unadjusted regular ICMA reference period or ACT/365L enclosing
     coupon `(start, end)`, serialized as two ISO dates.
@@ -393,7 +394,7 @@ class DefaultModelSpecTiming(TypedDict):
     """
     curve: Literal["timing"]
 
-type DefaultModelSpec = (
+DefaultModelSpec: TypeAlias = (
     _host_DefaultModelSpec
     | DefaultModelSpecConstant
     | DefaultModelSpecSda
@@ -427,7 +428,7 @@ class ExCouponRule(TypedDict):
     Values greater than 366 are rejected by [`ExCouponRule::ex_date`].
     """
 
-type FeeAccrualBasis = _host_FeeAccrualBasis | Literal["point_in_time", "time_weighted_average"]
+FeeAccrualBasis: TypeAlias = _host_FeeAccrualBasis | Literal["point_in_time", "time_weighted_average"]
 """
 Controls how the outstanding balance is sampled during fee accrual.
 """
@@ -445,7 +446,7 @@ class FeeBaseUndrawn(TypedDict):
 
     undrawn: Undrawn
 
-type FeeBase = _host_FeeBase | Literal["drawn"] | FeeBaseUndrawn
+FeeBase: TypeAlias = _host_FeeBase | Literal["drawn"] | FeeBaseUndrawn
 """
 Fee base for periodic bp fees.
 """
@@ -519,7 +520,7 @@ class FloatingLegCompoundingCompoundedWithRateCutoff(TypedDict):
 
     compounded_with_rate_cutoff: CompoundedWithRateCutoff
 
-type FloatingLegCompounding = (
+FloatingLegCompounding: TypeAlias = (
     _host_FloatingLegCompounding
     | Literal["simple"]
     | Literal["simple_average"]
@@ -563,7 +564,7 @@ class FloatingRateFallbackFixedRate(TypedDict):
 
     fixed_rate: DecimalWire
 
-type FloatingRateFallback = (
+FloatingRateFallback: TypeAlias = (
     _host_FloatingRateFallback | Literal["error"] | Literal["spread_only"] | FloatingRateFallbackFixedRate
 )
 """
@@ -622,7 +623,7 @@ class NotionalDict(TypedDict):
     Initial principal amount outstanding at leg inception.
     """
 
-type OvernightIndexConstraintApplication = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
+OvernightIndexConstraintApplication: TypeAlias = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
 """
 Where overnight index floors/caps are applied for daily-compounded rates.
 """
@@ -660,7 +661,7 @@ class PaymentStepSpec(TypedDict):
     Settlement behavior active for the step.
     """
 
-type PeriodAggregation = _host_PeriodAggregation | dict[str, dict[str, Money]]
+PeriodAggregation: TypeAlias = _host_PeriodAggregation | dict[str, dict[str, Money]]
 """
 Currency-preserving cashflow totals by reporting period.
 """
@@ -733,7 +734,7 @@ class PrepaymentModelSpecVector(TypedDict):
     Annual CPR per month of seasoning as decimals, month 1 first.
     """
 
-type PrepaymentModelSpec = (
+PrepaymentModelSpec: TypeAlias = (
     _host_PrepaymentModelSpec
     | PrepaymentModelSpecConstant
     | PrepaymentModelSpecPsa
@@ -773,7 +774,7 @@ class PrincipalEventSpec(TypedDict):
     Cash settlement date, independently adjusted from the economic event date.
     """
 
-type PrincipalExchange = Literal["none", "initial_and_final"]
+PrincipalExchange: TypeAlias = Literal["none", "initial_and_final"]
 """
 Whether the builder emits issue-funding and maturity-redemption notionals.
 
@@ -833,7 +834,7 @@ class RecoveryModelSpecDict(TypedDict):
     replaces `rate` for defaults in that month.
     """
 
-type RollRule = _host_RollRule | Literal["none", "imm"]
+RollRule: TypeAlias = _host_RollRule | Literal["none", "imm"]
 """
 Roll-date rule applied when generating schedule anchors.
 
@@ -863,7 +864,7 @@ calculation requires nominal month-grid coupons.
 - CME IMM date rules (third Wednesday of the contract month)
 """
 
-type StubKind = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
+StubKind: TypeAlias = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
 """
 Stub period handling when start/end dates don't align with payment frequency.
 
@@ -1062,7 +1063,7 @@ class FeeSpecPeriodicBp(TypedDict):
 
     periodic_bp: PeriodicBp
 
-type FeeSpec = _host_FeeSpec | FeeSpecFixed | FeeSpecPeriodicBp
+FeeSpec: TypeAlias = _host_FeeSpec | FeeSpecFixed | FeeSpecPeriodicBp
 """
 Fee specification for fixed-fee and periodic-basis-point programs.
 
@@ -1363,7 +1364,7 @@ class PaymentProgramSpecProgram(TypedDict):
     Dated settlement steps in strictly increasing order.
     """
 
-type PaymentProgramSpec = PaymentProgramSpecWindow | PaymentProgramSpecProgram
+PaymentProgramSpec: TypeAlias = PaymentProgramSpecWindow | PaymentProgramSpecProgram
 """
 One canonical payment-split instruction.
 """
@@ -1547,7 +1548,7 @@ class StepUpCouponSpecDict(TypedDict):
     Serialized only when not `None`, so existing wire payloads are
     unchanged.
     """
-    step_schedule: list[tuple[DateWire, DecimalWire]]
+    step_schedule: list[tuple[DateWire, DecimalWire] | list[DateWire | DecimalWire]]
     """
     Step schedule: (effective_date, new_rate). Must be sorted by date.
     Each entry sets the rate from that date forward until the next step.
@@ -1845,7 +1846,7 @@ class CouponLegSpecFloatingMarginProgram(TypedDict):
     from its date until the next step (the last one to maturity).
     """
 
-type CouponLegSpec = (
+CouponLegSpec: TypeAlias = (
     CouponLegSpecFixed
     | CouponLegSpecFloating
     | CouponLegSpecStepUp
@@ -1903,27 +1904,27 @@ class CashflowScheduleBuildSpec(TypedDict):
     [`PrincipalExchange::None`] for coupon-only schedules (vanilla IRS).
     """
 
-type AccrualConfig = _host_AccrualConfig | AccrualConfigDict
+AccrualConfig: TypeAlias = _host_AccrualConfig | AccrualConfigDict
 
-type CashFlow = _host_CashFlow | CashFlowDict
+CashFlow: TypeAlias = _host_CashFlow | CashFlowDict
 
-type CashFlowMeta = _host_CashFlowMeta | CashFlowMetaDict
+CashFlowMeta: TypeAlias = _host_CashFlowMeta | CashFlowMetaDict
 
-type CashFlowSchedule = _host_CashFlowSchedule | CashFlowScheduleDict
+CashFlowSchedule: TypeAlias = _host_CashFlowSchedule | CashFlowScheduleDict
 
-type FixedCouponSpec = _host_FixedCouponSpec | FixedCouponSpecDict
+FixedCouponSpec: TypeAlias = _host_FixedCouponSpec | FixedCouponSpecDict
 
-type FloatingCouponSpec = _host_FloatingCouponSpec | FloatingCouponSpecDict
+FloatingCouponSpec: TypeAlias = _host_FloatingCouponSpec | FloatingCouponSpecDict
 
-type FloatingRateSpec = _host_FloatingRateSpec | FloatingRateSpecDict
+FloatingRateSpec: TypeAlias = _host_FloatingRateSpec | FloatingRateSpecDict
 
-type Notional = _host_Notional | NotionalDict
+Notional: TypeAlias = _host_Notional | NotionalDict
 
-type RecoveryModelSpec = _host_RecoveryModelSpec | RecoveryModelSpecDict
+RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
 
-type ScheduleParams = _host_ScheduleParams | ScheduleParamsDict
+ScheduleParams: TypeAlias = _host_ScheduleParams | ScheduleParamsDict
 
-type StepUpCouponSpec = _host_StepUpCouponSpec | StepUpCouponSpecDict
+StepUpCouponSpec: TypeAlias = _host_StepUpCouponSpec | StepUpCouponSpecDict
 
 __all__ = [
     "AccrualConfig",

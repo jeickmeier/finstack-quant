@@ -33,6 +33,7 @@ from finstack_quant.cashflows.builder import FloatingLegCompounding as _host_Flo
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
+from typing import TypeAlias
 
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -59,7 +60,7 @@ class CalibrationMethodGlobalSolve(TypedDict):
 
     global_solve: GlobalSolve
 
-type CalibrationMethod = Literal["bootstrap"] | CalibrationMethodGlobalSolve
+CalibrationMethod: TypeAlias = Literal["bootstrap"] | CalibrationMethodGlobalSolve
 """
 Calibration method selection (bootstrap vs global solve).
 
@@ -74,7 +75,7 @@ solves all parameters simultaneously.
   or Newton-Raphson.
 """
 
-type CalibrationSchema = Literal["finstack_quant.calibration/1"]
+CalibrationSchema: TypeAlias = Literal["finstack_quant.calibration/1"]
 """
 Exact schema marker accepted by calibration envelopes.
 """
@@ -100,7 +101,7 @@ class CalibrationStepStudentT(TypedDict):
     """
     Market-implied flat correlation for the tranche.
     """
-    df_bounds: NotRequired[tuple[float, float]]
+    df_bounds: NotRequired[tuple[float, float] | list[float]]
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
@@ -241,7 +242,7 @@ class CapFloorQuoteDict(TypedDict):
     (`0.0088` is 88 bp). Finite and positive.
     """
 
-type CdsDateRegime = Literal["standard", "bespoke"]
+CdsDateRegime: TypeAlias = Literal["standard", "bespoke"]
 """
 Named contractual date regime of a CDS product.
 
@@ -249,7 +250,7 @@ The regime owns how the premium grid, its stub and its endpoints are
 derived; no regime is inferred and none is a default.
 """
 
-type CdsDocClause = Literal[
+CdsDocClause: TypeAlias = Literal[
     "cr14",
     "mr14",
     "mm14",
@@ -269,12 +270,12 @@ define different restructuring events and settlement procedures. Used as part of
 [`CdsConventionKey`] to look up CDS conventions.
 """
 
-type CdsUpfrontBasis = Literal["clean", "actual_cash"]
+CdsUpfrontBasis: TypeAlias = Literal["clean", "actual_cash"]
 """
 Representation of a single-name CDS upfront quote.
 """
 
-type CdsValuationConvention = Literal[
+CdsValuationConvention: TypeAlias = Literal[
     "isda_dirty",
     "bloomberg_cdsw_clean",
     "bloomberg_cdsw_clean_full_premium",
@@ -394,7 +395,7 @@ class DayCountContextState(TypedDict):
     """
     Optional calendar code (e.g. "target2").
     """
-    coupon_period: NotRequired[tuple[DateWire, DateWire] | None]
+    coupon_period: NotRequired[tuple[DateWire, DateWire] | list[DateWire] | None]
     """
     Optional unadjusted regular ICMA reference period or ACT/365L enclosing
     coupon `(start, end)`, serialized as two ISO dates.
@@ -655,7 +656,7 @@ class ExplainOpts(TypedDict):
     every entry.
     """
 
-type ExtrapolationPolicy = Literal["flat", "extend", "error"]
+ExtrapolationPolicy: TypeAlias = Literal["flat", "extend", "error"]
 """
 Extrapolation policy for evaluation outside the knot range.
 
@@ -736,7 +737,7 @@ class FloatingLegCompoundingCompoundedWithRateCutoff(TypedDict):
 
     compounded_with_rate_cutoff: CompoundedWithRateCutoff
 
-type FloatingLegCompounding = (
+FloatingLegCompounding: TypeAlias = (
     _host_FloatingLegCompounding
     | Literal["simple"]
     | Literal["simple_average"]
@@ -768,12 +769,12 @@ Day counts are business days and must be non-negative.
 - BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`
 """
 
-type FxAtmConvention = Literal["delta_neutral_straddle"]
+FxAtmConvention: TypeAlias = Literal["delta_neutral_straddle"]
 """
 At-the-money strike convention on [`FxDeltaVolSurface`].
 """
 
-type FxButterflyConvention = Literal["smile"]
+FxButterflyConvention: TypeAlias = Literal["smile"]
 """
 Butterfly quote convention on [`FxDeltaVolSurface`].
 """
@@ -802,7 +803,7 @@ class FxConfig(TypedDict):
     another currency needs its direct quote seeded explicitly.
     """
 
-type FxConversionPolicy = Literal["cashflow_date", "period_end"]
+FxConversionPolicy: TypeAlias = Literal["cashflow_date", "period_end"]
 """
 Provider-selection purpose of a point-date FX query (record
 CORE-CONVENTIONS-013 #1/#2).
@@ -826,32 +827,36 @@ class FxMatrixState(TypedDict):
     """
     Matrix configuration, including pivot and cache capacity.
     """
-    pinned_quotes: list[tuple[Currency, Currency, str, FxConversionPolicy, float]]
+    pinned_quotes: list[
+        tuple[Currency, Currency, str, FxConversionPolicy, float] | list[Currency | str | FxConversionPolicy | float]
+    ]
     """
     Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
 
     Required: a snapshot that omits it would silently re-derive those
     dates from the provider instead of restoring the pinned fixings.
     """
-    provider_pinned_quotes: list[tuple[Currency, Currency, str, FxConversionPolicy, float]]
+    provider_pinned_quotes: list[
+        tuple[Currency, Currency, str, FxConversionPolicy, float] | list[Currency | str | FxConversionPolicy | float]
+    ]
     """
     Captured date/policy-scoped provider quotes. These override captured
     pair-global provider quotes for their scope while remaining below
     explicit matrix quotes in either direction. Required even when empty.
     """
-    provider_quotes: list[tuple[Currency, Currency, float]]
+    provider_quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
     """
     Captured provider quotes, below explicit global and date/policy-pinned
     quotes in lookup priority. Market-context restoration uses these to
     rebuild a quote-only provider; arbitrary live provider behavior is not
     serialized. Required even when the provider has no snapshot quotes.
     """
-    quotes: list[tuple[Currency, Currency, float]]
+    quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
     """
     Pair-global quotes as source, target, rate tuples.
     """
 
-type FxSurfaceDeltaConvention = Literal["forward_unadjusted"]
+FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
 """
 Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
 """
@@ -913,7 +918,7 @@ class HazardConditionSource(TypedDict):
     """
     Original untransformed curve base date.
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Original `(time_years, hazard_rate)` pillars from `base_date`.
     """
@@ -926,7 +931,7 @@ class HullWhiteCalibrationParams(TypedDict):
     kappa: float
     sigma: float
 
-type HullWhiteVolatilityMode = Literal["scalar", "piecewise"]
+HullWhiteVolatilityMode: TypeAlias = Literal["scalar", "piecewise"]
 """
 Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
 """
@@ -985,7 +990,7 @@ class InflationSeries(TypedDict):
     Publisher-qualified identifier of the statistical series.
     """
 
-type InflationSwapConventionId = str
+InflationSwapConventionId: TypeAlias = str
 """
 Identifier for Inflation Swap market conventions (e.g., "USD-CPI", "UK-RPI").
 
@@ -993,7 +998,7 @@ Used to look up [`InflationSwapConventions`](crate::market::conventions::Inflati
 from the convention registry.
 """
 
-type InterpStyle = Literal[
+InterpStyle: TypeAlias = Literal[
     "linear",
     "log_linear",
     "monotone_convex",
@@ -1004,7 +1009,7 @@ type InterpStyle = Literal[
 Enum of supported interpolation styles. The default is `Linear`.
 """
 
-type IrFutureContractId = str
+IrFutureContractId: TypeAlias = str
 """
 Stable identifier for an Interest Rate Future contract (e.g., "CME:SR3").
 
@@ -1108,7 +1113,7 @@ class MarketDataTargetSeries(TypedDict):
     id: Id
     kind: Literal["series"]
 
-type MarketDataTarget = (
+MarketDataTarget: TypeAlias = (
     MarketDataTargetDiscountCurve
     | MarketDataTargetForwardCurve
     | MarketDataTargetParametricCurve
@@ -1222,7 +1227,7 @@ class MarketDatumCreditIndex(TypedDict):
     Recovery rate
     """
 
-type MarketQuoteSide = Literal["mid", "bid", "ask"]
+MarketQuoteSide: TypeAlias = Literal["mid", "bid", "ask"]
 """
 Selected side of the market snapshot.
 """
@@ -1265,7 +1270,7 @@ class MarketScalarPrice(TypedDict):
 
     price: Money
 
-type MarketScalar = MarketScalarUnitless | MarketScalarPrice
+MarketScalar: TypeAlias = MarketScalarUnitless | MarketScalarPrice
 """
 Single market observable that doesn't require a full curve.
 
@@ -1306,17 +1311,17 @@ class NelsonSiegelModelNss(TypedDict):
     tau2: float
     variant: Literal["nss"]
 
-type NelsonSiegelModel = NelsonSiegelModelNs | NelsonSiegelModelNss
+NelsonSiegelModel: TypeAlias = NelsonSiegelModelNs | NelsonSiegelModelNss
 """
 Validated Nelson-Siegel or Nelson-Siegel-Svensson model parameters.
 """
 
-type NsVariant = Literal["ns", "nss"]
+NsVariant: TypeAlias = Literal["ns", "nss"]
 """
 Nelson-Siegel model variant selector.
 """
 
-type OptionType = Literal["call", "put"]
+OptionType: TypeAlias = Literal["call", "put"]
 """
 Option payoff direction used by analytical and numerical model engines.
 """
@@ -1356,7 +1361,7 @@ class PillarDate(TypedDict):
 
     date: DateWire
 
-type Pillar = PillarTenor | PillarDate
+Pillar: TypeAlias = PillarTenor | PillarDate
 """
 The maturity pillar of a quote.
 
@@ -1369,7 +1374,7 @@ The JSON wire form is externally tagged: `{"tenor": {"count": 5, "unit": "years"
 or `{"date": "2029-06-20"}`. A bare string such as `"5Y"` is rejected.
 """
 
-type PositiveF64Wire = float
+PositiveF64Wire: TypeAlias = float
 """
 Finite JSON number that is strictly greater than zero.
 
@@ -1377,7 +1382,7 @@ This type is used by serde field adapters so runtime deserialization and
 generated schemas enforce the same positive-number contract.
 """
 
-type PriceCurveKind = Literal["price", "vol_index"]
+PriceCurveKind: TypeAlias = Literal["price", "vol_index"]
 """
 Level family a [`PriceCurve`] represents.
 
@@ -1414,7 +1419,7 @@ class PriorMarketObjectInflationCurve(TypedDict):
     Explicit scalar interpolation style (`linear`, `cubic_hermite`, or `log_linear`).
     """
     kind: Literal["inflation_curve"]
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
     """
@@ -1495,7 +1500,7 @@ class PriorMarketObjectPriceCurve(TypedDict):
     Interpolation style
     """
     kind: Literal["price_curve"]
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs used to construct the curve
     """
@@ -1534,7 +1539,7 @@ class PriorMarketObjectVolatilityIndexCurve(TypedDict):
     Interpolation style
     """
     kind: Literal["volatility_index_curve"]
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs used to construct the curve
     """
@@ -1543,7 +1548,7 @@ class PriorMarketObjectVolatilityIndexCurve(TypedDict):
     Native level family.
     """
 
-type QuoteId = str
+QuoteId: TypeAlias = str
 """
 A stable identifier for a market quote (e.g., "USD-OIS-SWAP-5Y").
 
@@ -1610,7 +1615,7 @@ class RateBoundsDict(TypedDict):
     Minimum allowed rate (decimal, e.g., -0.02 for -2%)
     """
 
-type RateBoundsPolicy = Literal["auto_currency", "explicit"]
+RateBoundsPolicy: TypeAlias = Literal["auto_currency", "explicit"]
 """
 How `CalibrationConfig` obtains rate bounds.
 
@@ -1644,7 +1649,7 @@ class RateCalibrationCurveRoleProjection(TypedDict):
 
     projection: Projection
 
-type RateCalibrationCurveRole = RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleProjection
+RateCalibrationCurveRole: TypeAlias = RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleProjection
 """
 Role of a curve and its linked rate-curve identifier during calibration.
 """
@@ -1662,7 +1667,7 @@ class RateCalibrationMethodGlobalSolve(TypedDict):
 
     global_solve: GlobalSolve1
 
-type RateCalibrationMethod = Literal["bootstrap"] | RateCalibrationMethodGlobalSolve
+RateCalibrationMethod: TypeAlias = Literal["bootstrap"] | RateCalibrationMethodGlobalSolve
 """
 Numerical method used to calibrate a rate curve.
 """
@@ -1706,7 +1711,7 @@ class RateCalibrationOisCompoundingCompoundedWithRateCutoff(TypedDict):
 
     compounded_with_rate_cutoff: CompoundedWithRateCutoff1
 
-type RateCalibrationOisCompounding = (
+RateCalibrationOisCompounding: TypeAlias = (
     Literal["simple"]
     | RateCalibrationOisCompoundingCompoundedInArrears
     | RateCalibrationOisCompoundingCompoundedWithObservationShift
@@ -1730,7 +1735,7 @@ class RateCalibrationPillarDate(TypedDict):
 
     date: DateWire
 
-type RateCalibrationPillar = RateCalibrationPillarTenor | RateCalibrationPillarDate
+RateCalibrationPillar: TypeAlias = RateCalibrationPillarTenor | RateCalibrationPillarDate
 """
 Typed maturity specification retained from an original market quote.
 """
@@ -1852,7 +1857,7 @@ class RateCalibrationQuoteBasis(TypedDict):
 
     basis: Basis
 
-type RateCalibrationQuote = (
+RateCalibrationQuote: TypeAlias = (
     RateCalibrationQuoteDeposit
     | RateCalibrationQuoteFra
     | RateCalibrationQuoteFutures
@@ -1983,7 +1988,7 @@ class RateQuoteSwap(TypedDict):
     """
     type: Literal["swap"]
 
-type RateQuote = _host_RateQuote | RateQuoteDeposit | RateQuoteFra | RateQuoteFutures | RateQuoteSwap
+RateQuote: TypeAlias = _host_RateQuote | RateQuoteDeposit | RateQuoteFra | RateQuoteFutures | RateQuoteSwap
 """
 Deposit, FRA, futures or swap rate quote.
 """
@@ -2034,7 +2039,7 @@ class RatesStepConventions(TypedDict):
     Bloomberg's resulting DFs.
     """
 
-type ResidualUnits = Literal[
+ResidualUnits: TypeAlias = Literal[
     "pv_per_unit_notional",
     "quoted_volatility",
     "discounted_upfront_fraction",
@@ -2048,7 +2053,7 @@ The wire form is the snake_case variant name (for example
 `"pv_per_unit_notional"`).
 """
 
-type ResidualWeightingScheme = Literal["equal", "linear_time", "sqrt_time", "inverse_duration"]
+ResidualWeightingScheme: TypeAlias = Literal["equal", "linear_time", "sqrt_time", "inverse_duration"]
 """
 Policy for weighting residuals in global solve calibration.
 
@@ -2062,7 +2067,9 @@ errors (residuals) during optimization.
 - `InverseDuration`: Weights based on inverse DV01 approximation.
 """
 
-type RoundingMode = _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+RoundingMode: TypeAlias = (
+    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+)
 """
 Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 
@@ -2125,12 +2132,12 @@ class SabrParametersDict(TypedDict):
     Optional finite displacement applied to forward and strike.
     """
 
-type SchemaVersion = int
+SchemaVersion: TypeAlias = int
 """
 Numeric schema revision for contracts whose sole supported revision is v1.
 """
 
-type Seniority = Literal["senior_secured", "senior", "subordinated", "junior"]
+Seniority: TypeAlias = Literal["senior_secured", "senior", "subordinated", "junior"]
 """
 Seniority level for credit exposures.
 
@@ -2139,7 +2146,7 @@ Order is **not** total — `SeniorSecured` is strictly senior to `Senior`,
 vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
 """
 
-type SeriesExtrapolation = Literal["flat", "error"]
+SeriesExtrapolation: TypeAlias = Literal["flat", "error"]
 """
 Right-tail extrapolation policy for [`ScalarTimeSeries`].
 
@@ -2147,7 +2154,7 @@ Applies only to dates strictly after the latest observation; queries on an
 empty series or strictly before the earliest observation always fail.
 """
 
-type SeriesInterpolation = Literal["step", "linear"]
+SeriesInterpolation: TypeAlias = Literal["step", "linear"]
 """
 Interpolation strategy for [`ScalarTimeSeries`].
 """
@@ -2172,7 +2179,7 @@ class SolverConfigDict(TypedDict):
     Positive finite numerical convergence tolerance, distinct from economic fit acceptance.
     """
 
-type SolverMethod = Literal[
+SolverMethod: TypeAlias = Literal[
     "sequential_bootstrap",
     "global_fit_lm_weighted_lsq",
     "per_slice_least_squares",
@@ -2499,7 +2506,7 @@ class StepParamsStudentT(TypedDict):
     """
     Market-implied flat correlation for the tranche.
     """
-    df_bounds: NotRequired[tuple[float, float]]
+    df_bounds: NotRequired[tuple[float, float] | list[float]]
     """
     Feasible domain for `df` as `(lower_bound, upper_bound)`.
 
@@ -2769,7 +2776,7 @@ class StrictLoadDiagnostic(TypedDict):
     Severity label (`error` or `warning`).
     """
 
-type SurfaceExtrapolationPolicy = Literal["error", "clamp"]
+SurfaceExtrapolationPolicy: TypeAlias = Literal["error", "clamp"]
 """
 Extrapolation policy for volatility surface construction.
 """
@@ -2803,14 +2810,14 @@ class SviParams(TypedDict):
     Smoothing parameter.
     """
 
-type SwapFrequency = Literal["annual", "semi_annual", "quarterly"]
+SwapFrequency: TypeAlias = Literal["annual", "semi_annual", "quarterly"]
 """
 Number of coupon payments per year for the underlying swap in HW1F calibration.
 
 USD swaps are semi-annual (2), EUR swaps are annual (1).
 """
 
-type SwaptionConventionId = str
+SwaptionConventionId: TypeAlias = str
 """
 Identifier for Swaption market conventions (e.g., "USD", "EUR").
 
@@ -2859,7 +2866,7 @@ class SwaptionVolConventionShiftedLognormal(TypedDict):
 
     shifted_lognormal: ShiftedLognormal
 
-type SwaptionVolConvention = Literal["normal"] | Literal["lognormal"] | SwaptionVolConventionShiftedLognormal
+SwaptionVolConvention: TypeAlias = Literal["normal"] | Literal["lognormal"] | SwaptionVolConventionShiftedLognormal
 """
 Volatility quoting convention for swaptions.
 """
@@ -2942,7 +2949,7 @@ class TraceEntryComputationStep(TypedDict):
     Step name
     """
 
-type TraceEntry = TraceEntryCashflowPv | TraceEntryComputationStep
+TraceEntry: TypeAlias = TraceEntryCashflowPv | TraceEntryComputationStep
 """
 Domain-specific trace entry types.
 
@@ -3022,12 +3029,12 @@ class ValidationConfigDict(TypedDict):
     Numerical tolerance for comparisons
     """
 
-type ValidationMode = Literal["warn", "error"]
+ValidationMode: TypeAlias = Literal["warn", "error"]
 """
 Runtime validation behavior for arbitrage/consistency checks.
 """
 
-type VolInterpolationMode = Literal["vol", "total_variance"]
+VolInterpolationMode: TypeAlias = Literal["vol", "total_variance"]
 """
 Interpolation contract for vol surfaces.
 """
@@ -3065,7 +3072,7 @@ class VolQuoteOptionVol(TypedDict):
 
     option_vol: OptionVol
 
-type VolQuoteType = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
+VolQuoteType: TypeAlias = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
 """
 Quoting convention of the volatilities stored on a [`VolSurface`].
 
@@ -3079,7 +3086,7 @@ quote type lets consumers enforce their convention via
 [`VolSurface::require_quote_type`].
 """
 
-type VolSurfaceAxis = Literal["strike", "tenor"]
+VolSurfaceAxis: TypeAlias = Literal["strike", "tenor"]
 """
 Semantic meaning of the secondary axis on a [`VolSurface`].
 
@@ -3138,7 +3145,7 @@ class VolatilityClock(TypedDict):
     Valuation reference date anchored to year fraction `0.0`.
     """
 
-type XccyConventionId = str
+XccyConventionId: TypeAlias = str
 """
 Identifier for cross-currency swap market conventions (e.g., "EUR/USD-XCCY").
 """
@@ -3863,7 +3870,7 @@ class CalibrationStepParametric(TypedDict):
     Nelson-Siegel variant (NS or NSS).
     """
 
-type CalibrationStep = (
+CalibrationStep: TypeAlias = (
     _host_CalibrationStep
     | CalibrationStepDiscount
     | CalibrationStepForward
@@ -3999,7 +4006,7 @@ class CdsQuoteCdsUpfront(TypedDict):
     Signed upfront fraction of notional (0.01 is 1%).
     """
 
-type CdsQuote = _host_CdsQuote | CdsQuoteCdsParSpread | CdsQuoteCdsUpfront
+CdsQuote: TypeAlias = _host_CdsQuote | CdsQuoteCdsParSpread | CdsQuoteCdsUpfront
 """
 Single-name CDS par-spread or upfront quote.
 """
@@ -4083,7 +4090,7 @@ class CurveStateHazard(TypedDict):
     """
     Optional issuer.
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Strictly positive ending `(time_years, hazard_rate)` pillars.
     """
@@ -4130,7 +4137,7 @@ class CurveStateInflation(TypedDict):
     """
     Explicit scalar interpolation style (`linear`, `cubic_hermite`, or `log_linear`).
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
     """
@@ -4166,7 +4173,7 @@ class CurveStatePrice(TypedDict):
     """
     Interpolation style
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs used to construct the curve
     """
@@ -4306,7 +4313,7 @@ class DiscountCurveTransform(TypedDict):
     """
     Original, untransformed curve base date defining the source coordinate system.
     """
-    source_points: list[tuple[float, float]]
+    source_points: list[tuple[float, float] | list[float]]
     """
     Original, untransformed interpolation pillars.
     """
@@ -4332,7 +4339,7 @@ class EnvelopeErrorStrictLoad(TypedDict):
     retained diagnostic's pointer and message.
     """
 
-type EnvelopeError = (
+EnvelopeError: TypeAlias = (
     EnvelopeErrorMissingDependency
     | EnvelopeErrorUndefinedQuoteSet
     | EnvelopeErrorDuplicateStepId
@@ -4389,7 +4396,7 @@ class FittedSliceParametersSvi(TypedDict):
 
     svi: SviParams
 
-type FittedSliceParameters = FittedSliceParametersSabr | FittedSliceParametersSvi
+FittedSliceParameters: TypeAlias = FittedSliceParametersSabr | FittedSliceParametersSvi
 """
 Smile-model parameters fitted to one expiry slice of a volatility surface.
 
@@ -4440,7 +4447,7 @@ class ForwardCurveTransform(TypedDict):
     """
     Original, untransformed curve base date defining the source coordinate system.
     """
-    source_points: list[tuple[float, float]]
+    source_points: list[tuple[float, float] | list[float]]
     """
     Original, untransformed interpolation pillars.
     """
@@ -4684,7 +4691,7 @@ class InflationQuoteYoyInflationSwap(TypedDict):
 
     yoy_inflation_swap: YoyInflationSwap
 
-type InflationQuote = _host_InflationQuote | InflationQuoteInflationSwap | InflationQuoteYoyInflationSwap
+InflationQuote: TypeAlias = _host_InflationQuote | InflationQuoteInflationSwap | InflationQuoteYoyInflationSwap
 """
 Zero-coupon or year-on-year inflation swap quote.
 """
@@ -5095,7 +5102,7 @@ class MarketDatumFixingSeries(TypedDict):
     Interpolation method
     """
     kind: Literal["fixing_series"]
-    observations: list[tuple[DateWire, float]]
+    observations: list[tuple[DateWire, float] | list[DateWire | float]]
     """
     Observations as (date, value) pairs
     """
@@ -5188,7 +5195,7 @@ class MarketDatumVolCube(TypedDict):
     second axis.
     """
 
-type MarketDatum = (
+MarketDatum: TypeAlias = (
     MarketDatumDeposit
     | MarketDatumFra
     | MarketDatumFutures
@@ -5395,7 +5402,7 @@ MarketQuoteXccy = TypedDict(
     },
 )
 
-type MarketQuote = (
+MarketQuote: TypeAlias = (
     MarketQuoteDeposit
     | MarketQuoteFra
     | MarketQuoteFutures
@@ -5480,7 +5487,7 @@ class PriorMarketObjectHazardCurve(TypedDict):
     Optional issuer.
     """
     kind: Literal["hazard_curve"]
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Strictly positive ending `(time_years, hazard_rate)` pillars.
     """
@@ -5669,7 +5676,7 @@ class ScalarTimeSeries(TypedDict):
     """
     Interpolation method
     """
-    observations: list[tuple[DateWire, float]]
+    observations: list[tuple[DateWire, float] | list[DateWire | float]]
     """
     Observations as (date, value) pairs
     """
@@ -5812,7 +5819,7 @@ class StepParamsSwaptionVol(TypedDict):
     dimensionless annual volatility. Errors are never scaled by vega.
     """
 
-type StepParams = (
+StepParams: TypeAlias = (
     StepParamsDiscount
     | StepParamsForward
     | StepParamsHazard
@@ -5896,7 +5903,7 @@ class VolQuoteCapFloorVol(TypedDict):
 
     cap_floor_vol: CapFloorVol
 
-type VolQuote = _host_VolQuote | VolQuoteOptionVol | VolQuoteSwaptionVol | VolQuoteCapFloorVol
+VolQuote: TypeAlias = _host_VolQuote | VolQuoteOptionVol | VolQuoteSwaptionVol | VolQuoteCapFloorVol
 """
 Option, swaption or cap/floor volatility quote.
 """
@@ -5992,7 +5999,7 @@ class CurveStateDiscount(TypedDict):
     """
     Interpolation style
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
     """
@@ -6043,7 +6050,7 @@ class CurveStateForward(TypedDict):
     """
     Interpolation style.
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
     """
@@ -6057,7 +6064,7 @@ class CurveStateForward(TypedDict):
     """
     type: Literal["forward"]
 
-type CurveState = (
+CurveState: TypeAlias = (
     CurveStateDiscount
     | CurveStateForward
     | CurveStateHazard
@@ -6142,7 +6149,7 @@ class PriorMarketObjectDiscountCurve(TypedDict):
     Interpolation style
     """
     kind: Literal["discount_curve"]
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
     """
@@ -6193,7 +6200,7 @@ class PriorMarketObjectForwardCurve(TypedDict):
     Interpolation style.
     """
     kind: Literal["forward_curve"]
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
     """
@@ -6206,7 +6213,7 @@ class PriorMarketObjectForwardCurve(TypedDict):
     Canonical source interpolation and accumulated continuous transformations.
     """
 
-type PriorMarketObject = (
+PriorMarketObject: TypeAlias = (
     PriorMarketObjectDiscountCurve
     | PriorMarketObjectForwardCurve
     | PriorMarketObjectHazardCurve
@@ -6733,39 +6740,39 @@ class MarketDataHierarchy(TypedDict):
     Top-level ordered `(name, node)` entries.
     """
 
-type CalibrationConfig = _host_CalibrationConfig | CalibrationConfigDict
+CalibrationConfig: TypeAlias = _host_CalibrationConfig | CalibrationConfigDict
 
-type CalibrationEnvelope = _host_CalibrationEnvelope | CalibrationEnvelopeDict
+CalibrationEnvelope: TypeAlias = _host_CalibrationEnvelope | CalibrationEnvelopeDict
 
-type CalibrationPlan = _host_CalibrationPlan | CalibrationPlanDict
+CalibrationPlan: TypeAlias = _host_CalibrationPlan | CalibrationPlanDict
 
-type CalibrationReport = _host_CalibrationReport | CalibrationReportDict
+CalibrationReport: TypeAlias = _host_CalibrationReport | CalibrationReportDict
 
-type CalibrationResultEnvelope = _host_CalibrationResultEnvelope | CalibrationResultEnvelopeDict
+CalibrationResultEnvelope: TypeAlias = _host_CalibrationResultEnvelope | CalibrationResultEnvelopeDict
 
-type CalibrationValidationReport = _host_CalibrationValidationReport | CalibrationValidationReportDict
+CalibrationValidationReport: TypeAlias = _host_CalibrationValidationReport | CalibrationValidationReportDict
 
-type CapFloorCalibrationConfig = _host_CapFloorCalibrationConfig | CapFloorCalibrationConfigDict
+CapFloorCalibrationConfig: TypeAlias = _host_CapFloorCalibrationConfig | CapFloorCalibrationConfigDict
 
-type CapFloorQuote = _host_CapFloorQuote | CapFloorQuoteDict
+CapFloorQuote: TypeAlias = _host_CapFloorQuote | CapFloorQuoteDict
 
-type CdsTrancheQuote = _host_CdsTrancheQuote | CdsTrancheQuoteDict
+CdsTrancheQuote: TypeAlias = _host_CdsTrancheQuote | CdsTrancheQuoteDict
 
-type PiecewiseSigmaCalibrationConfig = _host_PiecewiseSigmaCalibrationConfig | PiecewiseSigmaCalibrationConfigDict
+PiecewiseSigmaCalibrationConfig: TypeAlias = _host_PiecewiseSigmaCalibrationConfig | PiecewiseSigmaCalibrationConfigDict
 
-type RateBounds = _host_RateBounds | RateBoundsDict
+RateBounds: TypeAlias = _host_RateBounds | RateBoundsDict
 
-type SabrParameters = _host_SabrParameters | SabrParametersDict
+SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 
-type SolverConfig = _host_SolverConfig | SolverConfigDict
+SolverConfig: TypeAlias = _host_SolverConfig | SolverConfigDict
 
-type SwaptionQuote = _host_SwaptionQuote | SwaptionQuoteDict
+SwaptionQuote: TypeAlias = _host_SwaptionQuote | SwaptionQuoteDict
 
-type ToleranceConfig = _host_ToleranceConfig | ToleranceConfigDict
+ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
-type ValidationConfig = _host_ValidationConfig | ValidationConfigDict
+ValidationConfig: TypeAlias = _host_ValidationConfig | ValidationConfigDict
 
-type XccyQuote = _host_XccyQuote | XccyQuoteDict
+XccyQuote: TypeAlias = _host_XccyQuote | XccyQuoteDict
 
 __all__ = [
     "CalibrationConfig",

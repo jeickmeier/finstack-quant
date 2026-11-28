@@ -9,7 +9,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import CommodityFutureFixing, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class CommodityFuture:
     """Exchange-listed commodity future with a single-price or averaged settlement.
@@ -463,12 +463,12 @@ class CommodityFutureBuilder:
         """
         ...
 
-    def fixing(self, value: dict[str, object]) -> CommodityFutureBuilder:
+    def fixing(self, value: CommodityFutureFixing) -> CommodityFutureBuilder:
         """Set the contract's fixing.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CommodityFutureFixing
             Final-settlement price fixing rule (single observation or average).
 
         Returns

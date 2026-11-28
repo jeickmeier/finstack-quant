@@ -35,18 +35,19 @@ from finstack_quant.statements_analytics import Stage as _host_Stage
 from finstack_quant.statements_analytics import StagingConfig as _host_StagingConfig
 from finstack_quant.statements_analytics import TerminalValueSpec as _host_TerminalValueSpec
 from finstack_quant.statements_analytics import ValuationDiscounts as _host_ValuationDiscounts
+from typing import TypeAlias
 import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
 
 from finstack_quant._wire.statements import FinancialModelSpec, StatementResult
 
-type AccountType = Literal["asset", "liability", "equity"]
+AccountType: TypeAlias = Literal["asset", "liability", "equity"]
 """
 Type of balance sheet account.
 """
 
-type AllNodes = Literal["all"]
+AllNodes: TypeAlias = Literal["all"]
 """
 The explicit selection of every modeled node (`"all"`).
 """
@@ -114,7 +115,7 @@ class BridgeStep(TypedDict):
     Driver node identifier (e.g. `"revenue"`).
     """
 
-type CeclMethodology = Literal["pd_lgd_ead", "warm"]
+CeclMethodology: TypeAlias = Literal["pd_lgd_ead", "warm"]
 """
 CECL calculation methodology.
 
@@ -147,7 +148,7 @@ class CeclResult(TypedDict):
     Methodology used.
     """
 
-type CellSource = Literal["value", "forecast", "formula"]
+CellSource: TypeAlias = Literal["value", "forecast", "formula"]
 """
 Which value source produced a statement cell (one node in one period).
 
@@ -156,7 +157,7 @@ The evaluator resolves every unmasked cell by the precedence
 including when that source's result is unavailable.
 """
 
-type CheckCategory = Literal[
+CheckCategory: TypeAlias = Literal[
     "accounting_identity",
     "cross_statement_reconciliation",
     "internal_consistency",
@@ -167,13 +168,13 @@ type CheckCategory = Literal[
 Category that groups related checks together.
 """
 
-type CheckOutcome = Literal["pass", "fail", "incomplete", "unevaluated"]
+CheckOutcome: TypeAlias = Literal["pass", "fail", "incomplete", "unevaluated"]
 """
 Verdict of a check, or of a whole report, decided from every outcome
 before any reporting filter is applied.
 """
 
-type CheckSeverity = Literal["info", "warning", "error"]
+CheckSeverity: TypeAlias = Literal["info", "warning", "error"]
 """
 Severity level for a check finding, ordered from least to most severe.
 """
@@ -216,7 +217,7 @@ class CheckSummary(TypedDict):
     Total number of warning-severity findings across all checks.
     """
 
-type CompanyId = str
+CompanyId: TypeAlias = str
 """
 Opaque company identifier within a peer set.
 """
@@ -321,7 +322,7 @@ class CompanyMetricsDict(TypedDict):
     Yield to worst / yield to maturity.
     """
 
-type CompositeExclusion = Literal["no_dimensions", "no_usable_dimension", "non_finite_score"]
+CompositeExclusion: TypeAlias = Literal["no_dimensions", "no_usable_dimension", "non_finite_score"]
 """
 Why a [`RelativeValueReport`] has no composite score.
 """
@@ -380,12 +381,12 @@ class CorkscrewConfigDict(TypedDict):
     Tolerance for rounding differences (default: 0.01)
     """
 
-type CorkscrewStatus = Literal["success", "failed"]
+CorkscrewStatus: TypeAlias = Literal["success", "failed"]
 """
 Status of a corkscrew validation run.
 """
 
-type CovenantAssessmentState = Literal["inactive", "waived", "untriggered", "assessed", "incomplete"]
+CovenantAssessmentState: TypeAlias = Literal["inactive", "waived", "untriggered", "assessed", "incomplete"]
 """
 Availability and contractual applicability of an individual test.
 """
@@ -429,7 +430,7 @@ class CovenantConsequenceRequireCollateral(TypedDict):
 
     require_collateral: RequireCollateral
 
-type CovenantScope = Literal["maintenance", "incurrence"]
+CovenantScope: TypeAlias = Literal["maintenance", "incurrence"]
 """
 Whether a covenant is tested periodically or only upon an action.
 """
@@ -638,7 +639,7 @@ class CreditAssessmentPoint(TypedDict):
     Period identifier rendered as a string (e.g. `"2025Q4"`).
     """
 
-type CreditMeasure = Literal[
+CreditMeasure: TypeAlias = Literal[
     "cash_dscr",
     "cash_and_pik_dscr",
     "cash_dscr_with_fees",
@@ -726,7 +727,7 @@ class CreditScoringModelZmijewski(TypedDict):
 
     model: Literal["zmijewski"]
 
-type Currency = (
+Currency: TypeAlias = (
     _host_Currency
     | Literal[
         "AED",
@@ -920,12 +921,12 @@ class CurvePctParams(TypedDict):
     the base.
     """
 
-type DateWire = datetime.date | str
+DateWire: TypeAlias = datetime.date | str
 """
 ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
 """
 
-type DayCount = (
+DayCount: TypeAlias = (
     _host_DayCount
     | Literal[
         "one_one",
@@ -1096,12 +1097,12 @@ class DcfSensitivityGridSpec(TypedDict):
     Annual effective WACC decimal rates, in row order.
     """
 
-type DebtInstrumentKind = Literal["bond", "convertible_bond", "term_loan", "revolving_credit"]
+DebtInstrumentKind: TypeAlias = Literal["bond", "convertible_bond", "term_loan", "revolving_credit"]
 """
 Instrument type of a tranche in the debt stack.
 """
 
-type DecimalWire = Decimal | str
+DecimalWire: TypeAlias = Decimal | str
 """
 Exact decimal encoded only as a JSON string.
 
@@ -1130,7 +1131,7 @@ class DependencyTree(TypedDict):
     Node identifier
     """
 
-type DimensionExclusion = Literal[
+DimensionExclusion: TypeAlias = Literal[
     "zero_weight",
     "no_subject_value",
     "no_peer_values",
@@ -1278,7 +1279,7 @@ class DownturnMethodRegulatoryFloor(TypedDict):
 
     regulatory_floor: RegulatoryFloor
 
-type DownturnMethod = DownturnMethodStressedApproximation | DownturnMethodRegulatoryFloor
+DownturnMethod: TypeAlias = DownturnMethodStressedApproximation | DownturnMethodRegulatoryFloor
 """
 Method for computing downturn LGD from base (through-the-cycle) LGD.
 """
@@ -1333,7 +1334,7 @@ class EclScenario(TypedDict):
     """
     Elected nonnegative loss fraction in [0, 1] for this scenario.
     """
-    pd_schedule: NotRequired[list[tuple[float, float]] | None]
+    pd_schedule: NotRequired[list[tuple[float, float] | list[float]] | None]
     """
     Ordered year and cumulative PD observations from valuation.
     Omit when the scenario evidence is missing. An explicitly present
@@ -1388,7 +1389,7 @@ class EquityBridgeDict(TypedDict):
     """
     Non-operating assets (excess cash, investments, real estate, etc.).
     """
-    other_adjustments: NotRequired[list[tuple[str, float]]]
+    other_adjustments: NotRequired[list[tuple[str, float] | list[str | float]]]
     """
     Named adjustments (e.g., unfunded pension, contingent liabilities).
     Positive values increase equity; negative values decrease it.
@@ -1416,7 +1417,7 @@ class ExitMultipleBumpRelative(TypedDict):
 
     relative: float
 
-type ExitMultipleBump = ExitMultipleBumpAbsolute | ExitMultipleBumpRelative
+ExitMultipleBump: TypeAlias = ExitMultipleBumpAbsolute | ExitMultipleBumpRelative
 """
 Exit-multiple sensitivity shock shape.
 
@@ -1425,12 +1426,12 @@ Absolute bumps are in multiple-turn units (e.g. `Absolute(1.0)` is
 (e.g. `Relative(0.10)` is ±10%).
 """
 
-type ForecastBootstrapMode = Literal["growth", "diff"]
+ForecastBootstrapMode: TypeAlias = Literal["growth", "diff"]
 """
 What a bootstrap resamples from its historical series.
 """
 
-type ForecastFadeShape = Literal["linear", "geometric", "exponential"]
+ForecastFadeShape: TypeAlias = Literal["linear", "geometric", "exponential"]
 """
 Path of a fade to target.
 """
@@ -1498,12 +1499,12 @@ class ForecastStream(TypedDict):
     Version of the mapping from the key to the stream.
     """
 
-type ForecastTrendMethod = Literal["linear", "exponential", "moving_average"]
+ForecastTrendMethod: TypeAlias = Literal["linear", "exponential", "moving_average"]
 """
 Trend model of a time-series forecast.
 """
 
-type FormulaCheckMode = Literal["predicate", "residual"]
+FormulaCheckMode: TypeAlias = Literal["predicate", "residual"]
 """
 How a formula check judges its formula.
 """
@@ -1588,7 +1589,7 @@ class GoalSeekSearchBounded(TypedDict):
     Highest driver value the solver may evaluate.
     """
 
-type GoalSeekSearch = GoalSeekSearchBracket | GoalSeekSearchBounded
+GoalSeekSearch: TypeAlias = GoalSeekSearchBracket | GoalSeekSearchBounded
 """
 Caller-elected policy for finding the root bracket in driver units.
 """
@@ -1617,7 +1618,7 @@ class GrowthPctParams(TypedDict):
     the base.
     """
 
-type Id = str
+Id: TypeAlias = str
 """
 A phantom-typed identifier that prevents mixing different kinds of IDs.
 
@@ -1685,7 +1686,7 @@ class InterestExpenseReconciliation(TypedDict):
     """
     Optional capital-structure interest node for direct comparison.
     """
-    debt_balance_nodes: list[tuple[Id, Id | None]]
+    debt_balance_nodes: list[tuple[Id, Id | None] | list[Id | Id | None]]
     """
     Debt-balance / rate pairs: `(balance_node, optional_rate_node)`.
     """
@@ -1705,12 +1706,12 @@ class LboAcquisitionCashFreeDebtFree(TypedDict):
 
     kind: Literal["cash_free_debt_free"]
 
-type LboEarningsBasis = Literal["as_observed", "trailing_additive"]
+LboEarningsBasis: TypeAlias = Literal["as_observed", "trailing_additive"]
 """
 How a matched earnings observation is read.
 """
 
-type LeaseGrowthConvention = _host_LeaseGrowthConvention | Literal["per_period", "annual_escalator"]
+LeaseGrowthConvention: TypeAlias = _host_LeaseGrowthConvention | Literal["per_period", "annual_escalator"]
 """
 Convention that determines how `growth_rate` compounds in a lease.
 
@@ -1737,16 +1738,16 @@ class LeverageRangeCheck(TypedDict):
     """
     EBITDA node.
     """
-    error_range: tuple[float, float]
+    error_range: tuple[float, float] | list[float]
     """
     `(min, max)` range that triggers an error when exceeded.
     """
-    warn_range: tuple[float, float]
+    warn_range: tuple[float, float] | list[float]
     """
     `(min, max)` range that triggers a warning when exceeded.
     """
 
-type LgdType = Literal["point_in_time", "through_the_cycle", "downturn"]
+LgdType: TypeAlias = Literal["point_in_time", "through_the_cycle", "downturn"]
 """
 LGD methodology selection.
 
@@ -1811,7 +1812,7 @@ class LiquidityRunwayCheck(TypedDict):
     Minimum runway (in months) before a warning.
     """
 
-type ManagementFeeBase = Literal["egi", "effective_rent"]
+ManagementFeeBase: TypeAlias = Literal["egi", "effective_rent"]
 """
 Basis for management fee calculation.
 """
@@ -1934,7 +1935,7 @@ class MoneyDict(TypedDict):
     requires this to match; there is no implicit conversion.
     """
 
-type Multiple = Literal[
+Multiple: TypeAlias = Literal[
     "ev_ebitda",
     "ev_revenue",
     "ev_ebit",
@@ -1955,7 +1956,7 @@ use market capitalization or share price. Credit multiples use spread
 or yield as the numerator and a fundamental metric as denominator.
 """
 
-type NodeSelection = AllNodes | list[Id]
+NodeSelection: TypeAlias = AllNodes | list[Id]
 """
 The nodes a validity check covers: every modeled node, selected
 explicitly, or a named list.
@@ -1963,7 +1964,7 @@ explicitly, or a named list.
 The JSON form is the string `"all"` or an array of node identifiers.
 """
 
-type NodeType = _host_NodeType | Literal["value", "calculated", "mixed"]
+NodeType: TypeAlias = _host_NodeType | Literal["value", "calculated", "mixed"]
 """
 Node computation type.
 
@@ -1994,7 +1995,7 @@ class NonFiniteCheck(TypedDict):
     The nodes to check: `"all"` or a list of node identifiers.
     """
 
-type NonFiniteSentinel = Literal["inf", "-inf", "nan"]
+NonFiniteSentinel: TypeAlias = Literal["inf", "-inf", "nan"]
 """
 Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
 """
@@ -2007,7 +2008,7 @@ class ObservationCutoffThrough(TypedDict):
 
     through: DateWire
 
-type ObservationCutoff = Literal["full_snapshot"] | ObservationCutoffThrough
+ObservationCutoff: TypeAlias = Literal["full_snapshot"] | ObservationCutoffThrough
 """
 Which explicit observations an evaluation may read.
 
@@ -2123,23 +2124,23 @@ class PeriodBasisCustom(TypedDict):
 
     custom: str
 
-type PeriodBasis = Literal["ltm"] | Literal["ntm"] | PeriodBasisCustom
+PeriodBasis: TypeAlias = Literal["ltm"] | Literal["ntm"] | PeriodBasisCustom
 """
 Time basis for computing a valuation multiple.
 """
 
-type PeriodId = str
+PeriodId: TypeAlias = str
 """
 Identifier for a Gregorian period like `2025Q1` or a fiscal period like
 `FY2025W53`.
 """
 
-type PeriodScope = Literal["all_periods", "actuals_only", "forecast_only"]
+PeriodScope: TypeAlias = Literal["all_periods", "actuals_only", "forecast_only"]
 """
 Scope that determines which periods a check applies to.
 """
 
-type PositiveF64Wire = float
+PositiveF64Wire: TypeAlias = float
 """
 Finite JSON number that is strictly greater than zero.
 
@@ -2228,7 +2229,7 @@ class RawPdCurve(TypedDict):
     rejected.
     """
 
-    knots: list[tuple[float, float]]
+    knots: list[tuple[float, float] | list[float]]
     rating: str
 
 class RecoveryEvidence(TypedDict):
@@ -2471,12 +2472,14 @@ class ReversionMethodLinear(TypedDict):
 
     linear: Linear
 
-type ReversionMethod = Literal["immediate"] | ReversionMethodLinear
+ReversionMethod: TypeAlias = Literal["immediate"] | ReversionMethodLinear
 """
 How the PD curve reverts from forecast to historical after the R&S period.
 """
 
-type RoundingMode = _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+RoundingMode: TypeAlias = (
+    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+)
 """
 Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 
@@ -2529,12 +2532,12 @@ class RunProvenance(TypedDict):
     a market.
     """
 
-type ScenarioResults = _host_ScenarioResults | dict[str, StatementResult]
+ScenarioResults: TypeAlias = _host_ScenarioResults | dict[str, StatementResult]
 """
 Evaluated results for all scenarios in a `ScenarioSet`.
 """
 
-type ScoreDirection = Literal["higher_is_cheap", "higher_is_rich"]
+ScoreDirection: TypeAlias = Literal["higher_is_cheap", "higher_is_rich"]
 """
 Rich/cheap sign convention for a scoring dimension's Y metric.
 
@@ -2567,7 +2570,7 @@ class ScorecardMetric(TypedDict):
     """
     Metric name
     """
-    thresholds: NotRequired[dict[str, tuple[float, float]]]
+    thresholds: NotRequired[dict[str, tuple[float, float] | list[float]]]
     """
     Rating thresholds: rating → [min, max]
     """
@@ -2576,12 +2579,12 @@ class ScorecardMetric(TypedDict):
     Weight in overall score (0.0 to 1.0)
     """
 
-type ScorecardStatus = Literal["success", "failed"]
+ScorecardStatus: TypeAlias = Literal["success", "failed"]
 """
 Status of a scorecard run.
 """
 
-type SeasonalMode = Literal["additive", "multiplicative"]
+SeasonalMode: TypeAlias = Literal["additive", "multiplicative"]
 """
 Seasonal decomposition mode.
 """
@@ -2616,7 +2619,7 @@ class SeasonalParams(TypedDict):
     Periods per seasonal cycle.
     """
 
-type SensitivityMode = Literal["diagonal", "full_grid", "tornado"]
+SensitivityMode: TypeAlias = Literal["diagonal", "full_grid", "tornado"]
 """
 Sensitivity analysis mode.
 """
@@ -2658,7 +2661,7 @@ class SignConventionCheck(TypedDict):
     Nodes expected to be non-negative.
     """
 
-type SignConventionPolicy = Literal["magnitude_positive", "inflow_positive"]
+SignConventionPolicy: TypeAlias = Literal["magnitude_positive", "inflow_positive"]
 """
 Declared sign convention for a flow / magnitude input to a reconciliation
 check.
@@ -2684,7 +2687,7 @@ cross-check failures on any model that used the other convention.
   `net_income` in `RetainedEarningsReconciliation`.
 """
 
-type Stage = _host_Stage | Literal["stage1", "stage2", "stage3"]
+Stage: TypeAlias = _host_Stage | Literal["stage1", "stage2", "stage3"]
 """
 IFRS 9 impairment stage for a credit exposure.
 
@@ -2909,7 +2912,7 @@ class StagingTriggerQualitative(TypedDict):
 
     qualitative: Qualitative
 
-type StagingTrigger = (
+StagingTrigger: TypeAlias = (
     StagingTriggerDpdStage3
     | StagingTriggerStage3Qualitative
     | StagingTriggerPdDeltaAbsolute
@@ -2990,7 +2993,7 @@ class StatementValuationCut(TypedDict):
     Latest publication date eligible for the statement run, inclusive.
     """
 
-type TenorUnit = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """
@@ -3013,7 +3016,7 @@ class TerminalFcffBasisTrailingAdditive(TypedDict):
 
     kind: Literal["trailing_additive"]
 
-type TerminalFcffBasis = TerminalFcffBasisAuthored | TerminalFcffBasisTrailingAdditive
+TerminalFcffBasis: TypeAlias = TerminalFcffBasisAuthored | TerminalFcffBasisTrailingAdditive
 """
 Explicit source of normalized annual FCFF for a perpetual-growth terminal.
 """
@@ -3075,14 +3078,14 @@ class TerminalValueSpecHModel(TypedDict):
     """
     type: Literal["h_model"]
 
-type TerminalValueSpec = (
+TerminalValueSpec: TypeAlias = (
     _host_TerminalValueSpec | TerminalValueSpecGordonGrowth | TerminalValueSpecExitMultiple | TerminalValueSpecHModel
 )
 """
 Terminal value calculation method for DCF.
 """
 
-type ThresholdSchedule = list[tuple[DateWire, float]]
+ThresholdSchedule: TypeAlias = list[tuple[DateWire, float] | list[DateWire | float]]
 """
 Piecewise-constant threshold schedule for covenants.
 
@@ -3105,7 +3108,7 @@ class ThresholdTestMinimum(TypedDict):
 
     minimum: float
 
-type ThresholdTest = ThresholdTestMaximum | ThresholdTestMinimum
+ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
 """
 Threshold test type (maximum or minimum bound)
 """
@@ -3185,7 +3188,7 @@ class TornadoEntry(TypedDict):
     Upside impact (metric change when parameter is at its maximum).
     """
 
-type TrendDirection = Literal["increasing_is_good", "decreasing_is_good"]
+TrendDirection: TypeAlias = Literal["increasing_is_good", "decreasing_is_good"]
 """
 Direction in which a metric should ideally move.
 """
@@ -3332,7 +3335,7 @@ class WorkingCapitalConsistency(TypedDict):
     Working-capital change node from the cash flow statement.
     """
 
-type AmountOrScalar = Money | float
+AmountOrScalar: TypeAlias = Money | float
 """
 Value that can be currency-aware or unitless.
 
@@ -3902,7 +3905,7 @@ class CovenantConsequenceAccelerateMaturity(TypedDict):
 
     accelerate_maturity: AccelerateMaturity
 
-type CovenantConsequence = (
+CovenantConsequence: TypeAlias = (
     _host_CovenantConsequence
     | Literal["default"]
     | CovenantConsequenceRateIncrease
@@ -3926,7 +3929,7 @@ class CovenantStatementUnitMoney(TypedDict):
     """
     kind: Literal["money"]
 
-type CovenantStatementUnit = CovenantStatementUnitRatio | CovenantStatementUnitMoney
+CovenantStatementUnit: TypeAlias = CovenantStatementUnitRatio | CovenantStatementUnitMoney
 """
 Comparable units of the elected statement observation.
 """
@@ -3948,7 +3951,7 @@ class CovenantTypeCustom(TypedDict):
 
     custom: Custom
 
-type CovenantType = (
+CovenantType: TypeAlias = (
     CovenantTypeMaxDebtToEbitda
     | CovenantTypeMinInterestCoverage
     | CovenantTypeMinFixedChargeCoverage
@@ -4040,11 +4043,11 @@ class CreditContextMetrics(TypedDict):
     coverage.
     """
 
-    dscr: list[tuple[PeriodId, float]]
+    dscr: list[tuple[PeriodId, float] | list[PeriodId | float]]
     """
     Cash DSCR by period: `CFADS / (interest_cash + principal)`.
     """
-    dscr_incl_fees: list[tuple[PeriodId, float]]
+    dscr_incl_fees: list[tuple[PeriodId, float] | list[PeriodId | float]]
     """
     Fee-inclusive cash DSCR by period:
     `CFADS / (interest_cash + principal + fees)`.
@@ -4057,7 +4060,7 @@ class CreditContextMetrics(TypedDict):
     """
     Minimum cash DSCR across all periods.
     """
-    dscr_total: list[tuple[PeriodId, float]]
+    dscr_total: list[tuple[PeriodId, float] | list[PeriodId | float]]
     """
     Total DSCR by period: `CFADS / (interest_total + principal)`.
     """
@@ -4065,7 +4068,7 @@ class CreditContextMetrics(TypedDict):
     """
     Minimum total DSCR across all periods.
     """
-    interest_coverage: list[tuple[PeriodId, float]]
+    interest_coverage: list[tuple[PeriodId, float] | list[PeriodId | float]]
     """
     Interest coverage by period:
     `interest_coverage_node_value / interest_expense_total`.
@@ -4074,7 +4077,7 @@ class CreditContextMetrics(TypedDict):
     """
     Minimum interest coverage across all periods.
     """
-    ltv: list[tuple[PeriodId, float]]
+    ltv: list[tuple[PeriodId, float] | list[PeriodId | float]]
     """
     LTV by period: current debt face divided by the selected same-date collateral value.
     A missing value leaves LTV unavailable for that period.
@@ -4130,7 +4133,7 @@ class CreditMapping(TypedDict):
     """
     Interest expense node.
     """
-    leverage_warn: NotRequired[tuple[float, float] | None]
+    leverage_warn: NotRequired[tuple[float, float] | list[float] | None]
     """
     `(min, max)` leverage warning range; defaults to `(0.0, 6.0)`.
     """
@@ -4154,7 +4157,9 @@ class CreditMeasureValueMeasured(TypedDict):
     """
     status: Literal["measured"]
 
-type CreditMeasureValue = CreditMeasureValueMeasured | CreditMeasureValueInapplicable | CreditMeasureValueUnavailable
+CreditMeasureValue: TypeAlias = (
+    CreditMeasureValueMeasured | CreditMeasureValueInapplicable | CreditMeasureValueUnavailable
+)
 """
 Typed result for one measure and period, retaining reasons for missing or zero debt service.
 """
@@ -4196,7 +4201,7 @@ class CreditScoringModelAltmanZ(TypedDict):
     """
     model: Literal["altman_z"]
 
-type CreditScoringModel = (
+CreditScoringModel: TypeAlias = (
     CreditScoringModelAltmanZ
     | CreditScoringModelAltmanZPrime
     | CreditScoringModelAltmanZDoublePrime
@@ -4285,7 +4290,7 @@ class DcfMultipleShocksRelative(TypedDict):
     Proportion of baseline subtracted from it.
     """
 
-type DcfMultipleShocks = DcfMultipleShocksAbsolute | DcfMultipleShocksRelative
+DcfMultipleShocks: TypeAlias = DcfMultipleShocksAbsolute | DcfMultipleShocksRelative
 """
 Explicit low and high directions for an enterprise exit multiple.
 """
@@ -4500,7 +4505,7 @@ class DcfSensitivityEndpointPriced(TypedDict):
     """
     status: Literal["priced"]
 
-type DcfSensitivityEndpoint = DcfSensitivityEndpointPriced | DcfSensitivityEndpointUnavailable
+DcfSensitivityEndpoint: TypeAlias = DcfSensitivityEndpointPriced | DcfSensitivityEndpointUnavailable
 """
 An explicitly requested corporate DCF sensitivity endpoint.
 """
@@ -4610,7 +4615,7 @@ class DcfTerminalShocksExitMultiple(TypedDict):
     parameter: Literal["exit_multiple"]
     shocks: DcfMultipleShocks
 
-type DcfTerminalShocks = DcfTerminalShocksStableGrowth | DcfTerminalShocksExitMultiple
+DcfTerminalShocks: TypeAlias = DcfTerminalShocksStableGrowth | DcfTerminalShocksExitMultiple
 """
 Terminal dimension selected for fixed-statement DCF sensitivity.
 """
@@ -4719,7 +4724,7 @@ class EffectiveTaxRateCheck(TypedDict):
     Verifies that the effective tax rate (tax expense / pretax income) falls within an expected range.
     """
 
-    expected_range: tuple[float, float]
+    expected_range: tuple[float, float] | list[float]
     """
     Expected (min, max) for the effective tax rate (decimals, e.g. 0.15..0.40).
     """
@@ -4762,7 +4767,7 @@ class Exposure(TypedDict):
     """
     Outstanding balance (drawn amount) at the reporting date.
     """
-    ead_schedule: NotRequired[list[tuple[float, float]] | None]
+    ead_schedule: NotRequired[list[tuple[float, float] | list[float]] | None]
     """
     Optional EAD amortization profile as `(time_years, ead)` knots.
 
@@ -4926,7 +4931,7 @@ class ForecastSpecFadeToTarget(TypedDict):
     method: Literal["fade_to_target"]
     params: FadeToTargetParams
 
-type ForecastSpec = (
+ForecastSpec: TypeAlias = (
     _host_ForecastSpec
     | ForecastSpecForwardFill
     | ForecastSpecGrowthPct
@@ -5226,7 +5231,7 @@ class LboAcquisitionSellerAndRefinancing(TypedDict):
     Agreed nonnegative purchase consideration paid to the seller.
     """
 
-type LboAcquisition = LboAcquisitionCashFreeDebtFree | LboAcquisitionSellerAndRefinancing
+LboAcquisition: TypeAlias = LboAcquisitionCashFreeDebtFree | LboAcquisitionSellerAndRefinancing
 """
 Economic form of the seller consideration at close.
 """
@@ -5447,7 +5452,7 @@ class MetricExtractorMultiple(TypedDict):
 
     multiple: Multiple
 
-type MetricExtractor = MetricExtractorNamed | MetricExtractorMultiple | MetricExtractorCustom
+MetricExtractor: TypeAlias = MetricExtractorNamed | MetricExtractorMultiple | MetricExtractorCustom
 """
 Identifies which metric to extract from CompanyMetrics.
 """
@@ -5478,7 +5483,7 @@ class MissingValueCheck(TypedDict):
     Which periods are in scope: all, actuals only or forecasts only.
     """
 
-type NonFiniteF64Wire = float | NonFiniteSentinel
+NonFiniteF64Wire: TypeAlias = float | NonFiniteSentinel
 """
 An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
 otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
@@ -6097,7 +6102,7 @@ class ThreeStatementMapping(TypedDict):
     """
     Current-liability nodes summed into net working capital.
     """
-    debt_balance_nodes: NotRequired[list[tuple[Id, Id | None]]]
+    debt_balance_nodes: NotRequired[list[tuple[Id, Id | None] | list[Id | Id | None]]]
     """
     Debt-balance / optional-rate pairs used to test the implied interest
     rate against `interest_expense_node`.
@@ -6299,7 +6304,7 @@ class BuiltinCheckSpec3(TypedDict):
     """
     type: Literal["cash_reconciliation"]
 
-type BuiltinCheckSpec = (
+BuiltinCheckSpec: TypeAlias = (
     BuiltinCheckSpec1
     | BuiltinCheckSpec2
     | BuiltinCheckSpec3
@@ -7013,7 +7018,7 @@ class LboCheckSuiteLbo(TypedDict):
     Node mappings the two merged suites read.
     """
 
-type LboCheckSuite = LboCheckSuiteSpec | LboCheckSuiteLbo
+LboCheckSuite: TypeAlias = LboCheckSuiteSpec | LboCheckSuiteLbo
 """
 The check suite a dated LBO runs on its own statement result.
 """
@@ -7358,7 +7363,7 @@ class EclScenarioMeasurementMeasured(TypedDict):
     Weighted contribution to the total on the same basis.
     """
 
-type EclScenarioMeasurement = (
+EclScenarioMeasurement: TypeAlias = (
     EclScenarioMeasurementZeroWeight | EclScenarioMeasurementMeasured | EclScenarioMeasurementUnavailable
 )
 """
@@ -7469,7 +7474,9 @@ class ImpairedEclOutcomeMeasured(TypedDict):
     Nonnegative same-currency contribution at the exact scenario weight.
     """
 
-type ImpairedEclOutcome = ImpairedEclOutcomeMeasured | ImpairedEclOutcomeUnavailable | ImpairedEclOutcomeZeroWeight
+ImpairedEclOutcome: TypeAlias = (
+    ImpairedEclOutcomeMeasured | ImpairedEclOutcomeUnavailable | ImpairedEclOutcomeZeroWeight
+)
 """
 Dated credit-impaired measurement for one elected scenario.
 """
@@ -7610,39 +7617,39 @@ class StatementCovenantForecast(TypedDict):
     Elected stochastic reference date.
     """
 
-type Attributes = _host_Attributes | AttributesDict
+Attributes: TypeAlias = _host_Attributes | AttributesDict
 
-type CheckConfig = _host_CheckConfig | CheckConfigDict
+CheckConfig: TypeAlias = _host_CheckConfig | CheckConfigDict
 
-type CheckSuiteSpec = _host_CheckSuiteSpec | CheckSuiteSpecDict
+CheckSuiteSpec: TypeAlias = _host_CheckSuiteSpec | CheckSuiteSpecDict
 
-type CompanyMetrics = _host_CompanyMetrics | CompanyMetricsDict
+CompanyMetrics: TypeAlias = _host_CompanyMetrics | CompanyMetricsDict
 
-type CorkscrewConfig = _host_CorkscrewConfig | CorkscrewConfigDict
+CorkscrewConfig: TypeAlias = _host_CorkscrewConfig | CorkscrewConfigDict
 
-type DownturnLgd = _host_DownturnLgd | DownturnLgdDict
+DownturnLgd: TypeAlias = _host_DownturnLgd | DownturnLgdDict
 
-type EquityBridge = _host_EquityBridge | EquityBridgeDict
+EquityBridge: TypeAlias = _host_EquityBridge | EquityBridgeDict
 
-type FormulaCheckSpec = _host_FormulaCheckSpec | FormulaCheckSpecDict
+FormulaCheckSpec: TypeAlias = _host_FormulaCheckSpec | FormulaCheckSpecDict
 
-type ManagementFeeSpec = _host_ManagementFeeSpec | ManagementFeeSpecDict
+ManagementFeeSpec: TypeAlias = _host_ManagementFeeSpec | ManagementFeeSpecDict
 
-type Money = _host_Money | MoneyDict
+Money: TypeAlias = _host_Money | MoneyDict
 
-type PeerFilter = _host_PeerFilter | PeerFilterDict
+PeerFilter: TypeAlias = _host_PeerFilter | PeerFilterDict
 
-type PropertyTemplateNodes = _host_PropertyTemplateNodes | PropertyTemplateNodesDict
+PropertyTemplateNodes: TypeAlias = _host_PropertyTemplateNodes | PropertyTemplateNodesDict
 
-type QualitativeFlags = _host_QualitativeFlags | QualitativeFlagsDict
+QualitativeFlags: TypeAlias = _host_QualitativeFlags | QualitativeFlagsDict
 
-type StagingConfig = _host_StagingConfig | StagingConfigDict
+StagingConfig: TypeAlias = _host_StagingConfig | StagingConfigDict
 
-type Tenor = _host_Tenor | TenorDict
+Tenor: TypeAlias = _host_Tenor | TenorDict
 
-type ToleranceConfig = _host_ToleranceConfig | ToleranceConfigDict
+ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
-type ValuationDiscounts = _host_ValuationDiscounts | ValuationDiscountsDict
+ValuationDiscounts: TypeAlias = _host_ValuationDiscounts | ValuationDiscountsDict
 
 __all__ = [
     "AccountType",

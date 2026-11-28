@@ -8,7 +8,13 @@ from typing import Any
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    FinancingLegSpec,
+    IndexUnderlyingParams,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    TrsScheduleSpec,
+)
 
 class FiIndexTotalReturnSwap:
     """Total-return swap on a fixed-income index priced with a carry model.
@@ -482,12 +488,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def underlying(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def underlying(self, value: IndexUnderlyingParams) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's underlying.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : IndexUnderlyingParams
             Underlying index parameters (index ID, yield, duration, base currency).
 
         Returns
@@ -502,12 +508,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def financing_leg(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def financing_leg(self, value: FinancingLegSpec) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's financing leg.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FinancingLegSpec
             Financing leg specification (curves, spread, day count).
 
         Returns
@@ -522,12 +528,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def schedule(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def schedule(self, value: TrsScheduleSpec) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : TrsScheduleSpec
             Schedule specification (payment dates and frequency).
 
         Returns

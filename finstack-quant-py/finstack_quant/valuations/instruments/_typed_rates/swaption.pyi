@@ -12,7 +12,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, SabrParameters, ScenarioPricingOverrides
 
 class Swaption:
     """
@@ -766,13 +766,13 @@ class SwaptionBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def sabr_params(self, value: dict[str, object]) -> SwaptionBuilder:
+    def sabr_params(self, value: SabrParameters) -> SwaptionBuilder:
         """
         Set the SABR volatility model parameters.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : SabrParameters
             Rust ``SabrParameters`` in serde form (a ``dict``), e.g. ``{"alpha": 0.025, "beta": 0.5, "nu": 0.4, "rho": -0.3, "shift": None}``.
 
         Returns

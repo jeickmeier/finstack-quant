@@ -680,12 +680,12 @@ class CmsOptionBuilder:
         """
         ...
 
-    def accrual_fractions(self, value: dict[str, object]) -> CmsOptionBuilder:
+    def accrual_fractions(self, value: list[float]) -> CmsOptionBuilder:
         """Set the contract's accrual fractions.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : list[float]
             Finite nonnegative accrual fractions for each period; zero gives a zero coupon.
 
         Returns

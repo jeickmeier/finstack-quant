@@ -21,11 +21,12 @@ from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.rating_scales import RatingLevel as _host_RatingLevel
 from finstack_quant.core.rating_scales import RatingScaleEntry as _host_RatingScaleEntry
 from finstack_quant.core.rating_scales import ScorecardScale as _host_ScorecardScale
+from typing import TypeAlias
 import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-type BusinessDayConvention = (
+BusinessDayConvention: TypeAlias = (
     _host_BusinessDayConvention
     | Literal[
         "unadjusted",
@@ -91,7 +92,7 @@ class CreditIndexState(TypedDict):
     Recovery rate
     """
 
-type Currency = (
+Currency: TypeAlias = (
     _host_Currency
     | Literal[
         "AED",
@@ -295,12 +296,12 @@ class CurveAdjustmentSegment(TypedDict):
     Right-hand function value at the segment origin.
     """
 
-type DateWire = datetime.date | str
+DateWire: TypeAlias = datetime.date | str
 """
 ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
 """
 
-type DayCount = (
+DayCount: TypeAlias = (
     _host_DayCount
     | Literal[
         "one_one",
@@ -442,7 +443,7 @@ The actual-day conventions:
 | `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |
 """
 
-type DecimalWire = Decimal | str
+DecimalWire: TypeAlias = Decimal | str
 """
 Exact decimal encoded only as a JSON string.
 
@@ -453,7 +454,7 @@ fixed-point text with trailing zeros removed and signed zero normalized
 (`"1.5"`, `"0"`), never scientific notation.
 """
 
-type ExtrapolationPolicy = Literal["flat", "extend", "error"]
+ExtrapolationPolicy: TypeAlias = Literal["flat", "extend", "error"]
 """
 Extrapolation policy for evaluation outside the knot range.
 
@@ -493,12 +494,12 @@ class FiscalConfig(TypedDict):
     start_day: int
     start_month: int
 
-type FxAtmConvention = Literal["delta_neutral_straddle"]
+FxAtmConvention: TypeAlias = Literal["delta_neutral_straddle"]
 """
 At-the-money strike convention on [`FxDeltaVolSurface`].
 """
 
-type FxButterflyConvention = Literal["smile"]
+FxButterflyConvention: TypeAlias = Literal["smile"]
 """
 Butterfly quote convention on [`FxDeltaVolSurface`].
 """
@@ -527,7 +528,7 @@ class FxConfig(TypedDict):
     another currency needs its direct quote seeded explicitly.
     """
 
-type FxConversionPolicy = Literal["cashflow_date", "period_end"]
+FxConversionPolicy: TypeAlias = Literal["cashflow_date", "period_end"]
 """
 Provider-selection purpose of a point-date FX query (record
 CORE-CONVENTIONS-013 #1/#2).
@@ -551,37 +552,41 @@ class FxMatrixState(TypedDict):
     """
     Matrix configuration, including pivot and cache capacity.
     """
-    pinned_quotes: list[tuple[Currency, Currency, str, FxConversionPolicy, float]]
+    pinned_quotes: list[
+        tuple[Currency, Currency, str, FxConversionPolicy, float] | list[Currency | str | FxConversionPolicy | float]
+    ]
     """
     Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
 
     Required: a snapshot that omits it would silently re-derive those
     dates from the provider instead of restoring the pinned fixings.
     """
-    provider_pinned_quotes: list[tuple[Currency, Currency, str, FxConversionPolicy, float]]
+    provider_pinned_quotes: list[
+        tuple[Currency, Currency, str, FxConversionPolicy, float] | list[Currency | str | FxConversionPolicy | float]
+    ]
     """
     Captured date/policy-scoped provider quotes. These override captured
     pair-global provider quotes for their scope while remaining below
     explicit matrix quotes in either direction. Required even when empty.
     """
-    provider_quotes: list[tuple[Currency, Currency, float]]
+    provider_quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
     """
     Captured provider quotes, below explicit global and date/policy-pinned
     quotes in lookup priority. Market-context restoration uses these to
     rebuild a quote-only provider; arbitrary live provider behavior is not
     serialized. Required even when the provider has no snapshot quotes.
     """
-    quotes: list[tuple[Currency, Currency, float]]
+    quotes: list[tuple[Currency, Currency, float] | list[Currency | float]]
     """
     Pair-global quotes as source, target, rate tuples.
     """
 
-type FxSurfaceDeltaConvention = Literal["forward_unadjusted"]
+FxSurfaceDeltaConvention: TypeAlias = Literal["forward_unadjusted"]
 """
 Delta convention governing how [`FxDeltaVolSurface`] maps wing deltas onto strikes.
 """
 
-type GridMode = Literal["natural", "end_of_month", "quarterly_imm"]
+GridMode: TypeAlias = Literal["natural", "end_of_month", "quarterly_imm"]
 """
 Regular-grid selection for schedule generation (record
 CORE-CONVENTIONS-008 #2, #5, #6).
@@ -660,12 +665,12 @@ class HazardConditionSource(TypedDict):
     """
     Original untransformed curve base date.
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Original `(time_years, hazard_rate)` pillars from `base_date`.
     """
 
-type Id = str
+Id: TypeAlias = str
 """
 A phantom-typed identifier that prevents mixing different kinds of IDs.
 
@@ -744,7 +749,7 @@ class InflationSeries(TypedDict):
     Publisher-qualified identifier of the statistical series.
     """
 
-type InterpStyle = Literal[
+InterpStyle: TypeAlias = Literal[
     "linear",
     "log_linear",
     "monotone_convex",
@@ -851,7 +856,7 @@ class MarketDataTargetSeries(TypedDict):
     id: Id
     kind: Literal["series"]
 
-type MarketDataTarget = (
+MarketDataTarget: TypeAlias = (
     MarketDataTargetDiscountCurve
     | MarketDataTargetForwardCurve
     | MarketDataTargetParametricCurve
@@ -940,12 +945,12 @@ class NelsonSiegelModelNss(TypedDict):
     tau2: float
     variant: Literal["nss"]
 
-type NelsonSiegelModel = NelsonSiegelModelNs | NelsonSiegelModelNss
+NelsonSiegelModel: TypeAlias = NelsonSiegelModelNs | NelsonSiegelModelNss
 """
 Validated Nelson-Siegel or Nelson-Siegel-Svensson model parameters.
 """
 
-type NonFiniteSentinel = Literal["inf", "-inf", "nan"]
+NonFiniteSentinel: TypeAlias = Literal["inf", "-inf", "nan"]
 """
 Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
 """
@@ -995,7 +1000,7 @@ class PeriodCalendarFiscal(TypedDict):
 
     fiscal: FiscalConfig
 
-type PeriodCalendar = Literal["gregorian"] | PeriodCalendarFiscal
+PeriodCalendar: TypeAlias = Literal["gregorian"] | PeriodCalendarFiscal
 """
 Calendar context that bounds and steps period identifiers.
 
@@ -1005,7 +1010,7 @@ that resolve or step an identifier take this context explicitly (record
 CORE-CONVENTIONS-014 #4).
 """
 
-type PeriodId = str
+PeriodId: TypeAlias = str
 """
 Identifier for a Gregorian period like `2025Q1` or a fiscal period like
 `FY2025W53`.
@@ -1026,7 +1031,7 @@ class PiecewiseLinearAdjustment(TypedDict):
     Sorted, merged linear segments.
     """
 
-type PriceCurveKind = Literal["price", "vol_index"]
+PriceCurveKind: TypeAlias = Literal["price", "vol_index"]
 """
 Level family a [`PriceCurve`] represents.
 
@@ -1059,7 +1064,7 @@ class RateCalibrationCurveRoleProjection(TypedDict):
 
     projection: Projection
 
-type RateCalibrationCurveRole = RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleProjection
+RateCalibrationCurveRole: TypeAlias = RateCalibrationCurveRoleDiscount | RateCalibrationCurveRoleProjection
 """
 Role of a curve and its linked rate-curve identifier during calibration.
 """
@@ -1077,7 +1082,7 @@ class RateCalibrationMethodGlobalSolve(TypedDict):
 
     global_solve: GlobalSolve
 
-type RateCalibrationMethod = Literal["bootstrap"] | RateCalibrationMethodGlobalSolve
+RateCalibrationMethod: TypeAlias = Literal["bootstrap"] | RateCalibrationMethodGlobalSolve
 """
 Numerical method used to calibrate a rate curve.
 """
@@ -1121,7 +1126,7 @@ class RateCalibrationOisCompoundingCompoundedWithRateCutoff(TypedDict):
 
     compounded_with_rate_cutoff: CompoundedWithRateCutoff
 
-type RateCalibrationOisCompounding = (
+RateCalibrationOisCompounding: TypeAlias = (
     Literal["simple"]
     | RateCalibrationOisCompoundingCompoundedInArrears
     | RateCalibrationOisCompoundingCompoundedWithObservationShift
@@ -1249,7 +1254,7 @@ class ScheduleDict(TypedDict):
     Payment date for each accrual period (one per period end).
     """
 
-type SchemaVersion = int
+SchemaVersion: TypeAlias = int
 """
 Numeric schema revision for contracts whose sole supported revision is v1.
 """
@@ -1277,7 +1282,7 @@ class ScorecardScaleDict(TypedDict):
     Scale name, for example `Internal corporate`; outer whitespace trimmed.
     """
 
-type Seniority = Literal["senior_secured", "senior", "subordinated", "junior"]
+Seniority: TypeAlias = Literal["senior_secured", "senior", "subordinated", "junior"]
 """
 Seniority level for credit exposures.
 
@@ -1286,7 +1291,7 @@ Order is **not** total — `SeniorSecured` is strictly senior to `Senior`,
 vs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.
 """
 
-type SeriesExtrapolation = Literal["flat", "error"]
+SeriesExtrapolation: TypeAlias = Literal["flat", "error"]
 """
 Right-tail extrapolation policy for [`ScalarTimeSeries`].
 
@@ -1294,12 +1299,12 @@ Applies only to dates strictly after the latest observation; queries on an
 empty series or strictly before the earliest observation always fail.
 """
 
-type SeriesInterpolation = Literal["step", "linear"]
+SeriesInterpolation: TypeAlias = Literal["step", "linear"]
 """
 Interpolation strategy for [`ScalarTimeSeries`].
 """
 
-type StubKind = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
+StubKind: TypeAlias = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
 """
 Stub period handling when start/end dates don't align with payment frequency.
 
@@ -1400,22 +1405,22 @@ class TableColumnDataBoolean(TypedDict):
     type: Literal["boolean"]
     values: list[bool]
 
-type TableColumnRole = Literal["dimension", "index", "measure", "attribute"]
+TableColumnRole: TypeAlias = Literal["dimension", "index", "measure", "attribute"]
 """
 Optional semantic hint for a column.
 """
 
-type TenorUnit = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """
 
-type VolInterpolationMode = Literal["vol", "total_variance"]
+VolInterpolationMode: TypeAlias = Literal["vol", "total_variance"]
 """
 Interpolation contract for vol surfaces.
 """
 
-type VolQuoteType = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
+VolQuoteType: TypeAlias = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
 """
 Quoting convention of the volatilities stored on a [`VolSurface`].
 
@@ -1429,7 +1434,7 @@ quote type lets consumers enforce their convention via
 [`VolSurface::require_quote_type`].
 """
 
-type VolSurfaceAxis = Literal["strike", "tenor"]
+VolSurfaceAxis: TypeAlias = Literal["strike", "tenor"]
 """
 Semantic meaning of the secondary axis on a [`VolSurface`].
 
@@ -1476,7 +1481,7 @@ class CurveStateHazard(TypedDict):
     """
     Optional issuer.
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Strictly positive ending `(time_years, hazard_rate)` pillars.
     """
@@ -1523,7 +1528,7 @@ class CurveStateInflation(TypedDict):
     """
     Explicit scalar interpolation style (`linear`, `cubic_hermite`, or `log_linear`).
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
     """
@@ -1569,7 +1574,7 @@ class CurveStatePrice(TypedDict):
     """
     Interpolation style
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs used to construct the curve
     """
@@ -1630,7 +1635,7 @@ class DiscountCurveTransform(TypedDict):
     """
     Original, untransformed curve base date defining the source coordinate system.
     """
-    source_points: list[tuple[float, float]]
+    source_points: list[tuple[float, float] | list[float]]
     """
     Original, untransformed interpolation pillars.
     """
@@ -1672,7 +1677,7 @@ class ForwardCurveTransform(TypedDict):
     """
     Original, untransformed curve base date defining the source coordinate system.
     """
-    source_points: list[tuple[float, float]]
+    source_points: list[tuple[float, float] | list[float]]
     """
     Original, untransformed interpolation pillars.
     """
@@ -1733,7 +1738,7 @@ class MarketScalarPrice(TypedDict):
 
     price: Money
 
-type MarketScalar = MarketScalarUnitless | MarketScalarPrice
+MarketScalar: TypeAlias = MarketScalarUnitless | MarketScalarPrice
 """
 Single market observable that doesn't require a full curve.
 
@@ -1750,7 +1755,7 @@ alongside curves for simple lookups.
 - **Multipliers**: Beta, vega notionals, adjustment factors
 """
 
-type NonFiniteF64Wire = float | NonFiniteSentinel
+NonFiniteF64Wire: TypeAlias = float | NonFiniteSentinel
 """
 An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
 otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
@@ -1881,7 +1886,7 @@ class ScalarTimeSeries(TypedDict):
     """
     Interpolation method
     """
-    observations: list[tuple[DateWire, float]]
+    observations: list[tuple[DateWire, float] | list[DateWire | float]]
     """
     Observations as (date, value) pairs
     """
@@ -1894,7 +1899,7 @@ class TableColumnDataFloat64(TypedDict):
     type: Literal["float64"]
     values: list[NonFiniteF64Wire]
 
-type TableColumnData = (
+TableColumnData: TypeAlias = (
     TableColumnDataString
     | TableColumnDataNullableString
     | TableColumnDataFloat64
@@ -1947,7 +1952,7 @@ class DayCountContextState(TypedDict):
     """
     Optional calendar code (e.g. "target2").
     """
-    coupon_period: NotRequired[tuple[DateWire, DateWire] | None]
+    coupon_period: NotRequired[tuple[DateWire, DateWire] | list[DateWire] | None]
     """
     Optional unadjusted regular ICMA reference period or ACT/365L enclosing
     coupon `(start, end)`, serialized as two ISO dates.
@@ -1973,7 +1978,7 @@ class RateCalibrationPillarTenor(TypedDict):
 
     tenor: Tenor
 
-type RateCalibrationPillar = RateCalibrationPillarTenor | RateCalibrationPillarDate
+RateCalibrationPillar: TypeAlias = RateCalibrationPillarTenor | RateCalibrationPillarDate
 """
 Typed maturity specification retained from an original market quote.
 """
@@ -2070,7 +2075,7 @@ class RateCalibrationQuoteBasis(TypedDict):
 
     basis: Basis
 
-type RateCalibrationQuote = (
+RateCalibrationQuote: TypeAlias = (
     RateCalibrationQuoteDeposit
     | RateCalibrationQuoteFra
     | RateCalibrationQuoteFutures
@@ -2227,7 +2232,7 @@ class CurveStateDiscount(TypedDict):
     """
     Interpolation style
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/value pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
     """
@@ -2278,7 +2283,7 @@ class CurveStateForward(TypedDict):
     """
     Interpolation style.
     """
-    knot_points: list[tuple[float, float]]
+    knot_points: list[tuple[float, float] | list[float]]
     """
     Time/factor pairs stored on the curve (must already contain origin `(0.0, 1.0)`).
     """
@@ -2292,7 +2297,7 @@ class CurveStateForward(TypedDict):
     """
     type: Literal["forward"]
 
-type CurveState = (
+CurveState: TypeAlias = (
     CurveStateDiscount
     | CurveStateForward
     | CurveStateHazard
@@ -2568,23 +2573,23 @@ class MarketDataHierarchy(TypedDict):
     Top-level ordered `(name, node)` entries.
     """
 
-type Money = _host_Money | MoneyDict
+Money: TypeAlias = _host_Money | MoneyDict
 
-type Period = _host_Period | PeriodDict
+Period: TypeAlias = _host_Period | PeriodDict
 
-type PeriodPlan = _host_PeriodPlan | PeriodPlanDict
+PeriodPlan: TypeAlias = _host_PeriodPlan | PeriodPlanDict
 
-type RatingLevel = _host_RatingLevel | RatingLevelDict
+RatingLevel: TypeAlias = _host_RatingLevel | RatingLevelDict
 
-type RatingScaleEntry = _host_RatingScaleEntry | RatingScaleEntryDict
+RatingScaleEntry: TypeAlias = _host_RatingScaleEntry | RatingScaleEntryDict
 
-type Schedule = _host_Schedule | ScheduleDict
+Schedule: TypeAlias = _host_Schedule | ScheduleDict
 
-type ScorecardScale = _host_ScorecardScale | ScorecardScaleDict
+ScorecardScale: TypeAlias = _host_ScorecardScale | ScorecardScaleDict
 
-type Tenor = _host_Tenor | TenorDict
+Tenor: TypeAlias = _host_Tenor | TenorDict
 
-type VolCubeExpirySlice = _host_VolCubeExpirySlice | VolCubeExpirySliceDict
+VolCubeExpirySlice: TypeAlias = _host_VolCubeExpirySlice | VolCubeExpirySliceDict
 
 __all__ = [
     "BusinessDayConvention",

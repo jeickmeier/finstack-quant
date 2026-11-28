@@ -10,7 +10,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import FutureContractSpecs, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class InterestRateFuture:
     """Listed short-term interest-rate (STIR) future valued off forward and convexity conventions.
@@ -626,12 +626,12 @@ class InterestRateFutureBuilder:
         """
         ...
 
-    def contract_specs(self, value: dict[str, object]) -> InterestRateFutureBuilder:
+    def contract_specs(self, value: FutureContractSpecs) -> InterestRateFutureBuilder:
         """Set the contract's contract specs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FutureContractSpecs
             Exchange face, price tick, cycle months and optional decimal convexity adjustment.
 
         Returns

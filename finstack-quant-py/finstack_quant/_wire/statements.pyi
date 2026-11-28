@@ -67,11 +67,12 @@ from finstack_quant.valuations.instruments import PikMode as _host_PikMode
 from finstack_quant.valuations.instruments import RevolvingCredit as _host_RevolvingCredit
 from finstack_quant.valuations.instruments import Swaption as _host_Swaption
 from finstack_quant.valuations.instruments import TermLoan as _host_TermLoan
+from typing import TypeAlias
 import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-type AccrualMethod = Literal["linear", "compounded"]
+AccrualMethod: TypeAlias = Literal["linear", "compounded"]
 """
 Generic accrual method usable across instruments.
 
@@ -96,7 +97,7 @@ class AdjustmentValuePercentageOfNode(TypedDict):
     """
     type: Literal["percentage_of_node"]
 
-type AllNodes = Literal["all"]
+AllNodes: TypeAlias = Literal["all"]
 """
 The explicit selection of every modeled node (`"all"`).
 """
@@ -134,7 +135,7 @@ class AmortizationSpecPercentOfRemainingPerPeriod(TypedDict):
 
     percent_of_remaining_per_period: PercentOfRemainingPerPeriod
 
-type AntiDilutionPolicy = Literal["none", "full_ratchet", "weighted_average"]
+AntiDilutionPolicy: TypeAlias = Literal["none", "full_ratchet", "weighted_average"]
 """
 Anti-dilution protection applied to conversion terms.
 """
@@ -185,7 +186,7 @@ class AssetDynamicsCreditGrades(TypedDict):
 
     credit_grades: CreditGrades
 
-type AssetDynamics = (
+AssetDynamics: TypeAlias = (
     _host_AssetDynamics | Literal["geometric_brownian"] | AssetDynamicsJumpDiffusion | AssetDynamicsCreditGrades
 )
 """
@@ -222,7 +223,7 @@ class AttributesDict(TypedDict):
     User-defined tags for categorization.
     """
 
-type BarrierCrossing = _host_BarrierCrossing | Literal["discrete", "brownian_bridge"]
+BarrierCrossing: TypeAlias = _host_BarrierCrossing | Literal["discrete", "brownian_bridge"]
 """
 Barrier-crossing detection policy for first-passage default simulation.
 
@@ -310,7 +311,7 @@ class BondQuoteInputJapaneseSimpleYield(TypedDict):
 
     japanese_simple_yield: float
 
-type BondQuoteInput = (
+BondQuoteInput: TypeAlias = (
     BondQuoteInputCleanPricePct
     | BondQuoteInputDirtyPriceCurrency
     | BondQuoteInputYtm
@@ -328,7 +329,7 @@ Quote input for the bond quote engine.
 All spreads are expressed in **decimal** (`0.01 = 100bp`).
 """
 
-type BondRiskBasis = Literal["bullet_discountable", "callable_oas"]
+BondRiskBasis: TypeAlias = Literal["bullet_discountable", "callable_oas"]
 """
 Risk calculation basis for callable/putable bonds.
 
@@ -357,7 +358,7 @@ class BoundsParams(TypedDict):
     the base.
     """
 
-type BreakevenMode = Literal["linear", "iterative"]
+BreakevenMode: TypeAlias = Literal["linear", "iterative"]
 """
 Linear (first-order) or iterative (full-reprice root-find) solve mode.
 
@@ -375,7 +376,7 @@ length, not just with curvature.
 the fast approximation and the default.
 """
 
-type BreakevenTarget = Literal["z_spread", "ytm", "implied_vol", "base_correlation", "oas"]
+BreakevenTarget: TypeAlias = Literal["z_spread", "ytm", "implied_vol", "base_correlation", "oas"]
 """
 Which valuation parameter to solve the breakeven for.
 
@@ -449,7 +450,7 @@ class BumpConfig(TypedDict):
     structured-credit convexity).
     """
 
-type BusinessDayConvention = (
+BusinessDayConvention: TypeAlias = (
     _host_BusinessDayConvention
     | Literal[
         "unadjusted",
@@ -474,7 +475,7 @@ markets for determining payment dates, fixing dates, and maturity dates.
 - **ISO 20022**: Business Day Convention codes
 """
 
-type CFKind = Literal[
+CFKind: TypeAlias = Literal[
     "fixed",
     "floating",
     "inflation_coupon",
@@ -547,18 +548,18 @@ case-insensitive and ignores surrounding whitespace; serde accepts only
 the canonical label.
 """
 
-type CalibrationParameter = Literal["debt_barrier", "asset_vol"]
+CalibrationParameter: TypeAlias = Literal["debt_barrier", "asset_vol"]
 """
 Which structural parameter to calibrate in the MC engine.
 """
 
-type CapBaseMode = Literal["reported", "progressive"]
+CapBaseMode: TypeAlias = Literal["reported", "progressive"]
 """
 How a self-referential cap base (where `base_node == target_node`) is
 resolved each period.
 """
 
-type CapFloorVolType = Literal["lognormal", "shifted_lognormal", "normal", "auto"]
+CapFloorVolType: TypeAlias = Literal["lognormal", "shifted_lognormal", "normal", "auto"]
 """
 Volatility convention for cap/floor pricing.
 
@@ -589,7 +590,7 @@ Always verify the vol convention with your data provider as using
 the wrong type will produce materially incorrect prices.
 """
 
-type CapitalFxPolicy = Literal["period_end"]
+CapitalFxPolicy: TypeAlias = Literal["period_end"]
 """
 How capital-structure totals are converted into the reporting currency.
 
@@ -658,7 +659,7 @@ class CapitalStructureWarningPrincipalShortfall(TypedDict):
     """
     kind: Literal["principal_shortfall"]
 
-type CapitalStructureWarning = (
+CapitalStructureWarning: TypeAlias = (
     CapitalStructureWarningNegativeAvailableCashFloored
     | CapitalStructureWarningInterestShortfall
     | CapitalStructureWarningFeeShortfall
@@ -668,7 +669,7 @@ type CapitalStructureWarning = (
 Typed reason for a capital-structure evaluation warning.
 """
 
-type CashSettlementMethod = Literal["collateralized_cash_price", "par_yield", "isda_par_par", "zero_coupon"]
+CashSettlementMethod: TypeAlias = Literal["collateralized_cash_price", "par_yield", "isda_par_par", "zero_coupon"]
 """
 Cash settlement annuity method for cash-settled swaptions.
 
@@ -677,12 +678,12 @@ Modern EUR cash-settled swaptions use collateralized cash price; legacy
 trades may retain par-yield or ISDA par-par terms.
 """
 
-type CashflowRepresentation = Literal["contractual", "projected", "placeholder", "no_residual"]
+CashflowRepresentation: TypeAlias = Literal["contractual", "projected", "placeholder", "no_residual"]
 """
 Meaning of the emitted schedule relative to pricing and waterfall policy.
 """
 
-type CellSource = Literal["value", "forecast", "formula"]
+CellSource: TypeAlias = Literal["value", "forecast", "formula"]
 """
 Which value source produced a statement cell (one node in one period).
 
@@ -691,12 +692,12 @@ The evaluator resolves every unmasked cell by the precedence
 including when that source's result is unavailable.
 """
 
-type CellStatus = Literal["value", "missing", "masked", "unavailable"]
+CellStatus: TypeAlias = Literal["value", "missing", "masked", "unavailable"]
 """
 Whether a cell has a value, and if not, which kind of absence it is.
 """
 
-type CheckCategory = Literal[
+CheckCategory: TypeAlias = Literal[
     "accounting_identity",
     "cross_statement_reconciliation",
     "internal_consistency",
@@ -707,13 +708,13 @@ type CheckCategory = Literal[
 Category that groups related checks together.
 """
 
-type CheckOutcome = Literal["pass", "fail", "incomplete", "unevaluated"]
+CheckOutcome: TypeAlias = Literal["pass", "fail", "incomplete", "unevaluated"]
 """
 Verdict of a check, or of a whole report, decided from every outcome
 before any reporting filter is applied.
 """
 
-type CheckSeverity = Literal["info", "warning", "error"]
+CheckSeverity: TypeAlias = Literal["info", "warning", "error"]
 """
 Severity level for a check finding, ordered from least to most severe.
 """
@@ -772,7 +773,7 @@ class ClearingStatusCleared(TypedDict):
 
     cleared: Cleared
 
-type ClearingStatus = Literal["bilateral"] | ClearingStatusCleared
+ClearingStatus: TypeAlias = Literal["bilateral"] | ClearingStatusCleared
 """
 Clearing status for OTC derivatives.
 
@@ -780,7 +781,7 @@ Determines whether a trade is cleared through a CCP or remains bilateral
 under a CSA agreement.
 """
 
-type CollateralAssetClass = Literal[
+CollateralAssetClass: TypeAlias = Literal[
     "cash",
     "government_bonds",
     "agency_bonds",
@@ -802,7 +803,7 @@ BCBS-IOSCO "Margin requirements for non-centrally cleared derivatives" (2020)
 Annex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
 """
 
-type CommitmentFeeBase = Literal["undrawn", "commitment_minus_outstanding"]
+CommitmentFeeBase: TypeAlias = Literal["undrawn", "commitment_minus_outstanding"]
 """
 Basis for calculating commitment fees on undrawn portions.
 
@@ -825,7 +826,7 @@ class CompoundingPeriodic(TypedDict):
 
     periodic: int
 
-type Compounding = Literal["continuous"] | CompoundingPeriodic | Literal["simple"]
+Compounding: TypeAlias = Literal["continuous"] | CompoundingPeriodic | Literal["simple"]
 """
 Compounding convention for interest rates.
 
@@ -887,12 +888,12 @@ class CreditSpreadProcessSpecConstant(TypedDict):
 
     constant: float
 
-type CreditStateVariable = Literal["hazard_rate", "distance_to_default", "leverage"]
+CreditStateVariable: TypeAlias = Literal["hazard_rate", "distance_to_default", "leverage"]
 """
 Which credit metric drives the toggle decision.
 """
 
-type Currency = (
+Currency: TypeAlias = (
     _host_Currency
     | Literal[
         "AED",
@@ -1086,12 +1087,12 @@ class CurvePctParams(TypedDict):
     the base.
     """
 
-type DateWire = datetime.date | str
+DateWire: TypeAlias = datetime.date | str
 """
 ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
 """
 
-type DayCount = (
+DayCount: TypeAlias = (
     _host_DayCount
     | Literal[
         "one_one",
@@ -1233,7 +1234,7 @@ The actual-day conventions:
 | `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |
 """
 
-type DecimalWire = Decimal | str
+DecimalWire: TypeAlias = Decimal | str
 """
 Exact decimal encoded only as a JSON string.
 
@@ -1306,7 +1307,7 @@ class DistributionParams(TypedDict):
     Standard deviation of the shock per period; non-negative.
     """
 
-type DividendAdjustment = Literal["none", "adjust_price", "adjust_ratio"]
+DividendAdjustment: TypeAlias = Literal["none", "adjust_price", "adjust_ratio"]
 """
 How dividends affect conversion terms (dividend protection).
 """
@@ -1354,7 +1355,7 @@ class DynamicRecoveryModelLinearDecline(TypedDict):
 
     linear_decline: LinearDecline
 
-type DynamicRecoveryModel = (
+DynamicRecoveryModel: TypeAlias = (
     Literal["constant"]
     | Literal["inverse_linear"]
     | DynamicRecoveryModelInversePower
@@ -1425,7 +1426,7 @@ class EcfTermPaidScheduledPrincipal(TypedDict):
 
     type: Literal["paid_scheduled_principal"]
 
-type EcfTerm = EcfTermInput | EcfTermPaidCashInterest | EcfTermPaidFees | EcfTermPaidScheduledPrincipal
+EcfTerm: TypeAlias = EcfTermInput | EcfTermPaidCashInterest | EcfTermPaidFees | EcfTermPaidScheduledPrincipal
 """
 One elected deduction from, or credit to, the excess-cash-flow measure.
 """
@@ -1522,7 +1523,7 @@ class EvalWarningGappedSample(TypedDict):
 
     gapped_sample: GappedSample
 
-type ExerciseStyle = Literal["european", "american", "bermudan"]
+ExerciseStyle: TypeAlias = Literal["european", "american", "bermudan"]
 """
 Exercise schedule convention for option models.
 """
@@ -1535,7 +1536,7 @@ class FacilitySelectionNamed(TypedDict):
 
     named: list[str]
 
-type FacilitySelection = Literal["all_eligible"] | FacilitySelectionNamed
+FacilitySelection: TypeAlias = Literal["all_eligible"] | FacilitySelectionNamed
 """
 The facilities a prepayment may repay.
 
@@ -1654,7 +1655,7 @@ class FloatingLegCompoundingCompoundedWithRateCutoff(TypedDict):
 
     compounded_with_rate_cutoff: CompoundedWithRateCutoff
 
-type FloatingLegCompounding = (
+FloatingLegCompounding: TypeAlias = (
     _host_FloatingLegCompounding
     | Literal["simple"]
     | Literal["simple_average"]
@@ -1698,7 +1699,7 @@ class FloatingRateFallbackFixedRate(TypedDict):
 
     fixed_rate: DecimalWire
 
-type FloatingRateFallback = (
+FloatingRateFallback: TypeAlias = (
     _host_FloatingRateFallback | Literal["error"] | Literal["spread_only"] | FloatingRateFallbackFixedRate
 )
 """
@@ -1724,24 +1725,24 @@ bond LSMC pricer applies the policy per overnight observation instead.
 - `docs/REFERENCES.md#hull-options-futures`
 """
 
-type FlowSign = Literal["inflow_positive", "outflow_magnitude"]
+FlowSign: TypeAlias = Literal["inflow_positive", "outflow_magnitude"]
 """
 What a positive amount of a statement node means at the pricing boundary.
 
 Serialized as `"inflow_positive"` / `"outflow_magnitude"`.
 """
 
-type ForecastBootstrapMode = Literal["growth", "diff"]
+ForecastBootstrapMode: TypeAlias = Literal["growth", "diff"]
 """
 What a bootstrap resamples from its historical series.
 """
 
-type ForecastFadeShape = Literal["linear", "geometric", "exponential"]
+ForecastFadeShape: TypeAlias = Literal["linear", "geometric", "exponential"]
 """
 Path of a fade to target.
 """
 
-type ForecastMethod = Literal[
+ForecastMethod: TypeAlias = Literal[
     "forward_fill",
     "growth_pct",
     "curve_pct",
@@ -1821,12 +1822,12 @@ class ForecastStream(TypedDict):
     Version of the mapping from the key to the stream.
     """
 
-type ForecastTrendMethod = Literal["linear", "exponential", "moving_average"]
+ForecastTrendMethod: TypeAlias = Literal["linear", "exponential", "moving_average"]
 """
 Trend model of a time-series forecast.
 """
 
-type FormulaCheckMode = Literal["predicate", "residual"]
+FormulaCheckMode: TypeAlias = Literal["predicate", "residual"]
 """
 How a formula check judges its formula.
 """
@@ -1866,7 +1867,7 @@ class GrowthPctParams(TypedDict):
     the base.
     """
 
-type Id = str
+Id: TypeAlias = str
 """
 A phantom-typed identifier that prevents mixing different kinds of IDs.
 
@@ -1891,7 +1892,7 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-type ImMethodology = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
+ImMethodology: TypeAlias = Literal["haircut", "simm", "schedule", "internal_model", "clearing_house"]
 """
 Initial margin calculation methodology.
 
@@ -1987,7 +1988,7 @@ class LeverageHazardMapTabular(TypedDict):
 
     tabular: Tabular
 
-type LeverageHazardMap = LeverageHazardMapPowerLaw | LeverageHazardMapExponential | LeverageHazardMapTabular
+LeverageHazardMap: TypeAlias = LeverageHazardMapPowerLaw | LeverageHazardMapExponential | LeverageHazardMapTabular
 """
 Map from leverage to hazard rate.
 """
@@ -2059,7 +2060,7 @@ class MarginStep(TypedDict):
     Change in margin, in basis points (`100` = 1%); negative steps down.
     """
 
-type MarginTenor = Literal["daily", "weekly", "monthly", "on_demand"]
+MarginTenor: TypeAlias = Literal["daily", "weekly", "monthly", "on_demand"]
 """
 Margin call frequency.
 
@@ -2200,7 +2201,7 @@ class MaturityConstraints(TypedDict):
     Minimum remaining years to maturity (if any)
     """
 
-type CorrelationMatrixItem = list[float]
+CorrelationMatrixItem: TypeAlias = list[float]
 
 class MeanRevertingParams(TypedDict):
     """
@@ -2259,7 +2260,7 @@ class MertonBarrierTypeFirstPassage(TypedDict):
 
     first_passage: FirstPassage
 
-type MertonBarrierType = _host_MertonBarrierType | Literal["terminal"] | MertonBarrierTypeFirstPassage
+MertonBarrierType: TypeAlias = _host_MertonBarrierType | Literal["terminal"] | MertonBarrierTypeFirstPassage
 """
 Barrier monitoring type for default determination.
 """
@@ -2273,7 +2274,7 @@ class MertonMcCalibrationSpec(TypedDict):
     MC price matches the target market quote, then re-prices with full paths.
     """
 
-    bracket: NotRequired[tuple[float, float] | None]
+    bracket: NotRequired[tuple[float, float] | list[float] | None]
     """
     Search bracket for the calibrated parameter (low, high).
     When `None`, auto-brackets based on the calibration parameter type.
@@ -2493,7 +2494,7 @@ class MonteCarloConfigDict(TypedDict):
     number `42`) so every host carries it exactly.
     """
 
-type NodeSelection = AllNodes | list[Id]
+NodeSelection: TypeAlias = AllNodes | list[Id]
 """
 The nodes a validity check covers: every modeled node, selected
 explicitly, or a named list.
@@ -2501,7 +2502,7 @@ explicitly, or a named list.
 The JSON form is the string `"all"` or an array of node identifiers.
 """
 
-type NodeType = _host_NodeType | Literal["value", "calculated", "mixed"]
+NodeType: TypeAlias = _host_NodeType | Literal["value", "calculated", "mixed"]
 """
 Node computation type.
 
@@ -2529,7 +2530,7 @@ class NodeValueTypeScalar(TypedDict):
 
     type: Literal["scalar"]
 
-type NodeValueType = NodeValueTypeMonetary | NodeValueTypeScalar
+NodeValueType: TypeAlias = NodeValueTypeMonetary | NodeValueTypeScalar
 """
 Node value type classification.
 
@@ -2558,7 +2559,7 @@ class NonFiniteCheck(TypedDict):
     The nodes to check: `"all"` or a list of node identifiers.
     """
 
-type NonFiniteSentinel = Literal["inf", "-inf", "nan"]
+NonFiniteSentinel: TypeAlias = Literal["inf", "-inf", "nan"]
 """
 Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
 """
@@ -2571,7 +2572,7 @@ class ObservationCutoffThrough(TypedDict):
 
     through: DateWire
 
-type ObservationCutoff = Literal["full_snapshot"] | ObservationCutoffThrough
+ObservationCutoff: TypeAlias = Literal["full_snapshot"] | ObservationCutoffThrough
 """
 Which explicit observations an evaluation may read.
 
@@ -2625,7 +2626,7 @@ class OidPolicySeparateAmount(TypedDict):
 
     separate_amount: Money
 
-type OidPolicy = OidPolicyWithheldBp | OidPolicyWithheldAmount | OidPolicySeparateBp | OidPolicySeparateAmount
+OidPolicy: TypeAlias = OidPolicyWithheldBp | OidPolicyWithheldAmount | OidPolicySeparateBp | OidPolicySeparateAmount
 """
 Original Issue Discount (OID) policy for term loan origination.
 
@@ -2661,7 +2662,7 @@ For effective interest rate (EIR) amortization schedules, see [`OidEirSpec`](cra
   pro-rated across draws by draw size
 """
 
-type OpenUnitIntervalF64Wire = float
+OpenUnitIntervalF64Wire: TypeAlias = float
 """
 Finite JSON number in the open interval `(0, 1)`.
 """
@@ -2702,17 +2703,17 @@ class OptimalToggle(TypedDict):
     Risk-free rate (continuous) used as drift in the nested simulation.
     """
 
-type OptionType = Literal["call", "put"]
+OptionType: TypeAlias = Literal["call", "put"]
 """
 Option payoff direction used by analytical and numerical model engines.
 """
 
-type OvernightIndexConstraintApplication = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
+OvernightIndexConstraintApplication: TypeAlias = _host_OvernightIndexConstraintApplication | Literal["daily", "period"]
 """
 Where overnight index floors/caps are applied for daily-compounded rates.
 """
 
-type OvernightSpreadCompounding = Literal["exclude", "include"]
+OvernightSpreadCompounding: TypeAlias = Literal["exclude", "include"]
 """
 Whether a contractual spread is included in overnight daily compounding.
 
@@ -2739,7 +2740,7 @@ class OverrideParams(TypedDict):
     Exact levels by period id, in the line's base units; other periods carry forward.
     """
 
-type PayReceive = Literal["pay", "receive"]
+PayReceive: TypeAlias = Literal["pay", "receive"]
 """
 Direction for instrument legs (universal for IRS, CDS, variance swaps, etc.)
 
@@ -2767,7 +2768,7 @@ class PaymentClassSpec(TypedDict):
     Seniority rank; `0` is most senior. Ranks must be unique.
     """
 
-type PaymentPriority = Literal[
+PaymentPriority: TypeAlias = Literal[
     "fees",
     "interest",
     "amortization",
@@ -2797,7 +2798,7 @@ class PercentileSeries(TypedDict):
     """
     Units of every value: scalar, or money in one currency.
     """
-    values: dict[str, list[tuple[float, float]]]
+    values: dict[str, list[tuple[float, float] | list[float]]]
     """
     Period → `(probability, value)` pairs in ascending probability. The
     value is the R-7 sample quantile, in `value_type` units.
@@ -2810,7 +2811,7 @@ class PeriodCalendarFiscal(TypedDict):
 
     fiscal: FiscalConfig
 
-type PeriodCalendar = Literal["gregorian"] | PeriodCalendarFiscal
+PeriodCalendar: TypeAlias = Literal["gregorian"] | PeriodCalendarFiscal
 """
 Calendar context that bounds and steps period identifiers.
 
@@ -2820,7 +2821,7 @@ that resolve or step an identifier take this context explicitly (record
 CORE-CONVENTIONS-014 #4).
 """
 
-type PeriodDateConvention = Literal["start", "end"]
+PeriodDateConvention: TypeAlias = Literal["start", "end"]
 """
 Which date of a half-open period `[start, end)` anchors its exported cell.
 
@@ -2828,13 +2829,13 @@ Serialized and parsed as `"start"` / `"end"`. There is no default: every
 dated export states its anchor.
 """
 
-type PeriodId = str
+PeriodId: TypeAlias = str
 """
 Identifier for a Gregorian period like `2025Q1` or a fiscal period like
 `FY2025W53`.
 """
 
-type PeriodKind = Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"]
+PeriodKind: TypeAlias = Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"]
 """
 Period frequency type.
 
@@ -2853,14 +2854,14 @@ Ordering follows [`PeriodKind::rank`] (daily through annual). It is a
 deterministic key order, not a chronology.
 """
 
-type PeriodScope = Literal["all_periods", "actuals_only", "forecast_only"]
+PeriodScope: TypeAlias = Literal["all_periods", "actuals_only", "forecast_only"]
 """
 Scope that determines which periods a check applies to.
 """
 
-type Time = float
+Time: TypeAlias = float
 
-type Value = float
+Value: TypeAlias = float
 
 class PiecewiseConstantCurve(TypedDict):
     """
@@ -2915,7 +2916,7 @@ class PikModeSplit(TypedDict):
 
     split: Split1
 
-type PikMode = _host_PikMode | Literal["cash"] | Literal["pik"] | PikModeSplit | Literal["toggle"]
+PikMode: TypeAlias = _host_PikMode | Literal["cash"] | Literal["pik"] | PikModeSplit | Literal["toggle"]
 """
 Per-coupon PIK behavior for the MC engine.
 
@@ -2937,9 +2938,9 @@ class PikScheduleStepped(TypedDict):
     time `t` onward. Entries must be sorted by time ascending.
     """
 
-    stepped: list[tuple[float, PikMode]]
+    stepped: list[tuple[float, PikMode] | list[float | PikMode]]
 
-type PikSchedule = PikScheduleUniform | PikScheduleStepped
+PikSchedule: TypeAlias = PikScheduleUniform | PikScheduleStepped
 """
 Time-varying PIK schedule for the MC engine.
 
@@ -2999,7 +3000,7 @@ class PikToggleSpec(TypedDict):
     PIK, a metric at or above it requests the base coupon terms.
     """
 
-type PoolGranularity = Literal["per_name", "large_homogeneous"]
+PoolGranularity: TypeAlias = Literal["per_name", "large_homogeneous"]
 """
 AssetPool-granularity policy for the structured-credit default engine.
 
@@ -3152,7 +3153,7 @@ class ProtectionWindowBetween(TypedDict):
 
     between: Between
 
-type ProtectionWindow = Literal["full"] | ProtectionWindowFrom | ProtectionWindowBetween
+ProtectionWindow: TypeAlias = Literal["full"] | ProtectionWindowFrom | ProtectionWindowBetween
 """
 When the return-floor protection window applies.
 
@@ -3163,7 +3164,7 @@ schedule). The floor binds only on early issuer-called redemptions; it
 never applies at maturity.
 """
 
-type RateOptionType = Literal["cap", "floor", "caplet", "floorlet"]
+RateOptionType: TypeAlias = Literal["cap", "floor", "caplet", "floorlet"]
 """
 Type of interest rate option
 """
@@ -3181,7 +3182,7 @@ class RateSpecFixed(TypedDict):
 
     fixed: Fixed
 
-type ResultNumber = float | Literal["nan", "inf", "-inf"]
+ResultNumber: TypeAlias = float | Literal["nan", "inf", "-inf"]
 
 class ReturnFloorKindMoic(TypedDict):
     """
@@ -3208,7 +3209,7 @@ class ReturnFloorKindXirr(TypedDict):
 
     xirr: float
 
-type ReturnFloorKind = ReturnFloorKindMoic | ReturnFloorKindXirr
+ReturnFloorKind: TypeAlias = ReturnFloorKindMoic | ReturnFloorKindXirr
 """
 Which return metric is guaranteed by the floor, and its target.
 
@@ -3217,7 +3218,7 @@ leveraged loans and private credit) or [`ReturnFloorKind::Xirr`] for
 annualized IRR protection.
 """
 
-type RollRule = _host_RollRule | Literal["none", "imm"]
+RollRule: TypeAlias = _host_RollRule | Literal["none", "imm"]
 """
 Roll-date rule applied when generating schedule anchors.
 
@@ -3247,7 +3248,7 @@ calculation requires nominal month-grid coupons.
 - CME IMM date rules (third Wednesday of the contract month)
 """
 
-type RollupMethod = Literal["sum", "period_end", "formula"]
+RollupMethod: TypeAlias = Literal["sum", "period_end", "formula"]
 """
 How one node's values combine over the source periods of a target period.
 """
@@ -3390,12 +3391,12 @@ class ScheduledFee(TypedDict):
     maturity).
     """
 
-type SchemaVersion = int
+SchemaVersion: TypeAlias = int
 """
 Numeric schema revision for contracts whose sole supported revision is v1.
 """
 
-type SeasonalMode = Literal["additive", "multiplicative"]
+SeasonalMode: TypeAlias = Literal["additive", "multiplicative"]
 """
 Seasonal decomposition mode.
 """
@@ -3430,12 +3431,12 @@ class SeasonalParams(TypedDict):
     Periods per seasonal cycle.
     """
 
-type SettlementType = Literal["physical", "cash"]
+SettlementType: TypeAlias = Literal["physical", "cash"]
 """
 Settlement type for options
 """
 
-type ShortRateTreeModel = Literal["hull_white", "black_derman_toy", "black_karasinski"]
+ShortRateTreeModel: TypeAlias = Literal["hull_white", "black_derman_toy", "black_karasinski"]
 """
 Short-rate lattice used by the rates-only bond tree.
 
@@ -3466,7 +3467,7 @@ class SignConventionCheck(TypedDict):
     Nodes expected to be non-negative.
     """
 
-type SignConventionPolicy = Literal["magnitude_positive", "inflow_positive"]
+SignConventionPolicy: TypeAlias = Literal["magnitude_positive", "inflow_positive"]
 """
 Declared sign convention for a flow / magnitude input to a reconciliation
 check.
@@ -3499,7 +3500,7 @@ class SimmCreditClassificationNonQualifying(TypedDict):
 
     risk_class: Literal["non_qualifying"]
 
-type SimmCreditSector = Literal[
+SimmCreditSector: TypeAlias = Literal[
     "sovereign",
     "financial",
     "basic_materials",
@@ -3521,7 +3522,7 @@ Maps reference entities to ISDA SIMM credit qualifying buckets.
 See ISDA SIMM v2.6 Table 2.
 """
 
-type StatementNumericMode = Literal["float64"]
+StatementNumericMode: TypeAlias = Literal["float64"]
 """
 Numeric mode used for evaluation.
 """
@@ -3544,7 +3545,7 @@ class StochasticToggle(TypedDict):
     Credit metric to observe.
     """
 
-type StubKind = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
+StubKind: TypeAlias = _host_StubKind | Literal["none", "short_front", "short_back", "long_front", "long_back"]
 """
 Stub period handling when start/end dates don't align with payment frequency.
 
@@ -3645,17 +3646,17 @@ class TableColumnDataBoolean(TypedDict):
     type: Literal["boolean"]
     values: list[bool]
 
-type TableColumnRole = Literal["dimension", "index", "measure", "attribute"]
+TableColumnRole: TypeAlias = Literal["dimension", "index", "measure", "attribute"]
 """
 Optional semantic hint for a column.
 """
 
-type TenorUnit = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """
 
-type ThetaDayBasis = Literal["calendar_365", "trading_252"]
+ThetaDayBasis: TypeAlias = Literal["calendar_365", "trading_252"]
 """
 Day basis used to convert annual analytic option theta into a per-day amount.
 
@@ -3663,7 +3664,7 @@ Applied by the analytic-theta pricers (EquityOption, FxOption,
 FxDigitalOption) through `metric_pricing_overrides.theta_day_basis`.
 """
 
-type ThresholdDirection = Literal["above", "below"]
+ThresholdDirection: TypeAlias = Literal["above", "below"]
 """
 Direction for threshold comparison.
 """
@@ -3747,14 +3748,14 @@ class ToggleExerciseModelOptimalExercise(TypedDict):
 
     optimal_exercise: OptimalToggle
 
-type ToggleExerciseModel = (
+ToggleExerciseModel: TypeAlias = (
     ToggleExerciseModelThreshold | ToggleExerciseModelStochastic | ToggleExerciseModelOptimalExercise
 )
 """
 Toggle exercise model for PIK/cash decision.
 """
 
-type UnavailableReason = Literal[
+UnavailableReason: TypeAlias = Literal[
     "missing_mask",
     "hidden_by_cutoff",
     "missing_input",
@@ -3771,7 +3772,7 @@ continues. Invalid arithmetic, an invalid mask and unrepresentable money
 are errors instead and fail the run.
 """
 
-type UnitType = Literal["percentage", "currency", "ratio", "count", "time_period"]
+UnitType: TypeAlias = Literal["percentage", "currency", "ratio", "count", "time_period"]
 """
 Unit type for metric values.
 """
@@ -3790,7 +3791,7 @@ class UpfrontFeeFractionOfCommitment(TypedDict):
 
     fraction_of_commitment: float
 
-type UpfrontFee = UpfrontFeeAmount | UpfrontFeeFractionOfCommitment
+UpfrontFee: TypeAlias = UpfrontFeeAmount | UpfrontFeeFractionOfCommitment
 """
 Upfront (arrangement or original-issue-discount) fee of a facility.
 
@@ -3838,7 +3839,7 @@ class UtilizationProcess(TypedDict):
 
     mean_reverting: MeanReverting
 
-type VarMethod = Literal["full_revaluation", "taylor_approximation"]
+VarMethod: TypeAlias = Literal["full_revaluation", "taylor_approximation"]
 """
 VaR calculation method.
 """
@@ -3898,7 +3899,7 @@ class VmParameters(TypedDict):
     Legacy bilateral CSAs may have non-zero thresholds.
     """
 
-type VolSurfaceExtrapolation = Literal["error", "clamp"]
+VolSurfaceExtrapolation: TypeAlias = Literal["error", "clamp"]
 """
 Policy for evaluating volatility surfaces outside their calibrated grid.
 
@@ -3911,13 +3912,13 @@ extrapolation can materially affect PV and greeks.
 - **Clamp**: Simple flat extrapolation; common for quick prototyping.
 """
 
-type VolatilityModel = Literal["black", "normal"]
+VolatilityModel: TypeAlias = Literal["black", "normal"]
 """
 Volatility convention (Black lognormal or Bachelier normal) used to price
 a swaption. Wire values: `black`, `normal`.
 """
 
-type YieldBasis = Literal["act_365f", "act_360"]
+YieldBasis: TypeAlias = Literal["act_365f", "act_360"]
 """
 Annual basis of an effective-rate quote.
 
@@ -3965,7 +3966,7 @@ class AmortizationSpecLinearTo(TypedDict):
     linear_to: LinearTo
 
 class StepRemaining(TypedDict):
-    schedule: list[tuple[DateWire, Money]]
+    schedule: list[tuple[DateWire, Money] | list[DateWire | Money]]
     """
     Ordered list of `(date, remaining_principal_after_date)`.
     """
@@ -4008,7 +4009,7 @@ class AmortizationSpecLinearBetween(TypedDict):
     linear_between: LinearBetween
 
 class CustomPrincipal(TypedDict):
-    items: list[tuple[DateWire, Money]]
+    items: list[tuple[DateWire, Money] | list[DateWire | Money]]
     """
     List of `(date, principal_amount)` exchanges; amounts are absolute cashflows.
     """
@@ -4023,7 +4024,7 @@ class AmortizationSpecCustomPrincipal(TypedDict):
 
     custom_principal: CustomPrincipal
 
-type AmortizationSpec = (
+AmortizationSpec: TypeAlias = (
     _host_AmortizationSpec
     | Literal["none"]
     | AmortizationSpecLinearTo
@@ -4040,7 +4041,7 @@ Describes how principal amortizes or is exchanged during the life of the contrac
 Used by instruments (e.g., bonds) and cashflow legs for consistent behavior.
 """
 
-type AmountOrScalar = Money | float
+AmountOrScalar: TypeAlias = Money | float
 """
 Value that can be currency-aware or unitless.
 
@@ -4797,7 +4798,7 @@ class ConversionEventPriceTrigger(TypedDict):
 
     price_trigger: PriceTrigger
 
-type ConversionEvent = Literal["qualified_ipo"] | Literal["change_of_control"] | ConversionEventPriceTrigger
+ConversionEvent: TypeAlias = Literal["qualified_ipo"] | Literal["change_of_control"] | ConversionEventPriceTrigger
 """
 Events that may trigger conversion.
 """
@@ -4854,7 +4855,7 @@ class ConversionPolicyMandatoryVariable(TypedDict):
 
     mandatory_variable: MandatoryVariable
 
-type ConversionPolicy = (
+ConversionPolicy: TypeAlias = (
     Literal["voluntary"]
     | ConversionPolicyMandatoryOn
     | ConversionPolicyWindow
@@ -4946,7 +4947,7 @@ class CouponTypeSplit(TypedDict):
 
     split: Split
 
-type CouponType = Literal["cash"] | Literal["pik"] | CouponTypeSplit
+CouponType: TypeAlias = Literal["cash"] | Literal["pik"] | CouponTypeSplit
 """
 Coupon cashflow type for fixed/floating coupons.
 
@@ -4986,7 +4987,7 @@ class CreditSpreadProcessSpecMarketAnchored(TypedDict):
 
     market_anchored: MarketAnchored
 
-type CreditSpreadProcessSpec = (
+CreditSpreadProcessSpec: TypeAlias = (
     CreditSpreadProcessSpecCir | CreditSpreadProcessSpecConstant | CreditSpreadProcessSpecMarketAnchored
 )
 """
@@ -5208,7 +5209,7 @@ class EvalWarningNonFiniteValue(TypedDict):
 
     non_finite_value: NonFiniteValue
 
-type EvalWarning = (
+EvalWarning: TypeAlias = (
     EvalWarningDivisionByZero
     | EvalWarningNonFiniteValue
     | EvalWarningCapitalStructure
@@ -5307,7 +5308,7 @@ class ForecastSpecFadeToTarget(TypedDict):
     method: Literal["fade_to_target"]
     params: FadeToTargetParams
 
-type ForecastSpec = (
+ForecastSpec: TypeAlias = (
     _host_ForecastSpec
     | ForecastSpecForwardFill
     | ForecastSpecGrowthPct
@@ -5450,7 +5451,7 @@ class IssuePriceAmount(TypedDict):
 
     amount: Money
 
-type IssuePrice = Literal["par"] | IssuePriceAmount | IssuePricePctOfPar
+IssuePrice: TypeAlias = Literal["par"] | IssuePriceAmount | IssuePricePctOfPar
 """
 Issue price = invested capital `V0` (amount funded at issue; IRR initial outflow
 and MOIC denominator).
@@ -5531,7 +5532,7 @@ class LoanCallTypeMakeWhole(TypedDict):
 
     make_whole: MakeWholeSpec
 
-type LoanCallType = Literal["hard"] | Literal["soft"] | LoanCallTypeMakeWhole
+LoanCallType: TypeAlias = Literal["hard"] | Literal["soft"] | LoanCallTypeMakeWhole
 """
 Type of borrower call provision on a term loan.
 
@@ -5607,7 +5608,7 @@ class MertonMcConfig(TypedDict):
     (barrier or asset vol) to match a market quote using low-path MC
     with common random numbers, then re-prices with full paths.
     """
-    cashflow_dfs: NotRequired[list[tuple[float, float]] | None]
+    cashflow_dfs: NotRequired[list[tuple[float, float] | list[float]] | None]
     """
     Pre-computed discount factors for term-structure cashflow discounting.
 
@@ -6131,7 +6132,7 @@ class NodeSpecDict(TypedDict):
     Where clause for conditional evaluation (optional)
     """
 
-type NonFiniteF64Wire = float | NonFiniteSentinel
+NonFiniteF64Wire: TypeAlias = float | NonFiniteSentinel
 """
 An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
 otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
@@ -6537,7 +6538,7 @@ class SimmCreditClassificationQualifying(TypedDict):
     Sector bucket used for credit-qualifying delta aggregation.
     """
 
-type SimmCreditClassification = (
+SimmCreditClassification: TypeAlias = (
     _host_SimmCreditClassification | SimmCreditClassificationQualifying | SimmCreditClassificationNonQualifying
 )
 """
@@ -6615,7 +6616,7 @@ class TableColumnDataFloat64(TypedDict):
     type: Literal["float64"]
     values: list[NonFiniteF64Wire]
 
-type TableColumnData = (
+TableColumnData: TypeAlias = (
     TableColumnDataString
     | TableColumnDataNullableString
     | TableColumnDataFloat64
@@ -6788,7 +6789,7 @@ class AdjustmentCapAbsolute(TypedDict):
     """
     type: Literal["absolute"]
 
-type AdjustmentCap = AdjustmentCapAbsolute | AdjustmentCapReference
+AdjustmentCap: TypeAlias = AdjustmentCapAbsolute | AdjustmentCapReference
 """
 A cap on the magnitude of one adjustment. The adjustment keeps its sign.
 Each cap applies to its own adjustment only; it is not a shared basket.
@@ -6808,7 +6809,7 @@ class AdjustmentValueFixed(TypedDict):
     """
     type: Literal["fixed"]
 
-type AdjustmentValue = AdjustmentValueFixed | AdjustmentValuePercentageOfNode
+AdjustmentValue: TypeAlias = AdjustmentValueFixed | AdjustmentValuePercentageOfNode
 """
 Defines how an adjustment value is derived.
 """
@@ -6891,7 +6892,7 @@ class BuiltinCheckSpec3(TypedDict):
     """
     type: Literal["cash_reconciliation"]
 
-type BuiltinCheckSpec = (
+BuiltinCheckSpec: TypeAlias = (
     BuiltinCheckSpec1
     | BuiltinCheckSpec2
     | BuiltinCheckSpec3
@@ -7213,7 +7214,7 @@ class DayCountContextState(TypedDict):
     """
     Optional calendar code (e.g. "target2").
     """
-    coupon_period: NotRequired[tuple[DateWire, DateWire] | None]
+    coupon_period: NotRequired[tuple[DateWire, DateWire] | list[DateWire] | None]
     """
     Optional unadjusted regular ICMA reference period or ACT/365L enclosing
     coupon `(start, end)`, serialized as two ISO dates.
@@ -7308,7 +7309,7 @@ class DrawRepaySpecStochastic(TypedDict):
 
     stochastic: StochasticUtilizationSpec
 
-type DrawRepaySpec = DrawRepaySpecDeterministic | DrawRepaySpecStochastic
+DrawRepaySpec: TypeAlias = DrawRepaySpecDeterministic | DrawRepaySpecStochastic
 """
 Draw and repayment specification.
 
@@ -7834,7 +7835,7 @@ class ModelEditReplaceNode(TypedDict):
     Complete replacement, stored in the original node's position.
     """
 
-type ModelEdit = (
+ModelEdit: TypeAlias = (
     ModelEditAddNode
     | ModelEditReplaceNode
     | ModelEditRemoveNode
@@ -7898,7 +7899,7 @@ class RateSpecFloating(TypedDict):
 
     floating: FloatingRateSpec
 
-type RateSpec = RateSpecFixed | RateSpecFloating
+RateSpec: TypeAlias = RateSpecFixed | RateSpecFloating
 """
 Contractual coupon of a loan facility or note: a fixed all-in rate or a
 floating index plus spread.
@@ -8191,7 +8192,7 @@ class StepUpCouponSpecDict(TypedDict):
     Serialized only when not `None`, so existing wire payloads are
     unchanged.
     """
-    step_schedule: list[tuple[DateWire, DecimalWire]]
+    step_schedule: list[tuple[DateWire, DecimalWire] | list[DateWire | DecimalWire]]
     """
     Step schedule: (effective_date, new_rate). Must be sorted by date.
     Each entry sets the rate from that date forward until the next step.
@@ -8600,7 +8601,7 @@ class CapFloorDict(TypedDict):
     Set this explicitly for caps on compounded SOFR, SONIA, €STR, or another
     overnight RFR coupon.
     """
-    premium: NotRequired[tuple[DateWire, Money] | None]
+    premium: NotRequired[tuple[DateWire, Money] | list[DateWire | Money] | None]
     """
     Optional dated premium paid by the cap/floor holder.
 
@@ -9366,7 +9367,7 @@ class CashflowSpecAmortizing(TypedDict):
 
     amortizing: Amortizing
 
-type CashflowSpec = CashflowSpecFixed | CashflowSpecFloating | CashflowSpecStepUp | CashflowSpecAmortizing
+CashflowSpec: TypeAlias = CashflowSpecFixed | CashflowSpecFloating | CashflowSpecStepUp | CashflowSpecAmortizing
 """
 Thin facade over canonical builder coupon specs for bond cashflows.
 
@@ -9576,7 +9577,7 @@ class FinancialStatementInstrumentConvertibleBond(TypedDict):
     spec: ConvertibleBond
     type: Literal["convertible_bond"]
 
-type FinancialStatementInstrument = (
+FinancialStatementInstrument: TypeAlias = (
     FinancialStatementInstrumentBond
     | FinancialStatementInstrumentConvertibleBond
     | FinancialStatementInstrumentRevolvingCredit
@@ -9594,87 +9595,87 @@ converted to the canonical valuations registry only when a model is
 evaluated.
 """
 
-type Adjustment = _host_Adjustment | AdjustmentDict
+Adjustment: TypeAlias = _host_Adjustment | AdjustmentDict
 
-type AppliedAdjustment = _host_AppliedAdjustment | AppliedAdjustmentDict
+AppliedAdjustment: TypeAlias = _host_AppliedAdjustment | AppliedAdjustmentDict
 
-type Attributes = _host_Attributes | AttributesDict
+Attributes: TypeAlias = _host_Attributes | AttributesDict
 
-type Bond = _host_Bond | BondDict
+Bond: TypeAlias = _host_Bond | BondDict
 
-type CapFloor = _host_CapFloor | CapFloorDict
+CapFloor: TypeAlias = _host_CapFloor | CapFloorDict
 
-type CashFlow = _host_CashFlow | CashFlowDict
+CashFlow: TypeAlias = _host_CashFlow | CashFlowDict
 
-type CashFlowMeta = _host_CashFlowMeta | CashFlowMetaDict
+CashFlowMeta: TypeAlias = _host_CashFlowMeta | CashFlowMetaDict
 
-type CashFlowSchedule = _host_CashFlowSchedule | CashFlowScheduleDict
+CashFlowSchedule: TypeAlias = _host_CashFlowSchedule | CashFlowScheduleDict
 
-type CheckConfig = _host_CheckConfig | CheckConfigDict
+CheckConfig: TypeAlias = _host_CheckConfig | CheckConfigDict
 
-type CheckSuiteSpec = _host_CheckSuiteSpec | CheckSuiteSpecDict
+CheckSuiteSpec: TypeAlias = _host_CheckSuiteSpec | CheckSuiteSpecDict
 
-type ConversionSpec = _host_ConversionSpec | ConversionSpecDict
+ConversionSpec: TypeAlias = _host_ConversionSpec | ConversionSpecDict
 
-type ConvertibleBond = _host_ConvertibleBond | ConvertibleBondDict
+ConvertibleBond: TypeAlias = _host_ConvertibleBond | ConvertibleBondDict
 
-type CsaSpec = _host_CsaSpec | CsaSpecDict
+CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 
-type EligibleCollateralSchedule = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
+EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
 
-type FinancialModelSpec = _host_FinancialModelSpec | FinancialModelSpecDict
+FinancialModelSpec: TypeAlias = _host_FinancialModelSpec | FinancialModelSpecDict
 
-type FixedCouponSpec = _host_FixedCouponSpec | FixedCouponSpecDict
+FixedCouponSpec: TypeAlias = _host_FixedCouponSpec | FixedCouponSpecDict
 
-type FixedLegSpec = _host_FixedLegSpec | FixedLegSpecDict
+FixedLegSpec: TypeAlias = _host_FixedLegSpec | FixedLegSpecDict
 
-type FloatLegSpec = _host_FloatLegSpec | FloatLegSpecDict
+FloatLegSpec: TypeAlias = _host_FloatLegSpec | FloatLegSpecDict
 
-type FloatingCouponSpec = _host_FloatingCouponSpec | FloatingCouponSpecDict
+FloatingCouponSpec: TypeAlias = _host_FloatingCouponSpec | FloatingCouponSpecDict
 
-type FloatingRateSpec = _host_FloatingRateSpec | FloatingRateSpecDict
+FloatingRateSpec: TypeAlias = _host_FloatingRateSpec | FloatingRateSpecDict
 
-type FormulaCheckSpec = _host_FormulaCheckSpec | FormulaCheckSpecDict
+FormulaCheckSpec: TypeAlias = _host_FormulaCheckSpec | FormulaCheckSpecDict
 
-type InterestRateSwap = _host_InterestRateSwap | InterestRateSwapDict
+InterestRateSwap: TypeAlias = _host_InterestRateSwap | InterestRateSwapDict
 
-type MetricDefinition = _host_MetricDefinition | MetricDefinitionDict
+MetricDefinition: TypeAlias = _host_MetricDefinition | MetricDefinitionDict
 
-type MetricPricingOverrides = _host_MetricPricingOverrides | MetricPricingOverridesDict
+MetricPricingOverrides: TypeAlias = _host_MetricPricingOverrides | MetricPricingOverridesDict
 
-type Money = _host_Money | MoneyDict
+Money: TypeAlias = _host_Money | MoneyDict
 
-type MonteCarloConfig = _host_MonteCarloConfig | MonteCarloConfigDict
+MonteCarloConfig: TypeAlias = _host_MonteCarloConfig | MonteCarloConfigDict
 
-type MonteCarloResults = _host_MonteCarloResults | MonteCarloResultsDict
+MonteCarloResults: TypeAlias = _host_MonteCarloResults | MonteCarloResultsDict
 
-type NodeSpec = _host_NodeSpec | NodeSpecDict
+NodeSpec: TypeAlias = _host_NodeSpec | NodeSpecDict
 
-type NormalizationConfig = _host_NormalizationConfig | NormalizationConfigDict
+NormalizationConfig: TypeAlias = _host_NormalizationConfig | NormalizationConfigDict
 
-type NormalizationResult = _host_NormalizationResult | NormalizationResultDict
+NormalizationResult: TypeAlias = _host_NormalizationResult | NormalizationResultDict
 
-type Notional = _host_Notional | NotionalDict
+Notional: TypeAlias = _host_Notional | NotionalDict
 
-type Period = _host_Period | PeriodDict
+Period: TypeAlias = _host_Period | PeriodDict
 
-type PeriodPlan = _host_PeriodPlan | PeriodPlanDict
+PeriodPlan: TypeAlias = _host_PeriodPlan | PeriodPlanDict
 
-type RevolvingCredit = _host_RevolvingCredit | RevolvingCreditDict
+RevolvingCredit: TypeAlias = _host_RevolvingCredit | RevolvingCreditDict
 
-type RollupSpec = _host_RollupSpec | RollupSpecDict
+RollupSpec: TypeAlias = _host_RollupSpec | RollupSpecDict
 
-type SabrParameters = _host_SabrParameters | SabrParametersDict
+SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 
-type StatementResult = _host_StatementResult | StatementResultDict
+StatementResult: TypeAlias = _host_StatementResult | StatementResultDict
 
-type StepUpCouponSpec = _host_StepUpCouponSpec | StepUpCouponSpecDict
+StepUpCouponSpec: TypeAlias = _host_StepUpCouponSpec | StepUpCouponSpecDict
 
-type Swaption = _host_Swaption | SwaptionDict
+Swaption: TypeAlias = _host_Swaption | SwaptionDict
 
-type Tenor = _host_Tenor | TenorDict
+Tenor: TypeAlias = _host_Tenor | TenorDict
 
-type TermLoan = _host_TermLoan | TermLoanDict
+TermLoan: TypeAlias = _host_TermLoan | TermLoanDict
 
 __all__ = [
     "AccrualMethod",

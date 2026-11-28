@@ -18,21 +18,22 @@ from finstack_quant.analytics import Performance as _host_Performance
 from finstack_quant.analytics import PeriodStats as _host_PeriodStats
 from finstack_quant.analytics import RollingGreeks as _host_RollingGreeks
 from finstack_quant.core.dates import DayCount as _host_DayCount
+from typing import TypeAlias
 import datetime
 
 from typing import Literal, NotRequired, TypedDict
 
-type ClosedUnitIntervalF64Wire = float
+ClosedUnitIntervalF64Wire: TypeAlias = float
 """
 Finite JSON number in the closed interval `[0, 1]`.
 """
 
-type DateWire = datetime.date | str
+DateWire: TypeAlias = datetime.date | str
 """
 ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
 """
 
-type DayCount = (
+DayCount: TypeAlias = (
     _host_DayCount
     | Literal[
         "one_one",
@@ -229,27 +230,27 @@ class LookbackSampleDict(TypedDict):
     Number of original return intervals selected, rather than calendar buckets.
     """
 
-type NanSentinel = Literal["nan"]
+NanSentinel: TypeAlias = Literal["nan"]
 """
 The undefined-result token accepted by [`FiniteOrNanWire`].
 """
 
-type NonFiniteSentinel = Literal["inf", "-inf", "nan"]
+NonFiniteSentinel: TypeAlias = Literal["inf", "-inf", "nan"]
 """
 Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
 """
 
-type NonNegativeF64Wire = float
+NonNegativeF64Wire: TypeAlias = float
 """
 Finite JSON number greater than or equal to zero.
 """
 
-type PanelSeriesKind = Literal["prices", "returns"]
+PanelSeriesKind: TypeAlias = Literal["prices", "returns"]
 """
 Whether a panel's series are prices or simple returns.
 """
 
-type PeriodKind = Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"]
+PeriodKind: TypeAlias = Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"]
 """
 Period frequency type.
 
@@ -299,12 +300,12 @@ class ReturnKindTotal(TypedDict):
 
     total: Total
 
-type ReturnKind = Literal["excess"] | ReturnKindTotal
+ReturnKind: TypeAlias = Literal["excess"] | ReturnKindTotal
 """
 How the dependent return series is interpreted in a multi-factor regression.
 """
 
-type RollingMetric = Literal["volatility", "sortino", "sharpe", "return"]
+RollingMetric: TypeAlias = Literal["volatility", "sortino", "sharpe", "return"]
 """
 The metric a rolling [`DatedSeries`] carries.
 
@@ -323,7 +324,7 @@ class CagrDayCountDayCount(TypedDict):
 
     day_count: DayCount
 
-type CagrDayCount = Literal["act365_25"] | CagrDayCountDayCount
+CagrDayCount: TypeAlias = Literal["act365_25"] | CagrDayCountDayCount
 """
 Day-count convention for CAGR annualization over explicit calendar dates.
 """
@@ -354,7 +355,7 @@ class CorrelationResultDict(TypedDict):
     Ordered unique ticker labels for both matrix axes.
     """
 
-type FiniteOrNanWireForClosedUnitIntervalF64Wire = ClosedUnitIntervalF64Wire | NanSentinel
+FiniteOrNanWireForClosedUnitIntervalF64Wire: TypeAlias = ClosedUnitIntervalF64Wire | NanSentinel
 """
 A finite numeric representation or the undefined-result sentinel `"nan"`.
 
@@ -363,7 +364,7 @@ such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
 Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
 """
 
-type FiniteOrNanWireForNonNegativeF64Wire = NonNegativeF64Wire | NanSentinel
+FiniteOrNanWireForNonNegativeF64Wire: TypeAlias = NonNegativeF64Wire | NanSentinel
 """
 A finite numeric representation or the undefined-result sentinel `"nan"`.
 
@@ -372,7 +373,7 @@ such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
 Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
 """
 
-type FiniteOrNanWireFordouble = float | NanSentinel
+FiniteOrNanWireFordouble: TypeAlias = float | NanSentinel
 """
 A finite numeric representation or the undefined-result sentinel `"nan"`.
 
@@ -417,7 +418,7 @@ class MultiFactorResult(TypedDict):
     Annualized residual-df-adjusted volatility; NaN for a saturated fit.
     """
 
-type NonFiniteF64Wire = float | NonFiniteSentinel
+NonFiniteF64Wire: TypeAlias = float | NonFiniteSentinel
 """
 An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
 otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
@@ -673,25 +674,25 @@ class LookbackReturnsDict(TypedDict):
     Observation count and actual holding boundaries for each year-to-date value.
     """
 
-type BetaResult = _host_BetaResult | BetaResultDict
+BetaResult: TypeAlias = _host_BetaResult | BetaResultDict
 
-type CorrelationResult = _host_CorrelationResult | CorrelationResultDict
+CorrelationResult: TypeAlias = _host_CorrelationResult | CorrelationResultDict
 
-type DatedSeries = _host_DatedSeries | DatedSeriesDict
+DatedSeries: TypeAlias = _host_DatedSeries | DatedSeriesDict
 
-type DrawdownEpisode = _host_DrawdownEpisode | DrawdownEpisodeDict
+DrawdownEpisode: TypeAlias = _host_DrawdownEpisode | DrawdownEpisodeDict
 
-type GreeksResult = _host_GreeksResult | GreeksResultDict
+GreeksResult: TypeAlias = _host_GreeksResult | GreeksResultDict
 
-type LookbackReturns = _host_LookbackReturns | LookbackReturnsDict
+LookbackReturns: TypeAlias = _host_LookbackReturns | LookbackReturnsDict
 
-type LookbackSample = _host_LookbackSample | LookbackSampleDict
+LookbackSample: TypeAlias = _host_LookbackSample | LookbackSampleDict
 
-type Performance = _host_Performance | PerformanceDict
+Performance: TypeAlias = _host_Performance | PerformanceDict
 
-type PeriodStats = _host_PeriodStats | PeriodStatsDict
+PeriodStats: TypeAlias = _host_PeriodStats | PeriodStatsDict
 
-type RollingGreeks = _host_RollingGreeks | RollingGreeksDict
+RollingGreeks: TypeAlias = _host_RollingGreeks | RollingGreeksDict
 
 __all__ = [
     "BetaResult",

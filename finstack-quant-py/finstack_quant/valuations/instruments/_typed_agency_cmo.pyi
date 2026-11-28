@@ -8,7 +8,12 @@ from typing import Any
 
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    AgencyMbsPassthrough,
+    CmoWaterfall,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class AgencyCmo:
     """Agency collateralized mortgage obligation backed by mortgage cashflows.
@@ -537,12 +542,12 @@ class AgencyCmoBuilder:
         """
         ...
 
-    def waterfall(self, value: dict[str, object]) -> AgencyCmoBuilder:
+    def waterfall(self, value: CmoWaterfall) -> AgencyCmoBuilder:
         """Set the contract's waterfall.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CmoWaterfall
             Waterfall configuration with tranches
 
         Returns
@@ -577,12 +582,12 @@ class AgencyCmoBuilder:
         """
         ...
 
-    def collateral(self, value: dict[str, object] | None) -> AgencyCmoBuilder:
+    def collateral(self, value: AgencyMbsPassthrough | None) -> AgencyCmoBuilder:
         """Set the contract's collateral.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : AgencyMbsPassthrough | None
             Collateral pool (optional - for detailed cashflow projection)
 
         Returns

@@ -9,7 +9,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
 
 class BarrierOption:
     """Option with barrier monitoring and a contractual rebate. The default pricing method follows the selected monitoring convention.
@@ -858,12 +858,12 @@ class BarrierOptionBuilder:
         """
         ...
 
-    def monitoring(self, value: dict[str, object]) -> BarrierOptionBuilder:
+    def monitoring(self, value: Monitoring) -> BarrierOptionBuilder:
         """Set the contract's monitoring.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : Monitoring
             Contractual monitoring: continuous or an explicit, strictly increasing set of observation dates no later than expiry. Discrete pricing does not interpolate hits between those dates.
 
         Returns

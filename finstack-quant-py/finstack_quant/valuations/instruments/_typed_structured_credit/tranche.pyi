@@ -8,6 +8,7 @@ import pandas as pd
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
+from finstack_quant._wire.valuations import CoverageTrigger
 
 class Tranche:
     """
@@ -830,13 +831,13 @@ class TrancheBuilder:
         """
         ...
 
-    def oc_trigger(self, value: dict[str, Any]) -> TrancheBuilder:
+    def oc_trigger(self, value: CoverageTrigger) -> TrancheBuilder:
         """
         Attach a per-tranche overcollateralization trigger.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : CoverageTrigger
             ``CoverageTrigger`` serde object: ``trigger_level`` (ratio), optional
             ``cure_level``, ``consequence`` and breach memory fields.
         Returns
@@ -852,13 +853,13 @@ class TrancheBuilder:
         """
         ...
 
-    def ic_trigger(self, value: dict[str, Any]) -> TrancheBuilder:
+    def ic_trigger(self, value: CoverageTrigger) -> TrancheBuilder:
         """
         Attach a per-tranche interest-coverage trigger.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : CoverageTrigger
             ``CoverageTrigger`` serde object (see :meth:`oc_trigger`).
         Returns
         -------

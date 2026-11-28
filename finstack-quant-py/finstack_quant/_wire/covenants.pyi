@@ -12,11 +12,12 @@ from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.dates import Tenor as _host_Tenor
 from finstack_quant.covenants import CovenantConsequence as _host_CovenantConsequence
 from finstack_quant.covenants import CovenantForecastConfig as _host_CovenantForecastConfig
+from typing import TypeAlias
 import datetime
 
 from typing import Literal, NotRequired, TypedDict
 
-type BoundKind = Literal["at_most", "at_least"]
+BoundKind: TypeAlias = Literal["at_most", "at_least"]
 """
 Direction of inequality for numeric covenants.
 """
@@ -60,7 +61,7 @@ class CovenantConsequenceRequireCollateral(TypedDict):
 
     require_collateral: RequireCollateral
 
-type CovenantScope = Literal["maintenance", "incurrence"]
+CovenantScope: TypeAlias = Literal["maintenance", "incurrence"]
 """
 Whether a covenant is tested periodically or only upon an action.
 """
@@ -156,7 +157,7 @@ class CovenantTemplateProjectFinance(TypedDict):
     Minimum debt-service-reserve amount in the reporting currency.
     """
 
-type CovenantTemplate = (
+CovenantTemplate: TypeAlias = (
     CovenantTemplateLboStandard | CovenantTemplateCovLite | CovenantTemplateRealEstate | CovenantTemplateProjectFinance
 )
 """
@@ -336,7 +337,7 @@ class CovenantTypeMinLiquidity(TypedDict):
 
     min_liquidity: MinLiquidity
 
-type DateWire = datetime.date | str
+DateWire: TypeAlias = datetime.date | str
 """
 ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.
 """
@@ -402,7 +403,7 @@ class HashMapMetricSource(TypedDict):
 
     metrics: dict[str, float]
 
-type Id = str
+Id: TypeAlias = str
 """
 A phantom-typed identifier that prevents mixing different kinds of IDs.
 
@@ -427,7 +428,7 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-type PositiveF64Wire = float
+PositiveF64Wire: TypeAlias = float
 """
 Finite JSON number that is strictly greater than zero.
 
@@ -435,19 +436,21 @@ This type is used by serde field adapters so runtime deserialization and
 generated schemas enforce the same positive-number contract.
 """
 
-type RoundingMode = _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+RoundingMode: TypeAlias = (
+    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+)
 """
 Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 
 There is no default mode: every financial rounding names one explicitly.
 """
 
-type TenorUnit = Literal["days", "weeks", "months", "years"]
+TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """
 
-type ThresholdSchedule = list[tuple[DateWire, float]]
+ThresholdSchedule: TypeAlias = list[tuple[DateWire, float] | list[DateWire | float]]
 """
 Piecewise-constant threshold schedule for covenants.
 
@@ -470,7 +473,7 @@ class ThresholdTestMinimum(TypedDict):
 
     minimum: float
 
-type ThresholdTest = ThresholdTestMaximum | ThresholdTestMinimum
+ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
 """
 Threshold test type (maximum or minimum bound)
 """
@@ -522,7 +525,7 @@ class CovenantConsequenceAccelerateMaturity(TypedDict):
 
     accelerate_maturity: AccelerateMaturity
 
-type CovenantConsequence = (
+CovenantConsequence: TypeAlias = (
     _host_CovenantConsequence
     | Literal["default"]
     | CovenantConsequenceRateIncrease
@@ -680,7 +683,7 @@ class CovenantTypeCustom(TypedDict):
 
     custom: Custom
 
-type CovenantType = (
+CovenantType: TypeAlias = (
     CovenantTypeMaxDebtToEbitda
     | CovenantTypeMinInterestCoverage
     | CovenantTypeMinFixedChargeCoverage
@@ -1044,11 +1047,11 @@ class DatedCovenantReports(TypedDict):
     Reports keyed by stable covenant instance key, in engine order.
     """
 
-type CovenantForecastConfig = _host_CovenantForecastConfig | CovenantForecastConfigDict
+CovenantForecastConfig: TypeAlias = _host_CovenantForecastConfig | CovenantForecastConfigDict
 
-type Tenor = _host_Tenor | TenorDict
+Tenor: TypeAlias = _host_Tenor | TenorDict
 
-type ToleranceConfig = _host_ToleranceConfig | ToleranceConfigDict
+ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
 __all__ = [
     "BoundKind",

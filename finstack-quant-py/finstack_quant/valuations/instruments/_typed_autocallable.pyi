@@ -8,7 +8,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import FinalPayoffType, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class Autocallable:
     """Structured note with observed call levels and contractual early redemption.
@@ -807,12 +807,12 @@ class AutocallableBuilder:
         """
         ...
 
-    def final_payoff_type(self, value: dict[str, object]) -> AutocallableBuilder:
+    def final_payoff_type(self, value: FinalPayoffType) -> AutocallableBuilder:
         """Set the contract's final payoff type.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FinalPayoffType
             Type of final payoff (capital protection, participation, knock-in put)
 
         Returns

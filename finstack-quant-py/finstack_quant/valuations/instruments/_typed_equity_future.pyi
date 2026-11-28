@@ -10,7 +10,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, QuantoSpec, ScenarioPricingOverrides
 
 class EquityFuture:
     """Exchange-listed future on an equity or index, including fixed-currency quanto terms.
@@ -641,12 +641,12 @@ class EquityFutureBuilder:
         """
         ...
 
-    def quanto(self, value: dict[str, object] | None) -> EquityFutureBuilder:
+    def quanto(self, value: QuantoSpec | None) -> EquityFutureBuilder:
         """Set the contract's quanto.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : QuantoSpec | None
             Optional conversion policy, FX volatility and correlation inputs for quanto valuation. Pass None to clear it.
 
         Returns

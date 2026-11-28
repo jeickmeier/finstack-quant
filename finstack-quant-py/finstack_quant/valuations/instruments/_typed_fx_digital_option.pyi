@@ -10,7 +10,12 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    DigitalPayoutType,
+    InstrumentPricingOverrides,
+    OptionType,
+    ScenarioPricingOverrides,
+)
 
 class FxDigitalOption:
     """Binary currency option linked to an exchange-rate threshold and payout terms.
@@ -606,12 +611,12 @@ class FxDigitalOptionBuilder:
         """
         ...
 
-    def option_type(self, value: object) -> FxDigitalOptionBuilder:
+    def option_type(self, value: OptionType) -> FxDigitalOptionBuilder:
         """Set the contract's option type.
 
         Parameters
         ----------
-        value : object
+        value : OptionType
             Option type (call or put on base currency)
 
         Returns
@@ -626,12 +631,12 @@ class FxDigitalOptionBuilder:
         """
         ...
 
-    def payout_type(self, value: object) -> FxDigitalOptionBuilder:
+    def payout_type(self, value: DigitalPayoutType) -> FxDigitalOptionBuilder:
         """Set the contract's payout type.
 
         Parameters
         ----------
-        value : object
+        value : DigitalPayoutType
             Payout type (cash-or-nothing or asset-or-nothing)
 
         Returns

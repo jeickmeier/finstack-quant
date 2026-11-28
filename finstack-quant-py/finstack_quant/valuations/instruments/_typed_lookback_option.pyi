@@ -8,7 +8,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
 
 class LookbackOption:
     """Option whose payoff depends on an observed minimum or maximum of the underlying price.
@@ -827,12 +827,12 @@ class LookbackOptionBuilder:
         """
         ...
 
-    def monitoring(self, value: dict[str, object]) -> LookbackOptionBuilder:
+    def monitoring(self, value: Monitoring) -> LookbackOptionBuilder:
         """Set the contract's monitoring.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : Monitoring
             Contractual monitoring of the path extremum. continuous (default) prices with the Goldman-Sosin-Gatto closed form. discrete observes the extremum only on the strictly increasing observation_dates (no later than expiry) and prices by Monte Carlo.
 
         Returns

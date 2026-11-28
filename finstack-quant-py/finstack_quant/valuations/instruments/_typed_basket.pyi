@@ -9,7 +9,12 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    BasketExpense,
+    BasketPricingConfig,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class Basket:
     """Basket with component instruments, weights and an aggregation rule.
@@ -490,12 +495,12 @@ class BasketBuilder:
         """
         ...
 
-    def expense(self, value: dict[str, object]) -> BasketBuilder:
+    def expense(self, value: BasketExpense) -> BasketBuilder:
         """Set the explicit operating expense to apply at the valuation cut.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : BasketExpense
             Wire object with type "none", or type "accrued"
             and reporting-currency money per basket unit.
 
@@ -571,12 +576,12 @@ class BasketBuilder:
         """
         ...
 
-    def pricing_config(self, value: dict[str, object]) -> BasketBuilder:
+    def pricing_config(self, value: BasketPricingConfig) -> BasketBuilder:
         """Set the contract's pricing config.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : BasketPricingConfig
             Pricing configuration
 
         Returns

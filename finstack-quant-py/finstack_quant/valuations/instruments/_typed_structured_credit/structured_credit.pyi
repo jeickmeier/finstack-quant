@@ -21,7 +21,21 @@ from finstack_quant.valuations.instruments._typed_structured_credit.stochastic_r
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure import TrancheStructure
 from finstack_quant.valuations.instruments._typed_structured_credit.waterfall import Waterfall
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    CardPortfolioSpec,
+    CorrelationStructure,
+    DealFees,
+    DelinquencyModel,
+    InstrumentPricingOverrides,
+    MarketConditions,
+    Metadata,
+    RecoverySpec,
+    ScenarioPricingOverrides,
+    StochasticDefaultSpec,
+    StochasticPrepaySpec,
+    TrancheReadvance,
+    WaterfallRules,
+)
 
 class StructuredCredit:
     """
@@ -1535,13 +1549,13 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def market_conditions(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def market_conditions(self, value: MarketConditions) -> StructuredCreditBuilder:
         """
         Set market conditions from a dict.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : MarketConditions
             ``MarketConditions`` object with finite annual decimal ``refi_rate``
             for Richard-Roll refinancing incentives. Negative rates are accepted.
             This replaces the registry default; unknown macro-factor fields fail.
@@ -1558,13 +1572,13 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def waterfall_rules(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def waterfall_rules(self, value: WaterfallRules) -> StructuredCreditBuilder:
         """
         Set declarative waterfall rules from a dict.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : WaterfallRules
             ``WaterfallRules`` dict (available-funds caps,
             step-down, shifting interest, controlled accumulation), layered
             onto the base waterfall.
@@ -1581,13 +1595,13 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def fees(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def fees(self, value: DealFees) -> StructuredCreditBuilder:
         """
         Set senior transaction fees from a dict.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : DealFees
             ``DealFees`` dict (trustee, senior management,
             servicing, and optional master/special servicer fees), paid
             ahead of every note. Optional ``workout_fee_pct`` (percent of the
@@ -1695,14 +1709,14 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def stochastic_prepay_spec(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def stochastic_prepay_spec(self, value: StochasticPrepaySpec) -> StructuredCreditBuilder:
         """
         Set the stochastic prepayment specification used by
         :meth:`StructuredCredit.price_stochastic`.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : StochasticPrepaySpec
             ``StochasticPrepaySpec`` serde object (Richard-Roll or factor
             parameters).
         Returns
@@ -1718,14 +1732,14 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def stochastic_default_spec(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def stochastic_default_spec(self, value: StochasticDefaultSpec) -> StructuredCreditBuilder:
         """
         Set the stochastic default specification used by
         :meth:`StructuredCredit.price_stochastic`.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : StochasticDefaultSpec
             ``StochasticDefaultSpec`` serde object.
         Returns
         -------
@@ -1740,14 +1754,14 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def stochastic_recovery_spec(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def stochastic_recovery_spec(self, value: RecoverySpec) -> StructuredCreditBuilder:
         """
         Set the stochastic recovery specification used by
         :meth:`StructuredCredit.price_stochastic`.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : RecoverySpec
             ``RecoverySpec`` serde object: ``{"type": "constant", "rate": 0.4}``
             or ``{"type": "market_correlated", "mean_recovery": 0.4,
             "recovery_volatility": 0.25, "factor_correlation": 0.4}`` (recovery
@@ -1767,14 +1781,14 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def correlation_structure(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def correlation_structure(self, value: CorrelationStructure) -> StructuredCreditBuilder:
         """
         Set the default correlation structure used by
         :meth:`StructuredCredit.price_stochastic`.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : CorrelationStructure
             ``CorrelationStructure`` serde object (factor loadings).
         Returns
         -------
@@ -1789,14 +1803,14 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def delinquency(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def delinquency(self, value: DelinquencyModel) -> StructuredCreditBuilder:
         """
         Set the delinquency roll-rate, advancing and modification model
         (ABS/RMBS asset and rep-line pools).
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : DelinquencyModel
             ``DelinquencyModel`` serde object: ``roll_rates`` (per bucket, the
             last rolls to charge-off), ``cure_rates``, ``advancing``
             (``{"policy": "none"}`` or ``{"policy": "principal_and_interest",
@@ -1815,13 +1829,13 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def card(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def card(self, value: CardPortfolioSpec) -> StructuredCreditBuilder:
         """
         Set the card master-trust portfolio model.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : CardPortfolioSpec
             ``CardPortfolioSpec`` serde object: ``monthly_payment_rate``,
             ``portfolio_yield`` and ``charge_off_rate`` (annual decimals),
             plus the optional ``seller_interest`` (``Money`` serde object in
@@ -2070,14 +2084,14 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def tranche_readvance(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def tranche_readvance(self, value: TrancheReadvance) -> StructuredCreditBuilder:
         """
         Set the per-period re-advance of one note up to its commitment and the
         borrowing base while the deal revolves.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : TrancheReadvance
             ``TrancheReadvance`` serde object ``{"tranche_id": "A",
             "commitment": {"amount": "70000000", "currency": "USD"}}``; requires
             ``coverage_rules.borrowing_base``.
@@ -2119,13 +2133,13 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def deal_metadata(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def deal_metadata(self, value: Metadata) -> StructuredCreditBuilder:
         """
         Set deal metadata (counterparties, identifiers).
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : Metadata
             ``Metadata`` serde object.
         Returns
         -------

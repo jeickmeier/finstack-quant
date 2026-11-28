@@ -11,7 +11,11 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    OvernightCouponConvention,
+    ScenarioPricingOverrides,
+)
 
 class CapFloor:
     """
@@ -1056,13 +1060,13 @@ class CapFloorBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def overnight_coupon(self, value: dict[str, object]) -> CapFloorBuilder:
+    def overnight_coupon(self, value: OvernightCouponConvention) -> CapFloorBuilder:
         """
         Set the overnight (RFR) coupon convention for compounded caplets.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : OvernightCouponConvention
             Rust ``OvernightCouponConvention`` in serde form (a ``dict``), e.g. ``{"compounding": {"compounded_in_arrears": {"lookback_days": 0}}, "payment_lag_days": 2}``.
 
         Returns

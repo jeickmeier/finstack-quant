@@ -8,7 +8,7 @@ from typing import Any
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, RealEstateAsset, ScenarioPricingOverrides
 
 class LeveredRealEstateEquity:
     """Equity interest in a real estate asset after the selected financing.
@@ -407,12 +407,12 @@ class LeveredRealEstateEquityBuilder:
         """
         ...
 
-    def asset(self, value: dict[str, object]) -> LeveredRealEstateEquityBuilder:
+    def asset(self, value: RealEstateAsset) -> LeveredRealEstateEquityBuilder:
         """Set the contract's asset.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : RealEstateAsset
             Underlying unlevered asset.
 
         Returns

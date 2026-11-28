@@ -7,9 +7,11 @@ coerces a key before serde. Every other name is internal to this module.
 
 from __future__ import annotations
 
+from typing import TypeAlias
+
 from typing import Any, Literal, NotRequired, TypedDict
 
-type CrossSectionalOp = Literal[
+CrossSectionalOp: TypeAlias = Literal[
     "zscore",
     "rank",
     "percentile_rank",
@@ -31,7 +33,7 @@ type CrossSectionalOp = Literal[
 Supported cross-sectional transform operation.
 """
 
-type PairwiseOp = Literal["rolling_cov", "rolling_corr", "rolling_beta"]
+PairwiseOp: TypeAlias = Literal["rolling_cov", "rolling_corr", "rolling_beta"]
 """
 Supported pairwise rolling time-series transform operation.
 """
@@ -85,7 +87,7 @@ class PanelTransformResult(TypedDict):
     Output columns in the same order as requested operations.
     """
 
-type TimeSeriesOp = Literal[
+TimeSeriesOp: TypeAlias = Literal[
     "returns",
     "log_returns",
     "diff",
@@ -139,7 +141,7 @@ class PanelOperationTimeseries(TypedDict):
     Optional operation parameters.
     """
 
-type PanelOperation = PanelOperationTimeseries | PanelOperationCrossSectional
+PanelOperation: TypeAlias = PanelOperationTimeseries | PanelOperationCrossSectional
 """
 A named panel transform operation.
 """

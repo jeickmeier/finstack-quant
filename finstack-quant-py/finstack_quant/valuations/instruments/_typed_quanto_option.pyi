@@ -10,7 +10,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, OptionType, ScenarioPricingOverrides
 
 class QuantoOption:
     """Option on a foreign underlier with a contractual payout conversion into the settlement currency.
@@ -676,12 +676,12 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def option_type(self, value: object) -> QuantoOptionBuilder:
+    def option_type(self, value: OptionType) -> QuantoOptionBuilder:
         """Set the contract's option type.
 
         Parameters
         ----------
-        value : object
+        value : OptionType
             Option type (call or put)
 
         Returns

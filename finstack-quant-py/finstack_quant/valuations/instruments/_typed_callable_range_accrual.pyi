@@ -8,7 +8,12 @@ from typing import Any
 
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    BermudanCallProvision,
+    InstrumentPricingOverrides,
+    RangeAccrualTerms,
+    ScenarioPricingOverrides,
+)
 
 class CallableRangeAccrual:
     """Range accrual with contractual coupon observations and call dates.
@@ -372,12 +377,12 @@ class CallableRangeAccrualBuilder:
         """
         ...
 
-    def range_accrual(self, value: dict[str, object]) -> CallableRangeAccrualBuilder:
+    def range_accrual(self, value: RangeAccrualTerms) -> CallableRangeAccrualBuilder:
         """Set the contract's range accrual.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : RangeAccrualTerms
             Range accrual contract terms (no identity, attributes or overrides of their own).
 
         Returns
@@ -392,12 +397,12 @@ class CallableRangeAccrualBuilder:
         """
         ...
 
-    def call_provision(self, value: dict[str, object]) -> CallableRangeAccrualBuilder:
+    def call_provision(self, value: BermudanCallProvision) -> CallableRangeAccrualBuilder:
         """Set the contract's call provision.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : BermudanCallProvision
             Bermudan call provision.
 
         Returns

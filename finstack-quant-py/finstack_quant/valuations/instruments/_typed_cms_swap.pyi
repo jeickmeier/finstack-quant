@@ -11,7 +11,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import FundingLeg, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class CmsSwap:
     """Swap with a floating leg linked to a constant-maturity swap rate.
@@ -745,12 +745,12 @@ class CmsSwapBuilder:
         """
         ...
 
-    def accrual_fractions(self, value: dict[str, object]) -> CmsSwapBuilder:
+    def accrual_fractions(self, value: list[float]) -> CmsSwapBuilder:
         """Set the contract's accrual fractions.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : list[float]
             Accrual fractions for each CMS period.
 
         Returns
@@ -965,12 +965,12 @@ class CmsSwapBuilder:
         """
         ...
 
-    def funding_leg(self, value: dict[str, object]) -> CmsSwapBuilder:
+    def funding_leg(self, value: FundingLeg) -> CmsSwapBuilder:
         """Set the contract's funding leg.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FundingLeg
             Funding leg definition (fixed or floating).
 
         Returns
