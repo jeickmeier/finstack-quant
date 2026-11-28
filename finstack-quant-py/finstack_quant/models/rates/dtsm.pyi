@@ -32,6 +32,7 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -391,7 +392,7 @@ class YieldPanel:
         ...
     def __repr__(self) -> str: ...
 
-class FactorTimeSeries:
+class FactorTimeSeries(_FactoryOnly):
     """Time series of Nelson-Siegel factors extracted by :class:`DieboldLi`.
 
     ``level`` (beta1), ``slope`` (beta2) and ``curvature`` (beta3) are in
@@ -1054,7 +1055,7 @@ class DieboldLi:
         ...
     def __repr__(self) -> str: ...
 
-class YieldForecast:
+class YieldForecast(_FactoryOnly):
     """h-step-ahead Diebold-Li yield-curve forecast with 95% Gaussian bands.
 
     Examples
@@ -1324,7 +1325,7 @@ class YieldForecast:
         ...
     def __repr__(self) -> str: ...
 
-class YieldPca:
+class YieldPca(_FactoryOnly):
     """PCA decomposition of yield-curve changes (Litterman-Scheinkman).
 
     Construct with :meth:`fit` (from a :class:`YieldPanel`) or
@@ -1832,7 +1833,7 @@ class YieldPca:
         ...
     def __repr__(self) -> str: ...
 
-class YieldPcaView:
+class YieldPcaView(_FactoryOnly):
     """Leading components of a :class:`YieldPca` fit in plain nested-list form.
 
     ``explained_variance_ratio`` is the per-component variance share (the

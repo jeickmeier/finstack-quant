@@ -111,12 +111,6 @@ impl PyPosition {
         serde_json::to_string(&self.inner.to_spec()).map_err(display_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.position_id")]
     #[getter]
     fn position_id(&self) -> &str {
@@ -159,6 +153,8 @@ impl PyPosition {
         serde_to_py(py, &self.inner.attributes)
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyPosition, crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.__reduce__"));
 
 /// Built runtime portfolio: entities, positions with live instruments, and
 /// the derived lookup indices.
@@ -552,8 +548,9 @@ impl PyPortfolioBuilder {
 
 #[pymethods]
 impl PyPortfolioBuilder {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.add_position")]
-    fn add_position<'py>(
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.position")]
+    #[pyo3(text_signature = "($self, position)")]
+    fn position<'py>(
         mut slf: PyRefMut<'py, Self>,
         position: PyRef<'_, PyPosition>,
     ) -> PyResult<PyRefMut<'py, Self>> {
@@ -575,7 +572,7 @@ impl PyPortfolioBuilder {
     /// Parameters
     /// ----------
     /// id : str
-    ///     Entity identifier used by ``position(..., entity_id=id)``.
+    ///     Entity identifier used by holdings constructed with ``Position(..., entity_id=id)``.
     /// name : str | None
     ///     Optional display name.
     /// tags : dict[str, str] | None
@@ -596,62 +593,6 @@ impl PyPortfolioBuilder {
         }
         let builder = slf.take()?;
         slf.inner = Some(builder.entity(entity));
-        Ok(slf)
-    }
-
-    /// Add a position holding a typed instrument.
-    ///
-    /// Parameters
-    /// ----------
-    /// position_id : str
-    ///     Unique position identifier.
-    /// instrument : Bond | InterestRateSwap | ... | dict
-    ///     Any typed instrument wrapper, or a canonical instrument-envelope
-    ///     dict. The instrument's own ``id`` becomes ``instrument_id``.
-    /// quantity : float
-    ///     Signed holding; its meaning follows ``unit``. Must be finite.
-    /// entity_id : str | None
-    ///     Owning entity registered via ``entity(...)``; ``None`` assigns the
-    ///     position to the auto-created standalone entity.
-    /// unit : str | dict | None
-    ///     Position unit: ``"units"`` (default), ``"face_value"``,
-    ///     ``"percentage"``, or the mapping ``{"notional": "USD"}`` /
-    ///     ``{"notional": None}`` for a (currency-tagged) lot multiplier. The
-    ///     bare string ``"notional"`` is rejected, as in the JSON spec.
-    /// attributes : dict[str, str | float] | None
-    ///     Position attributes (rating, sector, scores) used by grouping and
-    ///     optimization filters.
-    ///
-    /// Raises
-    /// ------
-    /// TypeError
-    ///     If ``instrument`` is not a typed instrument or an envelope dict.
-    /// ValueError
-    ///     If the instrument payload is invalid, ``quantity`` is not finite,
-    ///     or ``unit`` is unknown.
-    #[pyo3(
-        signature = (position_id, instrument, quantity, entity_id=None, unit=None, attributes=None),
-        text_signature = "(self, position_id, instrument, quantity, entity_id=None, unit=None, attributes=None)"
-    )]
-    fn position<'py>(
-        mut slf: PyRefMut<'py, Self>,
-        position_id: &str,
-        instrument: &Bound<'py, PyAny>,
-        quantity: f64,
-        entity_id: Option<&str>,
-        unit: Option<&Bound<'py, PyAny>>,
-        attributes: Option<&Bound<'py, PyDict>>,
-    ) -> PyResult<PyRefMut<'py, Self>> {
-        let position = position_from_py(
-            instrument,
-            position_id,
-            quantity,
-            entity_id,
-            unit,
-            attributes,
-        )?;
-        let builder = slf.take()?;
-        slf.inner = Some(builder.position(position));
         Ok(slf)
     }
 

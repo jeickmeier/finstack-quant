@@ -9,6 +9,7 @@ use crate::types::{AmountOrScalar, NodeSpec, NodeType};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::MarketScalar;
 use indexmap::IndexMap;
 use time::Month;
 
@@ -236,7 +237,7 @@ fn priced_run_provenance_includes_the_same_day_market() {
     let model = builder.build().expect("source model");
 
     let mut market = MarketContext::new();
-    market.insert_dividend_yield("DIV", 0.02).expect("quote");
+    market.insert_price_mut("DIV", MarketScalar::unitless(0.02).expect("quote"));
     let evaluate = |context: &MarketContext| {
         Evaluator::new()
             .evaluate_with_market(&model, context, day, ObservationCutoff::FullSnapshot)
@@ -247,9 +248,7 @@ fn priced_run_provenance_includes_the_same_day_market() {
     let first = evaluate(&market);
     assert_eq!(first, evaluate(&market.clone()));
     let mut replacement = market.clone();
-    replacement
-        .insert_dividend_yield("DIV", 0.03)
-        .expect("new same-day quote");
+    replacement.insert_price_mut("DIV", MarketScalar::unitless(0.03).expect("new quote"));
     let second = evaluate(&replacement);
     assert_ne!(first.market_content_hash, second.market_content_hash);
     assert_ne!(first.run_id, second.run_id);

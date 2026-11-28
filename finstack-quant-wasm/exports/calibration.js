@@ -70,7 +70,7 @@ export const calibration = {
   calibrationEnvelopeBumpQuotesBp: wasm.calibrationEnvelopeBumpQuotesBp,
   calibrationResultContentHash: wasm.calibrationResultContentHash,
   calibrationResultStepReport: wasm.calibrationResultStepReport,
-  calibrationResultResiduals: wasm.calibrationResultResiduals,
+  calibrationReportQuoteRows: wasm.calibrationReportQuoteRows,
   rateQuoteDeposit: wasm.rateQuoteDeposit,
   rateQuoteFra: wasm.rateQuoteFra,
   rateQuoteFutures: wasm.rateQuoteFutures,

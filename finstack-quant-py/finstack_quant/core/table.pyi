@@ -25,10 +25,11 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 
 __all__ = ["ArrowTable", "LabeledSeries"]
 
-class ArrowTable:
+class ArrowTable(_FactoryOnly):
     """
     Arrow ``RecordBatch`` wrapper exposing the Arrow PyCapsule C-stream protocol.
 
@@ -514,21 +515,6 @@ class LabeledSeries:
         -------
         list[str]
             Index labels in declaration order.
-
-        Notes
-        -----
-        This method does not raise.
-        """
-        ...
-
-    def values(self) -> list[float | int | None]:
-        """
-        Return the series values as a Python ``list``.
-
-        Returns
-        -------
-        list[float | int | None]
-            Numeric values (and ``None`` for missing entries) in index order.
 
         Notes
         -----

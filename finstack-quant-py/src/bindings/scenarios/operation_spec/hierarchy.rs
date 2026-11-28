@@ -94,11 +94,6 @@ impl PyHierarchyTarget {
         Ok(Self { inner })
     }
 
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "HierarchyTarget(path={:?}, tag_filter={})",
@@ -110,3 +105,5 @@ impl PyHierarchyTarget {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyHierarchyTarget);

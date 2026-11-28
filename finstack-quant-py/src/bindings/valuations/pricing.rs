@@ -1,8 +1,7 @@
 //! Instrument pricing pipeline: canonical instrument envelope + market → ValuationResult.
 //!
-//! Also binds the two typed option payloads `price_instrument` accepts:
-//! `MetricPricingOverrides` (metric-time overrides) and `MarketHistory`
-//! (historical scenarios for `hvar` / `expected_shortfall`).
+//! Also binds `PriceExtras`, stored `MetricPricingOverrides`, and
+//! `MarketHistory` (historical scenarios for `hvar` / `expected_shortfall`).
 
 use super::PyValuationResult;
 use crate::bindings::core::config::PyFinstackConfig;
@@ -10,13 +9,14 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_json_string, py_to_serde};
+use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
 use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::{core_to_py, display_to_py, value_error};
 use finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope;
 use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
 use finstack_quant_valuations::metrics::risk::{MarketHistory, MarketScenario};
 use finstack_quant_valuations::pricer::PriceExtras;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -212,15 +212,6 @@ impl PyMarketHistory {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MarketHistory.from_dict")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(data)")]
-    fn from_dict(py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: py_to_serde(py, data, "MarketHistory")?,
-        })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MarketHistory.base_date")]
     #[getter]
     fn base_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -281,34 +272,6 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.valuations.instruments._pricing"
 );
 
-/// Coerce ``MetricPricingOverrides | dict | None`` into the JSON patch
-/// ``validate_instrument_json`` merges before validation.
-///
-/// The pricing entry points read the same patch from the
-/// ``metric_pricing_overrides`` key of their ``extras`` object instead
-/// (see [`price_extras_from_py`]).
-///
-/// # Arguments
-///
-/// * `py` - GIL token used for ``json.dumps`` on dict inputs.
-/// * `obj` - ``None``, a typed ``MetricPricingOverrides``, or a dict of
-///   override fields.
-pub(crate) fn metric_pricing_overrides_json(
-    py: Python<'_>,
-    obj: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<String>> {
-    let Some(obj) = obj else {
-        return Ok(None);
-    };
-    if obj.is_none() {
-        return Ok(None);
-    }
-    if let Ok(typed) = obj.cast::<PyMetricPricingOverrides>() {
-        return typed.borrow().to_json().map(Some);
-    }
-    py_to_json_string(py, obj, "metric_pricing_overrides").map(Some)
-}
-
 /// Coerce ``MetricPricingOverrides | dict`` into the Rust struct an
 /// instrument builder stores.
 ///
@@ -347,22 +310,15 @@ impl PyPriceExtras {
     #[pyo3(signature = (*, metric_pricing_overrides=None, instrument_pricing_overrides=None, market_history=None, explain=false, config=None))]
     fn new(
         py: Python<'_>,
-        metric_pricing_overrides: Option<&Bound<'_, PyAny>>,
+        metric_pricing_overrides: Option<&Bound<'_, PyDict>>,
         instrument_pricing_overrides: Option<&Bound<'_, PyDict>>,
         market_history: Option<&PyMarketHistory>,
         explain: bool,
         config: Option<PyRef<'_, PyFinstackConfig>>,
     ) -> PyResult<Self> {
         let metric_pricing_overrides = metric_pricing_overrides
-            .map(|value| {
-                py_to_serde::<serde_json::Map<String, serde_json::Value>>(
-                    py,
-                    value,
-                    "metric_pricing_overrides",
-                )
-            })
-            .transpose()?
-            .map(serde_json::Value::Object);
+            .map(|value| py_to_serde(py, value.as_any(), "metric_pricing_overrides"))
+            .transpose()?;
         let instrument_pricing_overrides = instrument_pricing_overrides
             .map(|value| py_to_serde(py, value.as_any(), "instrument_pricing_overrides"))
             .transpose()?;
@@ -395,9 +351,9 @@ impl PyPriceExtras {
 
 /// Read the optional ``extras`` argument of the pricing entry points.
 ///
-/// Accepts ``None`` (no extras), a typed ``PriceExtras``, a dict in the shape of the Rust
-/// `PriceExtras`; typed ``MetricPricingOverrides`` / ``MarketHistory``
-/// wrappers inside a dict serialize through the shared ``json.dumps`` hook.
+/// Accepts ``None`` (no extras), a typed ``PriceExtras``, or a dict of extras.
+/// The metric patch must be a dict. Typed ``MarketHistory`` wrappers inside a
+/// dict serialize through the shared ``json.dumps`` hook.
 ///
 /// # Arguments
 ///
@@ -408,12 +364,24 @@ pub(crate) fn price_extras_from_py(
     py: Python<'_>,
     extras: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PriceExtras> {
-    if let Some(value) = extras
-        && let Ok(typed) = value.cast::<PyPriceExtras>()
-    {
+    let Some(value) = extras else {
+        return Ok(PriceExtras::default());
+    };
+    if let Ok(typed) = value.cast::<PyPriceExtras>() {
         return Ok(typed.borrow().inner.clone());
     }
-    Ok(opt_py_to_serde(py, extras, "PriceExtras")?.unwrap_or_default())
+    let dict = value
+        .cast::<PyDict>()
+        .map_err(|_| PyTypeError::new_err("extras must be a PriceExtras or dict"))?;
+    if let Some(patch) = dict.get_item("metric_pricing_overrides")?
+        && !patch.is_none()
+        && !patch.is_instance_of::<PyDict>()
+    {
+        return Err(PyTypeError::new_err(
+            "metric_pricing_overrides must be a dict",
+        ));
+    }
+    py_to_serde(py, dict.as_any(), "PriceExtras")
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "price_instrument")]
@@ -430,7 +398,7 @@ fn price_instrument(
     extras: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyValuationResult> {
     let extras = price_extras_from_py(py, extras)?;
-    let overrides = extras.metric_pricing_overrides_json();
+    let overrides = extras.metric_pricing_overrides_json().map_err(core_to_py)?;
     let instrument = extract_instrument(instrument)?;
     let prepared = py
         .detach(|| {
@@ -887,7 +855,7 @@ pub(crate) fn typed_option_greeks<'py>(
         .detach(move || {
             let instrument = finstack_quant_valuations::pricer::ParsedInstrument::from_instrument(
                 instrument,
-                extras.metric_pricing_overrides_json().as_deref(),
+                extras.metric_pricing_overrides_json()?.as_deref(),
                 extras.instrument_pricing_overrides.as_ref(),
             )?;
             finstack_quant_valuations::pricer::present_standard_option_greeks(

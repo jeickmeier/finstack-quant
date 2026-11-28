@@ -81,18 +81,9 @@ impl PyRatingScale {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.custom")]
     #[staticmethod]
-    #[pyo3(text_signature = "(labels)")]
-    fn custom(labels: Vec<String>) -> PyResult<Self> {
-        RatingScale::custom(labels)
-            .map(Self::from_inner)
-            .map_err(kinded_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.custom_with_default")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(labels, default_label)")]
-    fn custom_with_default(labels: Vec<String>, default_label: String) -> PyResult<Self> {
-        RatingScale::custom_with_default(labels, default_label)
+    #[pyo3(signature = (labels, default_label=None), text_signature = "(labels, default_label=None)")]
+    fn custom(labels: Vec<String>, default_label: Option<&str>) -> PyResult<Self> {
+        RatingScale::custom(labels, default_label)
             .map(Self::from_inner)
             .map_err(kinded_to_py)
     }

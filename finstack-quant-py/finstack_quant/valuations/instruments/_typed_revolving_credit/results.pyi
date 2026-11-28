@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
-class EnhancedMonteCarloResult:
+class EnhancedMonteCarloResult(_FactoryOnly):
     """
     Monte Carlo result of a stochastic revolving credit facility with every
     simulated path retained (:meth:`RevolvingCredit.price_with_paths`'s return

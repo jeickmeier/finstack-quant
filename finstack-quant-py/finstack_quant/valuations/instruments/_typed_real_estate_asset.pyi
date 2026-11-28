@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount
@@ -12,7 +13,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class RealEstateAsset:
+class RealEstateAsset(_FactoryOnly):
     """Unlevered valuation of property cashflows and terminal proceeds.
 
     Examples
@@ -78,8 +79,8 @@ class RealEstateAsset:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> RealEstateAsset:
+    @staticmethod
+    def from_json(json: str) -> RealEstateAsset:
         """
         Deserialize a validated RealEstateAsset from its canonical v1 envelope.
 
@@ -565,7 +566,7 @@ class RealEstateAsset:
         """
         ...
 
-class RealEstateAssetBuilder:
+class RealEstateAssetBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

@@ -25,7 +25,7 @@ from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, Rate
-from finstack_quant.portfolio import CandidatePosition, Portfolio
+from finstack_quant.portfolio import CandidatePosition, Portfolio, Position
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario, compute_horizon_return
 from finstack_quant.valuations import composite
 from finstack_quant.valuations.instruments import (
@@ -312,8 +312,8 @@ def test_portfolio_position_and_candidate_typed_equal_envelope(cls: type) -> Non
     instrument = cls.example()
     envelope = _envelope(instrument)
     kind, _ = _assert_same(
-        lambda: Portfolio.builder("book", "USD", AS_OF).position("P1", instrument, 2.0).build(),
-        lambda: Portfolio.builder("book", "USD", AS_OF).position("P1", envelope, 2.0).build(),
+        lambda: Portfolio.builder("book", "USD", AS_OF).position(Position("P1", instrument, 2.0)).build(),
+        lambda: Portfolio.builder("book", "USD", AS_OF).position(Position("P1", envelope, 2.0)).build(),
     )
     assert kind == "ok"
     kind, _ = _assert_same(
@@ -322,7 +322,7 @@ def test_portfolio_position_and_candidate_typed_equal_envelope(cls: type) -> Non
     )
     assert kind == "ok"
     _assert_text_refused(
-        lambda: Portfolio.builder("book", "USD", AS_OF).position("P1", instrument.to_json(), 2.0).build()
+        lambda: Portfolio.builder("book", "USD", AS_OF).position(Position("P1", instrument.to_json(), 2.0)).build()
     )
     _assert_text_refused(lambda: CandidatePosition("C1", "ACME", instrument.to_json(), max_weight=0.5))
 

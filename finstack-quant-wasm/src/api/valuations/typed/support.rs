@@ -250,7 +250,10 @@ pub(crate) fn option_greeks(
         crate::utils::input::opt_from_js_json(extras, "extras")?.unwrap_or_default();
     let instrument = finstack_quant_valuations::pricer::ParsedInstrument::from_instrument(
         instrument,
-        extras.metric_pricing_overrides_json().as_deref(),
+        extras
+            .metric_pricing_overrides_json()
+            .map_err(to_js_err)?
+            .as_deref(),
         extras.instrument_pricing_overrides.as_ref(),
     )
     .map_err(to_js_err)?;

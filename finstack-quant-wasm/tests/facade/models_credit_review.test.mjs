@@ -12,7 +12,15 @@ test('high-intensity zero-size structural jumps preserve GBM default probability
   const diffusion = new credit.MertonModel(100, 0.2, 80, 0.05);
   const barrier = credit.MertonBarrierType.terminal();
   const dynamics = credit.AssetDynamics.jumpDiffusion(746, 0, 0);
-  const jumps = credit.MertonModel.newWithDynamics(100, 0.2, 80, 0.05, 0, barrier, dynamics);
+  const jumps = new credit.MertonModel(
+    100,
+    0.2,
+    80,
+    0.05,
+    0,
+    JSON.parse(barrier.toJson()),
+    JSON.parse(dynamics.toJson())
+  );
   try {
     const expected = diffusion.defaultProbability(1);
     assert.ok(expected > 0.01);

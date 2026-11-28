@@ -41,7 +41,7 @@ instrument_class!(
     /// import init, { valuations, type JsonInput } from "finstack-quant-wasm";
     /// await init();
     /// // The canonical `fx_swap` envelope published with the instrument schema.
-    /// const [envelope] = valuations.schema.instrumentSchema("fx_swap").examples as JsonInput[];
+    /// const [envelope] = valuations.schema.get("fx_swap.schema.json").examples as JsonInput[];
     /// const swap = valuations.instruments.FxSwap.fromJson(envelope);
     /// console.log(swap.id);
     /// swap.free();

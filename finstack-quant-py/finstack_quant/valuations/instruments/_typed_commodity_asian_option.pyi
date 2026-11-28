@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -13,7 +14,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class CommodityAsianOption:
+class CommodityAsianOption(_FactoryOnly):
     """Option on the arithmetic or geometric average of commodity prices.
 
     Examples
@@ -79,8 +80,8 @@ class CommodityAsianOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CommodityAsianOption:
+    @staticmethod
+    def from_json(json: str) -> CommodityAsianOption:
         """
         Deserialize a validated CommodityAsianOption from its canonical v1 envelope.
 
@@ -461,7 +462,7 @@ class CommodityAsianOption:
         """
         ...
 
-class CommodityAsianOptionBuilder:
+class CommodityAsianOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

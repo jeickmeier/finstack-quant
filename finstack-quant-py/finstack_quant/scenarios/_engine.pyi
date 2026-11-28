@@ -7,6 +7,8 @@ import pandas as pd
 import polars as pl
 from collections.abc import Sequence
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
@@ -15,7 +17,7 @@ from finstack_quant.scenarios._spec import ScenarioSpec
 
 # Scenario application
 
-class ApplicationReport:
+class ApplicationReport(_FactoryOnly):
     """
     Report describing what a scenario application changed.
 
@@ -442,7 +444,7 @@ class ApplicationReport:
         """
         ...
 
-class ApplicationResult:
+class ApplicationResult(_FactoryOnly):
     """
     Result of applying a scenario: the mutated market, the mutated model (when
     one was supplied), and the application report.
@@ -659,7 +661,7 @@ def apply_scenario(
     market: MarketContext,
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
     model: FinancialModelSpec | None = None,
-    instruments: Sequence[Any] | None = None,
+    instruments: Sequence[_InstrumentInput] | None = None,
     config: FinstackConfig | None = None,
 ) -> ApplicationResult:
     """
@@ -676,7 +678,7 @@ def apply_scenario(
         Copied financial model; omit for market-only scenarios.
     as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
         Valuation date (ISO 8601 accepted).
-    instruments : Sequence[Instrument | dict] | None, default None
+    instruments : Sequence[_InstrumentInput] | None, default None
         Typed instruments (``Bond``, ``CreditDefaultSwap``, ...) or canonical
         instrument-envelope dicts. Required when the scenario contains
         instrument-scoped operations; also used for carry under

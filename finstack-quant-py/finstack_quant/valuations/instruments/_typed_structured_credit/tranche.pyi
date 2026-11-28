@@ -5,12 +5,13 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal
 import pandas as pd
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Rate
+from finstack_quant.core.types import Attributes
 from finstack_quant._wire.valuations import CoverageTrigger, RateSpec
 
-class Tranche:
+class Tranche(_FactoryOnly):
     """
     Structured-credit tranche with attachment/detachment points.
 
@@ -28,7 +29,7 @@ class Tranche:
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .original_balance(Money(100.0, Currency("USD")))
-    ...     .coupon_fixed(0.05)
+    ...     .coupon({"fixed": {"rate": 0.05}})
     ...     .maturity(datetime.date(2029, 1, 1))
     ...     .build()
     ... )
@@ -94,7 +95,7 @@ class Tranche:
         ...     .detach_pct(100.0)
         ...     .seniority("senior")
         ...     .original_balance(Money(100.0, Currency("USD")))
-        ...     .coupon_fixed(0.05)
+        ...     .coupon({"fixed": {"rate": 0.05}})
         ...     .maturity(datetime.date(2029, 1, 1))
         ...     .build()
         ... )
@@ -473,7 +474,7 @@ class Tranche:
         """
         ...
 
-class TrancheBuilder:
+class TrancheBuilder(_FactoryOnly):
     """
     Fluent builder returned by :meth:`Tranche.builder`.
 
@@ -606,41 +607,15 @@ class TrancheBuilder:
         """
         ...
 
-    def coupon_fixed(self, rate: float | Rate) -> TrancheBuilder:
-        """
-        Set a fixed-rate coupon.
-
-        Parameters
-        ----------
-        rate : float | Rate
-            Fixed interest rate as an annual decimal (e.g. ``0.05`` = 5%).
-
-        Returns
-        -------
-        TrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If this builder was already consumed by a prior call to
-            :meth:`TrancheBuilder.build`.
-        """
-        ...
-
-    def coupon_floating(self, value: RateSpec) -> TrancheBuilder:
-        """
-        Set a floating-rate coupon from a ``RateSpec::Floating`` dict.
-
-        The floating-rate spec (``FloatingRateSpec``: index, spread, gearing,
-        floors/caps, reset conventions) stays a serde dict per the nested-spec rule —
-        the typed cashflows plan owns that shape.
+    def coupon(self, value: RateSpec) -> TrancheBuilder:
+        """Set the tranche's fixed or floating coupon.
 
         Parameters
         ----------
         value : RateSpec
-            Externally-tagged ``RateSpec`` dict, e.g.
-            ``{"floating": {...FloatingRateSpec fields...}}``.
+            Externally tagged rate terms. Use ``{"fixed": {"rate": 0.05}}``
+            for a fixed coupon of 5% annualized, or ``{"floating": {...}}``
+            for a floating index with its spread and reset conventions.
 
         Returns
         -------
@@ -649,8 +624,10 @@ class TrancheBuilder:
 
         Raises
         ------
+        TypeError
+            If the input is not a dictionary.
         ValueError
-            If ``value`` does not match the ``RateSpec`` shape.
+            If the rate specification is malformed or the builder was already consumed.
         """
         ...
 

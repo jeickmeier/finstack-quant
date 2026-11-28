@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 class InstrumentArtifactCache:
@@ -85,7 +86,7 @@ class InstrumentArtifactCache:
             Same value as :attr:`size`.
         """
 
-class MaterializationReport:
+class MaterializationReport(_FactoryOnly):
     """
     Immutable outcome metadata for one successful materialization call.
 

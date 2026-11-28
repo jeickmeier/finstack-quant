@@ -1,10 +1,11 @@
 //! WASM bindings for the portfolio cashflow ladder.
 
 use super::JsPortfolio;
-use crate::utils::input::{js_opt_bool, js_string, json_text};
+use crate::utils::input::{from_js_json, invalid_type, js_opt_bool, js_string, json_text};
 
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::{to_js_err, to_js_value};
+use finstack_quant_portfolio::cashflows::PortfolioCashflows;
 use wasm_bindgen::prelude::*;
 
 /// Aggregate the full classified cashflow ladder using reusable portfolio and market handles.
@@ -43,29 +44,55 @@ pub fn aggregate_full_cashflows(
     to_js_value(&cashflows)
 }
 
-/// Net same-currency cashflow amounts per date from a cashflow ladder.
+/// Net same-currency cashflow amounts per date from an aggregated report.
 ///
-/// Mirrors Python `net_in_currency_by_date` (Rust
-/// `cashflows::net_in_currency_by_date_json`).
-/// @param cashflowsJson - `PortfolioCashflows` from `aggregateFullCashflows` (object or JSON), or a bare `{date: {ccy: {kind: money}}}` map.
+/// Mirrors Python `PortfolioCashflows.net_in_currency_by_date`.
+/// @param cashflows - `PortfolioCashflows` object from `aggregateFullCashflows`.
 /// @param currency - ISO-4217 code selecting which per-date currency bucket to net.
-/// @returns `[isoDate, netAmount]` pairs sorted by date; dates with no flows in `currency` are omitted.
+/// @returns `[isoDate, netAmount]` pairs in report date order; dates with no flows in `currency` are omitted.
 ///
 /// # Errors
 ///
-/// Throws with kind `validation` if the input is not JSON, `currency` is not
-/// a known ISO code, or `by_date` is not an object.
+/// Throws a TypeError if the report is not an object and an error with kind
+/// `validation` if the report, currency or monetary total is invalid.
 #[wasm_bindgen(js_name = netInCurrencyByDate, unchecked_return_type = "[string, number][]")]
 pub fn net_in_currency_by_date(
-    #[wasm_bindgen(
-        js_name = "cashflowsJson",
-        unchecked_param_type = "PortfolioCashflows | string"
-    )]
+    #[wasm_bindgen(unchecked_param_type = "PortfolioCashflows")] cashflows: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+) -> Result<JsValue, JsValue> {
+    if !cashflows.is_object() || js_sys::Array::is_array(&cashflows) {
+        return Err(invalid_type(
+            "cashflows",
+            "expected a PortfolioCashflows object",
+        ));
+    }
+    let cashflows: PortfolioCashflows = from_js_json(&cashflows, "cashflows")?;
+    let currency = js_string(&currency, "currency")?
+        .parse()
+        .map_err(to_js_err)?;
+    let rows = cashflows
+        .net_in_currency_by_date(currency)
+        .map_err(to_js_err)?;
+    let rows: Vec<_> = rows
+        .into_iter()
+        .map(|(date, amount)| (date.to_string(), amount))
+        .collect();
+    to_js_value(&rows)
+}
+
+/// Net same-currency cashflow amounts per date from cashflow-ladder JSON.
+/// @param cashflowsJson - Full report or bare `{date: {ccy: {kind: money}}}` ladder as JSON text.
+/// @param currency - ISO-4217 code selecting which per-date currency bucket to net.
+/// @returns `[isoDate, netAmount]` pairs sorted by date, omitting dates with no flows in `currency`.
+/// @throws TypeError for non-string inputs and an error with kind `validation` for malformed JSON, invalid money or currency, or a non-finite total.
+#[wasm_bindgen(js_name = netInCurrencyByDateJson, unchecked_return_type = "[string, number][]")]
+pub fn net_in_currency_by_date_json(
+    #[wasm_bindgen(js_name = "cashflowsJson", unchecked_param_type = "string")]
     cashflows_json: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
 ) -> Result<JsValue, JsValue> {
     let rows = finstack_quant_portfolio::cashflows::net_in_currency_by_date_json(
-        &json_text(&cashflows_json, "cashflowsJson")?,
+        &js_string(&cashflows_json, "cashflowsJson")?,
         &js_string(&currency, "currency")?,
     )
     .map_err(to_js_err)?;

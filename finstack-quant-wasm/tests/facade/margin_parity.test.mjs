@@ -164,7 +164,7 @@ test('calculators build from a FinstackConfig registry overlay', () => {
   );
   assert.equal(
     margin.ScheduleImCalculator.fromFinstackConfig(empty).mporDays,
-    margin.ScheduleImCalculator.bcbsStandard().mporDays
+    margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco').mporDays
   );
   const broken = new core.FinstackConfig();
   broken.setExtension('margin.registry.v1', { simm: { not_a_section: 1 } });
@@ -518,7 +518,7 @@ test('imProfileFromSimm and computeMva match Python', () => {
 
 test('ScheduleImCalculator matches Python', () => {
   const expected = golden.schedule_im;
-  const schedule = margin.ScheduleImCalculator.bcbsStandard();
+  const schedule = margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco');
   close(schedule.rate('interest_rate', 5.0), expected.rate, 'rate');
   close(
     {
@@ -560,11 +560,13 @@ test('ScheduleImCalculator matches Python', () => {
 
 test('HaircutImCalculator matches Python', () => {
   const expected = golden.haircut_im;
-  const haircut = margin.HaircutImCalculator.bcbsStandard();
+  const haircut = margin.HaircutImCalculator.fromSchedule(
+    margin.eligibleCollateralScheduleBcbsStandard()
+  );
   close(haircut.haircutFor('cash'), expected.haircut_for_cash, 'haircut_for_cash');
   assert.equal(haircut.mporDays, expected.mpor_days);
   close(
-    margin.HaircutImCalculator.usTreasuries()
+    margin.HaircutImCalculator.fromSchedule(margin.eligibleCollateralScheduleUsTreasuries())
       .withCollateralTerms(7.0, 'AAA')
       .haircutFor('government_bonds'),
     expected.treasuries_terms_haircut,

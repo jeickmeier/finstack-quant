@@ -167,14 +167,14 @@ impl ModelInputs {
             },
             None => MertonBarrierType::Terminal,
         };
-        MertonModel::new_with_dynamics(
+        MertonModel::new(
             self.asset_value,
             self.asset_vol,
             self.debt_barrier,
             self.rate,
-            self.payout_rate,
-            barrier,
-            AssetDynamics::GeometricBrownian,
+            Some(self.payout_rate),
+            Some(barrier),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid reference model")
     }
@@ -574,16 +574,16 @@ fn merton_models_match_external_references() {
                 expected,
             } => {
                 *counts.entry("black_cox").or_default() += 1;
-                let model = MertonModel::new_with_dynamics(
+                let model = MertonModel::new(
                     *asset_value,
                     *asset_vol,
                     *debt_barrier,
                     *rate,
-                    *payout_rate,
-                    MertonBarrierType::FirstPassage {
+                    Some(*payout_rate),
+                    Some(MertonBarrierType::FirstPassage {
                         barrier_growth_rate: *barrier_growth_rate,
-                    },
-                    AssetDynamics::GeometricBrownian,
+                    }),
+                    Some(AssetDynamics::GeometricBrownian),
                 )
                 .expect("valid first-passage model");
                 let pd = model.default_probability(*t).expect("valid model horizon");

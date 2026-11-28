@@ -19,6 +19,7 @@ from typing import Any, Literal
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -738,7 +739,7 @@ class WorkoutCosts:
         """
         ...
 
-class WorkoutLgdResult:
+class WorkoutLgdResult(_FactoryOnly):
     """
     Net recovery, LGD, and recovery rate from a workout evaluation.
 
@@ -947,7 +948,7 @@ class WorkoutLgdResult:
         """
         ...
 
-class WorkoutLgd:
+class WorkoutLgd(_FactoryOnly):
     """
     Workout (collateral-waterfall) LGD model built via ``WorkoutLgd.builder()``.
 
@@ -1007,27 +1008,6 @@ class WorkoutLgd:
         -------
         WorkoutLgdResult
             Consistent ``net_recovery`` / ``lgd`` / ``recovery_rate``.
-
-        Raises
-        ------
-        ValueError
-            If ``ead`` is non-finite or non-positive.
-        """
-        ...
-
-    def net_recovery(self, ead: float) -> float:
-        """
-        Net recovery amount at ``ead``.
-
-        Parameters
-        ----------
-        ead : float
-            Exposure at default (> 0).
-
-        Returns
-        -------
-        float
-            Post-cost, discounted recovery amount (floored at zero).
 
         Raises
         ------
@@ -1241,7 +1221,7 @@ class WorkoutLgd:
         """
         ...
 
-class WorkoutLgdBuilder:
+class WorkoutLgdBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`WorkoutLgd`; obtain via ``WorkoutLgd.builder()``.
 
@@ -1379,7 +1359,7 @@ class WorkoutLgdBuilder:
         """
         ...
 
-class DownturnLgd:
+class DownturnLgd(_FactoryOnly):
     """
     Downturn LGD adjuster (stressed approximation or regulatory floor).
 

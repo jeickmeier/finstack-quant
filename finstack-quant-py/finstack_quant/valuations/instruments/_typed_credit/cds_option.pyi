@@ -5,12 +5,13 @@ from __future__ import annotations
 import datetime
 import decimal
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class CdsOption:
+class CdsOption(_FactoryOnly):
     """
     European option on a single-name or index CDS (typed wrapper for the
     canonical Rust ``CdsOption``).
@@ -56,8 +57,8 @@ class CdsOption:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CdsOption:
+    @staticmethod
+    def from_json(json: str) -> CdsOption:
         """
         Deserialize a validated CdsOption from its canonical v1 envelope.
 
@@ -573,7 +574,7 @@ class CdsOption:
         """
         ...
 
-class CdsOptionBuilder:
+class CdsOptionBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`CdsOption`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.

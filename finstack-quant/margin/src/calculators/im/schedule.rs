@@ -7,7 +7,7 @@
 //!
 //! The constructors
 //! [`crate::calculators::im::schedule::RegulatorySchedule::bcbs_iosco()`] and
-//! [`crate::calculators::im::schedule::ScheduleImCalculator::bcbs_standard()`]
+//! [`crate::calculators::im::schedule::ScheduleImCalculator::from_registry_id`]
 //! return `Result` rather than panicking,
 //! allowing callers to handle missing registry data gracefully.
 
@@ -332,13 +332,13 @@ impl RegulatorySchedule {
 /// ```no_run
 /// use finstack_quant_margin::Marginable;
 /// use finstack_quant_margin::calculators::ImCalculator;
-/// use finstack_quant_margin::calculators::im::schedule::ScheduleImCalculator;
+/// use finstack_quant_margin::calculators::im::schedule::{BCBS_IOSCO_SCHEDULE_ID, ScheduleImCalculator};
 /// use finstack_quant_core::dates::Date;
 /// use finstack_quant_core::market_data::context::MarketContext;
 /// use time::macros::date;
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let calc = ScheduleImCalculator::bcbs_standard()?;
+/// let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)?;
 /// # let swap: &dyn Marginable = todo!("provide a marginable instrument");
 /// # let context = MarketContext::new();
 /// # let as_of: Date = date!(2025-01-01);
@@ -364,16 +364,6 @@ pub struct ScheduleImCalculator {
 }
 
 impl ScheduleImCalculator {
-    /// Create calculator with the embedded BCBS-IOSCO standard schedule.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded registry cannot be loaded or if the
-    /// [`BCBS_IOSCO_SCHEDULE_ID`] schedule entry is missing.
-    pub fn bcbs_standard() -> Result<Self> {
-        Self::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
-    }
-
     /// Create calculator from a schedule grid id in the embedded or merged registry.
     ///
     /// # Arguments
@@ -702,7 +692,7 @@ mod tests {
 
     #[test]
     fn schedule_im_calculation() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard calculator should load from embedded registry");
 
         let notional = Money::from((100_000_000_i64, Currency::USD));
@@ -748,7 +738,7 @@ mod tests {
             }
         }
 
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard calculator should load from embedded registry");
         let instrument = AtMarketInstrument {
             id: "ATM-SWAP".to_string(),
@@ -769,7 +759,7 @@ mod tests {
 
     #[test]
     fn credit_schedule_im() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard calculator should load from embedded registry")
             .with_asset_class(ScheduleAssetClass::Credit)
             .with_maturity(7.0)
@@ -791,8 +781,8 @@ mod tests {
             "RegulatorySchedule::bcbs_iosco() should return Ok"
         );
         assert!(
-            ScheduleImCalculator::bcbs_standard().is_ok(),
-            "ScheduleImCalculator::bcbs_standard() should return Ok"
+            ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID).is_ok(),
+            "ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID) should return Ok"
         );
     }
 
@@ -800,7 +790,7 @@ mod tests {
     /// to 40% of the gross value. BCBS-IOSCO: `0.4 + 0.6·NGR = 0.4`.
     #[test]
     fn ngr_fully_offset_book_gives_40pct_of_gross() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard loads")
             .with_asset_class(ScheduleAssetClass::InterestRate);
 
@@ -833,7 +823,7 @@ mod tests {
     /// IM equals gross formula `Gross × Rate`. Reduction = 1.0.
     #[test]
     fn ngr_fully_directional_book_gives_gross_im() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard loads")
             .with_asset_class(ScheduleAssetClass::InterestRate);
 
@@ -865,7 +855,7 @@ mod tests {
     /// interpolates linearly. For Σ MtM = 5M, Σ positive MtM = 10M → NGR = 1/2.
     #[test]
     fn ngr_partial_offset_interpolates_reduction_factor() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard loads")
             .with_asset_class(ScheduleAssetClass::InterestRate);
 
@@ -896,7 +886,7 @@ mod tests {
 
     #[test]
     fn ngr_all_negative_book_uses_zero_ngr_floor() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard loads")
             .with_asset_class(ScheduleAssetClass::InterestRate);
 
@@ -926,7 +916,7 @@ mod tests {
     /// Empty or currency-mixed netting sets return None.
     #[test]
     fn ngr_empty_and_mixed_currency_returns_none() {
-        let calc = ScheduleImCalculator::bcbs_standard()
+        let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard loads")
             .with_asset_class(ScheduleAssetClass::InterestRate);
 

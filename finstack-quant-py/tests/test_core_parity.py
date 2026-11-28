@@ -45,7 +45,7 @@ from finstack_quant.core.market_data import (
 )
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, CreditRating, Rate
-from finstack_quant.models.credit import moodys_warf_factor
+from finstack_quant.models.credit import RatingFactorTable
 
 
 def test_quantile_invalid_probability_raises_and_empty_returns_none() -> None:
@@ -332,7 +332,7 @@ class TestCoreTypesParity:
         assert CreditRating("BBB+") == CreditRating.BBB_PLUS
         assert CreditRating("Baa1") == CreditRating.BBB_PLUS
         assert str(CreditRating.BBB_PLUS) == "BBB+"
-        assert moodys_warf_factor(CreditRating.BBB_PLUS) > 0.0
+        assert RatingFactorTable.from_registry_id("moodys_standard").get_factor(CreditRating.BBB_PLUS) > 0.0
 
 
 class TestDayCountParity:
@@ -733,7 +733,7 @@ class TestFxMatrixParity:
         assert result.rate == pytest.approx(1.0 / 1.10, abs=1e-8)
 
     def test_direct_matrix_does_not_infer_a_pivot(self) -> None:
-        matrix = FxMatrix.direct()
+        matrix = FxMatrix(None)
         matrix.set_quotes([("EUR", "USD", 1.1), ("GBP", "USD", 1.25)])
         as_of = date(2024, 1, 1)
         assert matrix.rate("USD", "EUR", as_of, "cashflow_date").rate == pytest.approx(1 / 1.1)

@@ -217,7 +217,7 @@ impl JsVmCalculator {
 /// ```javascript
 /// import init, { margin } from "finstack-quant-wasm";
 /// await init();
-/// const calc = margin.ScheduleImCalculator.bcbsStandard();
+/// const calc = margin.ScheduleImCalculator.fromRegistryId("bcbs_iosco");
 /// calc.rate("interest_rate", 5.0); // 0.04
 /// calc.calculateForNotional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15").amount.amount;
 /// ```
@@ -229,20 +229,6 @@ pub struct JsScheduleImCalculator {
 
 #[wasm_bindgen(js_class = ScheduleImCalculator)]
 impl JsScheduleImCalculator {
-    /// Calculator on the BCBS-IOSCO standard regulatory schedule.
-    /// @returns A `ScheduleImCalculator` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the embedded margin registry cannot be loaded.
-    #[wasm_bindgen(js_name = bcbsStandard)]
-    pub fn bcbs_standard() -> Result<JsScheduleImCalculator, JsValue> {
-        Ok(Self {
-            inner: fm::calculators::im::schedule::ScheduleImCalculator::bcbs_standard()
-                .map_err(to_js_err)?,
-        })
-    }
-
     /// Calculator on a schedule from the embedded margin registry.
     /// @param scheduleId - Schedule identifier in the registry, for example `"bcbs_iosco"` (`margin.constants().BCBS_IOSCO_SCHEDULE_ID`).
     /// @returns A `ScheduleImCalculator` handle.
@@ -265,7 +251,7 @@ impl JsScheduleImCalculator {
     }
 
     /// Create the BCBS-IOSCO schedule calculator from a config's margin-registry overlay.
-    /// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded registry's `schedule_im` section; without one the result equals `bcbsStandard()`.
+    /// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded registry's `schedule_im` section. An empty overlay uses the embedded `bcbs_iosco` schedule.
     /// @returns A `ScheduleImCalculator` handle built from the merged `bcbs_iosco` entry.
     ///
     /// # Errors
@@ -407,7 +393,7 @@ impl JsScheduleImCalculator {
 /// ```javascript
 /// import init, { margin } from "finstack-quant-wasm";
 /// await init();
-/// const calc = margin.HaircutImCalculator.bcbsStandard();
+/// const calc = margin.HaircutImCalculator.fromSchedule(margin.eligibleCollateralScheduleBcbsStandard());
 /// calc.haircutFor("cash"); // 0
 /// calc.calculateForCollateral(1e7, "USD", "cash", true, "2025-01-15").amount.amount;
 /// ```
@@ -419,32 +405,6 @@ pub struct JsHaircutImCalculator {
 
 #[wasm_bindgen(js_class = HaircutImCalculator)]
 impl JsHaircutImCalculator {
-    /// Calculator on the BCBS-IOSCO standard eligible-collateral schedule.
-    /// @returns A `HaircutImCalculator` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the embedded margin registry cannot be loaded.
-    #[wasm_bindgen(js_name = bcbsStandard)]
-    pub fn bcbs_standard() -> Result<JsHaircutImCalculator, JsValue> {
-        Ok(Self {
-            inner: fm::calculators::im::HaircutImCalculator::bcbs_standard().map_err(to_js_err)?,
-        })
-    }
-
-    /// Calculator on the US Treasury repo collateral schedule.
-    /// @returns A `HaircutImCalculator` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the embedded margin registry cannot be loaded.
-    #[wasm_bindgen(js_name = usTreasuries)]
-    pub fn us_treasuries() -> Result<JsHaircutImCalculator, JsValue> {
-        Ok(Self {
-            inner: fm::calculators::im::HaircutImCalculator::us_treasuries().map_err(to_js_err)?,
-        })
-    }
-
     /// Calculator on a caller-supplied eligible-collateral schedule.
     /// @param schedule - `EligibleCollateralSchedule` (object or JSON) whose entries supply the haircuts.
     /// @returns A `HaircutImCalculator` handle.

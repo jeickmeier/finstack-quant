@@ -429,11 +429,11 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
   assert.equal(bad.build().id, 'bad');
 });
 
-test('MixedNodeBuilder.valuesMoney and forecast feed the mixed node', () => {
+test('MixedNodeBuilder.values accepts Money and feeds the mixed node forecast', () => {
   const builder = new statements.ModelBuilder('mixed');
   builder.periods('2025Q1..Q2', '2025Q1');
   const mixed = builder.mixed('cash');
-  mixed.valuesMoney({ [Q1]: { amount: '100', currency: 'USD' } });
+  mixed.values({ [Q1]: { amount: '100', currency: 'USD' } });
   mixed.forecast({ method: 'growth_pct', params: { rate: 0.1 } });
   const result = evaluate(mixed.build().build());
   const cash = statements.statementResultGetMoney(result, 'cash', Q2);

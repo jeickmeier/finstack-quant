@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.statements._evaluator import StatementResult
 from finstack_quant._wire.statements import AdjustmentCap
 
-class AppliedAdjustment:
+class AppliedAdjustment(_FactoryOnly):
     """One adjustment applied to a normalized statement metric.
 
     Examples
@@ -380,7 +381,7 @@ class NormalizationConfig:
         """
         ...
 
-class NormalizationResult:
+class NormalizationResult(_FactoryOnly):
     """One period of a normalization bridge.
 
     A period whose target, percentage reference or cap base is missing,
@@ -659,7 +660,7 @@ def merge_into_results(results: StatementResult, config: NormalizationConfig) ->
     """
     ...
 
-class Adjustment:
+class Adjustment(_FactoryOnly):
     """A normalization adjustment: a fixed add-back or a percentage of a node.
 
     Examples

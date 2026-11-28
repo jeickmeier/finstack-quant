@@ -203,22 +203,23 @@ fn test_abs_charge_off_and_credit_enhancement_handle_zero_balances() {
     let mut empty_pool = AssetPool::new("EMPTY", DealType::Abs, Currency::USD);
     empty_pool.cumulative_defaults =
         Money::new(10_000.0, Currency::USD).expect("valid money fixture");
-    let zero_tranche = Tranche::new(
+    let mut paid_off_tranche = Tranche::new(
         "A",
         0.0,
         100.0,
         TrancheSeniority::Senior,
-        Money::new(0.0, Currency::USD).expect("valid money fixture"),
+        Money::from((1_000_000_i64, Currency::USD)),
         RateSpec::Fixed { rate: 0.04 },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
+    paid_off_tranche.current_balance = Money::from((0_i64, Currency::USD));
     let empty_abs = StructuredCredit::new_standard(
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "ABS-EMPTY".into(),
             pool: empty_pool,
-            tranches: TrancheStructure::new(vec![zero_tranche]).unwrap(),
+            tranches: TrancheStructure::new(vec![paid_off_tranche]).unwrap(),
             closing_date: as_of,
             maturity: Date::from_calendar_date(2030, Month::January, 1).unwrap(),
             discount_curve_id: "USD-OIS".into(),

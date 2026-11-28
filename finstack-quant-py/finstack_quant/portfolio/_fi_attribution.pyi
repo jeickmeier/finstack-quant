@@ -7,12 +7,13 @@ from decimal import Decimal
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._attribution import ReconciliationReport
 
-class FiAttributionResult:
+class FiAttributionResult(_FactoryOnly):
     """
     Single-period Campisi benchmark-relative attribution result.
 
@@ -363,7 +364,7 @@ class FiAttributionResult:
         """
         ...
 
-class FiCarinoLinkedResult:
+class FiCarinoLinkedResult(_FactoryOnly):
     """
     Multi-period Carino-linked Campisi attribution result.
 

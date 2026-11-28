@@ -6,6 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 from decimal import Decimal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
@@ -13,7 +14,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InflationCapFloor:
+class InflationCapFloor(_FactoryOnly):
     """Cap or floor on year-on-year inflation observations.
 
     Examples
@@ -79,8 +80,8 @@ class InflationCapFloor:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> InflationCapFloor:
+    @staticmethod
+    def from_json(json: str) -> InflationCapFloor:
         """
         Deserialize a validated InflationCapFloor from its canonical v1 envelope.
 
@@ -536,7 +537,7 @@ class InflationCapFloor:
         """
         ...
 
-class InflationCapFloorBuilder:
+class InflationCapFloorBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

@@ -33,13 +33,7 @@ SCHEMA_MODULES: dict[str, ModuleType] = {
     "finstack_quant.valuations.schema": valuations_schema,
 }
 
-# Zero-argument accessors that return a single JSON Schema document as text.
-DOCUMENT_ACCESSORS: list[tuple[str, str]] = [
-    ("finstack_quant.valuations.schema", "instrument_envelope_schema"),
-    ("finstack_quant.valuations.schema", "valuation_result_schema"),
-]
-
-# (module, accessor, repo-relative path of the generated schema artifact).
+# (module, selector, repo-relative path of the generated schema artifact).
 COMPILED_VS_CHECKED_IN: list[tuple[str, str, str]] = [
     (
         "finstack_quant.statements.schema",
@@ -58,12 +52,12 @@ COMPILED_VS_CHECKED_IN: list[tuple[str, str, str]] = [
     ),
     (
         "finstack_quant.valuations.schema",
-        "instrument_envelope_schema",
+        "instrument.schema.json",
         "finstack-quant/valuations/schemas/instruments/1/instrument.schema.json",
     ),
     (
         "finstack_quant.valuations.schema",
-        "valuation_result_schema",
+        "valuation_result.schema.json",
         "finstack-quant/valuations/schemas/results/1/valuation_result.schema.json",
     ),
 ]
@@ -74,7 +68,6 @@ EXPECTED_EXPORTS: dict[str, list[str]] = {
     "finstack_quant.cashflows.schema": [
         "get",
         "index",
-        "resources",
         "validate",
     ],
     "finstack_quant.models.factor.schema": [
@@ -90,13 +83,10 @@ EXPECTED_EXPORTS: dict[str, list[str]] = {
     "finstack_quant.valuations.schema": [
         "get",
         "index",
-        "instrument_envelope_schema",
-        "instrument_schema",
         "instrument_types",
         "validate",
         "validate_instrument_envelope_json",
         "validate_instrument_type_json",
-        "valuation_result_schema",
     ],
 }
 
@@ -138,14 +128,8 @@ def test_schema_namespace_all_is_exhaustive_and_sorted(module_path: str) -> None
         assert callable(getattr(module, name)), f"{module_path}.{name} is not callable"
 
 
-@pytest.mark.parametrize(("module_path", "accessor"), DOCUMENT_ACCESSORS)
-def test_document_accessor_returns_parsable_schema_text(module_path: str, accessor: str) -> None:
-    """Every single-document accessor returns JSON text for a schema object."""
-    _parse_schema_document(getattr(SCHEMA_MODULES[module_path], accessor)())
-
-
 def test_instrument_types_are_non_empty_and_all_resolve() -> None:
-    """Every registry discriminator resolves through ``instrument_schema``."""
+    """Every registry discriminator resolves to a schema document."""
     types = valuations_schema.instrument_types()
     assert isinstance(types, list)
     assert types, "instrument registry must not be empty"
@@ -153,17 +137,16 @@ def test_instrument_types_are_non_empty_and_all_resolve() -> None:
     assert len(set(types)) == len(types), "instrument discriminators must be unique"
 
     for instrument_type in types:
-        document = _parse_schema_document(valuations_schema.instrument_schema(instrument_type))
+        document = _parse_schema_document(valuations_schema.get(f"{instrument_type}.schema.json"))
         assert document.get("title") == instrument_type, (
             f"schema for {instrument_type!r} is titled {document.get('title')!r}"
         )
 
 
 def test_unknown_instrument_type_raises_key_error() -> None:
-    """A missing discriminator is a lookup miss, not a value error."""
-    with pytest.raises(KeyError) as excinfo:
-        valuations_schema.instrument_schema("not_a_supported_instrument_type")
-    assert "instrument_types()" in str(excinfo.value)
+    """A missing schema selector and a missing type both raise ``KeyError``."""
+    with pytest.raises(KeyError):
+        valuations_schema.get("not_a_supported_instrument_type.schema.json")
 
     with pytest.raises(KeyError):
         valuations_schema.validate_instrument_type_json(
@@ -174,7 +157,7 @@ def test_unknown_instrument_type_raises_key_error() -> None:
 
 def _bond_example_payload() -> str:
     """Return the worked bond envelope shipped inside the bond schema."""
-    document = _parse_schema_document(valuations_schema.instrument_schema("bond"))
+    document = _parse_schema_document(valuations_schema.get("bond.schema.json"))
     examples = document["examples"]
     assert examples, "bond schema must ship at least one worked example"
     return json.dumps(examples[0])
@@ -207,29 +190,14 @@ def test_validators_reject_non_json_input() -> None:
         valuations_schema.validate_instrument_type_json("bond", "{not json")
 
 
-def test_cashflow_resources_expose_every_component_schema() -> None:
-    """``resources()`` maps canonical ``$id`` URIs to parsable schema text."""
-    resources = cashflows_schema.resources()
-    assert isinstance(resources, dict)
-    assert resources, "cashflow component schemas must not be empty"
-
-    for uri, text in resources.items():
-        assert isinstance(uri, str)
-        assert uri.startswith(CASHFLOW_SCHEMA_BASE), f"unexpected resource URI: {uri!r}"
-        document = _parse_schema_document(text)
-        assert document.get("$id") == uri, f"resource key {uri!r} disagrees with its own $id {document.get('$id')!r}"
-
-    assert f"{CASHFLOW_SCHEMA_BASE}schedule_params.schema.json" in resources
-
-
 @pytest.mark.parametrize(
-    ("module_path", "accessor", "relative_path"),
+    ("module_path", "selector", "relative_path"),
     COMPILED_VS_CHECKED_IN,
-    ids=[f"{accessor}" for _, accessor, _ in COMPILED_VS_CHECKED_IN],
+    ids=[selector for _, selector, _ in COMPILED_VS_CHECKED_IN],
 )
 def test_compiled_schema_matches_checked_in_artifact(
     module_path: str,
-    accessor: str,
+    selector: str,
     relative_path: str,
 ) -> None:
     """The compiled-in copy equals the generated schema file in the repo.
@@ -241,26 +209,29 @@ def test_compiled_schema_matches_checked_in_artifact(
     artifact = REPO_ROOT / relative_path
     assert artifact.is_file(), f"missing generated schema artifact: {relative_path}"
     module = SCHEMA_MODULES[module_path]
-    text = module.get(accessor) if accessor.endswith(".schema.json") else getattr(module, accessor)()
-    compiled = json.loads(text)
+    compiled = _parse_schema_document(module.get(selector))
     assert compiled == json.loads(artifact.read_text(encoding="utf-8"))
 
 
-def test_compiled_cashflow_resources_match_checked_in_artifacts() -> None:
-    """Every cashflow component schema matches its checked-in artifact."""
+def test_cashflow_registry_matches_checked_in_artifacts() -> None:
+    """Every indexed cashflow URI resolves to its checked-in artifact."""
     schema_dir = REPO_ROOT / "finstack-quant" / "cashflows" / "schemas" / "cashflow" / "1"
     assert schema_dir.is_dir(), f"missing cashflow schema directory: {schema_dir}"
 
-    resources = cashflows_schema.resources()
-    for uri, text in resources.items():
+    ids = [row["$id"] for row in json.loads(cashflows_schema.index())["artifacts"]]
+    assert f"{CASHFLOW_SCHEMA_BASE}schedule_params.schema.json" in ids
+    for uri in ids:
+        assert uri.startswith(CASHFLOW_SCHEMA_BASE), f"unexpected schema URI: {uri!r}"
+        document = _parse_schema_document(cashflows_schema.get(uri))
+        assert document["$id"] == uri
         artifact = schema_dir / uri.removeprefix(CASHFLOW_SCHEMA_BASE)
         assert artifact.is_file(), f"missing generated schema artifact: {artifact}"
-        assert json.loads(text) == json.loads(artifact.read_text(encoding="utf-8"))
+        assert document == json.loads(artifact.read_text(encoding="utf-8"))
 
     on_disk = {path.name for path in schema_dir.glob("*.schema.json")}
-    compiled_in = {uri.removeprefix(CASHFLOW_SCHEMA_BASE) for uri in resources}
+    compiled_in = {uri.removeprefix(CASHFLOW_SCHEMA_BASE) for uri in ids}
     assert compiled_in == on_disk, (
-        "cashflow resources diverged from the checked-in schema directory.\n"
+        "cashflow registry diverged from the checked-in schema directory.\n"
         f"  not compiled in: {sorted(on_disk - compiled_in)}\n"
         f"  not on disk: {sorted(compiled_in - on_disk)}"
     )
@@ -276,7 +247,7 @@ def test_compiled_instrument_type_schema_matches_checked_in_artifact(instrument_
     schema's own ``$id`` rather than hard-coded, so adding an instrument needs
     no change here.
     """
-    compiled = _parse_schema_document(valuations_schema.instrument_schema(instrument_type))
+    compiled = _parse_schema_document(valuations_schema.get(f"{instrument_type}.schema.json"))
 
     schema_id = compiled.get("$id")
     assert isinstance(schema_id, str), f"{instrument_type} carries no string $id: {schema_id!r}"
@@ -292,10 +263,10 @@ def test_compiled_instrument_types_cover_the_whole_schema_directory() -> None:
     This is what stops the parametrized sweep above from silently shrinking: a
     per-type schema that exists on disk but is no longer reachable through
     ``instrument_types()`` (or the reverse) fails here. ``instrument.schema.json``
-    is the envelope, served by ``instrument_envelope_schema`` instead.
+    is the envelope and has no discriminator of its own.
     """
     ids = {
-        instrument_type: json.loads(valuations_schema.instrument_schema(instrument_type))["$id"]
+        instrument_type: json.loads(valuations_schema.get(f"{instrument_type}.schema.json"))["$id"]
         for instrument_type in valuations_schema.instrument_types()
     }
     assert len(set(ids.values())) == len(ids), "two instrument types share one schema $id"

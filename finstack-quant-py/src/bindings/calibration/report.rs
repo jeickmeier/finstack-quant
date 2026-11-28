@@ -159,7 +159,7 @@ wire_methods!(
 );
 
 /// Build the per-quote quality table shared by diagnostics and residual exports.
-pub(crate) fn quote_quality_table(rows: &[QuoteQuality]) -> PyResult<PyArrowTable> {
+fn quote_quality_table(rows: &[QuoteQuality]) -> PyResult<PyArrowTable> {
     let n = rows.len();
     let mut ids = Vec::with_capacity(n);
     let mut quote_values = Vec::with_capacity(n);

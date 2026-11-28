@@ -131,16 +131,15 @@ pub(crate) fn build_cds_tranche_instrument(
         }
     };
 
-    let tranche_params = CdsTrancheParams {
-        index_name: index.clone(),
+    let tranche_params = CdsTrancheParams::new(
+        index.clone(),
         series,
-        attach_pct: attachment * 100.0, // Params expect percent
-        detach_pct: detachment * 100.0, // Params expect percent
-        notional: Money::new(notional_amt, convention_key.currency)?,
-        maturity: maturity_date,
+        attachment * 100.0,
+        detachment * 100.0,
+        Money::new(notional_amt, convention_key.currency)?,
+        maturity_date,
         coupon_bp,
-        realized_loss: 0.0,
-    };
+    )?;
 
     let schedule_params = ScheduleParams {
         frequency: overrides.frequency.unwrap_or(conv.frequency),

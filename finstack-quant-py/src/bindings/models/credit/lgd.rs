@@ -316,12 +316,6 @@ impl PyWorkoutLgd {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgd.net_recovery")]
-    #[pyo3(text_signature = "($self, ead)")]
-    fn net_recovery(&self, ead: f64) -> PyResult<f64> {
-        self.inner.net_recovery(ead).map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgd.__repr__")]
     fn __repr__(&self) -> String {
         crate::bindings::repr_support::repr_from_serde("WorkoutLgd", &self.inner)

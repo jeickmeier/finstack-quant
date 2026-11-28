@@ -1,7 +1,7 @@
 //! wasm-bindgen-test suite for `api::scenarios`.
 //!
-//! Covers list_builtin_templates, list_template_components,
-//! apply_scenario with optional model inputs, returning JsValue.
+//! Covers built-in template metadata and scenario application with optional
+//! model inputs, returning JsValue.
 
 #![cfg(target_arch = "wasm32")]
 
@@ -54,17 +54,12 @@ fn built_scenario_json(resolution_mode: Option<String>) -> String {
 }
 
 #[wasm_bindgen_test]
-fn list_builtin_templates_returns_array() {
-    let result = list_builtin_templates().unwrap();
-    let ids: Vec<String> = serde_wasm_bindgen::from_value(result).unwrap();
-    assert!(!ids.is_empty());
-}
-
-#[wasm_bindgen_test]
-fn list_template_components_for_gfc() {
-    let result = list_template_components(JsValue::from("gfc_2008")).unwrap();
-    let ids: Vec<String> = serde_wasm_bindgen::from_value(result).unwrap();
-    assert!(!ids.is_empty());
+fn lists_builtin_template_metadata_with_components() {
+    let result = list_builtin_template_metadata().unwrap();
+    let templates: Vec<finstack_quant_scenarios::TemplateMetadata> =
+        serde_wasm_bindgen::from_value(result).unwrap();
+    let gfc = templates.iter().find(|template| template.id == "gfc_2008");
+    assert!(gfc.is_some_and(|template| template.components.len() == 5));
 }
 
 #[wasm_bindgen_test]

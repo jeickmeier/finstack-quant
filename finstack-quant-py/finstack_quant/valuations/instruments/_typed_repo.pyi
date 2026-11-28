@@ -6,6 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 from decimal import Decimal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
@@ -18,7 +19,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class Repo:
+class Repo(_FactoryOnly):
     """Secured financing contract with purchase, repurchase and collateral terms.
 
     Examples
@@ -292,8 +293,8 @@ class Repo:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Repo:
+    @staticmethod
+    def from_json(json: str) -> Repo:
         """
         Deserialize a validated Repo from its canonical v1 envelope.
 
@@ -704,7 +705,7 @@ class Repo:
         """
         ...
 
-class RepoBuilder:
+class RepoBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

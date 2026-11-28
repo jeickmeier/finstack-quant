@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import FiscalConfig
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 import numpy as np
@@ -13,7 +14,7 @@ import polars as pl
 
 # Value-object results
 
-class PeriodStats:
+class PeriodStats(_FactoryOnly):
     """
     Equal-weight descriptive statistics of occupied aggregation buckets.
 
@@ -429,7 +430,7 @@ class PeriodStats:
         """
         ...
 
-class BetaResult:
+class BetaResult(_FactoryOnly):
     """
     Paired equal-weight OLS beta with fixed two-sided 95% Student-t uncertainty.
 
@@ -699,7 +700,7 @@ class BetaResult:
         """
         ...
 
-class GreeksResult:
+class GreeksResult(_FactoryOnly):
     """
     Paired OLS beta, annualized Jensen alpha and field-specific fit statistics.
 
@@ -949,7 +950,7 @@ class GreeksResult:
         """
         ...
 
-class RollingGreeks:
+class RollingGreeks(_FactoryOnly):
     """
     Compact right-labelled rolling Jensen alpha and beta estimates.
 
@@ -1159,7 +1160,7 @@ class RollingGreeks:
         """
         ...
 
-class MultiFactorResult:
+class MultiFactorResult(_FactoryOnly):
     """
     Equal-weight intercept OLS coefficients and residual-df-adjusted fit statistics.
 
@@ -1468,7 +1469,7 @@ class MultiFactorResult:
         """
         ...
 
-class DrawdownEpisode:
+class DrawdownEpisode(_FactoryOnly):
     """
     Strict compounded percentage drawdown episode on a rebased observed path.
 
@@ -1711,7 +1712,7 @@ class DrawdownEpisode:
         """
         ...
 
-class LookbackReturns:
+class LookbackReturns(_FactoryOnly):
     """
     Calendar/fiscal lookback returns and compact sample provenance per ticker.
 
@@ -2053,7 +2054,7 @@ class LookbackReturns:
         """
         ...
 
-class DatedSeries:
+class DatedSeries(_FactoryOnly):
     """
     Validated compact date-indexed numeric output of a rolling metric.
 
@@ -2268,7 +2269,7 @@ class DatedSeries:
         """
         ...
 
-class LookbackSample:
+class LookbackSample(_FactoryOnly):
     """
     Compact actual holding-span provenance for one ticker and one lookback horizon.
 
@@ -2410,7 +2411,7 @@ class LookbackSample:
         """
         ...
 
-class CorrelationResult:
+class CorrelationResult(_FactoryOnly):
     """
     Common-sample Pearson correlation and its observed sample provenance.
 

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, RangeAccrualTerms, ScenarioPricingOverrides
 
-class RangeAccrual:
+class RangeAccrual(_FactoryOnly):
     """Coupon accrual based on how often the observed reference falls inside a specified range.
 
     Examples
@@ -76,8 +76,8 @@ class RangeAccrual:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> RangeAccrual:
+    @staticmethod
+    def from_json(json: str) -> RangeAccrual:
         """
         Deserialize a validated RangeAccrual from its canonical v1 envelope.
 
@@ -308,7 +308,7 @@ class RangeAccrual:
         """
         ...
 
-class RangeAccrualBuilder:
+class RangeAccrualBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

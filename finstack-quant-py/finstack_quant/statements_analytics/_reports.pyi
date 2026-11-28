@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 
-class CreditAssessment:
+class CreditAssessment(_FactoryOnly):
     """Structured credit assessment: leverage, coverage and free cash flow at a
     period plus the ascending per-period series.
 
@@ -204,7 +205,7 @@ class CreditAssessment:
         ValueError: ...
         """
 
-class CreditAssessmentPoint:
+class CreditAssessmentPoint(_FactoryOnly):
     """
     One period's structured credit metrics.
 
@@ -263,7 +264,7 @@ class CreditAssessmentPoint:
             Free cash flow at the period in model units, or ``None``.
         """
 
-class PLSummaryReport:
+class PLSummaryReport(_FactoryOnly):
     """P&L summary of selected line items across periods.
 
     Built by ``pl_summary_report``; renders to text, an ``ArrowTable``, or a

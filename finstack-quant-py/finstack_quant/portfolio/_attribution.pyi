@@ -6,6 +6,7 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.core import FinstackConfig
 from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.market_data import MarketContext
@@ -13,7 +14,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 
-class ReconciliationReport:
+class ReconciliationReport(_FactoryOnly):
     """
     Reconciliation of an attribution's effect buckets against its total.
 
@@ -194,7 +195,7 @@ class ReconciliationReport:
         """
         ...
 
-class PortfolioAttribution:
+class PortfolioAttribution(_FactoryOnly):
     """
     Rust-computed portfolio P&L attribution in portfolio base currency.
 

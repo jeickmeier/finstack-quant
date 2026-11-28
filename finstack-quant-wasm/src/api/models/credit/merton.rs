@@ -4,7 +4,10 @@ use super::paths::JsSimulatedPaths;
 use std::sync::Arc;
 
 use crate::api::core::market_hazard::JsHazardCurve;
-use crate::utils::input::{from_js_json, js_bool, js_f64, js_f64_seq, js_string, js_u64, js_uint};
+use crate::utils::input::{
+    from_js_json, js_bool, js_f64, js_f64_seq, js_json_value, js_opt_f64, js_string, js_u64,
+    js_uint,
+};
 use crate::utils::wire::js_parse;
 use crate::utils::{parse_iso_date, to_js_err, to_js_value};
 use finstack_quant_core::dates::DayCount;
@@ -12,6 +15,16 @@ use finstack_quant_models::credit::{
     self as credit, AssetDynamics, MertonBarrierType, MertonModel,
 };
 use wasm_bindgen::prelude::*;
+
+fn optional_wire<T: serde::de::DeserializeOwned>(
+    value: Option<&JsValue>,
+    label: &str,
+) -> Result<Option<T>, JsValue> {
+    value
+        .filter(|value| !value.is_null() && !value.is_undefined())
+        .map(|value| serde_json::from_value(js_json_value(value, label)?).map_err(to_js_err))
+        .transpose()
+}
 
 /// One Merton report: the model, its term structure, grades and CDS terms.
 ///
@@ -93,7 +106,9 @@ impl JsMertonBarrierType {
 /// await init();
 /// const dynamics = models.credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1);
 /// const barrier = models.credit.MertonBarrierType.terminal();
-/// const model = models.credit.MertonModel.newWithDynamics(100, 0.2, 60, 0.03, 0.0, barrier, dynamics);
+/// const model = new models.credit.MertonModel(
+///     100, 0.2, 60, 0.03, 0, JSON.parse(barrier.toJson()), JSON.parse(dynamics.toJson()),
+/// );
 /// console.log(model.defaultProbability(1));
 /// ```
 #[wasm_bindgen(js_name = AssetDynamics)]
@@ -211,17 +226,21 @@ wasm_getters!(JsMertonModel, MertonModel |s| {
 
 #[wasm_bindgen(js_class = MertonModel)]
 impl JsMertonModel {
-    /// Terminal-barrier Merton model with geometric-Brownian assets and no payout.
+    /// Merton model with optional payout, barrier monitoring, and asset dynamics.
     /// @param assetValue - Current fair value of the firm's assets in monetary units; positive.
     /// @param assetVol - Annualized volatility of firm-asset returns, as a decimal; positive.
     /// @param debtBarrier - Positive debt face value defining the default barrier.
     /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal, such as 0.05 for 5%.
+    /// @param payoutRate - Continuously compounded asset payout rate as a decimal. Defaults to zero.
+    /// @param barrierType - Terminal or first-passage barrier in the wire form. Defaults to terminal monitoring.
+    /// @param dynamics - Geometric Brownian motion, jump-diffusion or CreditGrades specification in the wire form. Defaults to geometric Brownian motion.
     ///
     /// # Errors
     ///
     /// Throws a `TypeError` if an argument is not a number, and a `validation`
     /// error if `assetValue`, `assetVol` or `debtBarrier` is not positive and
-    /// finite or `riskFreeRate` is non-finite.
+    /// finite, the rates are non-finite, or the barrier and dynamics are invalid
+    /// or incompatible.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "assetValue", unchecked_param_type = "number")]
@@ -231,12 +250,27 @@ impl JsMertonModel {
         debt_barrier: JsValue,
         #[wasm_bindgen(js_name = "riskFreeRate", unchecked_param_type = "number")]
         risk_free_rate: JsValue,
+        #[wasm_bindgen(
+            js_name = "payoutRate",
+            unchecked_optional_param_type = "number | null"
+        )]
+        payout_rate: Option<JsValue>,
+        #[wasm_bindgen(
+            js_name = "barrierType",
+            unchecked_optional_param_type = "generated.models.MertonBarrierType | null"
+        )]
+        barrier_type: Option<JsValue>,
+        #[wasm_bindgen(unchecked_optional_param_type = "generated.models.AssetDynamics | null")]
+        dynamics: Option<JsValue>,
     ) -> Result<JsMertonModel, JsValue> {
         MertonModel::new(
             js_f64(&asset_value, "assetValue")?,
             js_f64(&asset_vol, "assetVol")?,
             js_f64(&debt_barrier, "debtBarrier")?,
             js_f64(&risk_free_rate, "riskFreeRate")?,
+            js_opt_f64(payout_rate.as_ref(), "payoutRate")?,
+            optional_wire(barrier_type.as_ref(), "barrierType")?,
+            optional_wire(dynamics.as_ref(), "dynamics")?,
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
@@ -380,48 +414,6 @@ impl JsMertonModel {
             js_f64(&short_term_debt, "shortTermDebt")?,
             js_f64(&long_term_debt, "longTermDebt")?,
         )
-        .map_err(to_js_err)
-    }
-
-    /// Model with an explicit barrier rule and asset dynamics.
-    /// @param assetValue - Current fair value of the firm's assets in monetary units; positive.
-    /// @param assetVol - Annualized volatility of firm-asset returns as a decimal; positive.
-    /// @param debtBarrier - Positive debt face value defining the default barrier.
-    /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal.
-    /// @param payoutRate - Continuous payout rate on assets, as a decimal.
-    /// @param barrierType - `MertonBarrierType` handle selecting terminal or first-passage default.
-    /// @param dynamics - `AssetDynamics` handle selecting GBM, jump-diffusion or CreditGrades assets.
-    /// @returns The validated model.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is out of range or the barrier
-    /// rule and dynamics are incompatible (for example jump-diffusion with a
-    /// first-passage barrier).
-    #[wasm_bindgen(js_name = newWithDynamics)]
-    pub fn new_with_dynamics(
-        #[wasm_bindgen(js_name = "assetValue", unchecked_param_type = "number")]
-        asset_value: JsValue,
-        #[wasm_bindgen(js_name = "assetVol", unchecked_param_type = "number")] asset_vol: JsValue,
-        #[wasm_bindgen(js_name = "debtBarrier", unchecked_param_type = "number")]
-        debt_barrier: JsValue,
-        #[wasm_bindgen(js_name = "riskFreeRate", unchecked_param_type = "number")]
-        risk_free_rate: JsValue,
-        #[wasm_bindgen(js_name = "payoutRate", unchecked_param_type = "number")]
-        payout_rate: JsValue,
-        #[wasm_bindgen(js_name = "barrierType")] barrier_type: &JsMertonBarrierType,
-        dynamics: &JsAssetDynamics,
-    ) -> Result<JsMertonModel, JsValue> {
-        MertonModel::new_with_dynamics(
-            js_f64(&asset_value, "assetValue")?,
-            js_f64(&asset_vol, "assetVol")?,
-            js_f64(&debt_barrier, "debtBarrier")?,
-            js_f64(&risk_free_rate, "riskFreeRate")?,
-            js_f64(&payout_rate, "payoutRate")?,
-            barrier_type.inner,
-            dynamics.inner,
-        )
-        .map(|inner| Self { inner })
         .map_err(to_js_err)
     }
 

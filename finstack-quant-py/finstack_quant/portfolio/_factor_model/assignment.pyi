@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class PositionAssignment:
+class PositionAssignment(_FactoryOnly):
     """
     Matched factor assignments for a single portfolio position.
 
@@ -23,8 +24,8 @@ class PositionAssignment:
     ('P1', 0)
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> PositionAssignment:
+    @staticmethod
+    def from_json(json: str) -> PositionAssignment:
         """
         Deserialize a position assignment from canonical JSON.
 
@@ -137,7 +138,7 @@ class PositionAssignment:
         """
         ...
 
-class UnmatchedEntry:
+class UnmatchedEntry(_FactoryOnly):
     """
     Single unmatched dependency surfaced during assignment.
 
@@ -149,8 +150,8 @@ class UnmatchedEntry:
     'P1'
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> UnmatchedEntry:
+    @staticmethod
+    def from_json(json: str) -> UnmatchedEntry:
         """
         Deserialize an unmatched dependency entry from canonical JSON.
 
@@ -234,7 +235,7 @@ class UnmatchedEntry:
         """
         ...
 
-class FactorAssignmentReport:
+class FactorAssignmentReport(_FactoryOnly):
     """
     Assignment results for a portfolio-level factor mapping pass.
 
@@ -246,8 +247,8 @@ class FactorAssignmentReport:
     1
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> FactorAssignmentReport:
+    @staticmethod
+    def from_json(json: str) -> FactorAssignmentReport:
         """
         Deserialize a factor assignment report from canonical JSON.
 

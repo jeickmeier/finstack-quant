@@ -8,6 +8,7 @@ from finstack_quant.margin import NettingSetId
 from finstack_quant.portfolio import (
     ExposureSimulationConfig,
     Portfolio,
+    Position,
     instrument_exposure_profile,
     portfolio_exposure_profile,
 )
@@ -19,7 +20,7 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
     market = MarketContext().insert_price("AAPL-SPOT", 100, "USD")
     snapshot = market.to_json()
     equity = Equity.example()
-    book = Portfolio.builder("short-book", "USD", dates[0]).position("short", equity, -2).build()
+    book = Portfolio.builder("short-book", "USD", dates[0]).position(Position("short", equity, -2)).build()
 
     def scope(position_ids: list[str]) -> ExposureSimulationConfig:
         return ExposureSimulationConfig(

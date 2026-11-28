@@ -13,7 +13,7 @@ use crate::results::ValuationResult;
 use finstack_quant_core::Error;
 use finstack_quant_core::contract::{LoadLimits, parse_json_value};
 use finstack_quant_core::market_data::context::MarketContext;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::sync::Arc;
 
 /// Standard option Greek metric IDs exposed by host-language option wrappers.
@@ -454,15 +454,14 @@ pub struct PriceExtras {
     /// before validation, in the shape of [`MetricPricingOverrides`]. Only the
     /// keys present replace stored controls (an explicit `null` clears an
     /// optional control) and `bump_config` keys merge into the stored bump
-    /// configuration. The field holds the raw patch rather than the typed
-    /// struct because key presence decides what is replaced. `None` keeps
+    /// configuration. The raw object preserves field presence. `None` keeps
     /// the instrument's stored overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
         feature = "json-schema",
-        schemars(with = "Option<MetricPricingOverrides>")
+        schemars(with = "Option<MetricPricingOverridesPatch>")
     )]
-    pub metric_pricing_overrides: Option<Value>,
+    pub metric_pricing_overrides: Option<Map<String, Value>>,
     /// Call-time JSON object patch for instrument-owned market quotes and model
     /// controls. Only supplied fields replace stored values. Setting a nullable
     /// leaf to null clears it, while omitted leaves keep their original values.
@@ -489,6 +488,17 @@ pub struct PriceExtras {
     #[serde(default)]
     pub explain: bool,
 }
+
+// The patch uses the same wire fields as the stored configuration, but must
+// have its own schema name so host generators never substitute a value wrapper
+// that loses key presence.
+#[cfg(feature = "json-schema")]
+#[derive(schemars::JsonSchema)]
+#[schemars(
+    with = "MetricPricingOverrides",
+    description = "Metric-time overrides derived from an instrument's pricing metadata."
+)]
+struct MetricPricingOverridesPatch;
 
 impl PriceExtras {
     /// Configure valuation and metric calculation for this request.
@@ -518,9 +528,16 @@ impl PriceExtras {
     /// [`ParsedInstrument::from_instrument`] and [`parse_boxed_instrument_from_json`].
     ///
     /// Returns `None` when no patch is set.
-    #[must_use]
-    pub fn metric_pricing_overrides_json(&self) -> Option<String> {
-        self.metric_pricing_overrides.as_ref().map(Value::to_string)
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error if the patch cannot be serialized as JSON.
+    pub fn metric_pricing_overrides_json(&self) -> finstack_quant_core::Result<Option<String>> {
+        self.metric_pricing_overrides
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| Error::Internal(format!("serialize metric pricing patch: {error}")))
     }
 }
 

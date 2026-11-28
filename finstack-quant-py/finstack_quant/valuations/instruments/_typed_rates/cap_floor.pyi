@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-from finstack_quant.margin import OtcMarginSpec
+from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
-from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     InstrumentPricingOverrides,
     OvernightCouponConvention,
     ScenarioPricingOverrides,
 )
 
-class CapFloor:
+class CapFloor(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``CapFloor`` instrument.
 
@@ -83,8 +82,8 @@ class CapFloor:
         'USD-SOFR-3M'
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CapFloor:
+    @staticmethod
+    def from_json(json: str) -> CapFloor:
         """
         Deserialize a validated CapFloor from its canonical v1 envelope.
 
@@ -611,7 +610,7 @@ class CapFloor:
         """
         ...
 
-class CapFloorBuilder:
+class CapFloorBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`CapFloor`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.

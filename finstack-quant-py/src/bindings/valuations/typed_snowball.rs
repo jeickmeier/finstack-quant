@@ -84,13 +84,7 @@ impl PySnowball {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_snowball", "Snowball.payment_dates")]
     #[getter]
     fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.payment_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.payment_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_snowball", "Snowball.index_tenor")]

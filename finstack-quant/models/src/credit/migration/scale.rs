@@ -98,38 +98,30 @@ impl RatingScale {
         Self::from_static_labels(&labels, Some("D"))
     }
 
-    /// Custom scale with the last label treated as the default (absorbing) state.
+    /// Create a custom rating scale with an absorbing default state.
     ///
-    /// Returns an error if labels are empty, fewer than 2, or contain duplicates.
+    /// # Arguments
     ///
-    /// # Errors
-    ///
-    /// - [`MigrationError::InsufficientStates`] if fewer than 2 labels are provided.
-    /// - [`MigrationError::DuplicateLabel`] if any label appears more than once.
-    pub fn custom(labels: Vec<String>) -> Result<Self, MigrationError> {
-        let n = labels.len();
-        if n < 2 {
-            return Err(MigrationError::InsufficientStates);
-        }
-        let default_label = labels[n - 1].clone();
-        Self::build(labels, Some(default_label))
-    }
-
-    /// Custom scale with an explicit default (absorbing) state label.
+    /// * `labels` - At least two distinct rating labels, ordered best to worst.
+    /// * `default_label` - Exact label of the absorbing default state. When
+    ///   omitted, the last label is used.
     ///
     /// # Errors
     ///
     /// - [`MigrationError::InsufficientStates`] if fewer than 2 labels are provided.
     /// - [`MigrationError::DuplicateLabel`] if any label appears more than once.
     /// - [`MigrationError::UnknownState`] if `default_label` is not in `labels`.
-    pub fn custom_with_default(
+    pub fn custom(
         labels: Vec<String>,
-        default_label: impl Into<String>,
+        default_label: Option<&str>,
     ) -> Result<Self, MigrationError> {
         if labels.len() < 2 {
             return Err(MigrationError::InsufficientStates);
         }
-        Self::build(labels, Some(default_label.into()))
+        let default_label = default_label
+            .map(str::to_owned)
+            .or_else(|| labels.last().cloned());
+        Self::build(labels, default_label)
     }
 
     /// Number of states in the scale.

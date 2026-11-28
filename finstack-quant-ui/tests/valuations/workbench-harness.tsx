@@ -138,11 +138,8 @@ beforeEach(() => {
       case "trancheSchedule": {
         const deal = native.StructuredCredit.fromJson(request.instrumentJson);
         try {
-          const cashflows = deal.trancheCashflows(
-            request.trancheId,
-            request.marketJson,
-            request.asOf,
-          );
+          const cashflows = deal.runSimulation(request.marketJson, request.asOf)
+            .tranches[request.trancheId];
           return {
             cashflows,
             table: native.trancheCashflowsTable(cashflows),

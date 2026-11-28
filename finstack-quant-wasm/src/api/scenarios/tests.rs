@@ -59,11 +59,11 @@ fn builtin_registry_builds_typed_templates_and_components() {
     for metadata in registry.list() {
         let built = registry.build(&metadata.id).expect("template");
         assert_eq!(built.id, metadata.id);
-        for component_id in registry.component_ids(&metadata.id).expect("components") {
+        for component_id in &metadata.components {
             let component = registry
                 .build_component(&metadata.id, component_id)
                 .expect("component");
-            assert_eq!(component.id, component_id);
+            assert_eq!(&component.id, component_id);
         }
     }
 }

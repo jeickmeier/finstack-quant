@@ -22,7 +22,7 @@ fn build_generator(n: usize) -> GeneratorMatrix {
         .map(|i| format!("R{i}"))
         .chain(std::iter::once("D".to_string()))
         .collect();
-    let scale = RatingScale::custom(labels).expect("valid scale");
+    let scale = RatingScale::custom(labels, None).expect("valid scale");
 
     let mut data = vec![0.0f64; n * n];
     for i in 0..n - 1 {

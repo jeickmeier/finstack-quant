@@ -45,7 +45,6 @@ from finstack_quant.models.credit import (
     lgd,
     liability_management,
     migration,
-    moodys_warf_factor,
     pd as pd_models,
     recovery_waterfall,
     scoring,
@@ -389,7 +388,7 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
     model = _merton
     return {
         "merton.default_probability": lambda: model().default_probability(1.0),
-        "merton.default_probabilities": lambda: model().default_probabilities([1.0, 3.0, 5.0]).values(),
+        "merton.default_probabilities": lambda: model().default_probabilities([1.0, 3.0, 5.0]).to_list(),
         "merton.distance_to_default": lambda: [
             model().distance_to_default(1.0),
             model().distance_to_default_with_drift(0.08, 1.0),
@@ -417,7 +416,7 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
         "merton.credit_grades": lambda: MertonModel.credit_grades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5).default_probability(
             5.0
         ),
-        "merton.new_with_dynamics": lambda: MertonModel.new_with_dynamics(
+        "merton.new_with_dynamics": lambda: MertonModel(
             100.0,
             0.25,
             80.0,
@@ -426,7 +425,7 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
             MertonBarrierType.first_passage(0.02),
             AssetDynamics.geometric_brownian(),
         ).default_probability(1.0),
-        "merton.jump_diffusion": lambda: MertonModel.new_with_dynamics(
+        "merton.jump_diffusion": lambda: MertonModel(
             100.0,
             0.25,
             80.0,
@@ -455,7 +454,7 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
             ToggleExerciseModel.optimal(100, 0.2, 0.03, 1.0).should_pik(_state(), 0.5),
         ],
         "rating_factors": lambda: [
-            moodys_warf_factor("B2"),
+            RatingFactorTable.from_registry_id("moodys_standard").get_factor("B2"),
             RatingFactorTable.default_calibration().get_factor("Baa3"),
             RatingFactorTable.default_calibration().default_factor,
         ],
@@ -498,7 +497,7 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
         ],
         "lgd.workout": lambda: [
             _json(workout().evaluate(1_000_000.0)),
-            workout().net_recovery(1_000_000.0),
+            workout().evaluate(1_000_000.0).net_recovery,
             _json(lgd.WorkoutLgd.from_json(json.dumps(WORKOUT)).evaluate(1_000_000.0)),
             lgd.WorkoutCosts.standard().total_rate,
         ],

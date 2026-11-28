@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import CheckReport, FinancialModelSpec, MonteCarloResults, StatementResult
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
@@ -19,7 +20,7 @@ from finstack_quant.statements_analytics._typed.results import TornadoEntry
 from finstack_quant.statements_analytics._valuation.corporate import evaluate_dcf, wacc
 from finstack_quant.statements_analytics._valuation.sensitivity import CorporateValuationResult
 
-class TerminalValueSpec:
+class TerminalValueSpec(_FactoryOnly):
     """Terminal value method for a DCF.
 
     Build with one of the constructors; the wire form is the tagged serde enum
@@ -612,7 +613,7 @@ class DcfProjection:
         """
         ...
 
-class TerminalFcffBasis:
+class TerminalFcffBasis(_FactoryOnly):
     """Amount basis for annual free cash flow at a growth terminal.
 
     Examples

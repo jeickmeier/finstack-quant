@@ -7,7 +7,6 @@
 //! surface (`to_json`, `from_json`, pickle) plus one getter per field.
 
 use pyo3::prelude::*;
-use rust_decimal::prelude::ToPrimitive;
 
 use crate::bindings::cashflows::builder::specs::{
     decimal_bps_from_any, decimal_rate_from_any, fields_with_decimal_from_py,
@@ -96,7 +95,7 @@ crate::bindings::macros::py_getters!(PyFixedLegSpec |s| {
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_legs", "FixedLegSpec.rate")]
-    rate -> f64 = s.inner.rate.to_f64().unwrap_or(f64::NAN);
+    rate -> f64 = s.inner.rate.as_f64();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_legs", "FixedLegSpec.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
@@ -229,7 +228,7 @@ crate::bindings::macros::py_getters!(PyFloatLegSpec |s| {
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_legs", "FloatLegSpec.spread_bp")]
-    spread_bp -> f64 = s.inner.spread_bp.to_f64().unwrap_or(f64::NAN);
+    spread_bp -> f64 = s.inner.spread_bp.as_f64();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_legs", "FloatLegSpec.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
@@ -345,7 +344,7 @@ crate::bindings::macros::py_getters!(PyPremiumLegSpec |s| {
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_legs", "PremiumLegSpec.coupon_bp")]
-    coupon_bp -> f64 = s.inner.coupon_bp.to_f64().unwrap_or(f64::NAN);
+    coupon_bp -> f64 = s.inner.coupon_bp.as_f64();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_legs", "PremiumLegSpec.discount_curve_id")]
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();

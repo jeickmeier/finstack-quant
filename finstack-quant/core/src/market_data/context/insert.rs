@@ -516,20 +516,6 @@ impl MarketContext {
         Ok(self.insert_series_mut(series.with_id(id.into())))
     }
 
-    /// Store a continuous dividend yield as a unitless market scalar.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Market identifier configured on the instrument's dividend-yield input.
-    /// * `yield_rate` - Finite annualized continuously compounded decimal yield (0.02 is 2%).
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a non-finite yield.
-    pub fn insert_dividend_yield(&mut self, id: &str, yield_rate: f64) -> crate::Result<&mut Self> {
-        Ok(self.insert_price_mut(id, MarketScalar::unitless(yield_rate)?))
-    }
-
     /// Insert an inflation index, mutating in place.
     ///
     /// Mirrors [`Self::insert_inflation_index`] but takes `&mut self`.

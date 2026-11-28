@@ -346,7 +346,7 @@ impl WorkoutLgd {
     /// # Errors
     ///
     /// Returns an error if `ead` is non-finite or `ead <= 0`.
-    pub fn net_recovery(&self, ead: f64) -> Result<f64> {
+    fn net_recovery(&self, ead: f64) -> Result<f64> {
         validate_finite(ead)?;
         if ead <= 0.0 {
             return Err(InputError::NonPositiveValue.into());

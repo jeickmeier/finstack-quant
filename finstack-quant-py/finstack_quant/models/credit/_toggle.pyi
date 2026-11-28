@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import CreditRating
 import datetime
 import numpy as np
@@ -292,7 +293,7 @@ class CreditState:
         """
         ...
 
-class ToggleExerciseModel:
+class ToggleExerciseModel(_FactoryOnly):
     """
     Exercise model for PIK/cash toggle and similar embedded options.
 

@@ -399,12 +399,9 @@ pub(crate) fn decimal_from_f64(value: f64, what: &str) -> PyResult<rust_decimal:
 
 /// Coerce `StubKind | str | None` to a Rust stub rule (`None` → short front).
 pub(crate) fn stub_kind_from_py(
-    obj: Option<&Bound<'_, PyAny>>,
+    obj: &Bound<'_, PyAny>,
     what: &str,
 ) -> PyResult<finstack_quant_core::dates::StubKind> {
-    let Some(obj) = obj else {
-        return Ok(finstack_quant_core::dates::StubKind::ShortFront);
-    };
     if obj.is_none() {
         return Ok(finstack_quant_core::dates::StubKind::ShortFront);
     }

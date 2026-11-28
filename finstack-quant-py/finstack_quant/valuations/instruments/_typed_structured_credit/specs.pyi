@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 
 class BalloonSpec:
     """
@@ -251,7 +252,7 @@ class BalloonSpec:
         """
         ...
 
-class PrepaymentPenalty:
+class PrepaymentPenalty(_FactoryOnly):
     """
     Prepayment protection on a commercial mortgage.
 

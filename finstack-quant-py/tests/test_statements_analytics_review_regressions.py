@@ -7,6 +7,8 @@ import json
 import pickle
 
 import pandas as pd
+import polars as pl
+import pyarrow as pa
 import pytest
 
 from finstack_quant.core.table import LabeledSeries
@@ -70,11 +72,24 @@ def test_backtest_rejects_arithmetic_overflow() -> None:
 
 
 def test_dataframe_constructor_returns_peer_set() -> None:
-    frame = pd.DataFrame({"company": ["SUBJ", "PEER"], "leverage": [3.0, 2.0]})
-    result = PeerSet.from_dataframe(frame, "SUBJ", "ltm", id_column="company")
-    assert isinstance(result, PeerSet)
+    values = {
+        "company": ["SUBJ", "PEER"],
+        "leverage": [3.0, None],
+        "custom_value": [4.0, 5.0],
+        "rating": ["BB", "B"],
+    }
+    results = [
+        PeerSet.from_dataframe(frame, "SUBJ", "ltm", id_column="company")
+        for frame in (pd.DataFrame(values), pl.DataFrame(values), pa.table(values))
+    ]
+    assert all(result.to_json() == results[0].to_json() for result in results)
+    result = results[0]
     assert result.subject.id == "SUBJ"
+    assert result.subject.get("leverage") == 3.0
+    assert result.subject.meta == {"rating": "BB"}
     assert [peer.id for peer in result.peers] == ["PEER"]
+    assert result.peers[0].get("leverage") is None
+    assert result.peers[0].get("custom_value") == 5.0
 
 
 def test_disabled_relative_staging_threshold_round_trips() -> None:

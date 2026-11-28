@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 
-class PrincipalExchange:
+class PrincipalExchange(_FactoryOnly):
     """
     Whether the builder emits issue-funding and maturity-redemption notionals.
 
@@ -25,7 +26,7 @@ class PrincipalExchange:
     INITIAL_AND_FINAL: PrincipalExchange
     """Emit issue funding and maturity redemption (default)."""
 
-class RollRule:
+class RollRule(_FactoryOnly):
     """
     Roll-date rule applied when generating schedule anchors.
 

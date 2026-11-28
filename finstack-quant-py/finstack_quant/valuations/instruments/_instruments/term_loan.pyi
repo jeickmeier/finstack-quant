@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from finstack_quant.cashflows.builder import CashFlowSchedule
+from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.core.types import Attributes, Rate
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     DdtlSpec,
     InstrumentPricingOverrides,
@@ -22,7 +21,7 @@ from finstack_quant._wire.valuations import (
     UpfrontFee,
 )
 
-class TermLoan:
+class TermLoan(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``TermLoan`` instrument.
 
@@ -129,8 +128,8 @@ class TermLoan:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> TermLoan:
+    @staticmethod
+    def from_json(json: str) -> TermLoan:
         """
         Deserialize a validated TermLoan from its canonical v1 envelope.
 
@@ -697,7 +696,7 @@ class TermLoan:
         """
         ...
 
-class TermLoanBuilder:
+class TermLoanBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`TermLoan`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.

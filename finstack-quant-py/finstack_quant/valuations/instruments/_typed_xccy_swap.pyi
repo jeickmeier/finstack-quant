@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides, XccySwapLeg
 
-class XccySwap:
+class XccySwap(_FactoryOnly):
     """Floating-for-floating swap whose legs are denominated in different currencies.
 
     Examples
@@ -76,8 +76,8 @@ class XccySwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> XccySwap:
+    @staticmethod
+    def from_json(json: str) -> XccySwap:
         """
         Deserialize a validated XccySwap from its canonical v1 envelope.
 
@@ -368,7 +368,7 @@ class XccySwap:
         """
         ...
 
-class XccySwapBuilder:
+class XccySwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

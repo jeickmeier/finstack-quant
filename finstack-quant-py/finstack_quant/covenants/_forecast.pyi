@@ -6,6 +6,7 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import DateLike
 from finstack_quant.covenants._engine import CovenantEngine
@@ -247,7 +248,7 @@ class CovenantForecastConfig:
 
     def __eq__(self, other: object) -> bool: ...
 
-class CovenantForecast:
+class CovenantForecast(_FactoryOnly):
     """
     Forward compliance projection for one covenant across the forecast dates.
 
@@ -560,7 +561,7 @@ class CovenantForecast:
     def __len__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
 
-class FutureBreach:
+class FutureBreach(_FactoryOnly):
     """
     A projected covenant breach on one forecast date.
 

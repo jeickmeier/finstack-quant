@@ -6,11 +6,12 @@ import datetime
 from typing import Any, Iterator, Optional
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 # Periods
 
-class PeriodKind:
+class PeriodKind(_FactoryOnly):
     """
     Frequency kind used to label schedule periods (month, quarter, year).
 
@@ -121,7 +122,7 @@ class PeriodKind:
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
 
-class PeriodId:
+class PeriodId(_FactoryOnly):
     """
     A period identifier such as ``2025Q1`` or ``2025M03``.
 
@@ -464,7 +465,7 @@ class PeriodId:
     def __gt__(self, other: PeriodId) -> bool: ...
     def __ge__(self, other: PeriodId) -> bool: ...
 
-class Period:
+class Period(_FactoryOnly):
     """
     A concrete period with start/end dates and an actual/forecast flag.
 
@@ -601,7 +602,7 @@ class Period:
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
 
-class PeriodPlan:
+class PeriodPlan(_FactoryOnly):
     """
     A plan containing a contiguous sequence of periods.
 

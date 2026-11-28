@@ -1,4 +1,5 @@
 import type { valuations } from "finstack-quant-wasm";
+import type { valuations as wire } from "finstack-quant-wasm/types";
 import { exportValuation } from "@/lib/finstack/host";
 import { resolveModel, type ValuationsApi } from "../finstack-contract";
 import { attempt, type ServiceContext } from "./context";
@@ -49,6 +50,13 @@ function historyExtras(marketHistory: string | null | undefined) {
       marketHistory == null ? undefined : JSON.parse(marketHistory),
   };
 }
+
+/** Decode the patch text from the pricing editor before calling native validation. */
+function metricPricingPatch(
+  text: string | null | undefined,
+): wire.MetricPricingOverridesPatch | undefined {
+  return text == null ? undefined : JSON.parse(text);
+}
 /** ValuationsApi over the valuations facade namespace and the shared market cache. */
 export function createValuationsService(
   native: ValuationsNative,
@@ -70,7 +78,7 @@ export function createValuationsService(
       return context.result(() => {
         const instrument = instruments.validateInstrumentJson(
           request.instrumentJson,
-          request.metricPricingOverrides,
+          metricPricingPatch(request.metricPricingOverrides),
         );
         return instruments.priceInstrumentWithMarket(
           instrument,
@@ -87,7 +95,7 @@ export function createValuationsService(
       return context.result(() => {
         const instrument = instruments.validateInstrumentJson(
           request.instrumentJson,
-          request.metricPricingOverrides,
+          metricPricingPatch(request.metricPricingOverrides),
         );
         const market = context.market(request.marketJson).handle;
         return request.metrics.map((metric) => ({
@@ -147,11 +155,21 @@ export function createValuationsService(
     trancheSchedule(request) {
       return context.result(() =>
         withDeal(request.instrumentJson, (deal) => {
-          const cashflows = deal.trancheCashflows(
-            request.trancheId,
+          const { tranches } = deal.runSimulation(
             request.marketJson,
             request.asOf,
           );
+          const cashflows =
+            Object.hasOwn(tranches, request.trancheId) &&
+            tranches[request.trancheId];
+          if (!cashflows) {
+            throw Object.assign(
+              new Error(
+                `Requested item not found: tranche ${JSON.stringify(request.trancheId)} of deal ${JSON.stringify(deal.id)}`,
+              ),
+              { name: "FinstackError", kind: "not_found" },
+            );
+          }
           return {
             cashflows,
             table: instruments.trancheCashflowsTable(cashflows),

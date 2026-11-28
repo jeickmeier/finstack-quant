@@ -20,6 +20,7 @@ from typing import Any, Literal, Sequence
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 
 __all__ = [
@@ -651,7 +652,7 @@ class TradeParams:
         ...
     def __repr__(self) -> str: ...
 
-class ImpactEstimate:
+class ImpactEstimate(_FactoryOnly):
     """Expected market-impact execution costs of one trade.
 
     ``permanent_impact``, ``temporary_impact`` and ``total_cost`` are costs
@@ -921,7 +922,7 @@ class ImpactEstimate:
         ...
     def __repr__(self) -> str: ...
 
-class ExecutionTrajectory:
+class ExecutionTrajectory(_FactoryOnly):
     """Optimal execution schedule for a trade.
 
     ``time_points`` holds the ``num_buckets + 1`` bucket boundaries in
@@ -1212,7 +1213,7 @@ class ExecutionTrajectory:
         ...
     def __repr__(self) -> str: ...
 
-class LvarBangiaScalar:
+class LvarBangiaScalar(_FactoryOnly):
     """Bangia liquidity-adjusted VaR for one position (loss sign convention).
 
     ``var`` and ``lvar`` are non-positive loss numbers with ``lvar <= var``,

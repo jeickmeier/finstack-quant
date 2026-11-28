@@ -43,10 +43,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "PortfolioError",
         py.get_type::<crate::errors::PortfolioError>(),
     )?;
-    m.add(
-        "ContractValidationError",
-        py.get_type::<crate::errors::ContractValidationError>(),
-    )?;
+    let contract_validation_error = py.get_type::<crate::errors::ContractValidationError>();
+    contract_validation_error.setattr("report", py.None())?;
+    m.add("ContractValidationError", contract_validation_error)?;
     m.add(
         "UnsupportedContractVersionError",
         py.get_type::<crate::errors::UnsupportedContractVersionError>(),
@@ -137,7 +136,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "aggregate_metrics",
         "value_portfolio",
         "aggregate_full_cashflows",
-        "net_in_currency_by_date",
+        "net_in_currency_by_date_json",
         "apply_scenario_and_revalue",
         "attribute_scenario_pnl",
         "scenario_pnl",
@@ -147,6 +146,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "rebalance_from_spec",
         "replay_portfolio",
         "brinson_fachler",
+        "brinson_linked",
         "carino_link",
         "campisi_attribution",
         "campisi_carino_link",

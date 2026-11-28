@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import CheckReport, FinancialModelSpec, MonteCarloResults, StatementResult
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
@@ -54,7 +55,7 @@ class DcfSensitivityGridSpec:
         """
         ...
 
-class DcfSensitivityGridResult:
+class DcfSensitivityGridResult(_FactoryOnly):
     """Rectangular native DCF results with marked unavailable endpoints.
 
     Examples
@@ -280,7 +281,7 @@ def dcf_sensitivity_grid(
     """
     ...
 
-class DcfDistributionResult:
+class DcfDistributionResult(_FactoryOnly):
     """Same-currency company values repriced from coherent statement samples.
 
     Examples
@@ -440,7 +441,7 @@ def evaluate_dcf_monte_carlo(
     """
     ...
 
-class CorporateValuationResult:
+class CorporateValuationResult(_FactoryOnly):
     """DCF outputs in the model currency.
 
     Examples
@@ -774,7 +775,7 @@ class CorporateValuationResult:
         ValueError: ...
         """
 
-class DcfSensitivityResult:
+class DcfSensitivityResult(_FactoryOnly):
     """Tornado ranking of the headline DCF assumptions by enterprise-value impact.
 
     Examples

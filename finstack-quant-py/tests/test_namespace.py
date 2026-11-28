@@ -405,8 +405,6 @@ class TestScenariosNamespace:
             build_template_component,
             compose_scenarios,
             list_builtin_template_metadata,
-            list_builtin_templates,
-            list_template_components,
             validate_scenario_spec,
         )
 
@@ -568,7 +566,6 @@ class TestCalibrationNamespace:
             "liability_management",
             "MertonModel",
             "migration",
-            "moodys_warf_factor",
             "pd",
             "recovery_waterfall",
             "scoring",

@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import Period
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -20,7 +21,7 @@ from finstack_quant.statements._types.model import (
 )
 from finstack_quant._wire.statements import PricingFlowSelection
 
-class StatementResult:
+class StatementResult(_FactoryOnly):
     """
     Typed per-node, per-period results from evaluating a model.
 

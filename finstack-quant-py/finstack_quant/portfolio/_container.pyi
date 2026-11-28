@@ -5,11 +5,13 @@ from __future__ import annotations
 import datetime
 from typing import Any
 import pandas as pd
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._materialization import InstrumentArtifactCache, MaterializationReport
 
-class PortfolioBuilder:
+class PortfolioBuilder(_FactoryOnly):
     """
     Fluent builder for a runtime ``Portfolio``.
 
@@ -58,7 +60,7 @@ class PortfolioBuilder:
         Parameters
         ----------
         id : str
-            Entity identifier used by ``position(..., entity_id=id)``.
+            Entity identifier used by ``Position(..., entity_id=id)``.
         name : str, optional
             Optional display name.
         tags : dict[str, str], optional
@@ -76,7 +78,7 @@ class PortfolioBuilder:
         """
         ...
 
-    def add_position(self, position: Position) -> PortfolioBuilder:
+    def position(self, position: Position) -> PortfolioBuilder:
         """Append an already constructed holding to this builder.
 
         Parameters
@@ -93,53 +95,6 @@ class PortfolioBuilder:
         ------
         ValueError
             If this builder has been consumed.
-        """
-        ...
-
-    def position(
-        self,
-        position_id: str,
-        instrument: object,
-        quantity: float,
-        entity_id: str | None = None,
-        unit: str | dict[str, str] | None = None,
-        attributes: dict[str, str | float] | None = None,
-    ) -> PortfolioBuilder:
-        """
-        Add a position holding a typed instrument.
-
-        Parameters
-        ----------
-        position_id : str
-            Unique position identifier.
-        instrument : object
-            Any typed instrument wrapper, or a canonical instrument-envelope
-            dict. The instrument's own ``id`` becomes ``instrument_id``.
-        quantity : float
-            Signed holding; its meaning follows ``unit``. Must be finite.
-        entity_id : str, optional
-            Owning entity registered via ``entity(...)``; ``None`` assigns the
-            position to the auto-created standalone entity.
-        unit : str or dict, optional
-            Position unit: ``"units"`` (default), ``"face_value"``,
-            ``"percentage"``, or the mapping ``{"notional": "USD"}`` /
-            ``{"notional": None}`` for a (currency-tagged) lot multiplier.
-            The bare string ``"notional"`` is rejected, as in the JSON spec.
-        attributes : dict[str, str | float], optional
-            Position attributes used by grouping and optimization filters.
-
-        Returns
-        -------
-        PortfolioBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        TypeError
-            If ``instrument`` is not a typed instrument or an envelope dict.
-        ValueError
-            If the instrument payload is invalid, ``quantity`` is not finite,
-            ``unit`` is unknown, or the builder was already consumed.
         """
         ...
 
@@ -241,7 +196,7 @@ class Position:
     def __init__(
         self,
         position_id: str,
-        instrument: object,
+        instrument: _InstrumentInput,
         quantity: float,
         entity_id: str | None = None,
         unit: str | dict[str, str | None] | None = None,
@@ -253,7 +208,7 @@ class Position:
         ----------
         position_id : str
             Identifier unique within the containing portfolio.
-        instrument : object
+        instrument : _InstrumentInput
             Typed instrument or canonical instrument envelope dict. Its
             instrument identifier is copied to the position.
         quantity : float
@@ -440,7 +395,7 @@ class Position:
         """
         ...
 
-class Portfolio:
+class Portfolio(_FactoryOnly):
     """
     Built runtime portfolio. Cheap to clone; pass directly to pipeline functions.
 

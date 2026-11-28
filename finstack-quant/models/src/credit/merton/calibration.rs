@@ -215,15 +215,7 @@ impl MertonModel {
             let v_converged = ((v - v_prev) / v_prev).abs() < tol;
             let sigma_converged = ((sigma_v - sigma_v_prev) / sigma_v_prev).abs() < tol;
             if v_converged && sigma_converged {
-                return Self::new_with_dynamics(
-                    v,
-                    sigma_v,
-                    b,
-                    r,
-                    q,
-                    MertonBarrierType::Terminal,
-                    AssetDynamics::GeometricBrownian,
-                );
+                return Self::new(v, sigma_v, b, r, Some(q), None, None);
             }
         }
 
@@ -276,7 +268,7 @@ impl MertonModel {
     /// the attainable spread range or the competing intervals.
     ///
     /// To use first-passage barriers after calibration, construct a new
-    /// model via [`new_with_dynamics`](Self::new_with_dynamics) using the
+    /// model via [`new`](Self::new) using the
     /// calibrated `asset_vol`.
     ///
     /// # Arguments
@@ -343,28 +335,28 @@ impl MertonModel {
 
         let target_spread = cds_spread_bp / 10_000.0;
         let objective = |sigma: f64| -> Result<f64> {
-            let trial = Self::new_with_dynamics(
+            let trial = Self::new(
                 asset_value,
                 sigma,
                 total_debt,
                 risk_free_rate,
-                payout_rate,
-                MertonBarrierType::Terminal,
-                AssetDynamics::GeometricBrownian,
+                Some(payout_rate),
+                None,
+                None,
             )?;
             Ok(trial.cds_par_spread(maturity, recovery)? - target_spread)
         };
 
         let sigma_v = Self::solve_unique_root(&objective, cds_spread_bp, maturity)?;
 
-        Self::new_with_dynamics(
+        Self::new(
             asset_value,
             sigma_v,
             total_debt,
             risk_free_rate,
-            payout_rate,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
+            Some(payout_rate),
+            None,
+            None,
         )
     }
 
@@ -523,14 +515,14 @@ impl MertonModel {
             ));
         }
 
-        Self::new_with_dynamics(
+        Self::new(
             asset_value,
             asset_vol,
             barrier,
             risk_free_rate,
-            payout_rate,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
+            Some(payout_rate),
+            None,
+            None,
         )
     }
 
@@ -624,19 +616,19 @@ impl MertonModel {
         // Barrier = debt * mean_recovery
         let barrier = total_debt * mean_recovery;
 
-        Self::new_with_dynamics(
+        Self::new(
             v0,
             sigma_v,
             barrier,
             risk_free_rate,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            None,
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::CreditGrades {
+            }),
+            Some(AssetDynamics::CreditGrades {
                 barrier_uncertainty,
                 mean_recovery,
-            },
+            }),
         )
     }
 }
@@ -653,7 +645,7 @@ mod tests {
 
     #[test]
     fn implied_equity_from_known_asset() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let (equity, equity_vol) = m.implied_equity(1.0).expect("healthy firm");
         // E should be V*N(d1) - B*e^(-rT)*N(d2)
         assert!(equity > 0.0, "Equity should be positive, got {equity}");
@@ -670,7 +662,7 @@ mod tests {
 
     #[test]
     fn from_equity_recovers_known_values() {
-        let m_known = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m_known = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let (equity, equity_vol) = m_known.implied_equity(1.0).expect("healthy firm");
         let m_calibrated = MertonModel::from_equity(equity, equity_vol, 80.0, 0.05, 0.0, 1.0)
             .expect("calibration");
@@ -688,7 +680,7 @@ mod tests {
 
     #[test]
     fn from_cds_spread_roundtrips() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let spread_bp = m.cds_par_spread(5.0, 0.40).expect("spread") * 10_000.0;
         let m2 = MertonModel::from_cds_spread(spread_bp, 0.40, 80.0, 0.04, 5.0, 100.0, 0.0)
             .expect("cds cal");
@@ -706,14 +698,14 @@ mod tests {
         // thread the same q into its calibration drift so the recovered
         // sigma_V matches. Dropping q biases sigma_V.
         let q = 0.04;
-        let m_known = MertonModel::new_with_dynamics(
+        let m_known = MertonModel::new(
             100.0,
             0.25,
             80.0,
             0.04,
-            q,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
+            Some(q),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
         let spread_bp = m_known.cds_par_spread(5.0, 0.40).expect("spread") * 10_000.0;
@@ -744,7 +736,7 @@ mod tests {
                 - MertonModel::CDS_CALIBRATION_MIN_VOL)
                 / MertonModel::CDS_CALIBRATION_SCAN_POINTS as f64;
             let sigma = MertonModel::CDS_CALIBRATION_MIN_VOL + i as f64 * step;
-            MertonModel::new(100.0, sigma, 80.0, 0.05)
+            MertonModel::new(100.0, sigma, 80.0, 0.05, None, None, None)
                 .expect("valid")
                 .cds_par_spread(5.0, 0.40)
                 .is_err()
@@ -783,15 +775,15 @@ mod tests {
     fn implied_equity_with_payout_rate() {
         // With q > 0, equity should be lower than the q=0 case because
         // the asset leaks value via dividends.
-        let m_no_q = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
-        let m_with_q = MertonModel::new_with_dynamics(
+        let m_no_q = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
+        let m_with_q = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.03,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
+            Some(0.03),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
 
@@ -806,14 +798,14 @@ mod tests {
 
     #[test]
     fn from_equity_roundtrips_with_payout_rate() {
-        let m_known = MertonModel::new_with_dynamics(
+        let m_known = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.02,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
+            Some(0.02),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
         let (equity, equity_vol) = m_known.implied_equity(1.0).expect("healthy firm");
@@ -845,7 +837,7 @@ mod tests {
         // A deeply distressed firm: V far below B with low vol drives the
         // call-option equity value to ~0, so the equity-vol division would
         // otherwise blow up to inf/NaN.
-        let m = MertonModel::new(1.0, 0.05, 1.0e9, 0.05).expect("valid");
+        let m = MertonModel::new(1.0, 0.05, 1.0e9, 0.05, None, None, None).expect("valid");
         let res = m.implied_equity(1.0);
         assert!(
             res.is_err(),
@@ -855,7 +847,7 @@ mod tests {
 
     #[test]
     fn implied_equity_ok_for_healthy_firm() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let (equity, equity_vol) = m.implied_equity(1.0).expect("healthy firm");
         assert!(equity.is_finite() && equity > 0.0);
         assert!(equity_vol.is_finite() && equity_vol > 0.0);
@@ -1032,7 +1024,7 @@ mod tests {
     /// "equity vol".
     #[test]
     fn implied_equity_rejects_non_positive_horizon() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         assert!(m.implied_equity(0.0).is_err(), "horizon=0 must error");
         assert!(
             m.implied_equity(-1.0).is_err(),
@@ -1083,18 +1075,18 @@ mod tests {
 
     #[test]
     fn implied_equity_rejects_jump_diffusion() {
-        let model = MertonModel::new_with_dynamics(
+        let model = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::JumpDiffusion {
+            Some(0.0),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.5,
                 jump_mean: -0.30,
                 jump_vol: 0.15,
-            },
+            }),
         )
         .expect("valid");
         assert!(model.implied_equity(1.0).is_err());

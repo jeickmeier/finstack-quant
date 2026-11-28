@@ -6,59 +6,21 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations import ValuationResult
-from finstack_quant.valuations.composite import CompositeInstrument
-from finstack_quant.valuations.instruments._instruments.bond import Bond
-from finstack_quant.valuations.instruments._instruments.term_loan import TermLoan
-from finstack_quant.valuations.instruments._typed_asset_backed_facility.facility import AssetBackedFacility
-from finstack_quant.valuations.instruments._typed_convertible import ConvertibleBond
-from finstack_quant.valuations.instruments._typed_credit.cds import CreditDefaultSwap
-from finstack_quant.valuations.instruments._typed_credit.cds_index import CdsIndex
-from finstack_quant.valuations.instruments._typed_credit.cds_option import CdsOption
-from finstack_quant.valuations.instruments._typed_credit.cds_tranche import CdsTranche
-from finstack_quant.valuations.instruments._typed_equity import EquityOption
-from finstack_quant.valuations.instruments._typed_fx import FxForward, FxOption
-from finstack_quant.valuations.instruments._typed_deposit import Deposit
-from finstack_quant.valuations.instruments._typed_fra import ForwardRateAgreement
-from finstack_quant.valuations.instruments._typed_rates.cap_floor import CapFloor
-from finstack_quant.valuations.instruments._typed_rates.swap import InterestRateSwap
-from finstack_quant.valuations.instruments._typed_rates.swaption import Swaption
-from finstack_quant.valuations.instruments._typed_revolving_credit.revolving_credit import RevolvingCredit
-from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant._wire.valuations import (
     BreakevenConfig,
     BumpConfig,
     InstrumentPricingOverrides,
-    MarketHistory as MarketHistoryWire,
+    MetricPricingOverridesPatch,
+    PriceExtras as PriceExtrasWire,
     VarConfig,
-)
-
-_InstrumentInput = (
-    dict[str, Any]
-    | Bond
-    | TermLoan
-    | Deposit
-    | ForwardRateAgreement
-    | InterestRateSwap
-    | Swaption
-    | CapFloor
-    | CreditDefaultSwap
-    | CdsIndex
-    | FxForward
-    | FxOption
-    | CdsTranche
-    | ConvertibleBond
-    | EquityOption
-    | StructuredCredit
-    | RevolvingCredit
-    | AssetBackedFacility
-    | CdsOption
-    | CompositeInstrument
 )
 
 class PriceExtras:
@@ -74,7 +36,7 @@ class PriceExtras:
     def __init__(
         self,
         *,
-        metric_pricing_overrides: MetricPricingOverrides | dict[str, Any] | None = None,
+        metric_pricing_overrides: MetricPricingOverridesPatch | None = None,
         instrument_pricing_overrides: InstrumentPricingOverrides | None = None,
         market_history: MarketHistory | None = None,
         explain: bool = False,
@@ -84,7 +46,7 @@ class PriceExtras:
 
         Parameters
         ----------
-        metric_pricing_overrides : MetricPricingOverrides or dict, optional
+        metric_pricing_overrides : MetricPricingOverridesPatch, optional
             Metric controls such as the theta horizon, risk basis and bump sizes.
             A dictionary describes a patch in which absent fields retain their
             stored values and explicit null leaves clear optional controls.
@@ -146,24 +108,16 @@ def price_instrument(
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
     model: str = "default",
     metrics: list[str] | None = None,
-    extras: PriceExtras | dict[str, Any] | None = None,
+    extras: PriceExtras | PriceExtrasWire | None = None,
 ) -> ValuationResult:
     """
     Price one instrument and compute explicit risk metric requests.
 
     Parameters
     ----------
-    instrument : typed instrument or dict
-        Typed instrument instance (:class:`Bond`, :class:`TermLoan`,
-        :class:`InterestRateSwap`, :class:`Swaption`, :class:`CapFloor`,
-        :class:`CreditDefaultSwap`, :class:`CdsIndex`, :class:`FxForward`,
-        :class:`FxOption`, :class:`CdsTranche`, :class:`ConvertibleBond`,
-        :class:`EquityOption`, :class:`StructuredCredit`, :class:`RevolvingCredit`,
-        :class:`AssetBackedFacility`, :class:`CdsOption`,
-        :class:`~finstack_quant.valuations.composite.CompositeInstrument`) or a
-        canonical ``finstack_quant.instrument/1`` envelope as the dict
-        :func:`instrument_envelope_from_spec` returns. Envelope text loads
-        with ``json.loads``.
+    instrument : _InstrumentInput
+        Typed instrument instance or canonical ``finstack_quant.instrument/1`` envelope dict.
+        Load envelope text with ``json.loads`` to pass it as a dict.
     market : MarketContext
         ``MarketContext``.
     as_of : datetime.date | datetime.datetime | pd.Timestamp | str
@@ -190,11 +144,11 @@ def price_instrument(
         Roll specialness is in basis points against the forward curve
         ``repo_curve_id``, or the discount curve when absent; implied
         financing is an ACT/360 decimal rate.
-    extras : PriceExtras or dict[str, Any], optional
-        The rarer pricing inputs, as a dict in the shape of the
-        Rust ``PriceExtras``; every key is optional and an unknown key raises
+    extras : PriceExtras or PriceExtrasWire, optional
+        Additional pricing inputs as a ``PriceExtras`` or a dict in the shape of
+        Rust ``PriceExtras``. Every key is optional and an unknown key raises
         ``ValueError``.
-        ``metric_pricing_overrides`` (a ``MetricPricingOverrides`` or dict):
+        ``metric_pricing_overrides`` (a ``MetricPricingOverridesPatch`` dict):
         metric-time overrides merged into
         ``instrument.spec.metric_pricing_overrides`` before pricing:
         ``theta_period`` (a tenor; in dict form ``{"count": 1, "unit": "weeks"}``),
@@ -231,6 +185,9 @@ def price_instrument(
 
     Raises
     ------
+    TypeError
+        If ``extras`` is neither a ``PriceExtras`` nor a dict, or if its
+        metric-pricing patch is neither a dict nor ``None``.
     KeyError
         If a curve, surface, fixing series or scalar the instrument depends
         on is missing from ``market``.
@@ -750,12 +707,12 @@ def pool_report_field_units(currency: str | Currency) -> dict[str, Any]:
 
 class MetricPricingOverrides:
     """
-    Metric-time pricing overrides merged into an instrument before pricing.
+    Stored metric-time pricing overrides for an instrument.
 
-    Typed twin of the ``metric_pricing_overrides`` JSON accepted by
-    :func:`price_instrument` and :func:`validate_instrument_json`. Every field mirrors the Rust
-    ``MetricPricingOverrides`` struct; omitted fields keep the instrument's
-    own overrides. Instances are immutable and compare by value.
+    Use this value when setting an instrument's stored controls. Every field
+    mirrors the Rust ``MetricPricingOverrides`` struct and takes its Rust
+    default if omitted. Instances are immutable and compare by value.
+    Call-time changes use a ``MetricPricingOverridesPatch`` dictionary.
 
     Parameters
     ----------
@@ -1174,34 +1131,6 @@ class MarketHistory:
         """
         ...
 
-    @staticmethod
-    def from_dict(data: MarketHistoryWire) -> MarketHistory:
-        """
-        Build from a plain ``dict`` with keys ``base_date``, ``window_days`` and ``scenarios``.
-
-        Parameters
-        ----------
-        data : MarketHistoryWire
-            Same document shape as :meth:`to_json` emits, as a Python dict.
-
-        Returns
-        -------
-        MarketHistory
-            Parsed history.
-
-        Raises
-        ------
-        ValueError
-            If the document is malformed or carries unknown fields.
-
-        Examples
-        --------
-        >>> from finstack_quant.valuations.instruments import MarketHistory
-        >>> MarketHistory.from_dict({"base_date": "2024-01-01", "window_days": 0, "scenarios": []}).window_days
-        0
-        """
-        ...
-
     @property
     def base_date(self) -> datetime.date:
         """
@@ -1437,7 +1366,7 @@ def instrument_cashflows(
 
     Parameters
     ----------
-    instrument : typed instrument or dict
+    instrument : _InstrumentInput
         Typed instrument supported by :func:`price_instrument` or a canonical
         ``finstack_quant.instrument/1`` envelope as the dict
         :func:`instrument_envelope_from_spec` returns.
@@ -1488,7 +1417,7 @@ def instrument_cashflows(
     """
     ...
 
-class InstrumentCashflowEnvelope:
+class InstrumentCashflowEnvelope(_FactoryOnly):
     """
     Cashflow export for one instrument: header fields plus per-flow rows.
 

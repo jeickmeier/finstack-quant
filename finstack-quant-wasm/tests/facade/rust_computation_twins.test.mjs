@@ -572,6 +572,12 @@ test('portfolio cashflow readers net and collapse the Rust ladder', () => {
     ['2028-01-17', 0],
     ['2029-01-15', 1000000],
   ]);
+  assert.deepEqual(
+    portfolio.netInCurrencyByDateJson(JSON.stringify(ladder.by_date), 'USD'),
+    portfolio.netInCurrencyByDate(ladder, 'USD')
+  );
+  assert.throws(() => portfolio.netInCurrencyByDateJson(ladder, 'USD'), TypeError);
+  assert.throws(() => portfolio.netInCurrencyByDate(JSON.stringify(ladder), 'USD'), TypeError);
   const collapsed = portfolio.collapseToBaseByDateKind(
     ladder,
     core.MarketContext.fromJson(FLAT_USD_MARKET),

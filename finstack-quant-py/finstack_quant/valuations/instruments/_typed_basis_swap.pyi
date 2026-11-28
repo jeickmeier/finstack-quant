@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments._typed_legs import FloatLegSpec
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class BasisSwap:
+class BasisSwap(_FactoryOnly):
     """Swap that exchanges two floating-rate legs with separate index conventions.
 
     Examples
@@ -77,8 +77,8 @@ class BasisSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> BasisSwap:
+    @staticmethod
+    def from_json(json: str) -> BasisSwap:
         """
         Deserialize a validated BasisSwap from its canonical v1 envelope.
 
@@ -369,7 +369,7 @@ class BasisSwap:
         """
         ...
 
-class BasisSwapBuilder:
+class BasisSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

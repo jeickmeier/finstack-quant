@@ -1,26 +1,11 @@
-//! Moody's WARF factor and rating-factor table WASM bindings.
+//! Rating-factor table WASM bindings.
 
 use crate::utils::input::js_string;
 use crate::utils::to_js_err;
 use crate::utils::wire::js_parse;
 use finstack_quant_core::types::CreditRating;
-use finstack_quant_models::credit::{self as credit, RatingFactorTable};
+use finstack_quant_models::credit::RatingFactorTable;
 use wasm_bindgen::prelude::*;
-
-/// Moody's WARF rating factor for one credit rating.
-/// @param rating - Rating label such as `"Baa3"`, `"BBB-"` or `"B2"`; agency notches are normalized by the Rust parser.
-/// @returns The Moody's weighted-average rating factor for that rating (for example 610 for Baa3).
-///
-/// # Errors
-///
-/// Throws a `TypeError` if `rating` is not a string, and a `validation` error
-/// if it is not a recognized rating or has no factor in the Moody's table.
-#[wasm_bindgen(js_name = moodysWarfFactor)]
-pub fn moodys_warf_factor(
-    #[wasm_bindgen(unchecked_param_type = "string")] rating: JsValue,
-) -> Result<f64, JsValue> {
-    credit::moodys_warf_factor(js_parse::<CreditRating>(&rating, "rating")?).map_err(to_js_err)
-}
 
 /// Rating-to-factor table used for WARF-style portfolio credit quality.
 ///

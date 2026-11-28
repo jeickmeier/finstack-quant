@@ -597,6 +597,25 @@ class EnvelopeErrorQuoteDataInvalid(TypedDict):
     Step identifier consuming the quote.
     """
 
+class EnvelopeErrorInvalidFxSpotDatum(TypedDict):
+    """
+    An FX spot datum fails validation before building the initial context.
+    """
+
+    datum_index: int
+    """
+    Zero-based position of the datum in `market_data`.
+    """
+    id: str
+    """
+    Identifier of the invalid FX quote.
+    """
+    kind: Literal["invalid_fx_spot_datum"]
+    reason: str
+    """
+    Why the FX quote could not be admitted.
+    """
+
 class EnvelopeErrorDuplicateMarketDatumId(TypedDict):
     """
     Two entries in `market_data` share the same `(kind, id)` (or same id
@@ -4355,6 +4374,7 @@ EnvelopeError: TypeAlias = (
     | EnvelopeErrorDuplicateStepId
     | EnvelopeErrorSolverNotConverged
     | EnvelopeErrorQuoteDataInvalid
+    | EnvelopeErrorInvalidFxSpotDatum
     | EnvelopeErrorDuplicateMarketDatumId
     | EnvelopeErrorQuoteIdNotInMarketData
     | EnvelopeErrorStrictLoad

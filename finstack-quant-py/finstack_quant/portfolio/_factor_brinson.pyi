@@ -8,9 +8,10 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class FactorBrinsonResult:
+class FactorBrinsonResult(_FactoryOnly):
     """
     Jeet-Partani factor-Brinson unified attribution result.
 

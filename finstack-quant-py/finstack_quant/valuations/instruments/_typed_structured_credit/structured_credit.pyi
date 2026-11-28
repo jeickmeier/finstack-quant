@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal
 import pandas as pd
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
@@ -18,7 +19,6 @@ from finstack_quant.valuations.instruments._typed_structured_credit.hedge_swap i
 from finstack_quant.valuations.instruments._typed_structured_credit.simulation_run import SimulationRun
 from finstack_quant.valuations.instruments._typed_structured_credit.standard_deal_params import StandardDealParams
 from finstack_quant.valuations.instruments._typed_structured_credit.stochastic_result import StochasticPricingResult
-from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure import TrancheStructure
 from finstack_quant.valuations.instruments._typed_structured_credit.waterfall import Waterfall
 from finstack_quant._wire.valuations import (
@@ -38,7 +38,7 @@ from finstack_quant._wire.valuations import (
     WaterfallRules,
 )
 
-class StructuredCredit:
+class StructuredCredit(_FactoryOnly):
     """
     Structured-credit deal (ABS/CLO/CMBS/RMBS) with pool, tranches, and waterfall.
 
@@ -127,8 +127,8 @@ class StructuredCredit:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> StructuredCredit:
+    @staticmethod
+    def from_json(json: str) -> StructuredCredit:
         """
         Deserialize a validated deal from its canonical v1 envelope.
 
@@ -388,34 +388,6 @@ class StructuredCredit:
         ValueError
             If the template cannot be synthesized (invalid tranches, tests or
             fees).
-        """
-        ...
-
-    def tranche_cashflows(self, tranche_id: str, market: MarketContext, as_of: datetime.date) -> TrancheCashflows:
-        """
-        Project one tranche's cashflows through the deterministic engine.
-
-        Parameters
-        ----------
-        tranche_id : str
-            Identifier of the class.
-        market : MarketContext
-            Curves and fixings for floating coupons and collateral.
-        as_of : datetime.date
-            Valuation date the projection starts from.
-
-        Returns
-        -------
-        TrancheCashflows
-            The class's projected flows and components.
-
-        Raises
-        ------
-        KeyError
-            If ``tranche_id`` is not a class of the deal.
-        ValueError
-            If the deal fails pricing validation, ``as_of`` is invalid or
-            required market data is missing.
         """
         ...
 
@@ -1273,7 +1245,7 @@ class StructuredCredit:
         """
         ...
 
-class StructuredCreditBuilder:
+class StructuredCreditBuilder(_FactoryOnly):
     """
     Fluent builder returned by :meth:`StructuredCredit.builder`.
 

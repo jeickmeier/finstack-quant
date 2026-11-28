@@ -19,6 +19,8 @@ import types
 import pytest
 
 import finstack_quant
+from finstack_quant.portfolio import StrategyAllocationInput
+from finstack_quant.valuations.instruments import Autocallable, BasisSwap
 
 _NO_SERDE_FORM = "its Rust type has no serde form to render from"
 
@@ -87,3 +89,29 @@ def test_an_example_prints_as_its_class(name: str) -> None:
     text = repr(CLASSES[name].example())
     assert name in text
     assert " object at 0x" not in text
+
+
+def test_serde_repr_formats_scalar_fields() -> None:
+    """Strings, numbers, Booleans and nulls use Python-style spelling."""
+    allocation = StrategyAllocationInput("core", fixed_weight=0.75)
+    text = repr(allocation)
+    assert 'id="core"' in text
+    assert "fixed_weight=0.75" in text
+    assert "risk_budget=None" in text
+    assert "allow_calendar_fallback=False" in repr(BasisSwap.example())
+
+
+def test_serde_repr_summarizes_collections() -> None:
+    """Collection fields report their size without expanding their contents."""
+    text = repr(Autocallable.example())
+    assert "attributes={<0 fields>}" in text
+    assert "autocall_barriers=[<4 items>]" in text
+
+
+def test_serde_repr_caps_fields_after_id() -> None:
+    """A wide repr leads with its ID and shows at most six fields."""
+    instrument = Autocallable.example()
+    text = repr(instrument)
+    assert text.startswith(f'Autocallable(id="{instrument.id}", ')
+    assert text.endswith(", ...)")
+    assert len(text.removesuffix(", ...)").split(", ")) == 6

@@ -39,7 +39,7 @@ mod types;
 pub use conventions::{FxPairConvention, invert_fx_rate};
 pub use matrix::FxMatrix;
 pub(crate) use provider::validate_fx_rate;
-pub use provider::{FxProvider, FxProviderSnapshot};
+pub use provider::{FxProvider, FxProviderSnapshot, validate_stored_quote};
 pub use providers::SimpleFxProvider;
 pub use types::{
     CurrencyPair, FxConfig, FxConversionPolicy, FxMatrixState, FxPolicyMeta, FxQuery, FxRateResult,

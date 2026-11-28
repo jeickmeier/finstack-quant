@@ -345,12 +345,6 @@ impl PyReturnContributionResult {
         Ok(Self { inner })
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Identify this value in notebooks and logs.
     ///
     /// Rendered from the wire representation, so the fields shown are the
@@ -360,6 +354,8 @@ impl PyReturnContributionResult {
         crate::bindings::repr_support::repr_from_serde("ReturnContributionResult", &self.inner)
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyReturnContributionResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
 
 impl PyReturnContributionResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

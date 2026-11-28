@@ -744,30 +744,6 @@ impl JsMixedNodeBuilder {
         Ok(())
     }
 
-    /// Set explicit monetary values.
-    ///
-    /// Twin of Python `MixedNodeBuilder.values_money` (Rust
-    /// `MixedNodeBuilder::values` over `Money` amounts).
-    ///
-    /// @param values - Object mapping period id (e.g. `"2025Q1"`) to a `Money` wire object (`{amount, currency}`).
-    /// @throws Error with kind `validation` if `values` is malformed or the builder was consumed.
-    #[wasm_bindgen(js_name = valuesMoney)]
-    pub fn values_money(
-        &mut self,
-        #[wasm_bindgen(
-            unchecked_param_type = "Record<string, generated.statements.Money> | string"
-        )]
-        values: JsValue,
-    ) -> Result<(), JsValue> {
-        let values: IndexMap<PeriodId, Money> = from_js_json(&values, "values")?;
-        let values: Vec<(PeriodId, AmountOrScalar)> = values
-            .into_iter()
-            .map(|(period, money)| (period, AmountOrScalar::Amount(money)))
-            .collect();
-        self.builder_mut()?.values(&values);
-        Ok(())
-    }
-
     /// Set the forecast used in forecast periods without an explicit value.
     ///
     /// Twin of Python `MixedNodeBuilder.forecast` (Rust

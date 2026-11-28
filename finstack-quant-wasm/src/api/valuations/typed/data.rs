@@ -861,6 +861,25 @@ index_preset!(
     cds_index_params_itraxx_europe as cdsIndexParamsItraxxEurope => itraxx_europe
 );
 
+/// Construct validated CDS tranche parameters from their named wire fields.
+///
+/// # Arguments
+///
+/// * `fields` - Tranche terms in the wire shape. Attachment and detachment are
+///   in percent points, notional is positive Money, and coupon is in basis points.
+///   Omit realized loss to use zero.
+///
+/// @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Omit realized loss to use zero.
+/// @returns The validated `CdsTrancheParams` object, including the realized-loss default.
+/// @throws Error - Throws with kind `invalid_type` if the argument cannot be represented as JSON, and kind `validation` for invalid fields or tranche bounds.
+#[wasm_bindgen(js_name = cdsTrancheParams, unchecked_return_type = "generated.valuations.CdsTrancheParams")]
+pub fn cds_tranche_params(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.CdsTrancheParams")] fields: JsValue,
+) -> Result<JsValue, JsValue> {
+    let params: CdsTrancheParams = from_js_json(&fields, "fields")?;
+    to_js_value(&params)
+}
+
 /// One `CdsTrancheParams` factory `(indexName, series, notional, maturity, couponBp)`.
 macro_rules! tranche_preset {
     ($(#[$doc:meta])* $name:ident as $js_name:ident => $preset:ident) => {
@@ -868,11 +887,11 @@ macro_rules! tranche_preset {
         $(#[$doc])*
         /// @param indexName - Index family name, e.g. `"CDX.NA.IG"`.
         /// @param series - Published series number of the index.
-        /// @param notional - Tranche notional as a `Money` plain object.
+        /// @param notional - Positive tranche notional as a `Money` plain object.
         /// @param maturity - Maturity date as an ISO-8601 string.
-        /// @param couponBp - Running coupon in basis points.
+        /// @param couponBp - Finite running coupon in basis points.
         /// @returns The `CdsTrancheParams` plain object for `CdsTranche.standard`.
-        /// @throws Error - Throws with kind `validation` if `notional` or `maturity` is malformed, and kind `invalid_type` for a wrong argument type.
+        /// @throws Error - Throws with kind `validation` for malformed market terms or a nonpositive `notional`, and kind `invalid_type` for a wrong argument type.
         #[wasm_bindgen(js_name = $js_name, unchecked_return_type = "generated.valuations.CdsTrancheParams")]
         pub fn $name(
             #[wasm_bindgen(js_name = "indexName", unchecked_param_type = "string")] index_name: JsValue,
@@ -881,13 +900,15 @@ macro_rules! tranche_preset {
             #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
             #[wasm_bindgen(js_name = "couponBp", unchecked_param_type = "number")] coupon_bp: JsValue,
         ) -> Result<JsValue, JsValue> {
-            to_js_value(&CdsTrancheParams::$preset(
+            let params = CdsTrancheParams::$preset(
                 js_string(&index_name, "indexName")?,
                 js_uint(&series, "series")?,
                 from_js_json(&notional, "notional")?,
                 js_date(&maturity, "maturity")?,
                 js_f64(&coupon_bp, "couponBp")?,
-            ))
+            )
+            .map_err(to_js_err)?;
+            to_js_value(&params)
         }
     };
 }

@@ -146,7 +146,9 @@ const trancheCases = [
           native.trancheOas(deal, trancheId, marketText, asOf, marketPricePct),
         ),
         schedule: failure(() => {
-          const cashflows = deal.trancheCashflows(trancheId, marketText, asOf);
+          const cashflows = deal.runSimulation(marketText, asOf).tranches[
+            trancheId
+          ];
           return {
             cashflows,
             table: native.trancheCashflowsTable(cashflows),

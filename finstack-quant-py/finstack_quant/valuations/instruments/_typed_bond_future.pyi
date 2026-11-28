@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from collections.abc import Sequence
 from typing import Any, Literal, NotRequired, TypedDict
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
@@ -39,7 +40,7 @@ class DeliverableBond(TypedDict):
     bond_id: str
     conversion_factor: float
 
-class BondFuture:
+class BondFuture(_FactoryOnly):
     """Listed Treasury future valued using a supplied eligible delivery candidate.
 
     Examples
@@ -105,8 +106,8 @@ class BondFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> BondFuture:
+    @staticmethod
+    def from_json(json: str) -> BondFuture:
         """
         Deserialize a validated BondFuture from its canonical v1 envelope.
 
@@ -442,7 +443,7 @@ class BondFuture:
         """
         ...
 
-class BondFutureBuilder:
+class BondFutureBuilder(_FactoryOnly):
     """Fluent builder for listed positions with an eligible delivery basket.
 
     Examples

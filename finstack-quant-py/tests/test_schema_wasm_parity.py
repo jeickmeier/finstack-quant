@@ -88,12 +88,12 @@ def _cases(instrument_json: str) -> dict[str, Any]:
             "llm": _summary(module.get(selector, "llm")),
             "report": json.loads(module.validate(selector, INVALID_PAYLOAD)),
         }
-    resources = cashflows.schema.resources()
+    cashflow_ids = [row["$id"] for row in json.loads(cashflows.schema.index())["artifacts"]]
     return {
         "invalid_payload": INVALID_PAYLOAD,
         "registries": registries,
         "domains": finstack_quant.schema.domains(),
-        "cashflows_resources": {uri: _summary(text) for uri, text in resources.items()},
+        "cashflows_resources": {uri: _summary(cashflows.schema.get(uri)) for uri in cashflow_ids},
         "instrument": {
             "json": instrument_json,
             "envelope": valuations.schema.validate_instrument_envelope_json(instrument_json),
@@ -105,7 +105,7 @@ def _cases(instrument_json: str) -> dict[str, Any]:
 def test_python_matches_the_cross_host_golden() -> None:
     golden = json.loads(GOLDEN.read_text())
     instrument_json = golden["instrument"]["json"]
-    bond = json.loads(valuations.schema.instrument_schema("bond"))["examples"][0]
+    bond = json.loads(valuations.schema.get("bond.schema.json"))["examples"][0]
     assert json.loads(instrument_json) == bond
     assert _cases(instrument_json) == golden
 

@@ -5,13 +5,14 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class FxSpot:
+class FxSpot(_FactoryOnly):
     """Spot transaction in a currency pair quoted as quote currency per unit of base currency.
 
     Examples
@@ -77,8 +78,8 @@ class FxSpot:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxSpot:
+    @staticmethod
+    def from_json(json: str) -> FxSpot:
         """
         Deserialize a validated FxSpot from its canonical v1 envelope.
 
@@ -429,7 +430,7 @@ class FxSpot:
         """
         ...
 
-class FxSpotBuilder:
+class FxSpotBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

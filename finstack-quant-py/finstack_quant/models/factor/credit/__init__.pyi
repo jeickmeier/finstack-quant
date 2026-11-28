@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping, Sequence
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.models.factor.risk import RiskMeasure
 from typing import Any
 
@@ -32,7 +33,7 @@ from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant.models.factor import FactorCovarianceMatrix, FactorModelConfig
 from finstack_quant._wire.models import CreditCalibrationConfig, CreditCalibrationInputs
 
-class CreditFactorModel:
+class CreditFactorModel(_FactoryOnly):
     """
     Calibrated credit factor hierarchy artifact.
 
@@ -682,7 +683,7 @@ class CreditCalibrator:
 
     def __repr__(self) -> str: ...
 
-class LevelsAtDate:
+class LevelsAtDate(_FactoryOnly):
     """
     Decomposed credit spread levels at a single observation date.
 
@@ -962,7 +963,7 @@ class LevelsAtDate:
 
     def __repr__(self) -> str: ...
 
-class PeriodDecomposition:
+class PeriodDecomposition(_FactoryOnly):
     """
     Period-over-period change in decomposed credit spread levels.
 
@@ -1527,7 +1528,7 @@ def decompose_period(
     """
     ...
 
-class VolHorizon:
+class VolHorizon(_FactoryOnly):
     """
     Forecast horizon used to scale calibrated ``Sample`` and ``Ewma`` vol estimates.
 

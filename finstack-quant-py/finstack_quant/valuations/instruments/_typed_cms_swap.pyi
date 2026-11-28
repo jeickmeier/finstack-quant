@@ -6,6 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 from decimal import Decimal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
@@ -18,7 +19,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class CmsSwap:
+class CmsSwap(_FactoryOnly):
     """Swap with a floating leg linked to a constant-maturity swap rate.
 
     Examples
@@ -166,8 +167,8 @@ class CmsSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CmsSwap:
+    @staticmethod
+    def from_json(json: str) -> CmsSwap:
         """
         Deserialize a validated CmsSwap from its canonical v1 envelope.
 
@@ -683,7 +684,7 @@ class CmsSwap:
         """
         ...
 
-class CmsSwapBuilder:
+class CmsSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.attribution._pnl_attribution import PnlAttribution
 
 # P&L Attribution
 
-class AttributionResultEnvelope:
+class AttributionResultEnvelope(_FactoryOnly):
     """
     Versioned attribution result: a :class:`PnlAttribution` plus its audit stamp.
 

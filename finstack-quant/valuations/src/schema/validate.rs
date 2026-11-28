@@ -1,25 +1,18 @@
 //! Cached JSON-Schema lookup and runtime validation for valuations payloads.
 
-#[cfg(feature = "json-schema")]
+#[cfg(feature = "jsonschema-validate")]
+use super::instrument_types;
 use super::registry::artifacts_slice;
-#[cfg(feature = "json-schema")]
 use finstack_quant_core::schema::SchemaArtifact;
 
-#[cfg(feature = "json-schema")]
+#[cfg(feature = "jsonschema-validate")]
 use serde_json::Value;
-#[cfg(feature = "json-schema")]
 use std::sync::OnceLock;
 
-#[cfg(feature = "json-schema")]
 const INSTRUMENT_ENVELOPE_PATH: &str = "schemas/instruments/1/instrument.schema.json";
 
-#[cfg(feature = "json-schema")]
-const VALUATION_RESULT_PATH: &str = "schemas/results/1/valuation_result.schema.json";
-
-#[cfg(feature = "json-schema")]
 const INSTRUMENT_SCHEMA_PREFIX: &str = "schemas/instruments/1/";
 
-#[cfg(feature = "json-schema")]
 pub(super) fn artifact_by_path(
     relative_path: &str,
 ) -> finstack_quant_core::Result<&'static SchemaArtifact> {
@@ -33,8 +26,7 @@ pub(super) fn artifact_by_path(
         })
 }
 
-#[cfg(feature = "json-schema")]
-pub(super) fn instrument_artifacts()
+fn instrument_artifacts()
 -> &'static std::collections::BTreeMap<&'static str, &'static SchemaArtifact> {
     static MAP: OnceLock<std::collections::BTreeMap<&'static str, &'static SchemaArtifact>> =
         OnceLock::new();
@@ -50,7 +42,6 @@ pub(super) fn instrument_artifacts()
     })
 }
 
-#[cfg(feature = "json-schema")]
 pub(super) fn instrument_artifact(
     instrument_type: &str,
 ) -> finstack_quant_core::Result<&'static SchemaArtifact> {
@@ -85,74 +76,7 @@ pub(super) fn cached_document(
     })
 }
 
-#[cfg(all(feature = "json-schema", not(feature = "jsonschema-validate")))]
-fn cached_document(
-    artifact: &'static SchemaArtifact,
-) -> finstack_quant_core::Result<&'static Value> {
-    static CACHE: OnceLock<
-        std::collections::BTreeMap<&'static str, OnceLock<finstack_quant_core::Result<Value>>>,
-    > = OnceLock::new();
-    let slots = CACHE.get_or_init(|| {
-        artifacts_slice()
-            .iter()
-            .map(|entry| (entry.id, OnceLock::new()))
-            .collect()
-    });
-    let slot = slots.get(artifact.id).ok_or_else(|| {
-        finstack_quant_core::Error::Internal(format!(
-            "schema artifact missing from valuations cache: {}",
-            artifact.id
-        ))
-    })?;
-    slot.get_or_init(|| artifact.generate())
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-/// Get the JSON Schema for the instrument envelope.
-///
-/// Rendered on demand from the crate's schema registry and cached for the
-/// process lifetime.
-///
-/// # Errors
-///
-/// Returns an error if the envelope schema cannot be generated.
-#[cfg(feature = "json-schema")]
-pub fn instrument_envelope_schema() -> finstack_quant_core::Result<&'static Value> {
-    cached_document(artifact_by_path(INSTRUMENT_ENVELOPE_PATH)?)
-}
-
-/// Return every canonical instrument discriminator, in registry order.
-///
-/// The tagged-JSON registry is the source of truth for decoding and schema
-/// generation, so this is the authoritative set of values accepted in an
-/// envelope's `instrument.type` field; it does not infer type names by
-/// parsing checked-in `$ref` paths.
-#[must_use]
-pub fn instrument_types() -> &'static [&'static str] {
-    crate::instruments::json_loader::INSTRUMENT_TYPES
-}
-
-/// Get the JSON Schema for a single instrument type.
-///
-/// Returns the dedicated generated schema for a canonical registry tag,
-/// rendered lazily on first request and cached for the process lifetime.
-///
-/// # Errors
-///
-/// Returns an error if the schema cannot be generated, and
-/// `InputError::NotFound` if the requested instrument type is not registered.
-///
-/// # Arguments
-///
-/// * `instrument_type` - Canonical registered tagged-instrument type string.
-#[cfg(feature = "json-schema")]
-pub fn instrument_schema(instrument_type: &str) -> finstack_quant_core::Result<Value> {
-    cached_document(instrument_artifact(instrument_type)?).cloned()
-}
-
 /// The lookup miss reported for a discriminator that is not in the registry.
-#[cfg(feature = "json-schema")]
 fn unknown_instrument_type(instrument_type: &str) -> finstack_quant_core::Error {
     finstack_quant_core::InputError::NotFound {
         id: format!(
@@ -160,19 +84,6 @@ fn unknown_instrument_type(instrument_type: &str) -> finstack_quant_core::Error 
         ),
     }
     .into()
-}
-
-/// Get JSON-Schema for ValuationResult.
-///
-/// Returns schema for valuation result envelope (PV + metrics), rendered on
-/// demand and cached for the process lifetime.
-///
-/// # Errors
-///
-/// Returns an error if the valuation-result schema cannot be generated.
-#[cfg(feature = "json-schema")]
-pub fn valuation_result_schema() -> finstack_quant_core::Result<&'static Value> {
-    cached_document(artifact_by_path(VALUATION_RESULT_PATH)?)
 }
 
 #[cfg(feature = "jsonschema-validate")]

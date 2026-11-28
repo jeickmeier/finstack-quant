@@ -13,7 +13,7 @@ from finstack_quant.models.monte_carlo import LsmcPricer, simulate_paths
 
 def test_high_intensity_zero_size_jumps_preserve_gbm_default_probability() -> None:
     diffusion = MertonModel(100.0, 0.20, 80.0, 0.05)
-    jumps = MertonModel.new_with_dynamics(
+    jumps = MertonModel(
         100.0,
         0.20,
         80.0,

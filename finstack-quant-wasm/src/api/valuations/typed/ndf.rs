@@ -40,7 +40,7 @@ instrument_class!(
     /// import init, { valuations, type JsonInput } from "finstack-quant-wasm";
     /// await init();
     /// // The canonical `ndf` envelope published with the instrument schema.
-    /// const [envelope] = valuations.schema.instrumentSchema("ndf").examples as JsonInput[];
+    /// const [envelope] = valuations.schema.get("ndf.schema.json").examples as JsonInput[];
     /// const ndf = valuations.instruments.Ndf.fromJson(envelope);
     /// console.log(ndf.id);
     /// ndf.free();

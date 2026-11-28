@@ -107,12 +107,8 @@ def test_every_deal_field_has_a_builder_setter() -> None:
 def test_every_tranche_field_has_a_builder_setter() -> None:
     """``TrancheBuilder`` carries one setter per settable Rust field."""
     expected = _fields("Tranche")
-    # ``coupon`` is set through the two typed variants.
-    expected -= {"coupon"}
     missing = sorted(name for name in expected if not callable(getattr(TrancheBuilder, name, None)))
     assert missing == [], f"TrancheBuilder setters missing: {missing}"
-    assert callable(TrancheBuilder.coupon_fixed)
-    assert callable(TrancheBuilder.coupon_floating)
 
 
 def test_every_pool_field_has_a_constructor_argument_or_with_method() -> None:

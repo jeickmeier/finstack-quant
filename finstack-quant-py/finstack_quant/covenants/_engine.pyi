@@ -6,12 +6,13 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import DateLike
 from finstack_quant.covenants._report import CovenantReport
 from finstack_quant.covenants._spec import CovenantConsequence, CovenantSpec, CovenantWaiver
 
-class CovenantBreach:
+class CovenantBreach(_FactoryOnly):
     """
     A breach recorded by :meth:`CovenantEngine.evaluate_and_track`.
 
@@ -552,7 +553,7 @@ class CovenantEngine:
     def __len__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
 
-class CovenantTemplate:
+class CovenantTemplate(_FactoryOnly):
     """
     One standard covenant package and its thresholds.
 

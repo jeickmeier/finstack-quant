@@ -6,9 +6,10 @@ from collections.abc import Sequence
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class GridAttributionResult:
+class GridAttributionResult(_FactoryOnly):
     """
     Single-period hierarchical duration-cell x sector grid attribution result.
 
@@ -294,7 +295,7 @@ class GridAttributionResult:
         """
         ...
 
-class GridCarinoLinkedResult:
+class GridCarinoLinkedResult(_FactoryOnly):
     """
     Multi-period Carino-linked hierarchical grid attribution result.
 

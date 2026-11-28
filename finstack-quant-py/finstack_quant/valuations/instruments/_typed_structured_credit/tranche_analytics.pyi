@@ -6,12 +6,13 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
-from finstack_quant._wire.valuations import OasConfig, ScenarioGrid
+from finstack_quant._wire.valuations import InstrumentEnvelope, OasConfig, ScenarioGrid
 
-class OasResult:
+class OasResult(_FactoryOnly):
     """
     Result of an option-adjusted-spread calculation for a structured-credit
     tranche (``tranche_oas``'s return value).
@@ -265,7 +266,7 @@ class OasResult:
         """
         ...
 
-class TrancheMetrics:
+class TrancheMetrics(_FactoryOnly):
     """
     Per-tranche valuation, yield, spread and risk metrics
     (``tranche_metrics``'s return value).
@@ -826,7 +827,7 @@ class TrancheMetrics:
         """
         ...
 
-class ScenarioTable:
+class ScenarioTable(_FactoryOnly):
     """
     Scenario/yield table for a single structured-credit tranche
     (``tranche_scenario_table``'s return value).
@@ -1052,7 +1053,7 @@ class ScenarioTable:
         ...
 
 def tranche_discount_margin(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1115,7 +1116,7 @@ def tranche_discount_margin(
     ...
 
 def tranche_breakeven_cdr(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1162,7 +1163,7 @@ def tranche_breakeven_cdr(
     ...
 
 def tranche_oas(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1218,7 +1219,7 @@ def tranche_oas(
     ...
 
 def tranche_metrics(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1282,7 +1283,7 @@ def tranche_metrics(
     ...
 
 def tranche_scenario_table(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,

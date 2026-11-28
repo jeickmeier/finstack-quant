@@ -820,11 +820,6 @@ impl PyMvaResult {
         serde_to_py(py, &self.inner.intervals)
     }
 
-    /// Export the observation profile with dates and IM as a pandas ``DataFrame`` indexed by time in years.
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.im_profile().to_pandas(py)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "MvaResult(mva={:.4}, average_im={:.2})",
@@ -832,14 +827,6 @@ impl PyMvaResult {
         )
     }
 }
-
-impl PyMvaResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        self.im_profile().to_arrow_table()
-    }
-}
-
-tabular_methods!(PyMvaResult, custom_pandas);
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "im_profile_from_simm")]

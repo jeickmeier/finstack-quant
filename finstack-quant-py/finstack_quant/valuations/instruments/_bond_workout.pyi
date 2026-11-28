@@ -6,12 +6,13 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._instruments.bond import Bond
 
-class BondWorkoutRow:
+class BondWorkoutRow(_FactoryOnly):
     """
     One admissible exit of a bond: a row of a :class:`BondWorkoutLadder`.
 
@@ -265,7 +266,7 @@ class BondWorkoutRow:
         """
         ...
 
-class BondWorkoutLadder:
+class BondWorkoutLadder(_FactoryOnly):
     """
     Yield and spread to every exit of a bond at one market price.
 

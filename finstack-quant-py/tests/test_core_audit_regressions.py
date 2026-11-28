@@ -42,7 +42,7 @@ def test_fixing_and_yield_inserts_use_canonical_keys_and_copies() -> None:
     series = ScalarTimeSeries("observation", [("2025-01-01", 0.035)], "step", "error")
     market = MarketContext().insert_fixing("USD-SOFR", series)
     copy = market.copy()
-    copy.insert_dividend_yield("SPX-DIV", 0.016)
+    copy.insert_price("SPX-DIV", 0.016)
     copy.insert_price("SPX", Money(100, "USD"))
     assert series.id == "observation"
     assert market.get_series("FIXING:USD-SOFR").id == "FIXING:USD-SOFR"

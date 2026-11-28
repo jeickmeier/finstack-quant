@@ -1,6 +1,7 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/statements/registry.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 
 class Registry:
     """
@@ -171,7 +172,7 @@ class Registry:
         """
         ...
 
-class MetricDefinition:
+class MetricDefinition(_FactoryOnly):
     """A registry metric: its formula, dependencies and classification.
 
     Examples

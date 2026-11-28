@@ -1,6 +1,7 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/typed_equity.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._pricing import PriceExtras
 
 import datetime
@@ -10,10 +11,14 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    PriceExtras as PriceExtrasWire,
+    ScenarioPricingOverrides,
+)
 
-class EquityOption:
+class EquityOption(_FactoryOnly):
     """
     Vanilla equity option (typed wrapper for the canonical Rust
     ``EquityOption``). European options price with Black–Scholes–Merton
@@ -74,8 +79,8 @@ class EquityOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> EquityOption:
+    @staticmethod
+    def from_json(json: str) -> EquityOption:
         """
         Deserialize a validated EquityOption from its canonical v1 envelope.
 
@@ -372,7 +377,7 @@ class EquityOption:
         market: MarketContext,
         as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
         model: str = "default",
-        extras: PriceExtras | dict[str, Any] | None = None,
+        extras: PriceExtras | PriceExtrasWire | None = None,
     ) -> dict[str, float]:
         """
         Compute the standard option Greek set as a dict (mirrors the WASM
@@ -387,9 +392,9 @@ class EquityOption:
             Valuation date.
         model : str, default "default"
             Model key.
-        extras : PriceExtras or dict, optional
+        extras : PriceExtras or PriceExtrasWire, optional
             Request configuration and overrides accepted by ``price_instrument``.
-            Omit to use the stored instrument controls.
+            The metric patch is a dictionary. Omit extras to use the stored controls.
 
         Returns
         -------
@@ -398,6 +403,8 @@ class EquityOption:
 
         Raises
         ------
+        TypeError
+            If extras or its metric patch has the wrong type.
         ValueError
             If an input is invalid, required market data is missing, pricing
             fails, or a returned Greek is non-finite.
@@ -684,7 +691,7 @@ class EquityOption:
         """
         ...
 
-class EquityOptionBuilder:
+class EquityOptionBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`EquityOption`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.

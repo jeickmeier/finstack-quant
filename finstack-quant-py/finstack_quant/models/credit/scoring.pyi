@@ -27,6 +27,7 @@ from typing import Any
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 from .pd import MasterScaleResult
@@ -1139,7 +1140,7 @@ class ZmijewskiInput:
         """
         ...
 
-class ScoringResult:
+class ScoringResult(_FactoryOnly):
     """
     Outcome of one academic credit-scoring model.
 
@@ -1366,7 +1367,7 @@ class ScoringResult:
         """
         ...
 
-class CreditScoreReport:
+class CreditScoreReport(_FactoryOnly):
     """
     A scoring model's result and the default master-scale grade of its implied PD.
 

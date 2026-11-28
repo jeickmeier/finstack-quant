@@ -7,11 +7,12 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.csa import CsaSpec
 from finstack_quant.margin._types.enums import ImMethodology
 
-class VmResult:
+class VmResult(_FactoryOnly):
     """
     Variation margin calculation result.
 
@@ -698,7 +699,7 @@ class VmCalculator:
 
     def __repr__(self) -> str: ...
 
-class ImResult:
+class ImResult(_FactoryOnly):
     """
     Initial margin calculation result.
 
@@ -723,7 +724,7 @@ class ImResult:
 
     Examples
     --------
-    >>> calc = ScheduleImCalculator.bcbs_standard()
+    >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
     >>> result = calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15")
     >>> (result.amount, result.breakdown_keys())
     (40000.0, ['interest_rate'])
@@ -751,7 +752,7 @@ class ImResult:
 
         Examples
         --------
-        >>> original = ScheduleImCalculator.bcbs_standard().calculate_for_notional(
+        >>> original = ScheduleImCalculator.from_registry_id("bcbs_iosco").calculate_for_notional(
         ...     1_000_000, "USD", "interest_rate", 5.0, "2025-01-15"
         ... )
         >>> ImResult.from_json(original.to_json()).to_json() == original.to_json()
@@ -777,7 +778,7 @@ class ImResult:
         --------
         >>> isinstance(
         ...     ScheduleImCalculator
-        ...     .bcbs_standard()
+        ...     .from_registry_id("bcbs_iosco")
         ...     .calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15")
         ...     .to_json(),
         ...     str,
@@ -887,7 +888,7 @@ class ImResult:
 
         Examples
         --------
-        >>> calc = ScheduleImCalculator.bcbs_standard()
+        >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
         >>> calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15").as_of
         datetime.date(2025, 1, 15)
         """
@@ -918,7 +919,7 @@ class ImResult:
 
         Examples
         --------
-        >>> calc = ScheduleImCalculator.bcbs_standard()
+        >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
         >>> im = calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15")
         >>> im.simm_detail is None
         True

@@ -7,6 +7,7 @@ from typing import Any
 
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire.statements import PrepaymentSpec
@@ -869,7 +870,7 @@ class WaterfallSpec:
         """
         ...
 
-class CapitalStructureCashflows:
+class CapitalStructureCashflows(_FactoryOnly):
     """Per-instrument, per-period debt cashflows produced by an evaluation.
 
     Amounts are floats stated in the model's reporting currency, reported by

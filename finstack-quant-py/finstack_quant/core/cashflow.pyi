@@ -34,12 +34,13 @@ from typing import Any
 
 import datetime
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount, DayCountContext
 
 __all__ = ["CFKind", "CashFlow", "CashFlowAccrual"]
 
-class CFKind:
+class CFKind(_FactoryOnly):
     """
     Cashflow classification (mirrors ``finstack_quant_core::cashflow::CFKind``).
 
@@ -506,18 +507,6 @@ class CashFlow:
         Money or None
             Positive increases outstanding; None means derive from kind and amount.
             Access does not raise domain errors.
-        """
-        ...
-
-    @property
-    def principal_date(self) -> datetime.date | None:
-        """Return the explicit economic principal date.
-
-        Returns
-        -------
-        datetime.date or None
-            Date on which principal changes; None for a row that moves no principal.
-            Access does not raise.
         """
         ...
 

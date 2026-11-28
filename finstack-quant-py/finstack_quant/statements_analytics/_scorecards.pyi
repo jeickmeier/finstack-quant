@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.rating_scales import RatingScaleEntry, RatingScaleRegistry
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import FinancialModelSpec, StatementResult
@@ -381,7 +382,7 @@ class ScorecardConfig:
         """
         ...
 
-class ScorecardReport:
+class ScorecardReport(_FactoryOnly):
     """
     Report produced by ``CreditScorecardExtension.execute``.
 

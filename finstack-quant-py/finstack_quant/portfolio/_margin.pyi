@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -15,7 +16,7 @@ from finstack_quant.margin import FrtbSensitivities, ImCollateralResult, ImMetho
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant._wire.portfolio import CalibrationQuoteCoordinate, GirrQuoteSource
 
-class NettingSetMargin:
+class NettingSetMargin(_FactoryOnly):
     """
     Margin results for one netting set, in the portfolio base currency.
 
@@ -366,7 +367,7 @@ class NettingSetMargin:
         """Return the netting set id, margins and position count."""
         ...
 
-class PortfolioMarginResult:
+class PortfolioMarginResult(_FactoryOnly):
     """
     Portfolio-wide margin results in the portfolio base currency.
 
@@ -866,7 +867,7 @@ class GirrQuoteTarget:
             If the target cannot be represented in its wire shape.
         """
 
-class GirrQuoteDelta:
+class GirrQuoteDelta(_FactoryOnly):
     """Ordinary FRTB yield-curve delta and the position reprices behind it.
 
     Examples
@@ -1081,7 +1082,7 @@ class CsrQuoteSource:
             If the source cannot be serialized.
         """
 
-class CsrQuoteDelta:
+class CsrQuoteDelta(_FactoryOnly):
     """Signed issuer CDS quote deltas and their position-level pricing evidence.
 
     Examples
@@ -1212,7 +1213,7 @@ class _FrtbUnmappedPosition(TypedDict):
     position_id: str
     reason: Literal["unsupported_instrument", "zero_quantity"]
 
-class PortfolioFrtbSensitivitiesResult:
+class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
     """Ordinary GIRR and single-name CDS CSR results from one portfolio.
 
     Examples

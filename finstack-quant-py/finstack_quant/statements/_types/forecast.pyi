@@ -7,12 +7,13 @@ from datetime import date
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements._builder import ModelBuilder
 
-class ForecastMethod:
+class ForecastMethod(_FactoryOnly):
     """
     Available forecast methods for projecting node values.
 

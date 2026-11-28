@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import FutureOptionTerms
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class FxFutureOption:
+class FxFutureOption(_FactoryOnly):
     """Option contract with an explicitly quoted underlying futures price.
 
     Examples
@@ -76,8 +77,8 @@ class FxFutureOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxFutureOption:
+    @staticmethod
+    def from_json(json: str) -> FxFutureOption:
         """
         Deserialize a validated FxFutureOption from its canonical v1 envelope.
 
@@ -308,7 +309,7 @@ class FxFutureOption:
         """
         ...
 
-class FxFutureOptionBuilder:
+class FxFutureOptionBuilder(_FactoryOnly):
     """Fluent builder for options on futures with explicit exercise terms.
 
     Examples

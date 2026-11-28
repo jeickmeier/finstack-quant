@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
@@ -12,7 +13,7 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
-class AgencyMbsPassthrough:
+class AgencyMbsPassthrough(_FactoryOnly):
     """Agency mortgage pass-through with a generic or specified pool.
 
     Examples
@@ -78,8 +79,8 @@ class AgencyMbsPassthrough:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> AgencyMbsPassthrough:
+    @staticmethod
+    def from_json(json: str) -> AgencyMbsPassthrough:
         """
         Deserialize a validated AgencyMbsPassthrough from its canonical v1 envelope.
 
@@ -550,7 +551,7 @@ class AgencyMbsPassthrough:
         """
         ...
 
-class AgencyMbsPassthroughBuilder:
+class AgencyMbsPassthroughBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

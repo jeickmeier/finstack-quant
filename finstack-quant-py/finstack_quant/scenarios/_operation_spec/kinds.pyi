@@ -716,23 +716,6 @@ class Compounding:
         ...
 
     @property
-    def name(self) -> str:
-        """
-        The Rust label, e.g. ``"continuous"`` or ``"semi_annual"``
-        (same as ``value``).
-
-        Returns
-        -------
-        str
-            Canonical snake_case label.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
     def value(self) -> str:
         """
         Serialized wire value, e.g. ``"continuous"``.

@@ -96,12 +96,48 @@ impl AmortizationEvent {
 /// and whatever collateral is left is then liquidated at the facility's
 /// `liquidation_price_pct` to repay the balance (the residual takes the
 /// rest).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TermOutSpec {
     /// Months from the revolving end to the facility's final repayment date.
     pub months: u32,
+}
+
+impl<'de> Deserialize<'de> for TermOutSpec {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct TermOutVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for TermOutVisitor {
+            type Value = TermOutSpec;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a term-out object with an unsigned months field")
+            }
+
+            fn visit_map<A>(self, map: A) -> std::result::Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Fields {
+                    months: u32,
+                }
+
+                let fields =
+                    Fields::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                Ok(TermOutSpec {
+                    months: fields.months,
+                })
+            }
+        }
+
+        deserializer.deserialize_map(TermOutVisitor)
+    }
 }
 
 /// Committed asset-backed facility (warehouse line) against a collateral pool.

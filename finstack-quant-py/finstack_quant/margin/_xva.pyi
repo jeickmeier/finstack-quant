@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any, Literal, TypedDict, Unpack
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._im import SimmCalculator, SimmSensitivities
@@ -810,7 +811,7 @@ class ExposureProfile:
     def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
 
-class XvaResult:
+class XvaResult(_FactoryOnly):
     """
     Result of XVA calculations (CVA, DVA, FVA, MVA, exposure profiles).
 
@@ -1289,7 +1290,7 @@ class XvaResult:
 
     def __repr__(self) -> str: ...
 
-class ImDecayProfile:
+class ImDecayProfile(_FactoryOnly):
     """
     Deterministic IM decay profile for MVA (Green 2015, ch. 10).
 
@@ -1517,7 +1518,7 @@ class ImProjectionSpec:
             If an argument does not have the expected Python type.
         """
 
-class MarginFundingSpread:
+class MarginFundingSpread(_FactoryOnly):
     """An explicit flat or dated IM funding spread in basis points.
 
     Examples
@@ -1857,7 +1858,7 @@ class _MvaInterval(TypedDict):
     years: float
     contribution: float
 
-class MvaResult:
+class MvaResult(_FactoryOnly):
     """
     Result of an MVA computation.
 
@@ -1996,73 +1997,6 @@ class MvaResult:
             If the numerical evidence cannot be represented as Python data.
         """
 
-    def to_arrow(self) -> ArrowTable:
-        """
-        Export the IM profile as an :class:`~finstack_quant.core.table.ArrowTable`.
-
-        Returns
-        -------
-        ArrowTable
-            Columns ``times``, ``date``, and ``im``.
-
-        Raises
-        ------
-        ValueError
-            If the result cannot be serialized into an Arrow table.
-        """
-        ...
-
-    def to_pandas(self) -> pd.DataFrame:
-        """
-        Export the IM profile as a pandas ``DataFrame``.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns for date and expected IM, indexed by time in years.
-
-        Raises
-        ------
-        ImportError
-            If ``pandas`` is not installed.
-        """
-        ...
-
-    def to_polars(self) -> pl.DataFrame:
-        """
-        Export the IM profile as a Polars ``DataFrame``.
-
-        Returns
-        -------
-        polars.DataFrame
-            Columns ``times``, ``date``, and ``im``.
-
-        Raises
-        ------
-        ImportError
-            If ``polars`` is not installed.
-        """
-        ...
-
-    def to_pyarrow(self) -> Any:
-        """
-        Export the IM profile as a ``pyarrow.Table``.
-
-        Returns
-        -------
-        pyarrow.Table
-            Columns ``times``, ``date``, and ``im``.
-
-        Raises
-        ------
-        ImportError
-            If ``pyarrow`` is not installed.
-        """
-        ...
-
-    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
-    def __arrow_c_schema__(self) -> object: ...
-    def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
 
 def im_profile_from_simm(

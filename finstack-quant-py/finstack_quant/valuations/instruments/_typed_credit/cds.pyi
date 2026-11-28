@@ -1,19 +1,19 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/typed_credit/cds.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.margin import OtcMarginSpec
 
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import PremiumLegSpec, ProtectionLegSpec
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class CreditDefaultSwap:
+class CreditDefaultSwap(_FactoryOnly):
     """
     Single-name credit default swap (typed wrapper for the canonical Rust
     ``CreditDefaultSwap``).
@@ -26,7 +26,9 @@ class CreditDefaultSwap:
     Construct via :meth:`CreditDefaultSwap.builder`,
     :meth:`CreditDefaultSwap.example` or :meth:`CreditDefaultSwap.from_json`.
     Every public Rust field is readable as a property; price it with
-    :func:`price_instrument`. The ``"cs01"`` and
+    :func:`price_instrument`. Request the ``"par_spread"`` metric for the
+    running spread in basis points that makes the contract worth zero. The
+    ``"cs01"`` and
     ``"bucketed_cs01"`` metrics rebootstrap a quote-backed hazard curve from
     its stored calibration recipe.
 
@@ -60,8 +62,8 @@ class CreditDefaultSwap:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CreditDefaultSwap:
+    @staticmethod
+    def from_json(json: str) -> CreditDefaultSwap:
         """
         Deserialize a validated CreditDefaultSwap from its canonical v1 envelope.
 
@@ -259,33 +261,6 @@ class CreditDefaultSwap:
         >>> from finstack_quant.valuations.instruments import CreditDefaultSwap
         >>> CreditDefaultSwap.example().protection_leg.credit_curve_id
         'CORP-HAZARD'
-        """
-        ...
-    def par_spread(self, market: MarketContext, as_of: datetime.date | datetime.datetime | pd.Timestamp | str) -> float:
-        """
-        Par spread implied by the market, in basis points (mirrors Rust
-        ``CreditDefaultSwap::par_spread``): the running spread at which the
-        contract is worth zero under this CDS's valuation convention, premium
-        schedule, discount curve, hazard curve and recovery assumption.
-
-        Parameters
-        ----------
-        market : MarketContext
-            Market carrying the discount and hazard curves named by the CDS.
-        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
-            Valuation date.
-
-        Returns
-        -------
-        float
-            Par spread in basis points.
-
-        Raises
-        ------
-        KeyError
-            If a curve is missing from ``market``.
-        ValueError
-            If the curve recovery metadata conflicts with the contract recovery.
         """
         ...
     @property
@@ -526,7 +501,7 @@ class CreditDefaultSwap:
         """
         ...
 
-class CreditDefaultSwapBuilder:
+class CreditDefaultSwapBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`CreditDefaultSwap`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.

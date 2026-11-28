@@ -1676,7 +1676,7 @@ def test_cashflow_metadata_dataframe_roundtrip() -> None:
     draw.validate()
     assert CashFlow.from_json(draw.to_json()).principal_delta.amount == 100
     delayed = draw.with_principal(Money(100, "USD"), "2025-01-31")
-    assert draw.principal_date == dt.date(2025, 2, 1)
+    assert draw.get_balance_date() == dt.date(2025, 2, 1)
     # Record CORE-CONVENTIONS-015 #10: an invalid row or update never exists.
     with pytest.raises(ValueError, match="requires an explicit principal_delta"):
         CashFlow("2025-02-01", Money(-98, "USD"), CFKind.NOTIONAL, 0.0)
@@ -1685,9 +1685,9 @@ def test_cashflow_metadata_dataframe_roundtrip() -> None:
     with pytest.raises(ValueError, match=r"(?i)currency"):
         draw.with_principal(Money(1, "EUR"), "2025-02-01")
     assert delayed.date == dt.date(2025, 2, 1)
-    assert delayed.principal_date == dt.date(2025, 1, 31)
     assert delayed.get_balance_date() == dt.date(2025, 1, 31)
-    assert CashFlow.from_json(delayed.to_json()).principal_date == dt.date(2025, 1, 31)
+    assert json.loads(delayed.to_json())["principal_date"] == "2025-01-31"
+    assert CashFlow.from_json(delayed.to_json()).get_balance_date() == dt.date(2025, 1, 31)
 
 
 def test_build_as_of_uses_fixings_after_curve_anchor() -> None:

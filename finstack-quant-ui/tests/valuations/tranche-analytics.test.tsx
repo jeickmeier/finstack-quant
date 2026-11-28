@@ -52,11 +52,8 @@ beforeEach(() => {
       const head = [deal, arg.trancheId, arg.marketJson, arg.asOf] as const;
       switch (method) {
         case "trancheSchedule": {
-          const cashflows = deal.trancheCashflows(
-            arg.trancheId,
-            arg.marketJson,
-            arg.asOf,
-          );
+          const cashflows = deal.runSimulation(arg.marketJson, arg.asOf)
+            .tranches[arg.trancheId];
           return {
             cashflows,
             table: native.trancheCashflowsTable(cashflows),

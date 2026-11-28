@@ -114,7 +114,7 @@ def test_structural_spec_constructors_and_equality() -> None:
     assert model == credit.MertonModel.from_json(model.to_json())
     series = model.default_probabilities([1.0, 2.0])
     assert series.index == ["1", "2"]
-    assert series.values()[0] == pytest.approx(model.default_probability(1.0))
+    assert series.to_list()[0] == pytest.approx(model.default_probability(1.0))
     assert series.to_pandas().iloc[0] == pytest.approx(model.default_probability(1.0))
     paths = model.simulate_paths(3, 4, 1.0, 7, False)
     assert paths.values_per_path == 5
@@ -123,12 +123,14 @@ def test_structural_spec_constructors_and_equality() -> None:
     assert len(frame) == 15
 
     table = credit.RatingFactorTable.default_calibration()
-    assert table.get_factor("B") == credit.moodys_warf_factor("B") == 2720.0
+    assert (
+        table.get_factor("B") == credit.RatingFactorTable.from_registry_id("moodys_standard").get_factor("B") == 2720.0
+    )
     assert credit.RatingFactorTable.from_json(table.to_json()).default_factor == table.default_factor
 
 
 def test_generator_matrix_exposes_extraction_diagnostics() -> None:
-    scale = credit.migration.RatingScale.custom_with_default(["A", "D"], "D")
+    scale = credit.migration.RatingScale.custom(["A", "D"], "D")
     direct = credit.migration.GeneratorMatrix(scale, [-0.1, 0.1, 0.0, 0.0])
     assert direct.regularization_l1 == 0.0
     assert direct.round_trip_error == 0.0

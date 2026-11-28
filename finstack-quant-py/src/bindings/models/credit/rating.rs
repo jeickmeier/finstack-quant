@@ -1,21 +1,11 @@
-//! Moody's WARF factor and rating-factor table Python bindings.
+//! Rating-factor table Python bindings.
 
 use crate::bindings::core::types::extract_credit_rating;
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
-use finstack_quant_models::credit::{
-    RatingFactorTable, moodys_warf_factor as rust_moodys_warf_factor,
-};
+use finstack_quant_models::credit::RatingFactorTable;
 use pyo3::prelude::*;
-
-#[doc = pydoc!("finstack_quant.models.credit._rating", "moodys_warf_factor")]
-#[pyfunction]
-#[pyo3(text_signature = "(rating)")]
-pub(super) fn moodys_warf_factor(rating: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let rating = extract_credit_rating(rating)?;
-    rust_moodys_warf_factor(rating).map_err(core_to_py)
-}
 
 #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable")]
 #[pyclass(

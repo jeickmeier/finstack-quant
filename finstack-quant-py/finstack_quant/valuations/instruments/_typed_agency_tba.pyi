@@ -5,13 +5,14 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import AgencyMbsPassthrough, InstrumentPricingOverrides, ScenarioPricingOverrides
 from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
-class AgencyTba:
+class AgencyTba(_FactoryOnly):
     """Forward trade on an agency mortgage-backed security with TBA delivery terms.
 
     Examples
@@ -77,8 +78,8 @@ class AgencyTba:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> AgencyTba:
+    @staticmethod
+    def from_json(json: str) -> AgencyTba:
         """
         Deserialize a validated AgencyTba from its canonical v1 envelope.
 
@@ -504,7 +505,7 @@ class AgencyTba:
         """
         ...
 
-class AgencyTbaBuilder:
+class AgencyTbaBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

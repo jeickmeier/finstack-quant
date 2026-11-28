@@ -82,11 +82,7 @@ impl PyRealEstateAsset {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_real_estate_asset", "RealEstateAsset.noi_schedule")]
     #[getter]
     fn noi_schedule<'py>(&self, py: Python<'py>) -> PyResult<PyDatedAmounts<'py>> {
-        self.inner
-            .noi_schedule
-            .iter()
-            .map(|(d, x)| crate::bindings::date_utils::date_to_py(py, *d).map(|d| (d, *x)))
-            .collect()
+        crate::bindings::date_utils::dated_values_to_py(py, &self.inner.noi_schedule)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_real_estate_asset", "RealEstateAsset.capex_schedule")]

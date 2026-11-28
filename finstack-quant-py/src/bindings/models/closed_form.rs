@@ -727,6 +727,7 @@ fn asian_option_wrapper(
 #[doc = pydoc!("finstack_quant.models._closed_form", "lookback_option_price")]
 #[pyfunction(name = "lookback_option_price")]
 #[pyo3(signature = (market, extremum, strike_type=DEFAULT_LOOKBACK_STRIKE_TYPE))]
+#[pyo3(text_signature = "(market, extremum, strike_type='fixed')")]
 fn lookback_option_wrapper(
     market: &Bound<'_, PyAny>,
     extremum: f64,

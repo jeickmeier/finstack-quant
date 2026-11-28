@@ -298,7 +298,7 @@ def test_labeled_series_mapping_protocol_and_exports() -> None:
     assert s.get("MISSING", -1.0) == -1.0
 
     assert s.keys() == ["FUND", "BENCH"]
-    assert s.values() == [1.5, None]
+    assert s.to_list() == [1.5, None]
     assert s.to_list() == [1.5, None]
     assert s.items() == [("FUND", 1.5), ("BENCH", None)]
     assert list(s) == ["FUND", "BENCH"]

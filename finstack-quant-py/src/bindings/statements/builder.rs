@@ -13,7 +13,6 @@ use crate::bindings::core::dates::periods::PyPeriodPlan;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, statements_to_py, value_error};
-use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialStatementInstrument, NodeId, RollupMethod,
@@ -47,20 +46,6 @@ impl PyMixedNodeBuilder {
         values: &Bound<'py, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         let parsed = extract_value_series(values)?;
-        slf.builder_mut()?.values(&parsed);
-        Ok(slf)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._builder", "MixedNodeBuilder.values_money")]
-    #[pyo3(text_signature = "($self, values)")]
-    fn values_money<'py>(
-        mut slf: PyRefMut<'py, Self>,
-        values: &Bound<'py, PyAny>,
-    ) -> PyResult<PyRefMut<'py, Self>> {
-        let parsed: Vec<(PeriodId, AmountOrScalar)> = extract_money_series(values)?
-            .into_iter()
-            .map(|(pid, money)| (pid, AmountOrScalar::Amount(money)))
-            .collect();
         slf.builder_mut()?.values(&parsed);
         Ok(slf)
     }

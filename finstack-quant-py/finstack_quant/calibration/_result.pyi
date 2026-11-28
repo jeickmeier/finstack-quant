@@ -3,11 +3,12 @@
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.calibration._report import CalibrationReport
 
-class CalibrationResultEnvelope:
+class CalibrationResultEnvelope(_FactoryOnly):
     """Calibrated market plus the plan-level and per-step calibration reports.
 
     Examples:
@@ -98,28 +99,6 @@ class CalibrationResultEnvelope:
         -------
         CalibrationReport
             Typed step report with raw residuals keyed by quote id.
-
-        Raises
-        ------
-        KeyError
-            If no step with that identifier exists.
-
-        """
-
-    def residuals(self, step_id: str) -> ArrowTable:
-        """Return one step's per-quote residuals as an :class:`~finstack_quant.core.table.ArrowTable`.
-
-        Parameters
-        ----------
-        step_id : str
-            Identifier of the calibration step.
-
-        Returns
-        -------
-        ArrowTable
-            Columns ``quote_id``, ``quote_value`` (native quote units),
-            ``residual`` (in the report's declared units, target zero) and
-            ``sensitivity``.
 
         Raises
         ------

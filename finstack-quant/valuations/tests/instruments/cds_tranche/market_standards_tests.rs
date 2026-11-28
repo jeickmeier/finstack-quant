@@ -130,7 +130,8 @@ fn test_standard_tranche_derives_contractual_effective_date_for_seasoned_trade()
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     let mut explicit = CdsTranche::standard(
         "CDX-SEASONED-EXPLICIT",
@@ -275,7 +276,8 @@ fn test_equity_tranche_parameters() {
         .expect("valid money fixture"),
         maturity_5y(),
         1000.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     approx_eq(params.attach_pct, 0.0, 0.01, "Equity attachment");
     approx_eq(params.detach_pct, 3.0, 0.01, "Equity detachment");
@@ -295,7 +297,8 @@ fn test_mezzanine_tranche_parameters() {
         .expect("valid money fixture"),
         maturity_5y(),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     approx_eq(params.attach_pct, 3.0, 0.01, "Mezzanine attachment");
     approx_eq(params.detach_pct, 7.0, 0.01, "Mezzanine detachment");

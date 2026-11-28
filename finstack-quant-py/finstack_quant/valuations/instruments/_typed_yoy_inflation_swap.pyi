@@ -6,6 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 from decimal import Decimal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
@@ -13,7 +14,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class YoYInflationSwap:
+class YoYInflationSwap(_FactoryOnly):
     """Swap with payments linked to year-on-year inflation observations.
 
     Examples
@@ -79,8 +80,8 @@ class YoYInflationSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> YoYInflationSwap:
+    @staticmethod
+    def from_json(json: str) -> YoYInflationSwap:
         """
         Deserialize a validated YoYInflationSwap from its canonical v1 envelope.
 
@@ -506,7 +507,7 @@ class YoYInflationSwap:
         """
         ...
 
-class YoYInflationSwapBuilder:
+class YoYInflationSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

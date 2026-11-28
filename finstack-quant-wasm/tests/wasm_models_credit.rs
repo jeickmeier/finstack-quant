@@ -16,12 +16,15 @@ fn wasm_merton() -> JsMertonModel {
         JsValue::from(0.20),
         JsValue::from(80.0),
         JsValue::from(0.05),
+        None,
+        None,
+        None,
     )
     .expect("merton")
 }
 
 fn native_merton() -> MertonModel {
-    MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("merton")
+    MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("merton")
 }
 
 #[wasm_bindgen_test]

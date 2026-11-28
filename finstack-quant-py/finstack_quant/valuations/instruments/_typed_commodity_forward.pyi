@@ -6,6 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
@@ -14,7 +15,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class CommodityForward:
+class CommodityForward(_FactoryOnly):
     """Forward contract on the price of a commodity for a specified delivery date.
 
     Examples
@@ -80,8 +81,8 @@ class CommodityForward:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CommodityForward:
+    @staticmethod
+    def from_json(json: str) -> CommodityForward:
         """
         Deserialize a validated CommodityForward from its canonical v1 envelope.
 
@@ -552,7 +553,7 @@ class CommodityForward:
         """
         ...
 
-class CommodityForwardBuilder:
+class CommodityForwardBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

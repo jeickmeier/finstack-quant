@@ -238,12 +238,6 @@ impl PyHorizonResult {
         serde_json::to_string(&self.inner.report()).map_err(display_to_py)
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize from JSON produced by ``to_json``. Derived return fields
     /// are recomputed from the underlying values rather than trusted as inputs.
     #[staticmethod]
@@ -270,6 +264,8 @@ impl PyHorizonResult {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyHorizonResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
 
 impl PyHorizonResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

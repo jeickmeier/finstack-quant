@@ -103,6 +103,7 @@ test('migration lookups report the Rust error kind', () => {
   assert.equal(scale().indexOf('ZZ'), undefined);
   assert.equal(scale().labelOf(9), undefined);
   assert.equal(scale().labelOf(1), 'B');
+  assert.equal(credit.migration.RatingScale.custom(['A', 'B', 'D'], 'B').defaultState(), 1);
   assert.throws(() => credit.migration.RatingScale.custom(['A']), kind('validation'));
   assert.throws(() => credit.migration.RatingScale.custom('A,B'), invalidType);
   assert.throws(() => new credit.migration.MigrationSimulator(generator(), 0), kind('validation'));

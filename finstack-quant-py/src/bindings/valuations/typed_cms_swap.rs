@@ -91,25 +91,13 @@ impl PyCmsSwap {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.fixing_dates")]
     #[getter]
     fn fixing_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.fixing_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.fixing_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.payment_dates")]
     #[getter]
     fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.payment_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.payment_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.accrual_fractions")]

@@ -88,24 +88,6 @@ impl HaircutImCalculator {
         }
     }
 
-    /// Create a calculator for US Treasury collateral.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded margin registry cannot be loaded.
-    pub fn us_treasuries() -> Result<Self> {
-        Ok(Self::new(EligibleCollateralSchedule::us_treasuries()?))
-    }
-
-    /// Create a calculator with BCBS-IOSCO standard haircuts.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded margin registry cannot be loaded.
-    pub fn bcbs_standard() -> Result<Self> {
-        Ok(Self::new(EligibleCollateralSchedule::bcbs_standard()?))
-    }
-
     /// Declare the posted collateral currency. The FX add-on is applied
     /// at calculation time when this currency differs from the
     /// instrument's MTM currency.
@@ -318,10 +300,11 @@ mod tests {
 
     #[test]
     fn haircut_calculation() {
-        let calc = HaircutImCalculator::us_treasuries()
-            .expect("registry should load")
-            .with_collateral_terms(0.5, Some(CreditRating::AAA))
-            .expect("terms");
+        let calc = HaircutImCalculator::new(
+            EligibleCollateralSchedule::us_treasuries().expect("registry should load"),
+        )
+        .with_collateral_terms(0.5, Some(CreditRating::AAA))
+        .expect("terms");
 
         let collateral = Money::from((10_000_000_i64, Currency::USD));
         let im = calc
@@ -340,10 +323,11 @@ mod tests {
 
     #[test]
     fn fx_addon_applied() {
-        let calc = HaircutImCalculator::bcbs_standard()
-            .expect("registry should load")
-            .with_collateral_terms(0.5, Some(CreditRating::AAA))
-            .expect("terms");
+        let calc = HaircutImCalculator::new(
+            EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
+        )
+        .with_collateral_terms(0.5, Some(CreditRating::AAA))
+        .expect("terms");
 
         let collateral = Money::from((10_000_000_i64, Currency::USD));
 
@@ -406,9 +390,10 @@ mod tests {
 
         // No posted-collateral-currency declared → no FX addon, even
         // for an FX-sensitive asset class like cash.
-        let calc_no_decl = HaircutImCalculator::bcbs_standard()
-            .expect("registry should load")
-            .with_default_asset_class(CollateralAssetClass::Cash);
+        let calc_no_decl = HaircutImCalculator::new(
+            EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
+        )
+        .with_default_asset_class(CollateralAssetClass::Cash);
         let im_same_currency = calc_no_decl
             .calculate(&instrument, &context, as_of)
             .expect("calculation ok");
@@ -419,10 +404,11 @@ mod tests {
         );
 
         // Posted collateral currency matches MTM → no FX addon.
-        let calc_match = HaircutImCalculator::bcbs_standard()
-            .expect("registry should load")
-            .with_default_asset_class(CollateralAssetClass::Cash)
-            .with_posted_collateral_currency(Currency::USD);
+        let calc_match = HaircutImCalculator::new(
+            EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
+        )
+        .with_default_asset_class(CollateralAssetClass::Cash)
+        .with_posted_collateral_currency(Currency::USD);
         let im_match = calc_match
             .calculate(&instrument, &context, as_of)
             .expect("calculation ok");
@@ -433,10 +419,11 @@ mod tests {
         );
 
         // Posted collateral currency differs → FX addon applied.
-        let calc_mismatch = HaircutImCalculator::bcbs_standard()
-            .expect("registry should load")
-            .with_default_asset_class(CollateralAssetClass::Cash)
-            .with_posted_collateral_currency(Currency::EUR);
+        let calc_mismatch = HaircutImCalculator::new(
+            EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
+        )
+        .with_default_asset_class(CollateralAssetClass::Cash)
+        .with_posted_collateral_currency(Currency::EUR);
         let im_mismatch = calc_mismatch
             .calculate(&instrument, &context, as_of)
             .expect("calculation ok");
@@ -492,10 +479,11 @@ mod tests {
             mtm: Money::from((0_i64, Currency::USD)),
             exposure_base: Money::from((100_000_000_i64, Currency::USD)),
         };
-        let calc = HaircutImCalculator::bcbs_standard()
-            .expect("registry should load")
-            .with_collateral_terms(0.5, Some(CreditRating::AAA))
-            .expect("terms");
+        let calc = HaircutImCalculator::new(
+            EligibleCollateralSchedule::bcbs_standard().expect("registry should load"),
+        )
+        .with_collateral_terms(0.5, Some(CreditRating::AAA))
+        .expect("terms");
         let result = calc
             .calculate(&repo, &MarketContext::new(), date!(2025 - 01 - 01))
             .expect("haircut IM should calculate from exposure base");

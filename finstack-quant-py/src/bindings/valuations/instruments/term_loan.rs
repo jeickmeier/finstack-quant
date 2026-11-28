@@ -283,7 +283,7 @@ impl PyTermLoanBuilder {
         py: Python<'py>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let (spec, shown) = if value.extract::<&str>().is_ok() || value.cast::<PyDict>().is_ok() {
+        let (spec, shown) = if value.cast::<PyDict>().is_ok() {
             let spec: finstack_quant_cashflows::builder::RateSpec = py_to_serde(py, value, "rate")?;
             (spec, "{...}".to_string())
         } else {
@@ -389,7 +389,7 @@ impl PyTermLoanBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let stub = stub_kind_from_py(Some(value), "stub")?;
+        let stub = stub_kind_from_py(value, "stub")?;
         builder_set!(
             slf,
             stub,

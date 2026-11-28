@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
@@ -16,7 +16,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class Basket:
+class Basket(_FactoryOnly):
     """Basket with component instruments, weights and an aggregation rule.
 
     Examples
@@ -82,8 +82,8 @@ class Basket:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Basket:
+    @staticmethod
+    def from_json(json: str) -> Basket:
         """
         Deserialize a validated Basket from its canonical v1 envelope.
 
@@ -406,7 +406,7 @@ class Basket:
         """
         ...
 
-class BasketBuilder:
+class BasketBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

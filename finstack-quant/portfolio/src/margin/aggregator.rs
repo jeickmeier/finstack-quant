@@ -494,7 +494,7 @@ impl MarginRun<'_> {
         target_mpor: Option<u32>,
     ) -> Result<Money> {
         use finstack_quant_valuations::pricer::InstrumentType;
-        let calculator = ScheduleImCalculator::bcbs_standard()?;
+        let calculator = ScheduleImCalculator::from_registry_id("bcbs_iosco")?;
         let mut inputs = Vec::new();
         for position in &netting_set.positions {
             let id = &position.position_id;

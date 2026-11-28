@@ -243,6 +243,7 @@ export const instruments = {
   cdsIndexParamsCdxNaIg: wasm.cdsIndexParamsCdxNaIg,
   cdsIndexParamsCdxNaHy: wasm.cdsIndexParamsCdxNaHy,
   cdsIndexParamsItraxxEurope: wasm.cdsIndexParamsItraxxEurope,
+  cdsTrancheParams: wasm.cdsTrancheParams,
   cdsTrancheParamsEquityTranche: wasm.cdsTrancheParamsEquityTranche,
   cdsTrancheParamsMezzanineTranche: wasm.cdsTrancheParamsMezzanineTranche,
   validateTypedInstrumentJson: wasm.validateTypedInstrumentJson,

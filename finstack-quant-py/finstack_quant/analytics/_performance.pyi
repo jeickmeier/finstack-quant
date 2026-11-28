@@ -1510,11 +1510,11 @@ class Performance:
         Raises
         ------
         AnalyticsError
-            If an integer ticker index is outside the loaded columns, or if ticker or factor shapes are invalid, frequency is absent, cash is invalid, or the model lacks enough observations or full factor rank.
+            If an integer ticker index is outside the loaded columns, or if ticker or factor shapes are invalid, frequency is absent, cash or a selected factor value is non-finite, or the model lacks enough observations or full factor rank.
         KeyError
             If a string ticker name is not loaded, ``date_col`` is unknown, or the DataFrame omits an active date.
         ValueError
-            If ``date_col`` is ambiguous or passed with sequences, two DataFrame rows map to the same date, or any selected factor value is non-finite.
+            If ``date_col`` is ambiguous or passed with sequences, or two DataFrame rows map to the same date.
         TypeError
             If the predictors cannot be converted to numeric sequences or DataFrame columns.
         RuntimeError

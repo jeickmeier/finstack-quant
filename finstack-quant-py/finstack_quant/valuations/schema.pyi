@@ -12,7 +12,7 @@ Examples
 --------
 >>> import json
 >>> from finstack_quant.valuations import schema
->>> json.loads(schema.instrument_envelope_schema())["title"]
+>>> json.loads(schema.get("instrument.schema.json"))["title"]
 'Finstack Quant Instrument'
 
 """
@@ -24,45 +24,11 @@ from typing import Any
 __all__ = [
     "get",
     "index",
-    "instrument_envelope_schema",
-    "instrument_schema",
     "instrument_types",
     "validate",
     "validate_instrument_envelope_json",
     "validate_instrument_type_json",
-    "valuation_result_schema",
 ]
-
-def instrument_envelope_schema() -> str:
-    """
-    Return the JSON Schema for the canonical instrument envelope.
-
-    The envelope is the ``finstack_quant.instrument/1`` wrapper carrying a
-    ``type`` discriminator alongside the matching typed ``spec`` payload. Use
-    it to validate, document, or generate forms for any instrument payload
-    without knowing its concrete type up front.
-
-    Returns
-    -------
-    str
-        Pretty-printed JSON Schema text for the instrument envelope. The
-        document is large (roughly one megabyte); read it once and cache the
-        parsed result rather than calling this inside a loop.
-
-    Raises
-    ------
-    ValueError
-        If the compiled-in schema is malformed or cannot be serialized back to
-        JSON text.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant.valuations import schema
-    >>> json.loads(schema.instrument_envelope_schema())["title"]
-    'Finstack Quant Instrument'
-
-    """
 
 def instrument_types() -> list[str]:
     """
@@ -76,8 +42,8 @@ def instrument_types() -> list[str]:
     -------
     list of str
         Registered instrument type tags, for example ``"bond"`` and
-        ``"interest_rate_swap"``. Every entry resolves through
-        :func:`instrument_schema`.
+        ``"interest_rate_swap"``. Fetch the corresponding schema with
+        :func:`get` using the tag and the suffix ``.schema.json``.
 
         This function does not raise; the registry is compiled in.
 
@@ -86,67 +52,6 @@ def instrument_types() -> list[str]:
     >>> from finstack_quant.valuations import schema
     >>> "bond" in schema.instrument_types()
     True
-
-    """
-
-def instrument_schema(instrument_type: str) -> str:
-    """
-    Return the dedicated JSON Schema for one instrument type.
-
-    Parameters
-    ----------
-    instrument_type : str
-        Canonical registry discriminator such as ``"bond"`` or
-        ``"interest_rate_swap"``. Call :func:`instrument_types` for the
-        complete set of valid values.
-
-    Returns
-    -------
-    str
-        Pretty-printed JSON Schema text for that instrument type, including at
-        least one worked ``examples`` entry.
-
-    Raises
-    ------
-    KeyError
-        If ``instrument_type`` is not a registered discriminator. Call
-        :func:`instrument_types` for the valid set.
-    ValueError
-        If the compiled-in schema for that type is malformed.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant.valuations import schema
-    >>> json.loads(schema.instrument_schema("bond"))["title"]
-    'bond'
-
-    """
-
-def valuation_result_schema() -> str:
-    """
-    Return the JSON Schema for a serialized ``ValuationResult``.
-
-    This is the shape of the pricing output envelope: present value, currency,
-    measures, and policy stamps.
-
-    Returns
-    -------
-    str
-        Pretty-printed JSON Schema text for the valuation result envelope.
-
-    Raises
-    ------
-    ValueError
-        If the compiled-in schema is malformed or cannot be serialized back to
-        JSON text.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant.valuations import schema
-    >>> json.loads(schema.valuation_result_schema())["title"]
-    'Valuation Result'
 
     """
 
@@ -184,7 +89,7 @@ def validate_instrument_envelope_json(instrument_json: dict[str, Any] | str) -> 
     --------
     >>> import json
     >>> from finstack_quant.valuations import schema
-    >>> example = json.loads(schema.instrument_schema("bond"))["examples"][0]
+    >>> example = json.loads(schema.get("bond.schema.json"))["examples"][0]
     >>> json.loads(schema.validate_instrument_envelope_json(json.dumps(example)))["schema"]
     'finstack_quant.instrument/1'
 
@@ -227,7 +132,7 @@ def validate_instrument_type_json(instrument_type: str, instrument_json: dict[st
     --------
     >>> import json
     >>> from finstack_quant.valuations import schema
-    >>> example = json.loads(schema.instrument_schema("bond"))["examples"][0]
+    >>> example = json.loads(schema.get("bond.schema.json"))["examples"][0]
     >>> json.loads(schema.validate_instrument_type_json("bond", json.dumps(example)))["schema"]
     'finstack_quant.instrument/1'
 

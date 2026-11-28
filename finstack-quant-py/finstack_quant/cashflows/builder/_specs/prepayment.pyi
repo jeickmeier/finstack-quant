@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 
-class PrepaymentModelSpec:
+class PrepaymentModelSpec(_FactoryOnly):
     """
     Prepayment rate model used to project prepayments across a pool.
 

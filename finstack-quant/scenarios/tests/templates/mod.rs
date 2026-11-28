@@ -24,23 +24,20 @@ fn embedded_registry_contains_all_five_builtins_end_to_end() {
 
     assert_eq!(listed_ids, builtin_ids());
 
-    for template_id in builtin_ids() {
+    for metadata in registry.list() {
+        let template_id = metadata.id.as_str();
         let scenario = registry
             .build(template_id)
             .unwrap_or_else(|error| panic!("missing builtin template {template_id}: {error}"));
-        let component_ids = registry
-            .component_ids(template_id)
-            .unwrap_or_else(|error| panic!("missing builtin template {template_id}: {error}"));
-
         assert_eq!(scenario.id, template_id);
         assert!(!scenario.operations.is_empty());
-        assert_eq!(component_ids.len(), 5);
+        assert_eq!(metadata.components.len(), 5);
 
-        for component_id in component_ids {
+        for component_id in &metadata.components {
             let component = registry
                 .build_component(template_id, component_id)
                 .unwrap_or_else(|error| panic!("missing component {component_id}: {error}"));
-            assert_eq!(component.id, component_id);
+            assert_eq!(&component.id, component_id);
             assert!(!component.operations.is_empty());
         }
     }
@@ -144,10 +141,9 @@ fn built_registry_snapshot() -> serde_json::Value {
             let scenario = registry
                 .build(id)
                 .unwrap_or_else(|error| panic!("build {id}: {error}"));
-            let components = registry
-                .component_ids(id)
-                .unwrap_or_else(|error| panic!("components of {id}: {error}"))
-                .into_iter()
+            let components = metadata
+                .components
+                .iter()
                 .map(|component_id| {
                     registry
                         .build_component(id, component_id)

@@ -70,7 +70,7 @@ def test_simm_sensitivities_json_round_trip() -> None:
 
 
 def test_schedule_im_gross_and_ngr_paths() -> None:
-    calc = ScheduleImCalculator.bcbs_standard()
+    calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
 
     gross = calc.calculate_for_notional(
         100_000_000.0,
@@ -98,7 +98,7 @@ def test_schedule_im_gross_and_ngr_paths() -> None:
 
 
 def test_haircut_im_calculator_applies_fx_addon() -> None:
-    calc = HaircutImCalculator.bcbs_standard()
+    calc = HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard())
     cash = CollateralAssetClass.cash()
 
     no_fx = calc.calculate_for_collateral(
@@ -242,4 +242,7 @@ def test_margin_constructors_apply_a_finstack_config_registry_overlay() -> None:
         }
     })
     assert ScheduleImCalculator.from_finstack_config(grid).mpor_days == 7
-    assert ScheduleImCalculator.from_finstack_config(empty).mpor_days == ScheduleImCalculator.bcbs_standard().mpor_days
+    assert (
+        ScheduleImCalculator.from_finstack_config(empty).mpor_days
+        == ScheduleImCalculator.from_registry_id("bcbs_iosco").mpor_days
+    )

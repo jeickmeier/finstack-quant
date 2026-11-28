@@ -820,9 +820,9 @@ def test_models_polars_and_arrow_inputs() -> None:
 
     # TransitionMatrix.from_dataframe
     tm_pl = pl.DataFrame({"A": [0.9, 0.0], "D": [0.1, 1.0]})
-    assert TransitionMatrix.from_dataframe(
-        tm_pl, 1.0, scale=RatingScale.custom_with_default(["A", "D"], "D")
-    ).probability("A", "D") == pytest.approx(0.1)
+    assert TransitionMatrix.from_dataframe(tm_pl, 1.0, scale=RatingScale.custom(["A", "D"], "D")).probability(
+        "A", "D"
+    ) == pytest.approx(0.1)
     assert TransitionMatrix.from_dataframe(tm_pl.to_arrow(), 1.0).probability("A", "D") == pytest.approx(0.1)
     assert TransitionMatrix.from_dataframe(tm_pl.to_arrow().to_reader(), 1.0).probability("A", "D") == pytest.approx(
         0.1

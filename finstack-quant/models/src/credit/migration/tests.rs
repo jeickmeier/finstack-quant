@@ -39,38 +39,40 @@ mod scale_tests {
 
     #[test]
     fn custom_scale_default_is_last() {
-        let scale =
-            RatingScale::custom(vec!["A".to_string(), "B".to_string(), "D".to_string()]).unwrap();
+        let scale = RatingScale::custom(
+            vec!["A".to_string(), "B".to_string(), "D".to_string()],
+            None,
+        )
+        .unwrap();
         assert_eq!(scale.default_state(), Some(2));
         assert_eq!(scale.index_of("D"), Some(2));
     }
 
     #[test]
     fn custom_with_explicit_default() {
-        let scale = RatingScale::custom_with_default(
+        let scale = RatingScale::custom(
             vec!["IG".to_string(), "HY".to_string(), "D".to_string()],
-            "D",
+            Some("HY"),
         )
         .unwrap();
-        assert_eq!(scale.default_state(), Some(2));
+        assert_eq!(scale.default_state(), Some(1));
     }
 
     #[test]
     fn insufficient_states_error() {
-        let err = RatingScale::custom(vec!["A".to_string()]);
+        let err = RatingScale::custom(vec!["A".to_string()], None);
         assert!(matches!(err, Err(MigrationError::InsufficientStates)));
     }
 
     #[test]
     fn duplicate_label_error() {
-        let err = RatingScale::custom(vec!["A".to_string(), "A".to_string()]);
+        let err = RatingScale::custom(vec!["A".to_string(), "A".to_string()], None);
         assert!(matches!(err, Err(MigrationError::DuplicateLabel { .. })));
     }
 
     #[test]
     fn unknown_default_error() {
-        let err =
-            RatingScale::custom_with_default(vec!["A".to_string(), "B".to_string()], "DEFAULT");
+        let err = RatingScale::custom(vec!["A".to_string(), "B".to_string()], Some("DEFAULT"));
         assert!(matches!(err, Err(MigrationError::UnknownState { .. })));
     }
 
@@ -103,8 +105,11 @@ mod scale_tests {
 
     #[test]
     fn warf_unparseable_label() {
-        let scale =
-            RatingScale::custom(vec!["IG".to_string(), "HY".to_string(), "D".to_string()]).unwrap();
+        let scale = RatingScale::custom(
+            vec!["IG".to_string(), "HY".to_string(), "D".to_string()],
+            None,
+        )
+        .unwrap();
         assert!(matches!(
             scale.warf("IG"),
             Err(MigrationError::NoWarfFactor { .. })
@@ -138,7 +143,7 @@ mod scale_tests {
 
     #[test]
     fn rating_from_warf_no_valid_labels() {
-        let scale = RatingScale::custom(vec!["IG".to_string(), "HY".to_string()]).unwrap();
+        let scale = RatingScale::custom(vec!["IG".to_string(), "HY".to_string()], None).unwrap();
         assert!(matches!(
             scale.rating_from_warf(100.0),
             Err(MigrationError::NoWarfMapping)
@@ -159,7 +164,7 @@ mod matrix_tests {
     use crate::credit::migration::{MigrationError, RatingScale, TransitionMatrix};
 
     fn two_state_scale() -> RatingScale {
-        RatingScale::custom(vec!["IG".to_string(), "D".to_string()]).unwrap()
+        RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap()
     }
 
     #[test]
@@ -229,8 +234,8 @@ mod matrix_tests {
 
     #[test]
     fn compose_scale_mismatch() {
-        let scale_a = RatingScale::custom(vec!["A".to_string(), "D".to_string()]).unwrap();
-        let scale_b = RatingScale::custom(vec!["B".to_string(), "D".to_string()]).unwrap();
+        let scale_a = RatingScale::custom(vec!["A".to_string(), "D".to_string()], None).unwrap();
+        let scale_b = RatingScale::custom(vec!["B".to_string(), "D".to_string()], None).unwrap();
         let p1 = TransitionMatrix::new(scale_a, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         let p2 = TransitionMatrix::new(scale_b, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         assert!(matches!(
@@ -264,7 +269,7 @@ mod generator_tests {
     };
 
     fn two_state_scale() -> RatingScale {
-        RatingScale::custom(vec!["IG".to_string(), "D".to_string()]).unwrap()
+        RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap()
     }
 
     #[test]
@@ -325,9 +330,11 @@ mod generator_tests {
     #[test]
     fn erlang_chain_recovers_repeated_eigenvalues_without_spurious_migrations() {
         for rate in [0.1_f64, 2.0, 8.0] {
-            let scale =
-                RatingScale::custom(["A", "B", "C", "D"].into_iter().map(String::from).collect())
-                    .unwrap();
+            let scale = RatingScale::custom(
+                ["A", "B", "C", "D"].into_iter().map(String::from).collect(),
+                None,
+            )
+            .unwrap();
             let survival = (-rate).exp();
             // Exact annual P for A -> B -> C -> D with identical exit rates.
             let annual = TransitionMatrix::new(
@@ -386,6 +393,7 @@ mod generator_tests {
             for rate in [0.1_f64, 2.0] {
                 let scale = RatingScale::custom(
                     ["A", "B", "C", "D"].into_iter().map(String::from).collect(),
+                    None,
                 )
                 .unwrap();
                 let second_rate = rate + gap;
@@ -485,8 +493,11 @@ mod generator_tests {
 
     #[test]
     fn from_transition_matrix_rejects_negative_eigenvalue() {
-        let scale =
-            RatingScale::custom(vec!["A".to_string(), "B".to_string(), "D".to_string()]).unwrap();
+        let scale = RatingScale::custom(
+            vec!["A".to_string(), "B".to_string(), "D".to_string()],
+            None,
+        )
+        .unwrap();
         #[rustfmt::skip]
         let p = TransitionMatrix::new(
             scale,
@@ -513,8 +524,11 @@ mod generator_tests {
         // 3-state downgrade chain with distinct eigenvalues (0.90, 0.85, 1):
         // A can only reach D through B over one period, so log(P) has a
         // negative (A, D) entry (≈ −0.009), forcing K-S clamping.
-        let scale =
-            RatingScale::custom(vec!["A".to_string(), "B".to_string(), "D".to_string()]).unwrap();
+        let scale = RatingScale::custom(
+            vec!["A".to_string(), "B".to_string(), "D".to_string()],
+            None,
+        )
+        .unwrap();
         #[rustfmt::skip]
         let data = &[
             0.90, 0.10, 0.00,
@@ -557,7 +571,7 @@ mod projection_tests {
     use crate::credit::migration::{GeneratorMatrix, RatingScale, project};
 
     fn two_state_gen() -> (RatingScale, GeneratorMatrix) {
-        let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()]).unwrap();
+        let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
         let r#gen = GeneratorMatrix::new(scale.clone(), &[-0.05, 0.05, 0.0, 0.0]).unwrap();
         (scale, r#gen)
     }
@@ -619,7 +633,7 @@ mod simulation_tests {
     use crate::credit::migration::{GeneratorMatrix, MigrationSimulator, RatingScale};
 
     fn two_state_gen() -> GeneratorMatrix {
-        let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()]).unwrap();
+        let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
         GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0]).unwrap()
     }
 
@@ -725,7 +739,7 @@ mod reference_matrix_tests {
             .into_iter()
             .map(String::from)
             .collect();
-        let scale = RatingScale::custom(labels).unwrap();
+        let scale = RatingScale::custom(labels, None).unwrap();
 
         #[rustfmt::skip]
         let data: Vec<f64> = vec![
@@ -827,7 +841,7 @@ mod serde_invariant_tests {
     use crate::credit::migration::{GeneratorMatrix, RatingPath, RatingScale, TransitionMatrix};
 
     fn scale() -> RatingScale {
-        RatingScale::custom(vec!["A".to_string(), "D".to_string()]).expect("scale")
+        RatingScale::custom(vec!["A".to_string(), "D".to_string()], None).expect("scale")
     }
 
     #[test]
@@ -966,13 +980,13 @@ mod labeled_matrix_tests {
             TransitionMatrix::from_labeled(&labels, &permuted, &data, 1.0, None),
             Err(MigrationError::ScaleMismatch)
         ));
-        let scale = RatingScale::custom(labels.clone()).expect("scale");
+        let scale = RatingScale::custom(labels.clone(), None).expect("scale");
         assert!(matches!(
             TransitionMatrix::from_labeled(&permuted, &permuted, &data, 1.0, Some(scale)),
             Err(MigrationError::ScaleMismatch)
         ));
         let short = vec!["A".into(), "D".into()];
-        let scale = RatingScale::custom(labels.clone()).expect("full scale");
+        let scale = RatingScale::custom(labels.clone(), None).expect("full scale");
         assert!(matches!(
             TransitionMatrix::from_labeled(&short, &short, &[0.9, 0.1, 0.0, 1.0], 1.0, Some(scale)),
             Err(MigrationError::ScaleMismatch)

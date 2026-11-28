@@ -3,8 +3,8 @@ Scenario specification, validation, composition, application, and built-in templ
 
 Examples
 --------
->>> from finstack_quant.scenarios import list_builtin_templates
->>> list_builtin_templates()[:2]
+>>> from finstack_quant.scenarios import list_builtin_template_metadata
+>>> [template.id for template in list_builtin_template_metadata()[:2]]
 ['gfc_2008', 'covid_2020']
 """
 
@@ -38,10 +38,8 @@ from finstack_quant.scenarios._operation_spec.spec import OperationSpec as Opera
 from finstack_quant.scenarios._templates import (
     compose_scenarios as compose_scenarios,
     validate_scenario_spec as validate_scenario_spec,
-    list_builtin_templates as list_builtin_templates,
     list_builtin_template_metadata as list_builtin_template_metadata,
     build_from_template as build_from_template,
-    list_template_components as list_template_components,
     build_template_component as build_template_component,
     parallel_bp_many as parallel_bp_many,
 )
@@ -50,10 +48,8 @@ __all__ = [
     "compose_scenarios",
     "parallel_bp_many",
     "validate_scenario_spec",
-    "list_builtin_templates",
     "list_builtin_template_metadata",
     "build_from_template",
-    "list_template_components",
     "build_template_component",
     "apply_scenario",
     "compute_horizon_return",

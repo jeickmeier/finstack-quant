@@ -414,8 +414,6 @@ fn every_registered_instrument_satisfies_persistence_contract() {
             let fixture: serde_json::Value = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|error| panic!("{tag}: parse {}: {error}", path.display()));
 
-            finstack_quant_valuations::schema::instrument_schema(tag)
-                .unwrap_or_else(|error| panic!("{tag}: generated schema is unavailable: {error}"));
             finstack_quant_valuations::schema::validate_instrument_envelope_json(&fixture)
                 .unwrap_or_else(|error| panic!("{tag}: fixture fails generated schema: {error}"));
 

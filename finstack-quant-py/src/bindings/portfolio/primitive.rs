@@ -128,12 +128,6 @@ impl PyPortfolioPrimitiveExposureReport {
         serde_rows_to_arrow_table(&rows, PATH_COLUMNS)
     }
 
-    /// Support pickle through the canonical JSON round-trip.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "PortfolioPrimitiveExposureReport(base_currency={}, paths={}, aggregates={})",
@@ -143,6 +137,8 @@ impl PyPortfolioPrimitiveExposureReport {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyPortfolioPrimitiveExposureReport, "Support pickle through the canonical JSON round-trip.");
 
 impl PyPortfolioPrimitiveExposureReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

@@ -34,7 +34,7 @@ use pyo3::prelude::*;
 /// >>> parse_formula("revenue-cogs")
 /// 'revenue - cogs'
 #[pyfunction]
-#[pyo3(text_signature = "(formula, /)")]
+#[pyo3(text_signature = "(formula)")]
 fn parse_formula(formula: &str) -> PyResult<String> {
     let ast = finstack_quant_statements::dsl::parse_formula(formula).map_err(statements_to_py)?;
     Ok(ast.to_string())
@@ -70,7 +70,7 @@ fn parse_formula(formula: &str) -> PyResult<String> {
 /// >>> parse_and_compile("revenue * (1 + growth_rate)") is None
 /// True
 #[pyfunction]
-#[pyo3(text_signature = "(formula, /)")]
+#[pyo3(text_signature = "(formula)")]
 fn parse_and_compile(formula: &str) -> PyResult<()> {
     finstack_quant_statements::dsl::parse_and_compile(formula).map_err(statements_to_py)?;
     Ok(())

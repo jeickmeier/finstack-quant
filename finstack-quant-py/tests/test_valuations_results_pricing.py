@@ -24,6 +24,7 @@ from finstack_quant.valuations.instruments import (
     InterestRateSwap,
     MarketHistory,
     MetricPricingOverrides,
+    PriceExtras,
     TermLoan,
     VarResult,
     calculate_var,
@@ -294,7 +295,13 @@ def test_price_instrument_keyword_and_typed_options() -> None:
     assert pickle.loads(pickle.dumps(opts)) == opts  # noqa: S301
     assert "theta_period='1W'" in repr(opts)
 
-    typed = price_instrument(_bond(), market, AS_OF, metrics=["theta"], extras={"metric_pricing_overrides": opts})
+    typed = price_instrument(
+        _bond(),
+        market,
+        AS_OF,
+        metrics=["theta"],
+        extras=PriceExtras(metric_pricing_overrides=json.loads(opts.to_json())),
+    )
     as_dict = price_instrument(
         _bond(),
         market,
@@ -314,7 +321,7 @@ def test_price_instrument_keyword_and_typed_options() -> None:
         }
     })
     as_str = price_instrument(_bond(), market, AS_OF, metrics=["theta"], extras=json.loads(extras_text))
-    with pytest.raises(ValueError, match="invalid PriceExtras: invalid type: string"):
+    with pytest.raises(TypeError, match="extras must be a PriceExtras or dict"):
         price_instrument(_bond(), market, AS_OF, metrics=["theta"], extras=extras_text)
     assert typed["theta"] == as_dict["theta"] == as_str["theta"]
     assert typed["theta"] != by_keyword["theta"]
@@ -365,7 +372,6 @@ def test_market_history_typed_twin() -> None:
     assert history.base_date == AS_OF
     assert history.window_days == 2
     assert history.scenarios[0]["date"] == "2024-01-12"
-    assert MarketHistory.from_dict(json.loads(history.to_json())).to_json() == history.to_json()
     assert pickle.loads(pickle.dumps(history)).to_json() == history.to_json()  # noqa: S301
 
     frame = history.to_pandas()
@@ -453,7 +459,7 @@ def test_validate_instrument_json_merges_overrides_before_validation() -> None:
     }
     assert validate_instrument_json(prepared) == prepared
     for text in ('{"theta_period":{"count":1,"unit":"weeks"}}', "{"):
-        with pytest.raises(ValueError, match="metric pricing overrides must be an object"):
+        with pytest.raises(TypeError, match="metric_pricing_overrides"):
             validate_instrument_json(raw, metric_pricing_overrides=text)
 
 
@@ -501,42 +507,38 @@ def test_term_loan_cs01_uses_the_quote_anchor(quote_field: str, low_quote: float
     assert results[0] != pytest.approx(results[1])
 
 
-def test_every_pricing_entry_point_accepts_the_same_metric_pricing_overrides_types() -> None:
-    """``price_instrument``, on a typed object or its envelope, and ``validate_instrument_json`` share one coercion."""
-    from finstack_quant.valuations.instruments import PriceExtras
-
+def test_call_time_metric_patch_preserves_key_presence_in_both_extras_forms() -> None:
     market = _market()
+    period = {"count": 1, "unit": "weeks"}
+    envelope = json.loads(_bond().to_json())
+    envelope["instrument"]["spec"]["metric_pricing_overrides"] = {"theta_period": period}
+    stored = Bond.from_json(json.dumps(envelope))
+    weekly = price_instrument(stored, market, AS_OF, metrics=["theta"])["theta"]
+    daily = price_instrument(_bond(), market, AS_OF, metrics=["theta"])["theta"]
+    assert weekly != pytest.approx(daily)
+    for patch, expected in (({}, weekly), ({"theta_period": None}, daily)):
+        for extras in (PriceExtras(metric_pricing_overrides=patch), {"metric_pricing_overrides": patch}):
+            for instrument in (stored, envelope):
+                result = price_instrument(instrument, market, AS_OF, metrics=["theta"], extras=extras)
+                assert result["theta"] == pytest.approx(expected)
+        prepared = json.loads(validate_instrument_json(stored.to_json(), metric_pricing_overrides=patch))
+        controls = prepared["instrument"]["spec"].get("metric_pricing_overrides", {})
+        assert controls.get("theta_period") == (period if not patch else None)
+
+
+def test_call_time_metric_patch_rejects_non_dict_inputs() -> None:
     bond = _bond()
-    typed = MetricPricingOverrides(theta_period="1W")
-    as_dict = {"theta_period": {"count": 1, "unit": "weeks"}}
-    expected = price_instrument(bond, market, AS_OF, metrics=["theta"], extras={"metric_pricing_overrides": typed})[
-        "theta"
-    ]
-    for extras in (
-        PriceExtras(metric_pricing_overrides=typed),
-        PriceExtras(metric_pricing_overrides=as_dict),
-        {"metric_pricing_overrides": typed},
-        {"metric_pricing_overrides": as_dict},
-        json.loads(json.dumps({"metric_pricing_overrides": as_dict})),
-    ):
-        assert price_instrument(bond, market, AS_OF, metrics=["theta"], extras=extras)["theta"] == expected
-        envelope = json.loads(bond.to_json())
-        assert price_instrument(envelope, market, AS_OF, metrics=["theta"], extras=extras)["theta"] == expected
-    for value in (typed, as_dict, json.loads(json.dumps(as_dict))):
-        prepared = json.loads(validate_instrument_json(bond.to_json(), metric_pricing_overrides=value))
-        assert prepared["instrument"]["spec"]["metric_pricing_overrides"]["theta_period"] == as_dict["theta_period"]
-    # Both entry points refuse the same value as JSON text.
-    with pytest.raises(ValueError, match="invalid PriceExtras: invalid type: string"):
-        price_instrument(
-            bond, market, AS_OF, metrics=["theta"], extras=json.dumps({"metric_pricing_overrides": as_dict})
-        )
-    with pytest.raises(ValueError, match="metric pricing overrides must be an object"):
-        validate_instrument_json(bond.to_json(), metric_pricing_overrides=json.dumps(as_dict))
+    market = _market()
+    for patch in (MetricPricingOverrides(theta_period="1W"), "{}", []):
+        with pytest.raises(TypeError, match="metric_pricing_overrides"):
+            PriceExtras(metric_pricing_overrides=patch)
+        with pytest.raises(TypeError, match="metric_pricing_overrides"):
+            price_instrument(bond, market, AS_OF, extras={"metric_pricing_overrides": patch})
+        with pytest.raises(TypeError, match="metric_pricing_overrides"):
+            validate_instrument_json(bond.to_json(), metric_pricing_overrides=patch)
 
 
 def test_call_time_market_quote_overrides_match_typed_and_wire_pricing() -> None:
-    from finstack_quant.valuations.instruments import PriceExtras
-
     market = _market()
     bond = _bond()
     wire = bond.to_json()

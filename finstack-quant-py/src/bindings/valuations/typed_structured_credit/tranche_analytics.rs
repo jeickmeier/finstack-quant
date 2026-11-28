@@ -211,12 +211,6 @@ pub struct PyOasResult {
 
 #[pymethods]
 impl PyOasResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "OasResult.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "OasResult.from_json")]
     #[staticmethod]
     #[pyo3(text_signature = "(json)")]
@@ -239,6 +233,8 @@ impl PyOasResult {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyOasResult, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "OasResult.__reduce__"));
 
 impl PyOasResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -291,12 +287,6 @@ pub struct PyTrancheMetrics {
 
 #[pymethods]
 impl PyTrancheMetrics {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "TrancheMetrics.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "TrancheMetrics.from_json")]
     #[staticmethod]
     #[pyo3(text_signature = "(json)")]
@@ -329,6 +319,8 @@ impl PyTrancheMetrics {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyTrancheMetrics, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "TrancheMetrics.__reduce__"));
 
 impl PyTrancheMetrics {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -439,12 +431,6 @@ pub struct PyScenarioTable {
 
 #[pymethods]
 impl PyScenarioTable {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "ScenarioTable.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "ScenarioTable.from_json")]
     #[staticmethod]
     #[pyo3(text_signature = "(json)")]
@@ -487,6 +473,8 @@ impl PyScenarioTable {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyScenarioTable, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_analytics", "ScenarioTable.__reduce__"));
 
 impl PyScenarioTable {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._comps.peers import CompanyMetrics, PeerSet
 from finstack_quant._wire.statements_analytics import PeerSet as PeerSetWire, ScoringDimension as ScoringDimensionWire
@@ -156,7 +157,7 @@ class ScoringDimension:
         ValueError: ...
         """
 
-class PeerStats:
+class PeerStats(_FactoryOnly):
     """Descriptive statistics of a peer distribution.
 
     Examples
@@ -382,7 +383,7 @@ class PeerStats:
         ValueError: ...
         """
 
-class RegressionResult:
+class RegressionResult(_FactoryOnly):
     """Single-factor OLS fit evaluated at the subject.
 
     Examples
@@ -572,7 +573,7 @@ class RegressionResult:
         ValueError: ...
         """
 
-class DimensionScore:
+class DimensionScore(_FactoryOnly):
     """
     Decomposed score of one dimension in a `RelativeValueResult`.
 
@@ -655,7 +656,7 @@ class DimensionScore:
             Dimension weight in the composite.
         """
 
-class RelativeValueResult:
+class RelativeValueResult(_FactoryOnly):
     """Composite rich/cheap score of a subject against its peers.
 
     Examples

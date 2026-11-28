@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Literal, NotRequired, TypedDict
 
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -170,11 +171,11 @@ def portfolio_exposure_profile(
     >>> from finstack_quant.core.config import FinstackConfig
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.margin import NettingSetId
-    >>> from finstack_quant.portfolio import ExposureSimulationConfig, Portfolio, portfolio_exposure_profile
+    >>> from finstack_quant.portfolio import ExposureSimulationConfig, Portfolio, Position, portfolio_exposure_profile
     >>> from finstack_quant.valuations.instruments import Equity
     >>> market = MarketContext()
     >>> _ = market.insert_price("AAPL-SPOT", 100.0, "USD")
-    >>> book = Portfolio.builder("short", "USD", "2025-01-02").position("short", Equity.example(), -1).build()
+    >>> book = Portfolio.builder("short", "USD", "2025-01-02").position(Position("short", Equity.example(), -1)).build()
     >>> spec = ExposureSimulationConfig(
     ...     netting_set=NettingSetId.bilateral("DEALER", "AGREEMENT"),
     ...     netting_source_id="approval",
@@ -194,7 +195,7 @@ def portfolio_exposure_profile(
     """
 
 def instrument_exposure_profile(
-    instrument: object,
+    instrument: _InstrumentInput,
     currency: str,
     market: MarketContext,
     pricing: FinstackConfig,
@@ -204,7 +205,7 @@ def instrument_exposure_profile(
 
     Parameters
     ----------
-    instrument : object
+    instrument : _InstrumentInput
         Typed Finstack instrument or validated envelope to reprice as one position.
     currency : str
         ISO 4217 code of the selected reporting currency.

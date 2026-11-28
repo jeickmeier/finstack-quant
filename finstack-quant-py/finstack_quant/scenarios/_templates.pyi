@@ -59,7 +59,7 @@ def validate_scenario_spec(scenario: ScenarioSpec | str) -> ScenarioValidationRe
     Returns
     -------
     ScenarioValidationReport
-        Structural errors, advisory diagnostics, instrument requirements, and operation count.
+        Structural errors, instrument requirements, and operation count.
 
     Raises
     ------
@@ -73,28 +73,6 @@ def validate_scenario_spec(scenario: ScenarioSpec | str) -> ScenarioValidationRe
     >>> from finstack_quant.scenarios import validate_scenario_spec
     >>> validate_scenario_spec('{"id":"","operations":[]}').valid
     False
-    """
-    ...
-
-def list_builtin_templates() -> list[str]:
-    """
-    List template IDs from the embedded built-in registry.
-
-    Returns
-    -------
-    list[str]
-        Template identifier strings.
-
-    Raises
-    ------
-    ValueError
-        If the example or catalog cannot be produced.
-
-    Examples
-    --------
-    >>> from finstack_quant.scenarios import list_builtin_templates
-    >>> list_builtin_templates()[:2]
-    ['gfc_2008', 'covid_2020']
     """
     ...
 
@@ -144,33 +122,6 @@ def build_from_template(template_id: str) -> ScenarioSpec:
     >>> from finstack_quant.scenarios import build_from_template
     >>> build_from_template("gfc_2008").id
     'gfc_2008'
-    """
-    ...
-
-def list_template_components(template_id: str) -> list[str]:
-    """
-    List sub-component IDs for composite templates.
-
-    Parameters
-    ----------
-    template_id : str
-        Parent template identifier.
-
-    Returns
-    -------
-    list[str]
-        Component identifiers.
-
-    Raises
-    ------
-    ValueError
-        If ``template_id`` is not found in the registry.
-
-    Examples
-    --------
-    >>> from finstack_quant.scenarios import list_template_components
-    >>> list_template_components("gfc_2008")[:2]
-    ['gfc_2008_rates', 'gfc_2008_credit']
     """
     ...
 

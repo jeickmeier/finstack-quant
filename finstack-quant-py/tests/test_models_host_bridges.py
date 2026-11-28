@@ -29,7 +29,7 @@ def _generator() -> migration.GeneratorMatrix:
 def test_default_probabilities_match_the_scalar_method() -> None:
     model = MertonModel(100.0, 0.25, 80.0, 0.05)
     grid = model.default_probabilities([1.0, 5.0])
-    assert grid.values() == [model.default_probability(1.0), model.default_probability(5.0)]
+    assert grid.to_list() == [model.default_probability(1.0), model.default_probability(5.0)]
 
 
 def test_transition_probability_by_index_rejects_an_index_outside_the_scale() -> None:

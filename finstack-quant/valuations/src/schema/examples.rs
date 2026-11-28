@@ -833,7 +833,7 @@ pub(super) fn cds_tranche_params() -> Result<Vec<Value>> {
             Money::from((10_000_000_i64, Currency::USD)),
             date(2029, time::Month::June, 20)?,
             100.0,
-        ),
+        )?,
     )
 }
 

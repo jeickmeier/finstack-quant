@@ -62,6 +62,7 @@ const EXPORTED_KEYS = [
   'instrumentExposureProfile',
   'mwrXirr',
   'netInCurrencyByDate',
+  'netInCurrencyByDateJson',
   'optimizePortfolio',
   'parsePortfolioSpecJson',
   'portfolioAttributionExplainText',
@@ -1333,7 +1334,7 @@ test('typed positions round-trip and append to a copied portfolio', () => {
   assert.deepEqual(holding.unit, { notional: 'USD' });
   assert.throws(() => built.withPosition(loaded), /Duplicate position ID/i);
   const extra = new portfolio.Position('DEP-LOT-2', deposit.toJson(), 1, null, 'units');
-  const expanded = built.toBuilder().addPosition(extra).build();
+  const expanded = built.toBuilder().position(extra).build();
   assert.deepEqual(expanded.positionIds, ['DEP-LOT', 'DEP-LOT-2']);
   for (const handle of [expanded, extra, holding, built, empty, loaded, position, deposit])
     handle.free();
@@ -1450,7 +1451,7 @@ test('ordinary GIRR uses exact tenors and preserves the signed quote change unde
   );
   const position = new portfolio.Position('SHORT', bond.toJson(), -2);
   const builder = portfolio.Portfolio.builder('book', 'GBP', date);
-  const book = builder.addPosition(position).build();
+  const book = builder.position(position).build();
   const pricing = new core.FinstackConfig();
 
   try {
@@ -1570,9 +1571,7 @@ test('ordinary CSR uses the executed CDS quote and signed book position', () => 
   const curve = market.getHazard(creditId);
   const cds = facade.valuations.instruments.CreditDefaultSwap.example();
   const position = new portfolio.Position('short-cds', cds.toJson(), -2);
-  const book = portfolio.Portfolio.builder('credit-book', 'USD', asOf)
-    .addPosition(position)
-    .build();
+  const book = portfolio.Portfolio.builder('credit-book', 'USD', asOf).position(position).build();
   const pricing = new core.FinstackConfig();
   try {
     const source = {
@@ -1650,9 +1649,7 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
   const dates = [asOf, '2025-02-01', '2025-04-02'];
   const times = [0, 30 / 365, 90 / 365];
   const position = new portfolio.Position('short', instrument.toJson(), -2);
-  const book = portfolio.Portfolio.builder('short-equity', 'USD', asOf)
-    .addPosition(position)
-    .build();
+  const book = portfolio.Portfolio.builder('short-equity', 'USD', asOf).position(position).build();
   const pricing = new core.FinstackConfig();
   const base = {
     netting_set: { kind: 'bilateral', counterparty_id: 'example-bank', csa_id: 'example-csa' },

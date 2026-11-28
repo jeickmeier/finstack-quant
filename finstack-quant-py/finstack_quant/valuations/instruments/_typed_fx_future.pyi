@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class FxFuture:
+class FxFuture(_FactoryOnly):
     """Optional positive spot override in quote currency per unit of base currency. Pass null to clear it..
 
     Examples
@@ -76,8 +77,8 @@ class FxFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxFuture:
+    @staticmethod
+    def from_json(json: str) -> FxFuture:
         """
         Deserialize a validated FxFuture from its canonical v1 envelope.
 
@@ -368,7 +369,7 @@ class FxFuture:
         """
         ...
 
-class FxFutureBuilder:
+class FxFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
     Examples

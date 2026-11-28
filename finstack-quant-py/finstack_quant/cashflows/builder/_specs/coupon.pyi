@@ -5,11 +5,12 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Bps, Rate
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.cashflows.builder._specs.schedule import ScheduleParams
 
-class CouponType:
+class CouponType(_FactoryOnly):
     """
     Coupon settlement type: cash, PIK, or an explicit cash/PIK split.
 
@@ -419,7 +420,7 @@ class FloatingCouponSpec:
         """
         ...
 
-class FloatingRateFallback:
+class FloatingRateFallback(_FactoryOnly):
     """
     Policy for floating coupons that cannot be projected.
 
@@ -1093,7 +1094,7 @@ class FloatingRateSpec:
         """
         ...
 
-class FloatingLegCompounding:
+class FloatingLegCompounding(_FactoryOnly):
     """
     How the fixings of one accrual period combine into the period rate.
 
@@ -1283,7 +1284,7 @@ class FloatingLegCompounding:
         """
         ...
 
-class OvernightIndexConstraintApplication:
+class OvernightIndexConstraintApplication(_FactoryOnly):
     """
     Where overnight index floors/caps are applied for compounded rates.
 

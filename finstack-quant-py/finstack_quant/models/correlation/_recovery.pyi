@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any, Sequence
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class RecoverySpec:
+class RecoverySpec(_FactoryOnly):
     """
     Recovery model specification for configuration and deferred construction.
 
@@ -211,7 +212,7 @@ class RecoverySpec:
         """Python-style repr, e.g. ``RecoverySpec(type='constant', rate=0.4)``."""
         ...
 
-class RecoveryModel:
+class RecoveryModel(_FactoryOnly):
     """
     Concrete recovery model for credit portfolio pricing.
 

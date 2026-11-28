@@ -2788,6 +2788,22 @@ export type EnvelopeError =
     }
   | {
       /**
+       * Zero-based position of the datum in `market_data`.
+       */
+      datum_index: number;
+      /**
+       * Identifier of the invalid FX quote.
+       */
+      id: string;
+      kind: "invalid_fx_spot_datum";
+      /**
+       * Why the FX quote could not be admitted.
+       */
+      reason: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
        * `"quote"` (shared namespace for the eight `*_quote` variants) or
        * the specific datum kind name for non-quote variants.
        *

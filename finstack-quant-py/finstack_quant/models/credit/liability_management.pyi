@@ -21,6 +21,7 @@ from typing import Any, Literal
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -454,7 +455,7 @@ class LmeTerms:
         """
         ...
 
-class ExchangeOfferAnalysis:
+class ExchangeOfferAnalysis(_FactoryOnly):
     """
     Hold-versus-tender economics of a distressed exchange offer.
 
@@ -758,7 +759,7 @@ class ExchangeOfferAnalysis:
         """
         ...
 
-class LeverageImpact:
+class LeverageImpact(_FactoryOnly):
     """
     Gross-leverage impact of a liability management exercise.
 
@@ -1002,7 +1003,7 @@ class LeverageImpact:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class LmeAnalysis:
+class LmeAnalysis(_FactoryOnly):
     """
     Issuer-side economics of a liability management exercise.
 

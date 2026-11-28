@@ -81,7 +81,7 @@ class TestStructuredCreditTyped:
                 .detach_pct(10.0)
                 .seniority("senior")
                 .original_balance(Money(1.0, Currency("USD")))
-                .coupon_fixed(0.05)
+                .coupon({"fixed": {"rate": 0.05}})
                 .maturity(datetime.date(2031, 1, 15))
                 .build()
             )

@@ -1,11 +1,9 @@
 //! Sensitivity, variance, and scenario-set configuration Python bindings.
 
-use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::{label, parse_label};
 use crate::bindings::macros::wire_methods;
-use crate::bindings::statements::parse_period_id;
 use crate::bindings::statements::types::PyForecastSpec;
-use finstack_quant_statements::types::AmountOrScalar;
+use crate::bindings::statements::{extract_amount_or_scalar, parse_period_id};
 use finstack_quant_statements_analytics::analysis::{
     ParameterSpec as RustParameterSpec, ScenarioDefinition, ScenarioSet as RustScenarioSet,
     SensitivityConfig as RustSensitivityConfig, SensitivityMode,
@@ -16,13 +14,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type SensitivityParameterInput = (String, String, f64, Vec<f64>);
-
-fn extract_amount_or_scalar(value: &Bound<'_, PyAny>) -> PyResult<AmountOrScalar> {
-    if let Ok(money) = value.extract::<PyRef<'_, PyMoney>>() {
-        return Ok(AmountOrScalar::Amount(money.inner));
-    }
-    Ok(AmountOrScalar::scalar(value.extract()?))
-}
 
 /// Split a scenario's ``{node: value | {period: value} | ForecastSpec}`` dict
 /// into the overrides of a `ScenarioDefinition` (parent left unset).

@@ -18,7 +18,7 @@ use super::{error::MigrationError, scale::RatingScale};
 /// use finstack_quant_models::credit::migration::{RatingScale, TransitionMatrix};
 ///
 /// // 2×2 identity (AAA stays AAA, D stays D)
-/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()])
+/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], None)
 ///     .expect("valid scale");
 /// let matrix = TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 1.0)
 ///     .expect("valid matrix");
@@ -142,7 +142,7 @@ impl TransitionMatrix {
                 }
                 scale
             }
-            None => RatingScale::custom(row_labels.to_vec())?,
+            None => RatingScale::custom(row_labels.to_vec(), None)?,
         };
         Self::new(scale, data, horizon)
     }

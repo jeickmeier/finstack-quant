@@ -2,12 +2,14 @@
 
 from collections.abc import Callable
 import datetime
+from decimal import Decimal
 import json
 
 import pytest
 
 from finstack_quant.calibration import (
     CalibrationEnvelope,
+    CalibrationEnvelopeError,
     CalibrationPlan,
     CalibrationResultEnvelope,
     CalibrationStep,
@@ -23,15 +25,35 @@ from finstack_quant.calibration import (
     VolQuote,
     XccyQuote,
     calibrate,
+    dry_run,
     validate_butterfly_spread,
     validate_calendar_spread,
+    validate_calibration,
     validate_surface,
     validate_vol_bounds,
 )
 from finstack_quant.calibration.hull_white import CapFloorQuote, SwaptionQuote
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import VolSurface
+from finstack_quant.core.market_data import MarketContext, VolSurface
+from finstack_quant.core.money import Money
 from finstack_quant.portfolio import ContractLimitExceededError
+
+
+def test_price_datum_and_market_context_preserve_exact_money() -> None:
+    amount = Decimal("12345678901234567890.1234567")
+    money = Money.from_decimal(amount, "USD")
+    for currency in (None, Currency("USD")):
+        datum = PriceDatum("ASSET", money, currency)
+        context = MarketContext().insert_price("ASSET", money, currency)
+        assert (datum.value, datum.currency) == context.get_price("ASSET") == (amount, "USD")
+        restored = PriceDatum.from_json(datum.to_json())
+        assert (restored.value, restored.currency) == (amount, "USD")
+
+    for constructor in (PriceDatum, MarketContext().insert_price):
+        with pytest.raises(ValueError, match="does not match Money currency"):
+            constructor("ASSET", money, "EUR")
+        with pytest.raises(TypeError):
+            constructor("ASSET", True)
 
 
 @pytest.mark.parametrize("spread", [float("nan"), float("inf"), float("-inf")])
@@ -496,3 +518,77 @@ def test_native_step_parameters_use_distinct_output_and_quote_ids() -> None:
         CalibrationStep("discount-front", fields, "")
     with pytest.raises(TypeError, match="native calibration step"):
         CalibrationStep("discount-front", fields.to_dict())
+
+
+@pytest.mark.parametrize("read", [dry_run, validate_calibration, calibrate])
+def test_execution_requires_a_typed_envelope_or_dict(read: Callable[[object], object]) -> None:
+    envelope = CalibrationEnvelope(CalibrationPlan([], id="smoke"))
+    wire = json.loads(envelope.to_json())
+
+    class EnvelopeLike:
+        def to_dict(self) -> dict[str, object]:
+            return wire
+
+    read(envelope)
+    read(wire)
+    for value in (EnvelopeLike(), [], None, envelope.to_json()):
+        with pytest.raises(TypeError, match="CalibrationEnvelope or an envelope dict"):
+            read(value)
+
+
+def test_step_with_quotes_requires_a_sequence() -> None:
+    step = CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"})
+    assert StepWithQuotes(step, ()).step.id == "USD-OIS"
+    for quotes in (None, "", b"", bytearray(), {}, iter(())):
+        with pytest.raises(TypeError, match="quotes"):
+            StepWithQuotes(step, quotes)
+
+
+@pytest.mark.parametrize(("base", "quote", "rate"), [("EUR", "EUR", 1.0), ("EUR", "USD", 0.0), ("EUR", "USD", -1.0)])
+def test_fx_spot_validation_is_consistent_in_authored_and_wire_inputs(base: str, quote: str, rate: float) -> None:
+    with pytest.raises(ValueError, match=r"Invalid FX rate|identity"):
+        FxSpotDatum("spot", base, quote, rate)
+
+    invalid = {"id": "spot", "from": base, "to": quote, "rate": rate}
+    with pytest.raises(ValueError, match=r"Invalid FX rate|identity"):
+        FxSpotDatum.from_json(json.dumps(invalid))
+
+    envelope = CalibrationEnvelope(
+        CalibrationPlan([], id="fx", settings={"fx": {"pivot_currency": None}}),
+        market_data=[FxSpotDatum("spot", "EUR", "USD", 1.1)],
+    )
+    assert dry_run(envelope).is_valid
+    assert calibrate(envelope).success
+
+    wire = json.loads(envelope.to_json())
+    wire["market_data"] = [{"kind": "fx_spot", **invalid}]
+    for read in (dry_run, validate_calibration, calibrate):
+        with pytest.raises(CalibrationEnvelopeError, match=r"Invalid FX rate|identity"):
+            read(wire)
+
+
+@pytest.mark.parametrize("rate", [float("inf"), float("nan")])
+def test_fx_spot_rejects_nonfinite_rates(rate: float) -> None:
+    with pytest.raises(ValueError, match="FX"):
+        FxSpotDatum("spot", "EUR", "USD", rate)
+
+
+def test_fx_spot_rejects_boolean_rate() -> None:
+    with pytest.raises(TypeError, match="rate"):
+        FxSpotDatum("spot", "EUR", "USD", True)
+
+
+def test_step_factories_and_serde_reject_blank_identifiers() -> None:
+    params = {"currency": "USD", "base_date": "2026-05-08"}
+    for step_id, quote_set in ((" ", "quotes"), ("USD-OIS", " ")):
+        with pytest.raises(ValueError, match="IDs must be nonempty"):
+            CalibrationStep.discount(step_id, params, quote_set)
+
+    step = CalibrationStep.discount("USD-OIS", params)
+    assert step.quote_set == "USD-OIS"
+    assert step.params["curve_id"] == "USD-OIS"
+    for field in ("id", "quote_set"):
+        wire = json.loads(step.to_json())
+        wire[field] = " "
+        with pytest.raises(ValueError, match="IDs must be nonempty"):
+            CalibrationStep.from_json(json.dumps(wire))

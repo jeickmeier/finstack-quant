@@ -5,13 +5,14 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
-class DollarRoll:
+class DollarRoll(_FactoryOnly):
     """Paired agency TBA sale and purchase with different settlement months.
 
     Examples
@@ -77,8 +78,8 @@ class DollarRoll:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> DollarRoll:
+    @staticmethod
+    def from_json(json: str) -> DollarRoll:
         """
         Deserialize a validated DollarRoll from its canonical v1 envelope.
 
@@ -549,7 +550,7 @@ class DollarRoll:
         """
         ...
 
-class DollarRollBuilder:
+class DollarRollBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

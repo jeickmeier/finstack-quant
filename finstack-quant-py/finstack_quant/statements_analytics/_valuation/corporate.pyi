@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import CheckReport, FinancialModelSpec, MonteCarloResults, StatementResult
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
@@ -129,7 +130,7 @@ class LboCheckMappings:
         ValueError: ...
         """
 
-class CorporateAnalysis:
+class CorporateAnalysis(_FactoryOnly):
     """Orchestrated statement + equity + credit analysis envelope.
 
     Examples

@@ -86,8 +86,7 @@ from finstack_quant.scenarios import (
     ScenarioSpec,
     build_from_template,
     compose_scenarios,
-    list_builtin_templates,
-    list_template_components,
+    list_builtin_template_metadata,
     validate_scenario_spec,
 )
 from finstack_quant.statements import (
@@ -1642,20 +1641,20 @@ class TestValuationsBenchmarks:
 class TestScenariosBenchmarks:
     """Template registry and scenario parsing."""
 
-    def test_list_builtin_templates(self, benchmark) -> None:
-        benchmark(list_builtin_templates)
+    def test_list_builtin_template_metadata(self, benchmark) -> None:
+        benchmark(list_builtin_template_metadata)
 
     def test_build_from_template(self, benchmark) -> None:
-        templates = list_builtin_templates()
+        templates = list_builtin_template_metadata()
         if not templates:
             pytest.skip("no built-in templates available")
-        benchmark(build_from_template, templates[0])
+        benchmark(build_from_template, templates[0].id)
 
     def test_parse_and_validate(self, benchmark) -> None:
-        templates = list_builtin_templates()
+        templates = list_builtin_template_metadata()
         if not templates:
             pytest.skip("no built-in templates available")
-        spec_json = build_from_template(templates[0]).to_json()
+        spec_json = build_from_template(templates[0].id).to_json()
 
         def _parse_validate():
             parsed = ScenarioSpec.from_json(spec_json)
@@ -1687,9 +1686,3 @@ class TestScenariosBenchmarks:
             ),
         ]
         benchmark(compose_scenarios, specs)
-
-    def test_list_template_components(self, benchmark) -> None:
-        templates = list_builtin_templates()
-        if not templates:
-            pytest.skip("no built-in templates available")
-        benchmark(list_template_components, templates[0])

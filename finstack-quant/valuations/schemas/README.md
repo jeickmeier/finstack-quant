@@ -162,10 +162,11 @@ this writing, one per per-type schema under `instruments/1/`). See
 `instrument.schema.json` for the full union, or enumerate them at runtime:
 
 ```rust
-use finstack_quant_valuations::schema::{instrument_schema, instrument_types};
+use finstack_quant_core::schema::find_schema_artifact;
+use finstack_quant_valuations::schema::{artifacts_slice, instrument_types};
 
-let types = instrument_types()?;        // Vec<String> of registry tags
-let bond = instrument_schema("bond")?;  // serde_json::Value for one type
+let types = instrument_types();
+let bond = find_schema_artifact(artifacts_slice(), "bond.schema.json")?.generate()?;
 ```
 
 ### Schema Structure

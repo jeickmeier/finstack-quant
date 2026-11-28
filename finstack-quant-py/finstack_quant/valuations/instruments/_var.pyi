@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._pricing import MarketHistory
 from finstack_quant._wire.valuations import VarConfig
 
 def calculate_var(
-    instruments: list[Any],
+    instruments: Sequence[_InstrumentInput],
     market: MarketContext,
     history: MarketHistory | dict[str, Any],
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
@@ -32,7 +35,7 @@ def calculate_var(
 
     Parameters
     ----------
-    instruments : list[Bond | InterestRateSwap | ... | dict]
+    instruments : Sequence[_InstrumentInput]
         Typed instruments or ``finstack_quant.instrument/1`` envelopes. An
         empty list returns zero VaR and ES.
     market : MarketContext
@@ -109,7 +112,7 @@ def calculate_var(
     """
     ...
 
-class VarResult:
+class VarResult(_FactoryOnly):
     """
     Historical VaR / expected shortfall with its P&L distribution.
 

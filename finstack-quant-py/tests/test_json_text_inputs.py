@@ -7,11 +7,8 @@ parameter takes a ``dict``). Every case in ``CASES`` names one parameter that
 once read JSON text and pins two things: the function raises ``rejects_text``
 for the text, valid or malformed, and the loader route still works.
 
-Three cases keep their text form by the owner's ruling. They compare the two
-routes and pin each known difference in ``differs``: ``portfolio_cashflows``
-and ``portfolio_cashflows_by_date_ladder`` (``net_in_currency_by_date``,
-ruling A) and ``scenario_spec_validator`` (``validate_scenario_spec``,
-ruling J).
+The ``scenario_spec_validator`` case pins the text contract of
+``validate_scenario_spec`` in ``differs`` (ruling J).
 
 The ``market_datum_*_class_loader`` cases pin a loader that does not apply. A
 datum class ``from_json`` does not read the ``kind``-tagged document that
@@ -88,6 +85,7 @@ from finstack_quant.portfolio import (
     PortfolioCashflows,
     PortfolioOptimizationSpec,
     PortfolioValuation,
+    Position,
     SensitivityMatrix,
     aggregate_full_cashflows,
     aggregate_metrics,
@@ -96,7 +94,6 @@ from finstack_quant.portfolio import (
     brinson_fachler,
     cell_returns_from_reference,
     excess_returns,
-    net_in_currency_by_date,
     replay_portfolio,
     twrr_linked,
     value_portfolio,
@@ -234,7 +231,7 @@ def _portfolio() -> Portfolio:
         Portfolio
         .builder("book", "USD", AS_OF)
         .entity("ACME")
-        .position("P1", _bond(), 1.0, entity_id="ACME", unit="face_value")
+        .position(Position("P1", _bond(), 1.0, entity_id="ACME", unit="face_value"))
         .tag("desk", "rates")
         .build()
     )
@@ -404,8 +401,6 @@ BRINSON_SECTORS = [
 ]
 # The only tranche of `StructuredCredit.example()`.
 TRANCHE_ID = "CLONOTES-A"
-# The text form `net_in_currency_by_date` documents beside the full ladder.
-BY_DATE_LADDER = '{"by_date":{"2025-01-15":{"USD":{"notional":{"amount":"-100","currency":"USD"}}}}}'
 
 
 # ---------------------------------------------------------------------------
@@ -727,7 +722,7 @@ def _covenant_reports(metrics: Any) -> dict[str, str]:
 
 def _validation_report(scenario: Any) -> tuple[Any, ...]:
     report = validate_scenario_spec(scenario)
-    return (report.valid, report.errors, report.warnings, report.operation_count)
+    return (report.valid, report.errors, report.operation_count)
 
 
 # ---------------------------------------------------------------------------
@@ -787,7 +782,6 @@ class Case:
 # The owner's rulings of 2026-11-26 that still apply: the three cases that keep
 # their text form, and the datum loader. The other differences the sweep found
 # (C, D, G, I) belonged to text arms that are now removed.
-RULING_A = "A: `net_in_currency_by_date` keeps its text form; a by-date ladder has no loader and no dict form."
 RULING_E = (
     "E: `market_data` takes the `kind`-tagged datum, which the class loader does not read; `json.loads` is its loader."
 )
@@ -840,34 +834,6 @@ CASES = [
         PortfolioValuation.from_json,
         lambda: value_portfolio(_portfolio(), _market()).to_json(),
         rejects_text=TypeError,
-    ),
-    # A `str` given to `net_in_currency_by_date` goes to the Rust function
-    # `net_in_currency_by_date_json`, which also reads a bare by-date ladder; it
-    # does not go through the `PortfolioCashflows` loader.
-    Case(
-        "portfolio_cashflows",
-        lambda cashflows: net_in_currency_by_date(cashflows, "USD"),
-        PortfolioCashflows.from_json,
-        lambda: aggregate_full_cashflows(_portfolio(), _market()).to_json(),
-        stable=_itself,
-        differs={
-            "not-json": ("ValueError", "PortfolioError"),
-            "empty-object": ("ValueError", "accepted"),
-            "empty-array": ("ValueError", "PortfolioError"),
-            "number": ("ValueError", "PortfolioError"),
-            "unknown-field": ("ValueError", "PortfolioError"),
-        },
-        ruling=RULING_A,
-    ),
-    Case(
-        "portfolio_cashflows_by_date_ladder",
-        lambda cashflows: net_in_currency_by_date(cashflows, "USD"),
-        PortfolioCashflows.from_json,
-        lambda: BY_DATE_LADDER,
-        stable=_itself,
-        malformed={},
-        differs={"valid": ("ValueError", "accepted")},
-        ruling=RULING_A,
     ),
     Case(
         "scenario_spec",
@@ -937,13 +903,13 @@ CASES = [
     Case(
         "metric_pricing_overrides_validate",
         lambda overrides: validate_instrument_json(_bond().to_json(), metric_pricing_overrides=overrides),
-        MetricPricingOverrides.from_json,
+        json.loads,
         lambda: MetricPricingOverrides(
             theta_period="1W", bond_risk_basis="callable_oas", bump_config={"rate_bump_bp": 2.0}
         ).to_json(),
         stable=_itself,
         accepted=frozenset({"empty-object"}),
-        rejects_text=ValueError,
+        rejects_text=TypeError,
     ),
     Case(
         "heston_params",
@@ -1324,9 +1290,8 @@ CASES = [
         lambda extras: price_instrument(_bond(), _market(), AS_OF, metrics=["dv01", "ytm"], extras=extras),
         json.loads,
         lambda: json.dumps({"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.5}}}),
-        # Every extra is optional, and serde reads a struct from an array too.
-        accepted=frozenset({"empty-object", "empty-array"}),
-        rejects_text=ValueError,
+        accepted=frozenset({"empty-object"}),
+        rejects_text=TypeError,
     ),
     # Lists of rows read by `typed_list_from_py`.
     Case(
@@ -1467,7 +1432,6 @@ def test_every_known_difference_names_its_ruling() -> None:
 ENUM_SETTERS: list[tuple[type, str, str, frozenset[str]]] = [
     (Bond, "cashflow_spec", "fixed", frozenset()),
     (ConvertibleBond, "cashflow_spec", "fixed", frozenset()),
-    (TermLoan, "rate", "fixed", frozenset()),
     (TermLoan, "amortization", "none", frozenset({"none"})),
     (TermLoan, "upfront_fee", "amount", frozenset()),
     (CdsOption, "strike", "spread", frozenset()),
@@ -1490,6 +1454,13 @@ def test_a_string_is_a_value_not_json_text(instrument: Any, setter: str, text: s
         assert outcome[0] == "accepted"
     else:
         assert outcome[:2] == ("raises", ValueError)
+
+
+@pytest.mark.parametrize("text", ["1", "true", "null", "fixed", '"fixed"'])
+def test_term_loan_rate_rejects_text(text: str) -> None:
+    """The rate setter accepts a rate or rate spec rather than a text label."""
+    with pytest.raises(TypeError):
+        TermLoan.builder().rate(text)
 
 
 # ---------------------------------------------------------------------------

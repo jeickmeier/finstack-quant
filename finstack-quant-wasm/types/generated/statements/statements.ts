@@ -3913,7 +3913,7 @@ export interface EndogenousHazardSpec {
  *
  * # Wire format
  *
- * Deserialization is routed through [`MertonModel::new_with_dynamics`] via
+ * Deserialization is routed through [`MertonModel::new`] via
  * `RawMertonModel`, so a model loaded from JSON satisfies exactly the same
  * invariants as one built in Rust. Unknown fields are rejected.
  */

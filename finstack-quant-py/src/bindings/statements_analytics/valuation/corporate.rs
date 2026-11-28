@@ -307,6 +307,9 @@ pub(super) fn evaluate_dcf<'py>(
     net_debt_override=None,
     options=None,
 ))]
+#[pyo3(
+    text_signature = "(model, wacc, terminal_value, ufcf_node='ufcf', net_debt_override=None, options=None)"
+)]
 pub(super) fn dcf_sensitivity<'py>(
     py: Python<'py>,
     model: PyRef<'py, PyFinancialModelSpec>,

@@ -350,14 +350,16 @@ def build_cases() -> dict[str, Any]:
         "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)
     )
     tranche = ins.CdsTranche.standard("CDX-42-3X7", tranche_params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
+    cds_result = ins.price_instrument(cds, credit_market, AS_OF, "hazard_rate", metrics=["par_spread"])
+    index_result = ins.price_instrument(index, credit_market, AS_OF, metrics=["par_spread", "risky_pv01", "cs01"])
     cases["credit"] = {
         "market": credit_market.to_json(),
-        "cds_price": ins.price_instrument(cds, credit_market, AS_OF, "hazard_rate").price,
-        "cds_par_spread": cds.par_spread(credit_market, AS_OF),
+        "cds_price": cds_result.price,
+        "cds_par_spread": cds_result["par_spread"],
         "index": index.to_json(),
-        "index_par_spread": index.par_spread(credit_market, AS_OF),
-        "index_risky_pv01": index.risky_pv01(credit_market, AS_OF),
-        "index_cs01": index.cs01(credit_market, AS_OF),
+        "index_par_spread": index_result["par_spread"],
+        "index_risky_pv01": index_result["risky_pv01"],
+        "index_cs01": index_result["cs01"],
         "tranche": tranche.to_json(),
     }
 
@@ -409,15 +411,17 @@ def build_cases() -> dict[str, Any]:
     stochastic_deal = ins.StructuredCredit.from_json(json.dumps(junior_first))
     stochastic_result = stochastic_deal.price_stochastic(sc_market, close, num_paths=8)
     equity = deal.equity_metrics(sc_market, close)
+    simulation = deal.run_simulation(sc_market, close)
+    flows = simulation.tranches["A"]
     cases["structured"] = {
         "market": sc_market.to_json(),
         "as_of": close,
         "deal": deal.to_json(),
         "to_dict": deal.to_dict(),
-        "tranche_cashflows": _json(deal.tranche_cashflows("A", sc_market, close)),
-        "tranche_cashflows_table": deal.tranche_cashflows("A", sc_market, close).to_pandas().to_dict("list"),
+        "tranche_cashflows": _json(flows),
+        "tranche_cashflows_table": flows.to_pandas().to_dict("list"),
         "equity_metrics": _json(equity),
-        "diagnostics": _json(deal.run_simulation(sc_market, close).diagnostics),
+        "diagnostics": _json(simulation.diagnostics),
         "create_waterfall": _json(deal.create_waterfall()),
         "with_standard_fees": deal.with_standard_fees().to_json(),
         "enable_stochastic": stochastic.to_json(),
@@ -489,7 +493,7 @@ def build_cases() -> dict[str, Any]:
         .id("A")
         .seniority("senior")
         .original_balance(Money(72_000_000.0, USD))
-        .coupon_fixed(0.05)
+        .coupon({"fixed": {"rate": 0.05}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
     )
@@ -499,7 +503,7 @@ def build_cases() -> dict[str, Any]:
         .id("E")
         .seniority("equity")
         .original_balance(Money(8_000_000.0, USD))
-        .coupon_fixed(0.0)
+        .coupon({"fixed": {"rate": 0.0}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
     )
@@ -628,9 +632,9 @@ def build_cases() -> dict[str, Any]:
     }
     cases["schema"] = {
         "instrument_types": schema.instrument_types(),
-        "instrument_envelope": _schema_summary(schema.instrument_envelope_schema()),
-        "bond": _schema_summary(schema.instrument_schema("bond")),
-        "valuation_result": _schema_summary(schema.valuation_result_schema()),
+        "instrument_envelope": _schema_summary(schema.get("instrument.schema.json")),
+        "bond": _schema_summary(schema.get("bond.schema.json")),
+        "valuation_result": _schema_summary(schema.get("valuation_result.schema.json")),
     }
     return json.loads(json.dumps(cases))
 
@@ -717,13 +721,15 @@ def test_default_risk_off_a_hazard_curve_is_a_value_error() -> None:
 
 def test_unknown_tranche_is_a_lookup_miss() -> None:
     deal = sc_cases._clo()
-    with pytest.raises(KeyError, match="tranche"):
-        deal.tranche_cashflows("Z", sc_cases._market(), sc_cases.CLOSE)
+    with pytest.raises(KeyError, match="Z"):
+        deal.run_simulation(sc_cases._market(), sc_cases.CLOSE).tranches["Z"]
 
 
 def test_tranche_builder_requires_both_points() -> None:
     builder = ins.Tranche.builder().id("A").seniority("senior").attach_pct(10.0)
-    builder = builder.original_balance(Money(1.0, USD)).coupon_fixed(0.05).maturity(datetime.date(2031, 1, 15))
+    builder = (
+        builder.original_balance(Money(1.0, USD)).coupon({"fixed": {"rate": 0.05}}).maturity(datetime.date(2031, 1, 15))
+    )
     with pytest.raises(ValueError, match="attach_pct and detach_pct must be set together"):
         builder.build()
 

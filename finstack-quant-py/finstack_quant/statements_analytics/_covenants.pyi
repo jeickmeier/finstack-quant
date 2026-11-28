@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, FutureBreach
 from finstack_quant.statements import FinancialModelSpec, StatementResult
@@ -190,7 +191,7 @@ class StatementCovenantSpec:
         """
         ...
 
-class StatementCovenantAssessment:
+class StatementCovenantAssessment(_FactoryOnly):
     """Covenant terms and available evidence for each elected period.
 
     Examples
@@ -355,7 +356,7 @@ class StatementCovenantAssessment:
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
 
-class StatementCovenantForecast:
+class StatementCovenantForecast(_FactoryOnly):
     """Prospective breaches and their assessment coverage.
 
     Examples

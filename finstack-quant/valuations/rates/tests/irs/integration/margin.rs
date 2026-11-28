@@ -193,7 +193,7 @@ fn test_simm_calculator_exists() {
 #[test]
 fn test_schedule_calculator_exists() {
     // Verify schedule IM calculator can be created
-    let schedule_calc = ScheduleImCalculator::bcbs_standard()
+    let schedule_calc = ScheduleImCalculator::from_registry_id("bcbs_iosco")
         .expect("bcbs_standard should load from embedded registry");
 
     // Just verify it was created successfully

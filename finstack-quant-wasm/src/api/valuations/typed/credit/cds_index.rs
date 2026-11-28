@@ -1,10 +1,8 @@
 //! Typed `CdsIndex` and `CdsIndexBuilder` WASM bindings.
 
 use crate::api::core::money::JsMoney;
-use crate::api::valuations::pricing::parse_market;
 use crate::utils::input::from_js_json;
 use crate::utils::to_js_err;
-use crate::utils::wire::js_date;
 use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
@@ -95,21 +93,6 @@ factories!(JsCdsIndex, "CdsIndex", finstack_quant_valuations::instruments::credi
         /// @returns The example index trade.
         /// @throws Error - Throws if the canonical example fails validation (does not occur for a released build).
         example as example,
-});
-
-market_metrics!(JsCdsIndex, "CdsIndex", {
-        /// Par spread of the index in basis points (mirrors Rust `CdsIndex::par_spread`; risky-annuity denominator in `single_curve` mode, weighted constituents otherwise).
-        /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the curves and quotes this instrument needs.
-        /// @param asOf - ISO-8601 valuation date.
-        /// @returns Par spread in basis points.
-        /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if the market JSON or `asOf` is malformed, and kind `computation` if the calculation fails.
-        par_spread as parSpread,
-        /// Risky PV01 (risky annuity) of the premium leg (mirrors Rust `CdsIndex::risky_pv01`): PV of 1bp running on the surviving notional.
-        /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the curves and quotes this instrument needs.
-        /// @param asOf - ISO-8601 valuation date.
-        /// @returns Risky PV01 in notional currency units per basis point.
-        /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if the market JSON or `asOf` is malformed, and kind `computation` if the calculation fails.
-        risky_pv01 as riskyPv01,
 });
 
 builder_class!(
@@ -248,29 +231,6 @@ impl JsCdsIndex {
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
-    }
-
-    /// Credit spread sensitivity of the index (mirrors Rust `CdsIndex::cs01`).
-    ///
-    /// Bumps the index par spread by one basis point, recalibrates the hazard
-    /// curve and reprices.
-    /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and index hazard curves.
-    /// @param asOf - ISO-8601 valuation date.
-    /// @returns Change in present value for a one basis point spread widening, in the notional currency.
-    /// @throws Error - Throws with kind `not_found` if a curve is missing, kind `validation` if the market JSON or `asOf` is malformed, and kind `computation` if recalibration or pricing fails.
-    pub fn cs01(
-        &self,
-        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
-        market_json: JsValue,
-        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    ) -> Result<f64, JsValue> {
-        let market = parse_market(&market_json)?;
-        let as_of = js_date(&as_of, "asOf")?;
-        let provider =
-            finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
-        self.inner
-            .cs01(&market, as_of, &provider)
-            .map_err(to_js_err)
     }
 }
 

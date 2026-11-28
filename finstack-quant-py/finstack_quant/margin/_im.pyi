@@ -6,6 +6,7 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._calculators import ImResult
@@ -900,7 +901,7 @@ class SimmCalculator:
 
     def __repr__(self) -> str: ...
 
-class ScheduleImCalculator:
+class ScheduleImCalculator(_FactoryOnly):
     """
     BCBS-IOSCO regulatory schedule initial-margin calculator.
 
@@ -911,32 +912,9 @@ class ScheduleImCalculator:
     Examples
     --------
     >>> from finstack_quant.margin import ScheduleImCalculator
-    >>> ScheduleImCalculator.bcbs_standard().rate("interest_rate", 5.0)
+    >>> ScheduleImCalculator.from_registry_id("bcbs_iosco").rate("interest_rate", 5.0)
     0.04
     """
-
-    @staticmethod
-    def bcbs_standard() -> ScheduleImCalculator:
-        """
-        Create the embedded BCBS-IOSCO standard schedule calculator.
-
-        Returns
-        -------
-        ScheduleImCalculator
-            Calculator configured with the standard embedded schedule grid.
-
-        Raises
-        ------
-        ValueError
-            If embedded registry data cannot be loaded.
-
-        Examples
-        --------
-        >>> from finstack_quant.margin import ScheduleImCalculator
-        >>> ScheduleImCalculator.bcbs_standard().rate("interest_rate", 5.0)
-        0.04
-        """
-        ...
 
     @staticmethod
     def from_registry_id(schedule_id: str) -> ScheduleImCalculator:
@@ -977,7 +955,7 @@ class ScheduleImCalculator:
         config : FinstackConfig
             Config whose ``"margin.registry.v1"`` extension (if any) overlays
             the embedded registry's ``schedule_im`` section; without one the
-            result equals ``bcbs_standard()``.
+            result equals ``from_registry_id("bcbs_iosco")``.
 
         Returns
         -------
@@ -1015,7 +993,7 @@ class ScheduleImCalculator:
 
         Examples
         --------
-        >>> ScheduleImCalculator.bcbs_standard().mpor_days
+        >>> ScheduleImCalculator.from_registry_id("bcbs_iosco").mpor_days
         10
         """
         ...
@@ -1085,7 +1063,7 @@ class ScheduleImCalculator:
 
         Examples
         --------
-        >>> calc = ScheduleImCalculator.bcbs_standard()
+        >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
         >>> calc.calculate_for_notional(1_000_000, "USD", "interest_rate", 5.0, "2025-01-15").amount
         40000.0
         """
@@ -1131,7 +1109,7 @@ class ScheduleImCalculator:
 
         Examples
         --------
-        >>> calc = ScheduleImCalculator.bcbs_standard()
+        >>> calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
         >>> netted = calc.calculate_netting_set_with_ngr(
         ...     [(2e6, 1e8, "interest_rate", 5.0), (-1.5e6, 8e7, "interest_rate", 5.0)], "USD", "2025-01-15"
         ... )
@@ -1142,7 +1120,7 @@ class ScheduleImCalculator:
 
     def __repr__(self) -> str: ...
 
-class HaircutImCalculator:
+class HaircutImCalculator(_FactoryOnly):
     """
     Haircut-based initial-margin calculator.
 
@@ -1152,58 +1130,12 @@ class HaircutImCalculator:
 
     Examples
     --------
-    >>> from finstack_quant.margin import CollateralAssetClass, HaircutImCalculator
-    >>> HaircutImCalculator.bcbs_standard().haircut_for(CollateralAssetClass.cash())
+    >>> from finstack_quant.margin import CollateralAssetClass, EligibleCollateralSchedule, HaircutImCalculator
+    >>> HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard()).haircut_for(
+    ...     CollateralAssetClass.cash()
+    ... )
     0.0
     """
-
-    @staticmethod
-    def bcbs_standard() -> HaircutImCalculator:
-        """
-        Create a haircut calculator with the BCBS-IOSCO schedule.
-
-        Returns
-        -------
-        HaircutImCalculator
-            Calculator using the embedded BCBS-IOSCO collateral haircuts.
-
-        Raises
-        ------
-        ValueError
-            If embedded registry data cannot be loaded.
-
-        Examples
-        --------
-        >>> from finstack_quant.margin import CollateralAssetClass, HaircutImCalculator
-        >>> HaircutImCalculator.bcbs_standard().haircut_for(CollateralAssetClass.cash())
-        0.0
-        """
-        ...
-
-    @staticmethod
-    def us_treasuries() -> HaircutImCalculator:
-        """
-        Create a haircut calculator for US Treasury collateral.
-
-        Returns
-        -------
-        HaircutImCalculator
-            Calculator using the embedded US Treasuries haircut schedule.
-
-        Raises
-        ------
-        ValueError
-            If embedded registry data cannot be loaded.
-
-        Examples
-        --------
-        >>> from finstack_quant.margin import CollateralAssetClass, HaircutImCalculator
-        >>> HaircutImCalculator.us_treasuries().with_collateral_terms(0.5).haircut_for(
-        ...     CollateralAssetClass.government_bonds()
-        ... )
-        0.005
-        """
-        ...
 
     @staticmethod
     def from_schedule(schedule: EligibleCollateralSchedule) -> HaircutImCalculator:
@@ -1249,7 +1181,9 @@ class HaircutImCalculator:
 
         Examples
         --------
-        >>> HaircutImCalculator.bcbs_standard().eligible_collateral.eligible_count > 0
+        >>> HaircutImCalculator.from_schedule(
+        ...     EligibleCollateralSchedule.bcbs_standard()
+        ... ).eligible_collateral.eligible_count > 0
         True
         """
         ...
@@ -1270,7 +1204,7 @@ class HaircutImCalculator:
 
         Examples
         --------
-        >>> HaircutImCalculator.bcbs_standard().mpor_days
+        >>> HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard()).mpor_days
         2
         """
         ...
@@ -1298,7 +1232,9 @@ class HaircutImCalculator:
 
         Examples
         --------
-        >>> calc = HaircutImCalculator.us_treasuries().with_collateral_terms(7.0, "AAA")
+        >>> calc = HaircutImCalculator.from_schedule(EligibleCollateralSchedule.us_treasuries()).with_collateral_terms(
+        ...     7.0, "AAA"
+        ... )
         >>> calc.haircut_for("government_bonds")
         0.015
         """
@@ -1367,7 +1303,7 @@ class HaircutImCalculator:
 
         Examples
         --------
-        >>> calc = HaircutImCalculator.bcbs_standard()
+        >>> calc = HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard())
         >>> calc.calculate_for_collateral(1e7, "USD", "cash", True, "2025-01-15").amount
         800000.0
         """

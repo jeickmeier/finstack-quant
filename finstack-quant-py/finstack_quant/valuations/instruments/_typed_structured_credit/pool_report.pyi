@@ -6,12 +6,13 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool import AssetPool
 from finstack_quant.valuations.instruments._typed_structured_credit.pool_stats import PoolStats
 
-class PoolConcentrationEntry:
+class PoolConcentrationEntry(_FactoryOnly):
     """
     Balance held by one obligor, industry or rating: a row of a
     :class:`PoolReport` concentration table.
@@ -183,7 +184,7 @@ class PoolConcentrationEntry:
         """
         ...
 
-class PoolReport:
+class PoolReport(_FactoryOnly):
     """
     Statistics, WARF and concentration of a collateral pool at one date (the
     return value of :func:`pool_report`).

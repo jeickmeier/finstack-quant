@@ -8,7 +8,8 @@ use finstack_quant_margin::calculators::VmCalculator;
 use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
 use finstack_quant_margin::calculators::im::{HaircutImCalculator, SimmCalculator};
 use finstack_quant_margin::types::{
-    CollateralAssetClass, CsaSpec, NettingSetId, RepoMarginSpec, SimmSensitivities,
+    CollateralAssetClass, CsaSpec, EligibleCollateralSchedule, NettingSetId, RepoMarginSpec,
+    SimmSensitivities,
 };
 use finstack_quant_margin::{
     SimmVersion,
@@ -89,7 +90,8 @@ fn utilization_zero_requirement_survives_json_roundtrip() {
 fn haircut_enforces_maturity_rating_and_contractual_fx_addon() {
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
         .expect("date");
-    let calc = HaircutImCalculator::us_treasuries().expect("registry");
+    let calc =
+        HaircutImCalculator::new(EligibleCollateralSchedule::us_treasuries().expect("registry"));
     assert!(
         calc.calculate_for_collateral(
             usd(1e6),
@@ -141,7 +143,7 @@ fn heterogeneous_schedule_uses_trade_rates_before_one_ngr() {
         (usd(100.0), usd(1e6), ScheduleAssetClass::InterestRate, 1.0),
         (usd(-100.0), usd(1e6), ScheduleAssetClass::Equity, 1.0),
     ];
-    let result = ScheduleImCalculator::bcbs_standard()
+    let result = ScheduleImCalculator::from_registry_id("bcbs_iosco")
         .expect("registry")
         .calculate_netting_set_with_ngr(&trades, date)
         .expect("IM")
@@ -345,7 +347,7 @@ fn repo_margin_call_settles_after_weekend_and_preserves_call_date() {
 
 #[test]
 fn schedule_rejects_invalid_maturity_at_every_entry_point() {
-    let calc = ScheduleImCalculator::bcbs_standard().expect("registry");
+    let calc = ScheduleImCalculator::from_registry_id("bcbs_iosco").expect("registry");
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 1)
         .expect("date");
     for maturity in [-1.0, f64::NAN, f64::INFINITY] {

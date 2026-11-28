@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.models.factor import FactorDefinition
 
 import datetime
@@ -15,7 +16,7 @@ from finstack_quant._wire.models import BumpSizeConfig
 
 # Factor Sensitivity
 
-class SensitivityMatrix:
+class SensitivityMatrix(_FactoryOnly):
     """
     Positions-by-factors sensitivity matrix.
 
@@ -327,7 +328,7 @@ class SensitivityMatrix:
         """
         ...
 
-class FactorPnlProfile:
+class FactorPnlProfile(_FactoryOnly):
     """
     P&L profile for one factor across a scenario grid.
 

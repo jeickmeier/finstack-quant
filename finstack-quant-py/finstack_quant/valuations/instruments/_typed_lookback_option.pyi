@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
 
-class LookbackOption:
+class LookbackOption(_FactoryOnly):
     """Option whose payoff depends on an observed minimum or maximum of the underlying price.
 
     Examples
@@ -76,8 +77,8 @@ class LookbackOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> LookbackOption:
+    @staticmethod
+    def from_json(json: str) -> LookbackOption:
         """
         Deserialize a validated LookbackOption from its canonical v1 envelope.
 
@@ -518,7 +519,7 @@ class LookbackOption:
         """
         ...
 
-class LookbackOptionBuilder:
+class LookbackOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

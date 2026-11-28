@@ -22,7 +22,7 @@ import math
 from typing import Any
 
 from finstack_quant.core.dates import Tenor
-from finstack_quant.portfolio import PortfolioMetrics, net_in_currency_by_date
+from finstack_quant.portfolio import PortfolioMetrics, net_in_currency_by_date_json
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _resolve_sections
@@ -159,7 +159,7 @@ def _section_cashflows(cashflows: dict[str, Any] | None, theme: Theme) -> Sectio
     parts = []
     rows = []
     for currency in currencies:
-        pairs = net_in_currency_by_date(payload, currency)
+        pairs = net_in_currency_by_date_json(payload, currency)
         if pairs:
             dates, values = zip(*pairs, strict=True)
             parts.append(

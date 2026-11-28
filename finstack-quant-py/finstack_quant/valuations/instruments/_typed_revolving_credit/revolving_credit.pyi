@@ -5,12 +5,13 @@ from __future__ import annotations
 import datetime
 from typing import Any
 import pandas as pd
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_revolving_credit.results import EnhancedMonteCarloResult
 from finstack_quant._wire.valuations import (
     DrawRepaySpec,
@@ -21,7 +22,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class RevolvingCredit:
+class RevolvingCredit(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``RevolvingCredit`` instrument.
 
@@ -781,7 +782,7 @@ class RevolvingCredit:
         """
         ...
 
-class RevolvingCreditBuilder:
+class RevolvingCreditBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`RevolvingCredit`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.

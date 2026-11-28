@@ -4,15 +4,17 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use finstack_quant_core::market_data::scalars::{
-    InflationExpectedRelease, InflationIndex, InflationObservation, ScalarTimeSeries,
-    SeriesExtrapolation, SeriesInterpolation,
+    InflationExpectedRelease, InflationIndex, InflationObservation, MarketScalar, MarketScalarKind,
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
+use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyModule};
 
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
-use crate::bindings::core::money::is_python_decimal;
+use crate::bindings::core::money::{PyMoney, decimal_to_py, is_python_decimal, money_from_amount};
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::{extract_real_f64, is_bool_scalar};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -43,7 +45,7 @@ fn to_datetime_indexed_pandas<'py>(
 /// A `Decimal` converts to `f64` with ``Decimal.__float__`` and is rejected
 /// when non-finite.
 pub(crate) fn extract_f64(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64> {
-    if value.is_instance_of::<pyo3::types::PyBool>() {
+    if is_bool_scalar(value) {
         return Err(pyo3::exceptions::PyTypeError::new_err(format!(
             "{field} must be float, int, or decimal.Decimal, not bool"
         )));
@@ -59,11 +61,49 @@ pub(crate) fn extract_f64(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64
         }
         return Ok(parsed);
     }
-    value.extract::<f64>().map_err(|_| {
+    extract_real_f64(value, field).map_err(|_| {
         pyo3::exceptions::PyTypeError::new_err(format!(
             "{field} must be float, int, or decimal.Decimal"
         ))
     })
+}
+
+pub(crate) fn extract_market_scalar(
+    value: &Bound<'_, PyAny>,
+    currency: Option<&Bound<'_, PyAny>>,
+) -> PyResult<MarketScalar> {
+    let currency = currency.map(extract_currency).transpose()?;
+    if let Ok(money) = value.extract::<PyRef<'_, PyMoney>>() {
+        if let Some(currency) = currency
+            && currency != money.inner.currency()
+        {
+            return Err(crate::errors::value_error(format!(
+                "currency argument ({currency}) does not match Money currency ({})",
+                money.inner.currency()
+            )));
+        }
+        return Ok(MarketScalar::price(money.inner));
+    }
+    match currency {
+        Some(_) if is_bool_scalar(value) => Err(pyo3::exceptions::PyTypeError::new_err(
+            "price value must be numeric, not bool",
+        )),
+        Some(currency) => money_from_amount(value, currency).map(MarketScalar::price),
+        None => MarketScalar::unitless(extract_f64(value, "price value")?).map_err(core_to_py),
+    }
+}
+
+pub(crate) fn market_scalar_to_py(
+    py: Python<'_>,
+    scalar: &MarketScalar,
+) -> PyResult<(Py<PyAny>, Option<String>)> {
+    match scalar.get_kind() {
+        MarketScalarKind::Unitless(value) => Ok((value.into_py_any(py)?, None)),
+        MarketScalarKind::Price(money) => Ok((
+            decimal_to_py(py, money.amount_decimal())?.unbind(),
+            Some(money.currency().to_string()),
+        )),
+    }
 }
 
 /// Parse `(date, value)` observation pairs into chronologically ascending Rust values.

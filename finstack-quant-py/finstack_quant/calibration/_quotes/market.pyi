@@ -5,10 +5,12 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.money import Money
 from finstack_quant._wire.calibration import CdsTrancheQuote as CdsTrancheQuoteWire
 
-class InflationQuote:
+class InflationQuote(_FactoryOnly):
     """An inflation-swap market quote (zero-coupon or year-on-year) for inflation-curve steps.
 
     Examples:
@@ -633,7 +635,10 @@ class FxSpotDatum:
         Raises
         ------
         ValueError
-            If a currency code is unknown.
+            If a currency code is unknown, the currencies are identical, or
+            the rate is nonpositive or non-finite.
+        TypeError
+            If the rate is not a real number.
 
         """
 
@@ -745,24 +750,28 @@ class PriceDatum:
 
     """
 
-    def __init__(self, id: str, value: float | int | Decimal, currency: str | None = None) -> None:
+    def __init__(
+        self, id: str, value: float | int | str | Decimal | Money, currency: str | Currency | None = None
+    ) -> None:
         """Build a spot price datum.
 
         Parameters
         ----------
         id : str
             Stable datum identifier, for example the asset ticker.
-        value : float | int | decimal.Decimal
-            Spot value: a unitless scalar without ``currency``, a monetary
-            price with one.
+        value : float | int | str | decimal.Decimal | Money
+            Spot value. Money supplies its exact amount and currency. A decimal
+            string requires a currency. A unitless Decimal converts to float.
         currency : str | Currency | None, default None
-            Currency of a monetary price; None stores a unitless scalar.
+            ISO currency for a monetary price. Must match the currency of Money.
 
         Raises
         ------
         ValueError
-            If ``value`` is non-finite or the currency is unknown. A unitless
-            ``Decimal`` converts to ``float``.
+            If the value is non-finite, the currency is unknown, or the supplied
+            currency conflicts with the currency of Money.
+        TypeError
+            If the value is a Boolean or an unsupported type.
 
         """
 

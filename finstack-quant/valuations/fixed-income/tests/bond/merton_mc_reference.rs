@@ -90,14 +90,14 @@ fn merton_mc_bond_matches_closed_form_risky_bond() {
             },
             None => MertonBarrierType::Terminal,
         };
-        let merton = MertonModel::new_with_dynamics(
+        let merton = MertonModel::new(
             case.asset_value,
             case.asset_vol,
             case.debt_barrier,
             case.rate,
-            case.payout_rate,
-            barrier,
-            AssetDynamics::GeometricBrownian,
+            Some(case.payout_rate),
+            Some(barrier),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid reference model");
         let config = MertonMcConfig::new(merton, case.recovery)

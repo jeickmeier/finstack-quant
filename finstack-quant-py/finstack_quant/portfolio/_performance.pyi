@@ -9,10 +9,11 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire.portfolio import TwrrPeriod
 
-class LinkedReturn:
+class LinkedReturn(_FactoryOnly):
     """
     Result of geometrically linking TWRR sub-period returns.
 

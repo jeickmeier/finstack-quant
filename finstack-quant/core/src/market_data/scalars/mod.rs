@@ -46,4 +46,6 @@ mod inflation_index;
 pub use inflation_index::{
     InflationExpectedRelease, InflationIndex, InflationLag, InflationObservation, InflationSeries,
 };
-pub use primitives::{MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation};
+pub use primitives::{
+    MarketScalar, MarketScalarKind, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};

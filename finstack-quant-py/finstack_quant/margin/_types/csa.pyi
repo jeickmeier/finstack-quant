@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from typing import Any
 import pandas as pd
@@ -12,7 +13,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.enums import CollateralAssetClass, ImCollateralResult, ImMethodology, MarginTenor
 from finstack_quant._wire.margin import ImParameters, VmParameters
 
-class CsaSpec:
+class CsaSpec(_FactoryOnly):
     """
     Credit Support Annex specification (ISDA standard).
 
@@ -861,7 +862,7 @@ class CsaSpec:
     def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
 
-class CsaSpecBuilder:
+class CsaSpecBuilder(_FactoryOnly):
     """Author and validate the negotiated terms of a Credit Support Annex.
 
     Examples
@@ -1027,7 +1028,7 @@ class CsaSpecBuilder:
         """
         ...
 
-class EligibleCollateralSchedule:
+class EligibleCollateralSchedule(_FactoryOnly):
     """
     Eligible collateral schedule with haircuts.
 
@@ -1473,7 +1474,7 @@ class EligibleCollateralSchedule:
     def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
 
-class SimmCreditClassification:
+class SimmCreditClassification(_FactoryOnly):
     """Select the qualifying or non-qualifying native SIMM credit risk class.
 
     Examples
@@ -1546,7 +1547,7 @@ class SimmCreditClassification:
         """
         ...
 
-class OtcMarginSpec:
+class OtcMarginSpec(_FactoryOnly):
     """Explicit clearing status and CSA terms for a marginable OTC trade.
 
     Examples

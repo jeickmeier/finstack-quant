@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
 from finstack_quant._wire.valuations import CommodityFutureFixing, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class CommodityFuture:
+class CommodityFuture(_FactoryOnly):
     """Exchange-listed commodity future with a single-price or averaged settlement.
 
     Examples
@@ -77,8 +77,8 @@ class CommodityFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CommodityFuture:
+    @staticmethod
+    def from_json(json: str) -> CommodityFuture:
         """
         Deserialize a validated CommodityFuture from its canonical v1 envelope.
 
@@ -354,7 +354,7 @@ class CommodityFuture:
         """
         ...
 
-class CommodityFutureBuilder:
+class CommodityFutureBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

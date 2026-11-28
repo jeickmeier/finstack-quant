@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -12,7 +13,7 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
 from finstack_quant._wire.valuations import FutureContractSpecs, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InterestRateFuture:
+class InterestRateFuture(_FactoryOnly):
     """Listed short-term interest-rate (STIR) future valued off forward and convexity conventions.
 
     Examples
@@ -78,8 +79,8 @@ class InterestRateFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> InterestRateFuture:
+    @staticmethod
+    def from_json(json: str) -> InterestRateFuture:
         """
         Deserialize a validated InterestRateFuture from its canonical v1 envelope.
 
@@ -475,7 +476,7 @@ class InterestRateFuture:
         """
         ...
 
-class InterestRateFutureBuilder:
+class InterestRateFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
     Examples

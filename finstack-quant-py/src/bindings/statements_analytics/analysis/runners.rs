@@ -698,13 +698,9 @@ impl PyGoalSeekResult {
             .map(|inner| Self { inner })
             .map_err(statements_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyGoalSeekResult, crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.__reduce__"));
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "goal_seek")]
 #[pyfunction]

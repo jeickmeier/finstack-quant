@@ -12,7 +12,7 @@ use finstack_quant_models::credit::pd::{MasterScale, MasterScaleGrade, PdCalibra
 use finstack_quant_models::credit::scoring::CreditScoringError;
 
 fn three_state_scale() -> RatingScale {
-    RatingScale::custom(vec!["A".into(), "B".into(), "D".into()]).expect("valid scale")
+    RatingScale::custom(vec!["A".into(), "B".into(), "D".into()], None).expect("valid scale")
 }
 
 fn three_state_generator() -> GeneratorMatrix {

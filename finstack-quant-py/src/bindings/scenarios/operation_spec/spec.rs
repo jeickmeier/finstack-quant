@@ -514,12 +514,6 @@ impl PyOperationSpec {
         serde_json::to_string(&self.inner).map_err(display_to_py)
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize an ``OperationSpec`` from its canonical JSON.
     ///
     /// Raises
@@ -549,3 +543,5 @@ impl PyOperationSpec {
         crate::bindings::repr_support::repr_from_serde("OperationSpec", &self.inner)
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyOperationSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");

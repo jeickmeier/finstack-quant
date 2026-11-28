@@ -1,9 +1,10 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/portfolio/optimization/expressions.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.portfolio._optimization.enums import Inequality
 
-class PerPositionMetric:
+class PerPositionMetric(_FactoryOnly):
     """
     Per-position metric source for optimization expressions.
 
@@ -192,8 +193,8 @@ class PerPositionMetric:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> PerPositionMetric:
+    @staticmethod
+    def from_json(json_str: str) -> PerPositionMetric:
         """
         Deserialize a per-position metric expression from canonical JSON.
 
@@ -261,7 +262,7 @@ class PerPositionMetric:
         """
         ...
 
-class PositionFilter:
+class PositionFilter(_FactoryOnly):
     """
     Declarative filter for selecting which positions a rule applies to.
 
@@ -470,8 +471,8 @@ class PositionFilter:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> PositionFilter:
+    @staticmethod
+    def from_json(json_str: str) -> PositionFilter:
         """
         Deserialize a position filter from canonical JSON.
 
@@ -539,7 +540,7 @@ class PositionFilter:
         """
         ...
 
-class MetricExpr:
+class MetricExpr(_FactoryOnly):
     """
     Portfolio-level metric expression.
 
@@ -616,8 +617,8 @@ class MetricExpr:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> MetricExpr:
+    @staticmethod
+    def from_json(json_str: str) -> MetricExpr:
         """
         Deserialize a metric expression from canonical JSON.
 
@@ -685,7 +686,7 @@ class MetricExpr:
         """
         ...
 
-class Objective:
+class Objective(_FactoryOnly):
     """
     Optimization direction and target.
 
@@ -752,8 +753,8 @@ class Objective:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> Objective:
+    @staticmethod
+    def from_json(json_str: str) -> Objective:
         """
         Deserialize an optimization objective from canonical JSON.
 
@@ -837,7 +838,7 @@ class Objective:
         """
         ...
 
-class Constraint:
+class Constraint(_FactoryOnly):
     """
     Declarative constraint specification.
 
@@ -1095,8 +1096,8 @@ class Constraint:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> Constraint:
+    @staticmethod
+    def from_json(json_str: str) -> Constraint:
         """
         Deserialize an optimization constraint from canonical JSON.
 

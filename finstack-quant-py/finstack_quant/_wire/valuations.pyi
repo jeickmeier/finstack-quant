@@ -3910,7 +3910,7 @@ class MertonModelDict(TypedDict):
 
     # Wire format
 
-    Deserialization is routed through [`MertonModel::new_with_dynamics`] via
+    Deserialization is routed through [`MertonModel::new`] via
     `RawMertonModel`, so a model loaded from JSON satisfies exactly the same
     invariants as one built in Rust. Unknown fields are rejected.
     """
@@ -13525,6 +13525,40 @@ class MetricPricingOverridesDict(TypedDict):
     Historical VaR / Expected Shortfall configuration override.
     """
 
+class MetricPricingOverridesPatch(TypedDict):
+    """
+    Metric-time overrides derived from an instrument's pricing metadata.
+    """
+
+    bond_risk_basis: NotRequired[BondRiskBasis | None]
+    """
+    Basis used for bond duration, convexity, and DV01-style risk metrics.
+    """
+    breakeven_config: NotRequired[BreakevenConfig | None]
+    """
+    Breakeven configuration: which parameter to solve for and solve mode.
+    """
+    bump_config: NotRequired[BumpConfig]
+    """
+    Bump sizes for finite-difference sensitivities.
+    """
+    theta_day_basis: NotRequired[ThetaDayBasis | None]
+    """
+    Day basis for the per-day analytic option theta (`calendar_365` or
+    `trading_252`). `None` uses calendar-day theta (annual theta / 365).
+    """
+    theta_period: NotRequired[Tenor | None]
+    """
+    Theta / carry horizon over which time decay is measured (for example
+    1D, 1W, 1M, 3M; wire form `{"count": 1, "unit": "weeks"}`). Day and
+    week tenors roll a fixed number of days, month and year tenors roll
+    calendar months (EOM-aware). `None` uses one day.
+    """
+    var_config: NotRequired[VarConfig | None]
+    """
+    Historical VaR / Expected Shortfall configuration override.
+    """
+
 class MonteCarloResult(TypedDict):
     """
     Monte Carlo pricing result with optional captured paths.
@@ -22217,14 +22251,13 @@ class PriceExtras(TypedDict):
     `expected_shortfall`). `None` prices without history; requesting
     those metrics then fails.
     """
-    metric_pricing_overrides: NotRequired[MetricPricingOverrides | None]
+    metric_pricing_overrides: NotRequired[MetricPricingOverridesPatch | None]
     """
     JSON object patch merged into the instrument’s stored metric controls
     before validation, in the shape of [`MetricPricingOverrides`]. Only the
     keys present replace stored controls (an explicit `null` clears an
     optional control) and `bump_config` keys merge into the stored bump
-    configuration. The field holds the raw patch rather than the typed
-    struct because key presence decides what is replaced. `None` keeps
+    configuration. The raw object preserves field presence. `None` keeps
     the instrument's stored overrides.
     """
 
@@ -25286,6 +25319,7 @@ __all__ = [
     "MetricId",
     "MetricMetadata",
     "MetricPricingOverrides",
+    "MetricPricingOverridesPatch",
     "MetricUnit",
     "ModelConfig",
     "ModelKey",

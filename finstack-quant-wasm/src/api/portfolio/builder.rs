@@ -4,8 +4,8 @@ use super::JsPortfolio;
 use crate::utils::date::parse_iso_date;
 use crate::utils::input::{from_js_json, js_string};
 use crate::utils::to_js_err;
+use finstack_quant_portfolio::PortfolioBuilder;
 use finstack_quant_portfolio::types::Entity;
-use finstack_quant_portfolio::{PortfolioBuilder, position::Position};
 use wasm_bindgen::prelude::*;
 
 /// Fluent builder returned by `Portfolio.builder(id, baseCurrency, asOf)`.
@@ -93,32 +93,10 @@ impl JsPortfolioBuilder {
     /// Append a preconstructed position.
     /// @param position - Holding validated with the rest of the portfolio by build.
     /// @returns The builder, for chaining.
-    #[wasm_bindgen(js_name = addPosition)]
-    pub fn add_position(self, position: &super::position::JsPosition) -> JsPortfolioBuilder {
+    pub fn position(self, position: &super::position::JsPosition) -> JsPortfolioBuilder {
         Self {
             inner: self.inner.position(position.inner.clone()),
         }
-    }
-
-    /// Add a position from its serializable specification.
-    /// @param position - `PositionSpec` object or JSON: `position_id`, `entity_id`, `instrument_id`, `instrument_spec` (the tagged instrument JSON), signed `quantity`, `unit`, and optional `book_id`, `attributes` and `meta`.
-    /// @returns The builder, for chaining.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` (kind `invalid_type`) if `position` is not a JSON
-    /// string or plain object, and a `FinstackError` (kind `validation`) if it
-    /// does not match the `PositionSpec` schema, carries no `instrument_spec`,
-    /// the instrument cannot be built, or `quantity` is not finite.
-    pub fn position(
-        self,
-        #[wasm_bindgen(unchecked_param_type = "PositionSpec | string")] position: JsValue,
-    ) -> Result<JsPortfolioBuilder, JsValue> {
-        let spec = from_js_json(&position, "position")?;
-        let position = Position::from_spec(spec).map_err(to_js_err)?;
-        Ok(Self {
-            inner: self.inner.position(position),
-        })
     }
 
     /// Attach a portfolio-level tag.

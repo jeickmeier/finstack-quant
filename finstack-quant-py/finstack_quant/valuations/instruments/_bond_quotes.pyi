@@ -6,11 +6,12 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._instruments.bond import Bond
 
-class BondQuoteSet:
+class BondQuoteSet(_FactoryOnly):
     """
     Every price, yield and spread quote of a bond, solved from any one of them.
 

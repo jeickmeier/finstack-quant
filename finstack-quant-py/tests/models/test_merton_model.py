@@ -74,8 +74,8 @@ def test_cds_par_spread_exceeds_the_zero_coupon_implied_spread() -> None:
     assert model.cds_par_spread(5.0, 0.40) > model.implied_spread(5.0, 0.40)
 
 
-def test_new_with_dynamics_first_passage() -> None:
-    model = MertonModel.new_with_dynamics(
+def test_constructor_supports_first_passage() -> None:
+    model = MertonModel(
         100.0,
         0.25,
         80.0,

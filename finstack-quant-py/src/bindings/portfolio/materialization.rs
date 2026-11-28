@@ -115,12 +115,6 @@ impl PyMaterializationReport {
         serde_json::to_string(self.inner.as_ref()).map_err(display_to_py)
     }
 
-    /// Support pickle through the canonical JSON representation.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Structured non-fatal diagnostics retained by the loader.
     #[getter]
     fn diagnostics(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -213,6 +207,8 @@ impl PyMaterializationReport {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyMaterializationReport, "Support pickle through the canonical JSON representation.");
 
 impl PyMaterializationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

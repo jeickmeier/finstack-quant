@@ -81,7 +81,7 @@ pyo3::create_exception!(
     finstack_quant.portfolio,
     ContractValidationError,
     FinstackError,
-    "Persisted contract validation failure with structured diagnostics (inherits FinstackError)."
+    "Persisted contract validation failure. 'report' holds structured diagnostics or None."
 );
 
 pyo3::create_exception!(
@@ -212,8 +212,8 @@ pub fn portfolio_to_py(e: finstack_quant_portfolio::Error) -> PyErr {
 /// Convert a typed persisted-contract failure into a Python exception.
 ///
 /// Every [`finstack_quant_core::contract::ContractError`] variant maps without
-/// message inspection. Report failures carry a public ``report`` attribute
-/// containing a list of diagnostic dictionaries.
+/// message inspection. The ``report`` attribute defaults to ``None`` on the
+/// exception class. Report failures replace it with a list of diagnostics.
 pub fn contract_to_py(
     py: Python<'_>,
     error: finstack_quant_core::contract::ContractError,

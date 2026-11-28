@@ -47,12 +47,6 @@ impl PySimulationDiagnostics {
         serde_to_py(py, &self.inner)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.diagnostics", "SimulationDiagnostics.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.diagnostics", "SimulationDiagnostics.reserve_balance_path")]
     #[getter]
     fn reserve_balance_path<'py>(
@@ -158,6 +152,8 @@ impl PySimulationDiagnostics {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PySimulationDiagnostics, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.diagnostics", "SimulationDiagnostics.__reduce__"));
 
 impl PySimulationDiagnostics {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

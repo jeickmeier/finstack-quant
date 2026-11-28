@@ -41,7 +41,6 @@ from finstack_quant.models.credit import scoring as scoring
 
 from finstack_quant.models.credit._rating import (
     RatingFactorTable as RatingFactorTable,
-    moodys_warf_factor as moodys_warf_factor,
 )
 from finstack_quant.models.credit._merton import (
     MertonBarrierType as MertonBarrierType,
@@ -77,7 +76,6 @@ __all__ = [
     "liability_management",
     "migration",
     "merton_report",
-    "moodys_warf_factor",
     "pd",
     "recovery_waterfall",
     "scoring",

@@ -7,6 +7,7 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant._wire.models import HestonFourierSettings, OptionCalculation
 
@@ -353,7 +354,7 @@ class OptionContractParams:
         """
         ...
 
-class BsGreeks:
+class BsGreeks(_FactoryOnly):
     """
     Black-Scholes / Garman-Kohlhagen Greeks for one European option (per unit).
 
@@ -642,7 +643,7 @@ class BsGreeks:
         """
         ...
 
-class ForwardGreeks:
+class ForwardGreeks(_FactoryOnly):
     """
     Undiscounted forward Greeks of a European option on a forward.
 
@@ -859,7 +860,7 @@ class ForwardGreeks:
         """
         ...
 
-class OptionCalculationResult:
+class OptionCalculationResult(_FactoryOnly):
     """
     Price, volatility and Greeks of one :func:`option_calculation`.
 

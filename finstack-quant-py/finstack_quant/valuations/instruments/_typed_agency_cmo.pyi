@@ -6,6 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
@@ -15,7 +16,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class AgencyCmo:
+class AgencyCmo(_FactoryOnly):
     """Agency collateralized mortgage obligation backed by mortgage cashflows.
 
     Examples
@@ -81,8 +82,8 @@ class AgencyCmo:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> AgencyCmo:
+    @staticmethod
+    def from_json(json: str) -> AgencyCmo:
         """
         Deserialize a validated AgencyCmo from its canonical v1 envelope.
 
@@ -433,7 +434,7 @@ class AgencyCmo:
         """
         ...
 
-class AgencyCmoBuilder:
+class AgencyCmoBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

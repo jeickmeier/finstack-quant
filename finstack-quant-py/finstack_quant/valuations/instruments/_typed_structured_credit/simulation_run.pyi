@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._typed_structured_credit.diagnostics import SimulationDiagnostics
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
 
-class SimulationRun:
+class SimulationRun(_FactoryOnly):
     """Complete result of one deterministic structured-credit simulation.
 
     Contains tranche flows and accounting from the same validated run.

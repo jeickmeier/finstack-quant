@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire.statements import FormulaCheckSpec as FormulaCheckSpecWire
 
@@ -268,7 +269,7 @@ class CheckSuiteSpec:
         """
         ...
 
-class CheckReport:
+class CheckReport(_FactoryOnly):
     """
     Validation check report aggregating results and summary statistics.
 
@@ -1158,7 +1159,7 @@ class FormulaCheckSpec:
 
     def __repr__(self) -> str: ...
 
-class CheckFinding:
+class CheckFinding(_FactoryOnly):
     """One breach reported by a check, with its materiality context.
 
     Examples

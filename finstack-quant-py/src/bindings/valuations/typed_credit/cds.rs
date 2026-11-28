@@ -22,7 +22,6 @@ use super::super::typed_macros::{
     builder_set, instrument_envelope_methods, instrument_trait_methods,
 };
 
-use crate::bindings::core::market_data::context::PyMarketContext;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwapBuilder;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_credit.cds", "CreditDefaultSwap")]
@@ -66,18 +65,6 @@ impl PyCreditDefaultSwap {
             inner: finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap::example()
                 .map_err(core_to_py)?,
         })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_credit.cds", "CreditDefaultSwap.par_spread")]
-    #[pyo3(text_signature = "($self, market, as_of)")]
-    fn par_spread(
-        &self,
-        market: PyRef<'_, PyMarketContext>,
-        as_of: &Bound<'_, PyAny>,
-    ) -> PyResult<f64> {
-        let market = market.inner.clone();
-        let as_of = py_to_date(as_of)?;
-        self.inner.par_spread(&market, as_of).map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_credit.cds", "CreditDefaultSwap.include_valuation_date_cashflows")]

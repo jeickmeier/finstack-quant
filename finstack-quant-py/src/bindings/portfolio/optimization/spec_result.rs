@@ -89,12 +89,6 @@ impl PyCandidatePosition {
         Ok(Self::from_inner(inner))
     }
 
-    /// Support `pickle` via the same serde round-trip as ``to_json``.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from JSON (instrument carried as its canonical tagged payload).
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
@@ -156,6 +150,8 @@ impl PyCandidatePosition {
     }
 }
 
+crate::bindings::macros::wire_methods!(@reduce PyCandidatePosition, "Support `pickle` via the same serde round-trip as ``to_json``.");
+
 /// Universe of tradeable existing positions and candidate additions.
 ///
 /// Build with :meth:`all_positions` or :meth:`filtered`, then chain
@@ -203,12 +199,6 @@ impl PyTradeUniverse {
     #[pyo3(text_signature = "(self)")]
     fn allow_shorting_candidates(&self) -> Self {
         Self::from_inner(self.inner.clone().allow_shorting_candidates())
-    }
-
-    /// Support `pickle` via the same serde round-trip as ``to_json``.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
     }
 
     /// Parse from JSON.
@@ -270,6 +260,8 @@ impl PyTradeUniverse {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyTradeUniverse, "Support `pickle` via the same serde round-trip as ``to_json``.");
 
 /// JSON-serializable portfolio optimization specification, mirroring the
 /// Rust builder pattern.
@@ -363,16 +355,6 @@ impl PyPortfolioOptimizationSpec {
         Self::from_inner(next)
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from a JSON string.
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
@@ -446,6 +428,8 @@ impl PyPortfolioOptimizationSpec {
     }
 }
 
+crate::bindings::macros::wire_methods!(@reduce PyPortfolioOptimizationSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
+
 /// Column schema for the trade-list DataFrame, in `TradeSpec` field order.
 ///
 /// Pinned so a solution with no trades still yields a frame carrying every
@@ -510,16 +494,6 @@ impl PyPortfolioOptimizationResult {
             .map_err(|e| crate::errors::serde_json_to_py(e, "invalid optimization result JSON"))?;
         Ok(Self { inner })
     }
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Solver outcome (optimal, infeasible, unbounded or error).
     #[getter]
     fn status(&self) -> PyOptimizationStatus {
@@ -681,6 +655,8 @@ impl PyPortfolioOptimizationResult {
         ))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyPortfolioOptimizationResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 impl PyPortfolioOptimizationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

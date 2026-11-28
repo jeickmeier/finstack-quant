@@ -72,7 +72,7 @@ def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: fl
         .detach_pct(detach)
         .seniority(seniority)
         .original_balance(usd(balance))
-        .coupon_fixed(coupon)
+        .coupon({"fixed": {"rate": coupon}})
         .maturity(MATURITY)
         .build()
     )
@@ -282,7 +282,7 @@ def test_tranche_builder_sets_every_seasoned_field() -> None:
         .original_balance(usd(30_000_000.0))
         .current_balance(usd(25_000_000.0))
         .deferred_interest(usd(100_000.0))
-        .coupon_fixed(0.07)
+        .coupon({"fixed": {"rate": 0.07}})
         .maturity(MATURITY)
         .rating("BBB")
         .pik_enabled(True)
@@ -405,7 +405,8 @@ def test_diagnostics_carry_the_period_record_and_coverage_tests() -> None:
 def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     deal = _clo()
     market = _market()
-    flows = deal.tranche_cashflows("A", market, CLOSE)
+    tranches = deal.run_simulation(market, CLOSE).tranches
+    flows = tranches["A"]
     assert isinstance(flows, TrancheCashflows)
     frame = flows.to_pandas()
     assert frame["interest"].sum() == pytest.approx(flows.total_interest.amount)
@@ -414,7 +415,7 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     assert len(flows.accrual_periods) == len(flows.interest_flows)
     assert TrancheCashflows.from_json(flows.to_json()).to_dict() == flows.to_dict()
     with pytest.raises(KeyError, match="Z"):
-        deal.tranche_cashflows("Z", market, CLOSE)
+        tranches["Z"]
 
     equity = deal.equity_metrics(market, CLOSE)
     assert isinstance(equity, EquityMetrics)
@@ -530,7 +531,7 @@ def test_typed_constructors_accept_the_payment_calendar() -> None:
         ),
     )
     assert deal.calendar_id == "nyse"
-    flows = deal.tranche_cashflows("A", _market(), CLOSE)
+    flows = deal.run_simulation(_market(), CLOSE).tranches["A"]
     # Registry defaults carry defaults and recoveries, so the note is not made whole.
     assert 0.0 < flows.total_principal.amount < 100_000_000.0
     assert flows.to_pandas()["principal"].sum() == pytest.approx(flows.total_principal.amount)
@@ -544,7 +545,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
             .id(id_)
             .seniority(seniority)
             .original_balance(usd(balance))
-            .coupon_fixed(coupon)
+            .coupon({"fixed": {"rate": coupon}})
             .maturity(MATURITY)
             .build()
         )
@@ -553,9 +554,9 @@ def test_attachment_points_are_derived_from_balances() -> None:
     assert alone.attach_pct is None
     assert alone.detach_pct is None
     with pytest.raises(ValueError, match="together"):
-        Tranche.builder().id("X").attach_pct(0.0).seniority("equity").original_balance(usd(1.0)).coupon_fixed(
-            0.0
-        ).maturity(MATURITY).build()
+        Tranche.builder().id("X").attach_pct(0.0).seniority("equity").original_balance(usd(1.0)).coupon({
+            "fixed": {"rate": 0.0}
+        }).maturity(MATURITY).build()
 
     derived = TrancheStructure([
         note("A", "senior", 60_000_000.0),
@@ -608,9 +609,12 @@ def test_attachment_points_are_derived_from_balances() -> None:
         .recovery_spec(RecoveryModelSpec(0.4, 12))
         .build()
     )
+    market = _market()
+    explicit_tranches = explicit.run_simulation(market, CLOSE).tranches
+    twin_tranches = twin.run_simulation(market, CLOSE).tranches
     for tranche_id in ("A", "B", "E"):
-        left = explicit.tranche_cashflows(tranche_id, _market(), CLOSE).to_pandas()
-        right = twin.tranche_cashflows(tranche_id, _market(), CLOSE).to_pandas()
+        left = explicit_tranches[tranche_id].to_pandas()
+        right = twin_tranches[tranche_id].to_pandas()
         # The explicit deal also carries coverage tests and a call, so compare the
         # first payment only, where neither has acted yet.
         assert left.iloc[0]["interest"] == pytest.approx(right.iloc[0]["interest"])
@@ -708,16 +712,13 @@ def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
             .original_balance(_money(row["original_balance"]))
             .current_balance(_money(row["current_balance"]))
             .deferred_interest(_money(row["deferred_interest"]))
+            .coupon(row["coupon"])
             .maturity(_date(row["maturity"]))
             .frequency(_tenor(row["frequency"]))
             .day_count(DayCount.from_name(row["day_count"]))
             .pik_enabled(row.get("pik_enabled", False))
             .attributes(row["attributes"])
         )
-        if "fixed" in row["coupon"]:
-            builder = builder.coupon_fixed(row["coupon"]["fixed"]["rate"])
-        else:
-            builder = builder.coupon_floating(row["coupon"])
         if row.get("rating"):
             builder = builder.rating(row["rating"])
         if row.get("oc_trigger"):
@@ -927,7 +928,7 @@ def test_structured_credit_reports_the_effective_policies() -> None:
 
 
 def test_cashflow_frame_rejects_mixed_currency_components() -> None:
-    document = json.loads(_clo().tranche_cashflows("A", _market(), CLOSE).to_json())
+    document = json.loads(_clo().run_simulation(_market(), CLOSE).tranches["A"].to_json())
     document["interest_flows"][0][1]["currency"] = "EUR"
     mixed = TrancheCashflows.from_json(json.dumps(document))
     with pytest.raises(ValueError, match="Currency mismatch"):
@@ -1068,7 +1069,7 @@ def test_standalone_tranche_prices_the_same_cashflows_inside_a_portfolio() -> No
     assert note.tranche_id == "B"
     price = price_instrument(note, market, CLOSE, metrics=["wal", "dv01"])
     standalone = tranche_metrics(deal, "B", market, CLOSE, metrics=["wal", "dv01"])
-    flows = deal.tranche_cashflows("B", market, CLOSE).cashflows
+    flows = deal.run_simulation(market, CLOSE).tranches["B"].cashflows
     curve = market.get_discount("USD-OIS")
     expected = math.fsum(
         money.amount * curve.df_between_dates(CLOSE, payment_date)

@@ -126,7 +126,8 @@ fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
         Money::new(10_000_000.0, Currency::USD).expect("money"),
         date!(2029 - 12 - 20),
         100.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let mut schedule = ScheduleParams::quarterly_act360();
     schedule.stub = StubKind::LongFront;
     let tranche = CdsTranche::new(

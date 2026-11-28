@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -17,7 +17,7 @@ from finstack_quant._wire.valuations import (
     TrsScheduleSpec,
 )
 
-class FiIndexTotalReturnSwap:
+class FiIndexTotalReturnSwap(_FactoryOnly):
     """Total-return swap on a fixed-income index priced with a carry model.
 
     Examples
@@ -83,8 +83,8 @@ class FiIndexTotalReturnSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FiIndexTotalReturnSwap:
+    @staticmethod
+    def from_json(json: str) -> FiIndexTotalReturnSwap:
         """
         Deserialize a validated FiIndexTotalReturnSwap from its canonical v1 envelope.
 
@@ -420,7 +420,7 @@ class FiIndexTotalReturnSwap:
         """
         ...
 
-class FiIndexTotalReturnSwapBuilder:
+class FiIndexTotalReturnSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

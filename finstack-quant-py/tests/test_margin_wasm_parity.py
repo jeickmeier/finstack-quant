@@ -388,7 +388,7 @@ def compute() -> dict[str, Any]:
         "with_survival": _wire(compute_mva(profile, spreads, discount, hazard)),
     }
 
-    schedule = ScheduleImCalculator.bcbs_standard()
+    schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco")
     out["schedule_im"] = {
         "rate": schedule.rate("interest_rate", 5.0),
         "defaults": {
@@ -406,12 +406,12 @@ def compute() -> dict[str, Any]:
         "ngr_empty": schedule.calculate_netting_set_with_ngr([], "USD", "2025-01-15"),
     }
 
-    haircut = HaircutImCalculator.bcbs_standard()
+    haircut = HaircutImCalculator.from_schedule(EligibleCollateralSchedule.bcbs_standard())
     out["haircut_im"] = {
         "haircut_for_cash": haircut.haircut_for("cash"),
         "mpor_days": haircut.mpor_days,
         "treasuries_terms_haircut": HaircutImCalculator
-        .us_treasuries()
+        .from_schedule(EligibleCollateralSchedule.us_treasuries())
         .with_collateral_terms(7.0, "AAA")
         .haircut_for("government_bonds"),
         "from_schedule_haircut": HaircutImCalculator.from_schedule(cash_only).haircut_for("cash"),

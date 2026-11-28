@@ -13,7 +13,7 @@ fn reference_transition_matrix() -> TransitionMatrix {
         .into_iter()
         .map(String::from)
         .collect();
-    let scale = RatingScale::custom(labels).unwrap();
+    let scale = RatingScale::custom(labels, None).unwrap();
 
     #[rustfmt::skip]
     let data: Vec<f64> = vec![
@@ -78,7 +78,7 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
 
 #[test]
 fn migration_empirical_matrix_is_reproducible_for_same_seed() {
-    let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()]).unwrap();
+    let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
     let generator = GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0]).unwrap();
     let simulator = MigrationSimulator::new(generator, 1.0).unwrap();
     let first = simulator.empirical_matrix(1_000, 12345).unwrap();

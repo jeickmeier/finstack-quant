@@ -93,9 +93,6 @@ LABEL_CLASSES: dict[str, str] = {
 
 # Parameters whose subject is the JSON text: (stub path under the package, qualified name, parameter).
 TEXT_PARAMETERS: dict[tuple[str, str, str], str] = {
-    ("portfolio/_cashflows.pyi", "net_in_currency_by_date", "cashflows"): (
-        "also reads a by-date ladder that PortfolioCashflows.from_json does not load"
-    ),
     ("scenarios/_templates.pyi", "validate_scenario_spec", "scenario"): (
         "reports on a spec that ScenarioSpec.from_json rejects"
     ),
@@ -112,6 +109,9 @@ JSON_NAMED: dict[tuple[str, str], str] = {
     ("covenants/_operations.pyi", "validate_covenant_engine_json"): _VALIDATES,
     ("covenants/_operations.pyi", "validate_covenant_report_json"): _VALIDATES,
     ("covenants/_operations.pyi", "validate_covenant_spec_json"): _VALIDATES,
+    ("portfolio/_cashflows.pyi", "net_in_currency_by_date_json"): (
+        "reads a bare by-date ladder that PortfolioCashflows.from_json does not load"
+    ),
     ("portfolio/_cashflows.pyi", "PortfolioCashflows.collapse_to_base_by_date_kind_json"): (
         "exact decimal amounts; the typed form is a float64 table"
     ),
@@ -136,9 +136,31 @@ _FEATURE_PARAMS = (
     "so no Rust type or schema has this shape"
 )
 _INSTRUMENTS = "valuations/instruments"
+_CALIBRATION_STEP_FIELDS = (
+    "the kind-specific authoring fields without the persisted step's tag, id, or quote-set requirement, "
+    "and with omitted output identifiers filled in by Rust; no generated type has this shape"
+)
 
 # Public parameters annotated as a dict of unnamed shape: (stub path under the package, qualified name, parameter).
 UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
+    **{
+        ("calibration/_envelope.pyi", f"CalibrationStep.{kind}", "params"): _CALIBRATION_STEP_FIELDS
+        for kind in (
+            "base_correlation",
+            "cap_floor_hull_white",
+            "discount",
+            "forward",
+            "hazard",
+            "hull_white",
+            "inflation",
+            "parametric",
+            "student_t",
+            "svi_surface",
+            "swaption_vol",
+            "vol_surface",
+            "xccy_basis",
+        )
+    },
     ("calibration/_quotes/rates_vol.pyi", "CdsQuote.upfront", "params"): (
         "the fields of the `cds_upfront` variant of `CdsQuote` without its `type` tag, which the binding adds; "
         "no generated type has that shape"

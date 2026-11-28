@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import VolSurface
 from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire.models import ArbitrageCheckConfig
@@ -33,7 +34,7 @@ class _ArbitrageViolation(TypedDict):
     description: str
     suggested_fix: float | None
 
-class ArbitrageReport:
+class ArbitrageReport(_FactoryOnly):
     """
     Aggregated model-free arbitrage report for a volatility grid.
 

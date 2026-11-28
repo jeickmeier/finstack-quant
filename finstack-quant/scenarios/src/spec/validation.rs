@@ -14,8 +14,6 @@ pub struct ScenarioValidationReport {
     pub valid: bool,
     /// Failures in specification and operation order.
     pub errors: Vec<String>,
-    /// Advisory diagnostics associated with the specification.
-    pub warnings: Vec<String>,
     /// Whether at least one operation needs an instrument inventory.
     pub requires_instruments: bool,
     /// Whether applying the scenario can modify instrument state.
@@ -38,7 +36,6 @@ pub fn validate_scenario_spec(spec: &ScenarioSpec) -> ScenarioValidationReport {
     ScenarioValidationReport {
         valid: errors.is_empty(),
         errors,
-        warnings: Vec::new(),
         requires_instruments: spec.requires_instruments(),
         mutates_instruments: spec.mutates_instruments(),
         operation_count: spec.operations.len(),

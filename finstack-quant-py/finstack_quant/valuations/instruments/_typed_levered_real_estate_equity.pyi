@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, RealEstateAsset, ScenarioPricingOverrides
 
-class LeveredRealEstateEquity:
+class LeveredRealEstateEquity(_FactoryOnly):
     """Equity interest in a real estate asset after the selected financing.
 
     Examples
@@ -76,8 +76,8 @@ class LeveredRealEstateEquity:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> LeveredRealEstateEquity:
+    @staticmethod
+    def from_json(json: str) -> LeveredRealEstateEquity:
         """
         Deserialize a validated LeveredRealEstateEquity from its canonical v1 envelope.
 
@@ -338,7 +338,7 @@ class LeveredRealEstateEquity:
         """
         ...
 
-class LeveredRealEstateEquityBuilder:
+class LeveredRealEstateEquityBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

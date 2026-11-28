@@ -99,7 +99,7 @@ def test_matrices_accept_nested_rows_and_export_labelled_frames() -> None:
 
 
 def test_rating_scale_helpers_and_round_trip() -> None:
-    scale = migration.RatingScale.custom_with_default(["A", "B", "D"], "D")
+    scale = migration.RatingScale.custom(["A", "B", "D"], "B")
     assert scale.n_states == 3 == len(scale)
     assert scale.label_of(1) == "B"
     assert scale.label_of(9) is None
@@ -107,7 +107,7 @@ def test_rating_scale_helpers_and_round_trip() -> None:
     with pytest.raises(KeyError):
         scale.index_of_required("Z")
     assert migration.RatingScale.from_json(scale.to_json()) == scale
-    assert repr(scale) == 'RatingScale(labels=["A", "B", "D"], default_state=2)'
+    assert repr(scale) == 'RatingScale(labels=["A", "B", "D"], default_state=1)'
 
 
 def test_simulation_validation_maps_to_python_errors() -> None:

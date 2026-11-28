@@ -282,6 +282,14 @@ test('calibrationStep twins reject unknown fields, missing fields and bad dates'
     () => calibration.calibrationStepDiscount('USD-OIS', { ...RATES, base_date: '08/05/2026' }),
     validation
   );
+  assert.throws(
+    () => calibration.calibrationStepDiscount('USD-OIS', RATES, ' '),
+    (error) => validation(error) && /IDs must be nonempty/.test(error.message)
+  );
+  assert.throws(
+    () => calibration.calibrationStepDiscount(' ', RATES),
+    (error) => validation(error) && /IDs must be nonempty/.test(error.message)
+  );
 });
 
 test('a plan built from the step and quote twins calibrates', () => {
@@ -422,7 +430,40 @@ test('CDS DV01 rejects a restored discount curve that fails its unshocked replay
   assert.throws(dv01, /source factor/);
 });
 
-test('calibrationResultStepReport, its JSON twin and residuals read one step', () => {
+test('calibration strict loading rejects invalid FX spot data', () => {
+  const plan = {
+    ...GOLDEN.envelope.plan,
+    settings: { ...GOLDEN.envelope.plan.settings, fx: { pivot_currency: null } },
+  };
+  const spot = { kind: 'fx_spot', id: 'EURUSD', from: 'EUR', to: 'USD', rate: 1.1 };
+  const withSpot = (quote) => ({
+    ...GOLDEN.envelope,
+    plan,
+    market_data: [...GOLDEN.envelope.market_data, quote],
+  });
+  assert.equal(calibration.calibrate(withSpot(spot)).result.report.success, true);
+
+  for (const [to, rate] of [
+    ['EUR', 1.0],
+    ['USD', 0.0],
+  ]) {
+    const envelope = withSpot({ ...spot, to, rate });
+    for (const read of [
+      calibration.dryRun,
+      calibration.validateCalibration,
+      calibration.calibrate,
+    ]) {
+      assert.throws(
+        () => read(envelope),
+        (error) =>
+          error.name === 'CalibrationEnvelopeError' &&
+          /Invalid FX rate|identity/.test(error.message)
+      );
+    }
+  }
+});
+
+test('calibrationResultStepReport reads one step and quote rows project that report', () => {
   const result = calibration.calibrate(GOLDEN.envelope);
   const expected = GOLDEN.step_report;
   const report = calibration.calibrationResultStepReport(result, 'USD-OIS');
@@ -437,7 +478,7 @@ test('calibrationResultStepReport, its JSON twin and residuals read one step', (
     calibration.calibrationResultStepReport(JSON.stringify(result), 'USD-OIS').iterations,
     expected.iterations
   );
-  const rows = calibration.calibrationResultResiduals(result, 'USD-OIS');
+  const rows = calibration.calibrationReportQuoteRows(report);
   assert.deepEqual(
     rows.map((row) => row.quote_label),
     expected.residual_ids
@@ -445,18 +486,15 @@ test('calibrationResultStepReport, its JSON twin and residuals read one step', (
   for (const row of rows) {
     assert.ok(Math.abs(row.residual) < 1e-8, `${row.quote_label}: ${row.residual}`);
     assert.equal(row.quote_value, undefined);
+    assert.ok(Number.isNaN(row.sensitivity));
   }
-  for (const read of [
-    calibration.calibrationResultStepReport,
-    calibration.calibrationResultResiduals,
-  ]) {
-    assert.throws(
-      () => read(result, 'nope'),
-      (error) =>
-        error.kind === 'not_found' &&
-        error.message.includes(`calibration step 'nope'; available steps: ["USD-OIS"]`)
-    );
-  }
+  assert.deepEqual(calibration.calibrationReportQuoteRows(JSON.stringify(report)), rows);
+  assert.throws(
+    () => calibration.calibrationResultStepReport(result, 'nope'),
+    (error) =>
+      error.kind === 'not_found' &&
+      error.message.includes(`calibration step 'nope'; available steps: ["USD-OIS"]`)
+  );
   assert.throws(
     () => calibration.calibrationResultStepReport('{ not json', 'USD-OIS'),
     (error) => error.name === 'CalibrationEnvelopeError'

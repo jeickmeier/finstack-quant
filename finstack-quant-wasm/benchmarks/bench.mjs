@@ -1338,14 +1338,13 @@ async function main() {
 
   runMaterializationBenchmarks();
 
-  const templateIds = w.listBuiltinTemplates();
+  const templates = w.listBuiltinTemplateMetadata();
 
-  bench('scenarios', 'listBuiltinTemplates', 500, () => {
-    w.listBuiltinTemplates();
+  bench('scenarios', 'listBuiltinTemplateMetadata', 500, () => {
+    w.listBuiltinTemplateMetadata();
   });
 
-  const firstTemplate =
-    Array.isArray(templateIds) && templateIds.length > 0 ? String(templateIds[0]) : null;
+  const firstTemplate = templates[0]?.id;
 
   if (firstTemplate) {
     bench('scenarios', `buildFromTemplate(${firstTemplate})`, 200, () => {
@@ -1528,25 +1527,7 @@ async function main() {
     w.parseScenarioSpec({ id: 'composed-inline', operations: [], priority: 0 });
   });
 
-  let firstTemplateComponentId = null;
-  if (firstTemplate) {
-    try {
-      const compIds = w.listTemplateComponents(firstTemplate);
-      if (Array.isArray(compIds) && compIds.length > 0) {
-        firstTemplateComponentId = String(compIds[0]);
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-
-  if (firstTemplate) {
-    benchTry('scenarios', `listTemplateComponents(${firstTemplate})`, 300, () => {
-      w.listTemplateComponents(firstTemplate);
-    });
-  } else {
-    skipBench('scenarios', 'listTemplateComponents', 'no builtin template');
-  }
+  const firstTemplateComponentId = templates[0]?.components[0];
 
   if (firstTemplate && firstTemplateComponentId) {
     benchTry('scenarios', `buildTemplateComponent(${firstTemplate})`, 200, () => {

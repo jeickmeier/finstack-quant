@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import datetime
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import Tenor
 from finstack_quant.covenants import DateLike
 
-class CovenantType:
+class CovenantType(_FactoryOnly):
     """
     Type of financial or operational covenant with its static threshold.
 
@@ -477,7 +478,7 @@ class CovenantType:
     def __eq__(self, other: object) -> bool: ...
     def __str__(self) -> str: ...
 
-class CovenantConsequence:
+class CovenantConsequence(_FactoryOnly):
     """
     Consequence applied when a covenant breach is not cured in time.
 

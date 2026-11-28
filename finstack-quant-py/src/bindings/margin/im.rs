@@ -448,16 +448,6 @@ py_getters!(PyScheduleImCalculator |s| {
 
 #[pymethods]
 impl PyScheduleImCalculator {
-    /// Create a schedule calculator from the embedded BCBS-IOSCO grid.
-    /// Raises ``ValueError`` if the registry cannot load.
-    #[staticmethod]
-    fn bcbs_standard() -> PyResult<Self> {
-        Ok(Self {
-            inner: fm::calculators::im::schedule::ScheduleImCalculator::bcbs_standard()
-                .map_err(core_to_py)?,
-        })
-    }
-
     /// Create a schedule calculator from a registry id such as
     /// ``CONSTANTS["BCBS_IOSCO_SCHEDULE_ID"]``. Raises ``ValueError`` for an
     /// unknown id.
@@ -479,7 +469,7 @@ impl PyScheduleImCalculator {
     /// config : FinstackConfig
     ///     Config whose ``"margin.registry.v1"`` extension (if any) overlays
     ///     the embedded registry's ``schedule_im`` section; without one the
-    ///     result equals ``bcbs_standard()``.
+    ///     result equals ``from_registry_id("bcbs_iosco")``.
     ///
     /// Returns
     /// -------
@@ -633,24 +623,6 @@ py_getters!(PyHaircutImCalculator |s| {
 
 #[pymethods]
 impl PyHaircutImCalculator {
-    /// Create a haircut calculator with the BCBS-IOSCO schedule. Raises
-    /// ``ValueError`` if the registry cannot load.
-    #[staticmethod]
-    fn bcbs_standard() -> PyResult<Self> {
-        Ok(Self {
-            inner: fm::calculators::im::HaircutImCalculator::bcbs_standard().map_err(core_to_py)?,
-        })
-    }
-
-    /// Create a haircut calculator with the US Treasuries schedule. Raises
-    /// ``ValueError`` if the registry cannot load.
-    #[staticmethod]
-    fn us_treasuries() -> PyResult<Self> {
-        Ok(Self {
-            inner: fm::calculators::im::HaircutImCalculator::us_treasuries().map_err(core_to_py)?,
-        })
-    }
-
     /// Create a haircut calculator from an eligible-collateral schedule.
     #[staticmethod]
     fn from_schedule(schedule: &PyEligibleCollateralSchedule) -> Self {

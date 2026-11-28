@@ -57,6 +57,9 @@ from typing import Any, Literal
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
+from finstack_quant._wire.valuations import InstrumentEnvelope
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.table import ArrowTable
@@ -93,7 +96,7 @@ class CompositeLegSpec:
     ('TERM-LOAN-USD-5Y', -2.0)
     """
 
-    def __init__(self, instrument_id: str, instrument: Any | str, score: float) -> None:
+    def __init__(self, instrument_id: str, instrument: _InstrumentInput, score: float) -> None:
         """
         Construct one composite leg.
 
@@ -101,7 +104,7 @@ class CompositeLegSpec:
         ----------
         instrument_id : str
             Stable identifier that must equal the embedded instrument identifier.
-        instrument : Any
+        instrument : _InstrumentInput
             Typed instrument wrapper or canonical instrument-envelope dict.
         score : float
             Finite non-zero signed leg score: the unit quantity under
@@ -193,13 +196,13 @@ class CompositeLegSpec:
         """
         ...
 
-    def instrument_dict(self) -> dict[str, Any]:
+    def instrument_dict(self) -> InstrumentEnvelope:
         """
         Return the embedded instrument as a plain ``dict`` (canonical envelope).
 
         Returns
         -------
-        dict[str, Any]
+        InstrumentEnvelope
             Canonical ``finstack_quant.instrument/1`` envelope of the embedded instrument.
 
         Raises
@@ -259,7 +262,7 @@ class CompositeLegSpec:
         """
         ...
 
-class WeightingMethod:
+class WeightingMethod(_FactoryOnly):
     """
     Serializable policy that resolves leg scores into signed quantities.
 
@@ -526,7 +529,7 @@ class WeightingMethod:
         """
         ...
 
-class RebalanceRule:
+class RebalanceRule(_FactoryOnly):
     """
     Manual, explicit-date, or calendar-cadence rebalance rule.
 
@@ -967,7 +970,7 @@ class CompositeSpec:
         """
         ...
 
-class CompositeState:
+class CompositeState(_FactoryOnly):
     """
     Frozen effective date, resolved quantities, and weighting audit inputs.
 
@@ -1069,7 +1072,7 @@ class CompositeState:
         """
         ...
 
-class CompositeInstrument:
+class CompositeInstrument(_FactoryOnly):
     """
     Priceable composite containing a specification and immutable resolved state.
 
@@ -1369,7 +1372,7 @@ class CompositeInstrument:
         """
         ...
 
-class CompositeRebalanceResult:
+class CompositeRebalanceResult(_FactoryOnly):
     """
     Resolved immutable instrument and net primitive execution deltas.
 
@@ -1588,7 +1591,7 @@ class CompositeRebalanceResult:
         """
         ...
 
-class CompositeExposureReport:
+class CompositeExposureReport(_FactoryOnly):
     """
     Recursive primitive paths plus net and gross concentration aggregates.
 
@@ -1856,7 +1859,7 @@ class CompositeExposureReport:
         """
         ...
 
-class CompositeHistoryResult:
+class CompositeHistoryResult(_FactoryOnly):
     """
     Chronological dated-market rows returned by the composite history engine.
 

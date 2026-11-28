@@ -448,7 +448,6 @@ test('scenario errors surface before market errors and match Python text', () =>
   assert.deepEqual(scenarios.validateScenarioSpec(HOLD_1M_UP_25), {
     valid: true,
     errors: [],
-    warnings: [],
     requires_instruments: true,
     mutates_instruments: false,
     operation_count: HOLD_1M_UP_25.operations.length,
@@ -502,16 +501,17 @@ test('composeScenarios validates every input spec in Rust', () => {
 });
 
 test('built-in templates round-trip through build, component and validate', () => {
-  const ids = scenarios.listBuiltinTemplates();
+  const templates = scenarios.listBuiltinTemplateMetadata();
   assert.deepEqual(
-    scenarios.listBuiltinTemplateMetadata().map((metadata) => metadata.id),
-    ids
+    templates.map(({ id }) => id),
+    ['gfc_2008', 'covid_2020', 'rate_shock_2022', 'svb_2023', 'ltcm_1998']
   );
-  for (const id of ids) {
+  for (const { id, components } of templates) {
+    assert.equal(components.length, 5);
     const spec = scenarios.buildFromTemplate(id);
     assert.equal(spec.id, id);
     assert.equal(scenarios.validateScenarioSpec(spec).valid, true);
-    for (const component of scenarios.listTemplateComponents(id)) {
+    for (const component of components) {
       assert.equal(scenarios.buildTemplateComponent(id, component).id, component);
     }
   }

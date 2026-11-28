@@ -192,6 +192,16 @@ pub enum EnvelopeError {
         /// Human-readable reason describing the validation failure.
         reason: String,
     },
+    /// An FX spot datum fails validation before building the initial context.
+    #[error("market_data[{datum_index}] contains invalid FX spot datum '{id}': {reason}")]
+    InvalidFxSpotDatum {
+        /// Zero-based position of the datum in `market_data`.
+        datum_index: usize,
+        /// Identifier of the invalid FX quote.
+        id: String,
+        /// Why the FX quote could not be admitted.
+        reason: String,
+    },
     /// Two entries in `market_data` share the same `(kind, id)` (or same id
     /// within the quote namespace shared by the eight `*_quote` kinds).
     #[error("market_data contains duplicate id '{id}' within kind '{datum_kind}'")]
@@ -253,6 +263,7 @@ impl EnvelopeError {
             EnvelopeError::DuplicateStepId { .. } => "duplicate_step_id",
             EnvelopeError::SolverNotConverged { .. } => "solver_not_converged",
             EnvelopeError::QuoteDataInvalid { .. } => "quote_data_invalid",
+            EnvelopeError::InvalidFxSpotDatum { .. } => "invalid_fx_spot_datum",
             EnvelopeError::DuplicateMarketDatumId { .. } => "duplicate_market_datum_id",
             EnvelopeError::QuoteIdNotInMarketData { .. } => "quote_id_not_in_market_data",
             EnvelopeError::JsonSerialize { .. } => "json_serialize",
@@ -272,6 +283,7 @@ impl EnvelopeError {
             | EnvelopeError::SolverNotConverged { step_id, .. }
             | EnvelopeError::QuoteDataInvalid { step_id, .. } => Some(step_id),
             EnvelopeError::DuplicateMarketDatumId { .. }
+            | EnvelopeError::InvalidFxSpotDatum { .. }
             | EnvelopeError::QuoteIdNotInMarketData { .. }
             | EnvelopeError::JsonSerialize { .. }
             | EnvelopeError::StrictLoad { .. } => None,

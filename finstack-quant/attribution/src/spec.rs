@@ -15,6 +15,7 @@ use finstack_quant_core::{
 use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::pricer::ParsedInstrument;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -247,7 +248,7 @@ impl AttributionInputs {
 ///
 /// * `inputs` - Shared native-currency attribution settings. Rounding currency
 ///   and optional reporting-currency translation are resolved per instrument.
-/// * `instruments` - Instrument payloads, in the requested output order.
+/// * `instruments` - Validated instruments in the requested output order.
 ///
 /// # Errors
 ///
@@ -255,21 +256,15 @@ impl AttributionInputs {
 /// validation errors, or an internal error for a contained panic.
 pub fn attribute_pnl_many(
     inputs: &AttributionInputs,
-    instruments: Vec<InstrumentJson>,
+    instruments: Vec<ParsedInstrument>,
 ) -> Result<Vec<PnlAttribution>> {
     if instruments.is_empty() {
         return Ok(Vec::new());
     }
     crate::execution::contain_panic("execute", || {
-        crate::pnl_support::validate_attribution_period(inputs.as_of_t0, inputs.as_of_t1)?;
-        let market_t0 = finstack_quant_core::market_data::context::MarketContext::try_from(
-            inputs.market_t0.clone(),
-        )?;
-        let market_t1 = finstack_quant_core::market_data::context::MarketContext::try_from(
-            inputs.market_t1.clone(),
-        )?;
+        let (market_t0, market_t1) = inputs.evaluation_markets()?;
         instruments
-            .iter()
+            .into_iter()
             .map(|instrument| {
                 inputs
                     .execute_instrument(instrument, &market_t0, &market_t1)

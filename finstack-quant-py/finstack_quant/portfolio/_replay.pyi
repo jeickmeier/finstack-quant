@@ -6,6 +6,7 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -118,7 +119,7 @@ class ReplayConfig:
         """
         ...
 
-class ReplayStep:
+class ReplayStep(_FactoryOnly):
     """Single dated valuation with its associated mark-to-market change.
 
     Examples
@@ -207,7 +208,7 @@ class ReplayStep:
         """
         ...
 
-class ReplaySummary:
+class ReplaySummary(_FactoryOnly):
     """Aggregate mark-to-market and drawdown diagnostics across the replay.
 
     Examples
@@ -406,7 +407,7 @@ class ReplaySummary:
         """
         ...
 
-class ReplayResult:
+class ReplayResult(_FactoryOnly):
     """
     Full output of a historical portfolio replay run.
 

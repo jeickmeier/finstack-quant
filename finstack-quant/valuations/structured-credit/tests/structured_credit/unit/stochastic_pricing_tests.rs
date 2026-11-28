@@ -90,7 +90,9 @@ fn build_sc(id: &str, pool_balance: f64) -> StructuredCredit {
 
 #[test]
 fn stochastic_pricing_zero_notional_returns_validation_error() {
-    let sc = build_sc("ABS-ZERO", 0.0);
+    let mut sc = build_sc("ABS-ZERO", 1_000_000.0);
+    sc.pool.assets.clear();
+    sc.tranches.tranches[0].current_balance = Money::from((0_i64, Currency::USD));
     let mut market = MarketContext::new();
     market = market
         .try_insert(discount_curve(closing_date()))

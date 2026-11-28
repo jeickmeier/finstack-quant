@@ -25,7 +25,7 @@ use super::super::typed_macros::{
 };
 use super::{
     PyAssetPool, PyCallAssumption, PyCoverageRules, PyEquityMetrics, PyHedgeSwap, PySimulationRun,
-    PyStochasticPricingResult, PyTrancheCashflows, PyTrancheStructure, PyWaterfall,
+    PyStochasticPricingResult, PyTrancheStructure, PyWaterfall,
 };
 
 use crate::bindings::core::market_data::context::PyMarketContext;
@@ -159,25 +159,6 @@ impl PyStructuredCredit {
     fn create_waterfall(&self) -> PyResult<PyWaterfall> {
         let inner = self.inner.create_waterfall().map_err(core_to_py)?;
         Ok(PyWaterfall { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.structured_credit", "StructuredCredit.tranche_cashflows")]
-    #[pyo3(text_signature = "($self, tranche_id, market, as_of)")]
-    fn tranche_cashflows(
-        &self,
-        py: Python<'_>,
-        tranche_id: &str,
-        market: PyRef<'_, PyMarketContext>,
-        as_of: &Bound<'_, PyAny>,
-    ) -> PyResult<PyTrancheCashflows> {
-        let market = market.inner.clone();
-        let as_of = py_to_date(as_of)?;
-        let deal = self.inner.clone();
-        let tranche_id = tranche_id.to_string();
-        let inner = py
-            .detach(move || deal.tranche_cashflows(&tranche_id, &market, as_of))
-            .map_err(core_to_py)?;
-        Ok(PyTrancheCashflows { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.structured_credit", "StructuredCredit.equity_metrics")]

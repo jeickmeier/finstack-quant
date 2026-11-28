@@ -6,12 +6,13 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant._wire.statements_analytics import CapitalStructureSummaryConfig
 
-class CapitalStructureTranche:
+class CapitalStructureTranche(_FactoryOnly):
     """
     One debt instrument's row in a :class:`CapitalStructureSummary`.
 
@@ -292,7 +293,7 @@ class CapitalStructureTranche:
         """
         ...
 
-class MaturityWallBucket:
+class MaturityWallBucket(_FactoryOnly):
     """
     Outstanding balance falling due in one calendar year, a bar of the maturity wall.
 
@@ -441,7 +442,7 @@ class MaturityWallBucket:
         """
         ...
 
-class CapitalStructureSummary:
+class CapitalStructureSummary(_FactoryOnly):
     """
     Debt stack by seniority at one period, returned by :func:`capital_structure_summary`.
 

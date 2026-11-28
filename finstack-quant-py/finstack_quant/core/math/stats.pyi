@@ -27,6 +27,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 
 SeriesInput = Sequence[float] | npt.NDArray[Any] | pd.Series | pl.Series
 MatrixInput = Sequence[Sequence[float]] | npt.NDArray[Any] | pd.DataFrame | pl.DataFrame | Any
@@ -641,7 +642,7 @@ def quantile(data: SeriesInput, q: float) -> float | None:
     """
     ...
 
-class OlsResult:
+class OlsResult(_FactoryOnly):
     """A full-rank ordinary least-squares fit and its diagnostics.
 
     Examples

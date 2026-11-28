@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.credit import DynamicRecoverySpec, EndogenousHazardSpec, MertonModel, ToggleExerciseModel
 
-class BarrierCrossing:
+class BarrierCrossing(_FactoryOnly):
     """
     Barrier-crossing detection policy for first-passage default simulation.
 
@@ -760,7 +761,7 @@ class MertonMcConfig:
         """
         ...
 
-class MertonMcResult:
+class MertonMcResult(_FactoryOnly):
     """
     Result from Merton Monte Carlo PIK bond pricing.
 
@@ -1064,7 +1065,7 @@ class MertonMcResult:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class PathStatistics:
+class PathStatistics(_FactoryOnly):
     """
     Path-level statistics from a Merton Monte Carlo simulation.
 
@@ -1193,7 +1194,7 @@ class PathStatistics:
         """
         ...
 
-class PikMode:
+class PikMode(_FactoryOnly):
     """
     Per-coupon PIK behavior for the Merton Monte Carlo engine.
 
@@ -1374,7 +1375,7 @@ class PikMode:
         """
         ...
 
-class PikSchedule:
+class PikSchedule(_FactoryOnly):
     """
     Time-varying PIK schedule for the Merton Monte Carlo engine.
 

@@ -267,6 +267,7 @@ def test_scenario_result_set_to_dataframe_matches_comparison_table() -> None:
     column, not a wrong number. The value assertions live in the test above.
     """
     results = _scenario_result_set()
+    assert not hasattr(results, "to_arrow")
     df = results.to_pandas(["revenue"])
     table = results.to_comparison_table(["revenue"])
 

@@ -112,8 +112,8 @@ class FixedLegSpec:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FixedLegSpec:
+    @staticmethod
+    def from_json(json: str) -> FixedLegSpec:
         """
         Deserialize a fixed-leg spec from its serde JSON object.
 
@@ -511,8 +511,8 @@ class FloatLegSpec:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FloatLegSpec:
+    @staticmethod
+    def from_json(json: str) -> FloatLegSpec:
         """
         Deserialize a floating-leg spec from its serde JSON object.
 
@@ -951,8 +951,8 @@ class PremiumLegSpec:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> PremiumLegSpec:
+    @staticmethod
+    def from_json(json: str) -> PremiumLegSpec:
         """
         Deserialize a premium-leg spec from its serde JSON object.
 
@@ -1250,8 +1250,8 @@ class ProtectionLegSpec:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> ProtectionLegSpec:
+    @staticmethod
+    def from_json(json: str) -> ProtectionLegSpec:
         """
         Deserialize a protection-leg spec from its serde JSON object.
 

@@ -138,8 +138,8 @@ class RatingLevel:
             If the value cannot be serialized to JSON.
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> RatingLevel:
+    @staticmethod
+    def from_json(json: str) -> RatingLevel:
         """
         Deserialize and validate a band from JSON.
 
@@ -430,8 +430,8 @@ class ScorecardScale:
             If the value cannot be serialized to JSON.
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> ScorecardScale:
+    @staticmethod
+    def from_json(json: str) -> ScorecardScale:
         """
         Deserialize and validate a scale from JSON.
 
@@ -582,8 +582,8 @@ class RatingScaleEntry:
             If the value cannot be serialized to JSON.
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> RatingScaleEntry:
+    @staticmethod
+    def from_json(json: str) -> RatingScaleEntry:
         """
         Deserialize and validate a rating scale entry from JSON.
 
@@ -765,8 +765,8 @@ class RatingScaleRegistry:
             If the value cannot be serialized to JSON.
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> RatingScaleRegistry:
+    @staticmethod
+    def from_json(json: str) -> RatingScaleRegistry:
         """
         Deserialize and validate a registry from JSON.
 

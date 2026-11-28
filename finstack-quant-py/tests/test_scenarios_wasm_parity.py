@@ -114,7 +114,6 @@ def test_scenario_spec_predicates_match_the_shared_golden() -> None:
         spec = ScenarioSpec.from_json(json.dumps(case["spec"]))
         assert spec.requires_instruments() is case["requires_instruments"]
         assert spec.mutates_instruments() is case["mutates_instruments"]
-        assert spec.validate() is None
 
 
 def test_horizon_explain_and_factor_contribution_match_the_shared_golden() -> None:

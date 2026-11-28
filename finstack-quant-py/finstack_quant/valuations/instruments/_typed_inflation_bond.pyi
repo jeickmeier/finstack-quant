@@ -5,13 +5,14 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InflationLinkedBond:
+class InflationLinkedBond(_FactoryOnly):
     """Bond whose nominal cashflows reflect the contractual CPI indexation rules.
 
     Examples
@@ -77,8 +78,8 @@ class InflationLinkedBond:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> InflationLinkedBond:
+    @staticmethod
+    def from_json(json: str) -> InflationLinkedBond:
         """
         Deserialize a validated InflationLinkedBond from its canonical v1 envelope.
 
@@ -549,7 +550,7 @@ class InflationLinkedBond:
         """
         ...
 
-class InflationLinkedBondBuilder:
+class InflationLinkedBondBuilder(_FactoryOnly):
     """Fluent builder for inflation-indexed principal and coupon terms.
 
     Examples

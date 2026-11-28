@@ -7048,7 +7048,7 @@ export interface EndogenousHazardSpec {
  *
  * # Wire format
  *
- * Deserialization is routed through [`MertonModel::new_with_dynamics`] via
+ * Deserialization is routed through [`MertonModel::new`] via
  * `RawMertonModel`, so a model loaded from JSON satisfies exactly the same
  * invariants as one built in Rust. Unknown fields are rejected.
  */
@@ -21139,6 +21139,39 @@ export interface MetricMetadata {
   unit: MetricUnit;
 }
 /**
+ * Metric-time overrides derived from an instrument's pricing metadata.
+ */
+export interface MetricPricingOverridesPatch {
+  /**
+   * Basis used for bond duration, convexity, and DV01-style risk metrics.
+   */
+  bond_risk_basis?: BondRiskBasis | null;
+  /**
+   * Breakeven configuration: which parameter to solve for and solve mode.
+   */
+  breakeven_config?: BreakevenConfig | null;
+  /**
+   * Bump sizes for finite-difference sensitivities.
+   */
+  bump_config?: BumpConfig;
+  /**
+   * Day basis for the per-day analytic option theta (`calendar_365` or
+   * `trading_252`). `None` uses calendar-day theta (annual theta / 365).
+   */
+  theta_day_basis?: ThetaDayBasis | null;
+  /**
+   * Theta / carry horizon over which time decay is measured (for example
+   * 1D, 1W, 1M, 3M; wire form `{"count": 1, "unit": "weeks"}`). Day and
+   * week tenors roll a fixed number of days, month and year tenors roll
+   * calendar months (EOM-aware). `None` uses one day.
+   */
+  theta_period?: Tenor | null;
+  /**
+   * Historical VaR / Expected Shortfall configuration override.
+   */
+  var_config?: VarConfig | null;
+}
+/**
  * Trade-date, tenor, contract rate and fixing inputs of an NDF built from its trade date.
  */
 export interface NdfTradeDateParams {
@@ -21487,11 +21520,10 @@ export interface PriceExtras {
    * before validation, in the shape of [`MetricPricingOverrides`]. Only the
    * keys present replace stored controls (an explicit `null` clears an
    * optional control) and `bump_config` keys merge into the stored bump
-   * configuration. The field holds the raw patch rather than the typed
-   * struct because key presence decides what is replaced. `None` keeps
+   * configuration. The raw object preserves field presence. `None` keeps
    * the instrument's stored overrides.
    */
-  metric_pricing_overrides?: MetricPricingOverrides | null;
+  metric_pricing_overrides?: MetricPricingOverridesPatch | null;
 }
 /**
  * Market conventions of one interest-rate index.

@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -383,7 +384,7 @@ def variance_bridge(
     ([('revenue', 20.0)], -10.0)
     """
 
-class ForecastMetrics:
+class ForecastMetrics(_FactoryOnly):
     """Forecast accuracy metrics (MAE, MAPE, sMAPE, RMSE).
 
     Examples
@@ -642,7 +643,7 @@ class GoalSeekSpec:
         """
         ...
 
-class GoalSeekResult:
+class GoalSeekResult(_FactoryOnly):
     """Verified typed driver and fresh target evaluation on the elected cut.
 
     Examples

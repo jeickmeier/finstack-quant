@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any, Sequence
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class LatentFactorSpec:
+class LatentFactorSpec(_FactoryOnly):
     """
     Factor model specification for configuration and deferred construction.
 
@@ -126,7 +127,7 @@ class LatentFactorSpec:
         """
         ...
 
-class LatentFactorKind:
+class LatentFactorKind(_FactoryOnly):
     """
     Concrete factor model for correlated behavior.
 

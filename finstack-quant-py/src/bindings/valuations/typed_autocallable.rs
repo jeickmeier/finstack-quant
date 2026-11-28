@@ -62,25 +62,13 @@ impl PyAutocallable {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_autocallable", "Autocallable.observation_dates")]
     #[getter]
     fn observation_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.observation_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.observation_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_autocallable", "Autocallable.payment_dates")]
     #[getter]
     fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.payment_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.payment_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_autocallable", "Autocallable.expiry")]
@@ -104,11 +92,7 @@ impl PyAutocallable {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_autocallable", "Autocallable.past_fixings")]
     #[getter]
     fn past_fixings<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .past_fixings
-            .iter()
-            .map(|(d, x)| crate::bindings::date_utils::date_to_py(py, *d).map(|d| (d, *x)))
-            .collect()
+        crate::bindings::date_utils::dated_values_to_py(py, &self.inner.past_fixings)
     }
 }
 

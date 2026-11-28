@@ -227,7 +227,7 @@ def test_im_result_breakdown_dataframe_keeps_schema_when_empty() -> None:
 
 def test_schedule_im_breakdown_dataframe_has_one_row_per_asset_class() -> None:
     """The schedule methodology publishes exactly its one asset class."""
-    result = ScheduleImCalculator.bcbs_standard().calculate_for_notional(
+    result = ScheduleImCalculator.from_registry_id("bcbs_iosco").calculate_for_notional(
         10_000_000.0, "USD", "interest_rate", 7.0, "2025-06-30"
     )
     df = result.to_breakdown_table().to_pandas()

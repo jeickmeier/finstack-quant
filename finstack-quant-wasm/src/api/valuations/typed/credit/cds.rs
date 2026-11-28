@@ -84,15 +84,6 @@ factories!(JsCreditDefaultSwap, "CreditDefaultSwap", finstack_quant_valuations::
         example as example,
 });
 
-market_metrics!(JsCreditDefaultSwap, "CreditDefaultSwap", {
-        /// Par spread implied by the market, in basis points (mirrors Rust `CreditDefaultSwap::par_spread`): the running spread at which the contract is worth zero under this CDS's valuation convention, premium schedule, discount curve, hazard curve and recovery assumption.
-        /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the curves and quotes this instrument needs.
-        /// @param asOf - ISO-8601 valuation date.
-        /// @returns Par spread in basis points.
-        /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if the market JSON or `asOf` is malformed, and kind `computation` if the calculation fails.
-        par_spread as parSpread,
-});
-
 builder_class!(
     /// Fluent builder for `CreditDefaultSwap`; one setter per Rust `FinancialBuilder` setter.
     ///

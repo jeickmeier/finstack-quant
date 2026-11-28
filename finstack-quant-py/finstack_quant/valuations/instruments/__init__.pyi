@@ -24,7 +24,6 @@ True
 
 from __future__ import annotations
 
-from typing import Any
 from finstack_quant.valuations.instruments._instruments.bond import (
     Bond as Bond,
     BondBuilder as BondBuilder,

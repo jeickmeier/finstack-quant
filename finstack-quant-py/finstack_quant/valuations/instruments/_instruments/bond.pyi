@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.core.dates import DayCount, StubKind, Tenor
+from finstack_quant.core.dates import StubKind
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
+from finstack_quant.core.types import Attributes, Rate
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     BondSettlementConvention,
     CallPutSchedule,
@@ -21,7 +22,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class Bond:
+class Bond(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``Bond`` instrument.
 
@@ -569,8 +570,8 @@ class Bond:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> Bond:
+    @staticmethod
+    def from_json(json: str) -> Bond:
         """
         Deserialize a validated Bond from its canonical v1 envelope.
 
@@ -1142,7 +1143,7 @@ class Bond:
         """
         ...
 
-class BondBuilder:
+class BondBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`Bond`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.

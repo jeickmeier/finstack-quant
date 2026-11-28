@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
@@ -17,7 +18,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class Ndf:
+class Ndf(_FactoryOnly):
     """Cash-settled currency forward with separate fixing and settlement terms.
 
     Examples
@@ -171,8 +172,8 @@ class Ndf:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Ndf:
+    @staticmethod
+    def from_json(json: str) -> Ndf:
         """
         Deserialize a validated Ndf from its canonical v1 envelope.
 
@@ -613,7 +614,7 @@ class Ndf:
         """
         ...
 
-class NdfBuilder:
+class NdfBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

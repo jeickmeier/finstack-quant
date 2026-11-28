@@ -7,10 +7,11 @@ import numpy as np
 from numpy.typing import NDArray
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
-class ExerciseBoundaryPoint:
+class ExerciseBoundaryPoint(_FactoryOnly):
     """Interior Longstaff–Schwartz exercise diagnostics for one date.
 
     Examples
@@ -119,7 +120,7 @@ class ExerciseBoundaryPoint:
         """
         ...
 
-class LsmcResult:
+class LsmcResult(_FactoryOnly):
     """Longstaff–Schwartz value and training-path exercise diagnostics.
 
     Examples
@@ -168,7 +169,7 @@ class LsmcResult:
         """
         ...
 
-class MoneyEstimate:
+class MoneyEstimate(_FactoryOnly):
     """
     Discounted Monte Carlo estimate with money units and confidence bands.
 
@@ -564,7 +565,7 @@ class MoneyEstimate:
         """
         ...
 
-class Estimate:
+class Estimate(_FactoryOnly):
     """
     Scalar Monte Carlo estimate without currency tagging.
 
@@ -837,7 +838,7 @@ class Estimate:
         """
         ...
 
-class LrmGreeks:
+class LrmGreeks(_FactoryOnly):
     """
     Monte Carlo price with likelihood-ratio delta and vega from the same paths.
 
@@ -1088,7 +1089,7 @@ class LrmGreeks:
         """
         ...
 
-class PathSummary:
+class PathSummary(_FactoryOnly):
     """
     Simulated paths of one built-in process on a shared time grid.
 

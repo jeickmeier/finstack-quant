@@ -103,7 +103,7 @@ parse_portfolio_spec_json = _portfolio.parse_portfolio_spec_json
 aggregate_metrics = _portfolio.aggregate_metrics
 value_portfolio = _portfolio.value_portfolio
 aggregate_full_cashflows = _portfolio.aggregate_full_cashflows
-net_in_currency_by_date = _portfolio.net_in_currency_by_date
+net_in_currency_by_date_json = _portfolio.net_in_currency_by_date_json
 ScenarioRevalueView = _portfolio.ScenarioRevalueView
 apply_scenario_and_revalue = _portfolio.apply_scenario_and_revalue
 attribute_scenario_pnl = _portfolio.attribute_scenario_pnl
@@ -295,7 +295,7 @@ __all__ = [
     "grid_carino_link",
     "instrument_exposure_profile",
     "mwr_xirr",
-    "net_in_currency_by_date",
+    "net_in_currency_by_date_json",
     "optimize_portfolio",
     "parse_portfolio_spec_json",
     "portfolio_exposure_profile",

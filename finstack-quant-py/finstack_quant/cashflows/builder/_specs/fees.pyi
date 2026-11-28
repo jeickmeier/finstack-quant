@@ -5,10 +5,11 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 
-class FeeAccrualBasis:
+class FeeAccrualBasis(_FactoryOnly):
     """
     Controls how the outstanding balance is sampled during fee accrual.
 
@@ -27,7 +28,7 @@ class FeeAccrualBasis:
     TIME_WEIGHTED_AVERAGE: FeeAccrualBasis
     """Time-weighted average outstanding over the accrual period."""
 
-class FeeBase:
+class FeeBase(_FactoryOnly):
     """
     Economic balance used as the base for a periodic basis-point fee.
 
@@ -171,7 +172,7 @@ class FeeBase:
         """
         ...
 
-class FeeSpec:
+class FeeSpec(_FactoryOnly):
     """
     Fee specification: a one-time fixed fee or a periodic basis-point fee.
 

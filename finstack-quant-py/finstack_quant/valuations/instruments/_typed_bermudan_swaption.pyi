@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments._typed_legs import FloatLegSpec
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec
@@ -12,7 +12,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import BermudanSchedule, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class BermudanSwaption:
+class BermudanSwaption(_FactoryOnly):
     """Interest-rate swap option exercisable on specified dates.
 
     Examples
@@ -78,8 +78,8 @@ class BermudanSwaption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> BermudanSwaption:
+    @staticmethod
+    def from_json(json: str) -> BermudanSwaption:
         """
         Deserialize a validated BermudanSwaption from its canonical v1 envelope.
 
@@ -415,7 +415,7 @@ class BermudanSwaption:
         """
         ...
 
-class BermudanSwaptionBuilder:
+class BermudanSwaptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

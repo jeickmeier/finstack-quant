@@ -95,7 +95,9 @@ const ids = [
 function metricValues(request) {
   const instrument = native.validateInstrumentJson(
     request.instrumentJson,
-    request.metricPricingOverrides,
+    request.metricPricingOverrides == null
+      ? undefined
+      : JSON.parse(request.metricPricingOverrides),
   );
   return request.metrics.map((metric) => {
     try {

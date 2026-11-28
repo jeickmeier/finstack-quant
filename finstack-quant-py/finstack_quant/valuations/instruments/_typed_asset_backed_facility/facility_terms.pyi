@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 
 class TermOutSpec:
     """
@@ -27,10 +28,12 @@ class TermOutSpec:
             Months after the revolving period (or an earlier amortization
             event) by which the line is repaid.
 
-        Notes
-        -----
-        This constructor does not raise; any non-negative month count is
-        accepted.
+        Raises
+        ------
+        TypeError
+            If months is a Boolean or is not an integer.
+        OverflowError
+            If months is negative or exceeds the unsigned 32-bit limit.
         """
         ...
 
@@ -52,7 +55,7 @@ class TermOutSpec:
         Raises
         ------
         ValueError
-            If ``json`` is malformed or carries unknown fields.
+            If ``json`` is not an object with an unsigned integer ``months`` field.
 
         Examples
         --------
@@ -140,7 +143,7 @@ class TermOutSpec:
         """
         ...
 
-class AmortizationEvent:
+class AmortizationEvent(_FactoryOnly):
     """
     An event that ends a facility's revolving period early.
 

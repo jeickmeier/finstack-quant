@@ -561,12 +561,6 @@ impl PyLabeledSeries {
         self.labels.clone()
     }
 
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.values")]
-    #[pyo3(text_signature = "($self)")]
-    fn values<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        self.values_py_list(py)
-    }
-
     #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.items")]
     #[pyo3(text_signature = "($self)")]
     fn items<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {

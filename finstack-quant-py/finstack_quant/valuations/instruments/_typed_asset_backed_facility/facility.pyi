@@ -6,13 +6,14 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_asset_backed_facility.facility_terms import TermOutSpec
 from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool import AssetPool
 from finstack_quant.valuations.instruments._typed_structured_credit.diagnostics import SimulationDiagnostics
@@ -26,7 +27,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class AssetBackedFacility:
+class AssetBackedFacility(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``AssetBackedFacility`` instrument:
     a committed warehouse line against a collateral pool.
@@ -803,7 +804,7 @@ class AssetBackedFacility:
         """
         ...
 
-class AssetBackedFacilityBuilder:
+class AssetBackedFacilityBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`AssetBackedFacility`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
@@ -1187,7 +1188,11 @@ class AssetBackedFacilityBuilder:
         Raises
         ------
         ValueError
-            If the builder was already consumed.
+            If the builder was consumed or the object does not encode an unsigned month count.
+        TypeError
+            If the value is a Boolean or an unsupported input type.
+        OverflowError
+            If the integer count is outside the unsigned 32-bit range.
         """
         ...
 
@@ -1501,7 +1506,7 @@ class AssetBackedFacilityBuilder:
         """
         ...
 
-class FacilityProjection:
+class FacilityProjection(_FactoryOnly):
     """
     Facility and residual projection (:meth:`AssetBackedFacility.project`'s
     return value): the lender's interest and principal, the commitment

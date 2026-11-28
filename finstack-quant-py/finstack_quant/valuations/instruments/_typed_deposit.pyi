@@ -6,13 +6,14 @@ import datetime
 from decimal import Decimal
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class Deposit:
+class Deposit(_FactoryOnly):
     """Fixed-rate money-market deposit using explicit accrual dates.
 
     Examples
@@ -83,8 +84,8 @@ class Deposit:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Deposit:
+    @staticmethod
+    def from_json(json: str) -> Deposit:
         """
         Deserialize a validated Deposit from its canonical v1 envelope.
 
@@ -424,7 +425,7 @@ class Deposit:
         """
         ...
 
-class DepositBuilder:
+class DepositBuilder(_FactoryOnly):
     """Fluent authoring of a deposit using explicit financial terms.
 
     Examples

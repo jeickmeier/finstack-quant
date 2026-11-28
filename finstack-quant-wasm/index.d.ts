@@ -215,15 +215,6 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     insertCreditIndex(id: string, data: CreditIndexData): this;
     /**
-     * Store a continuous dividend yield as an annualized decimal market scalar.
-     *
-     * @param id - Identifier configured on the instrument's dividend-yield input.
-     * @param yieldRate - Finite annualized continuous decimal rate (0.02 is 2%).
-     * @throws Error with kind `validation` if the yield is not finite.
-     * @returns The same MarketContext with the input stored, for chaining in the public facade.
-     */
-    insertDividendYield(id: string, yieldRate: number): this;
-    /**
      * Store historical observations under a contractual fixing identifier.
      *
      * @param indexId - Trimmed contractual index name without the FIXING prefix.
@@ -2433,24 +2424,16 @@ export interface CalibrationNamespace {
    */
   readonly calibrationResultStepReport: typeof wasm.calibrationResultStepReport;
   /**
-   * Per-quote residual rows of one calibration step.
+   * Per-quote fit rows of a calibration report.
    *
-   * Free-function twin of Python `CalibrationResultEnvelope.residuals`, which returns
-   * the same rows (Rust `CalibrationReport::quote_rows`) as a pandas
-   * `DataFrame`. Rows use the report's declared residual units. Without recorded
-   * diagnostics, `quote_value` is absent and `sensitivity` is `NaN`. Python's
-   * DataFrame represents an absent quote value as `NaN`.
-   * @param resultJson - `CalibrationResultEnvelope` returned by `calibrate` (object or JSON).
-   * @param stepId - Identifier of the calibration step, as given in the plan.
+   * The same projection as Python `CalibrationReport.to_arrow()`. Without
+   * recorded diagnostics, each residual produces a row with no quote value
+   * and a `NaN` sensitivity.
+   * @param report - Calibration report returned by `calibrationResultStepReport` or a calibrator (object or JSON).
    * @returns One `QuoteQuality` row per quote: `quote_label`, `quote_value` (the market quote in its native units, when recorded), `residual` (signed error in the report's declared units; the target is zero) and `sensitivity`.
-   *
-   * # Errors
-   *
-   * Throws a `CalibrationEnvelopeError` if the result is malformed or exceeds
-   * the default load limits, and a `FinstackError` with `kind: "not_found"`
-   * naming the available step ids if no step has the given `stepId`.
+   * @throws `TypeError` for invalid host shapes or `FinstackError` with `kind: "validation"` if the report does not match the schema.
    */
-  readonly calibrationResultResiduals: typeof wasm.calibrationResultResiduals;
+  readonly calibrationReportQuoteRows: typeof wasm.calibrationReportQuoteRows;
   /**
    * Build a money-market deposit rate quote.
    *
@@ -3213,13 +3196,13 @@ export interface CalibrationNamespace {
 }
 
 /**
- * Registry of the JSON Schemas the cashflows crate publishes, plus the embedded resolver resources.
+ * Registry of the JSON Schemas the cashflows crate publishes.
  * @example
  * ```typescript
  * import init, { cashflows } from "finstack-quant-wasm";
  * await init();
- * const resources = cashflows.schema.resources();
- * console.log(Object.keys(resources).length);
+ * const contract = cashflows.schema.get("schedule_params.schema.json");
+ * console.log(contract.title);
  * ```
  */
 export interface CashflowsSchemaNamespace {
@@ -3253,15 +3236,6 @@ export interface CashflowsSchemaNamespace {
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
   readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
-  /**
-   * The embedded cashflow schemas, keyed by `$id`.
-   *
-   * These are the documents a JSON Schema resolver needs to follow the
-   * cross-document `$ref`s of the cashflow contracts.
-   * @returns Object mapping each schema `$id` to its JSON Schema document, in registry order.
-   * @throws Error - Throws with kind `validation` if an embedded schema is malformed (does not occur for a released build).
-   */
-  readonly resources: typeof wasm.cashflowsSchemaResources;
 }
 
 /**
@@ -4842,17 +4816,6 @@ export interface ModelsCreditNamespace {
    * rejects its inputs.
    */
   readonly mertonReport: typeof wasm.mertonReport;
-  /**
-   * Moody's WARF rating factor for one credit rating.
-   * @param rating - Rating label such as `"Baa3"`, `"BBB-"` or `"B2"`; agency notches are normalized by the Rust parser.
-   * @returns The Moody's weighted-average rating factor for that rating (for example 610 for Baa3).
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `rating` is not a string, and a `validation` error
-   * if it is not a recognized rating or has no factor in the Moody's table.
-   */
-  readonly moodysWarfFactor: typeof wasm.moodysWarfFactor;
   readonly lgd: ModelsCreditLgdNamespace;
   readonly liabilityManagement: ModelsCreditLiabilityManagementNamespace;
   readonly migration: ModelsCreditMigrationNamespace;
@@ -7852,7 +7815,7 @@ export interface ValuationsInstrumentsNamespace {
    * # Arguments
    *
    * * `json` - Required `finstack_quant.instrument/1` envelope.
-   * * `metric_pricing_overrides` - Serialized JSON object patch applied before native
+   * * `metric_pricing_overrides` - Plain object patch applied before native
    *   validation. Only supplied fields replace stored overrides; `{}` preserves them.
    *   Supplied `bump_config` fields merge into the stored object. Explicit `null`
    *   clears nullable fields to their Rust fallback. Omitting the argument or
@@ -7860,13 +7823,13 @@ export interface ValuationsInstrumentsNamespace {
    *
    * # Errors
    *
-   * Throws a JavaScript exception if the instrument or override JSON is
-   * malformed, the merged payload is not a canonical v1 instrument envelope,
-   * instrument validation fails, or the envelope cannot be canonically
-   * serialized.
+   * Throws `TypeError` if a present patch is not a plain object. Throws a
+   * validation error if the instrument is malformed, the merged payload is not
+   * a canonical v1 instrument envelope, or instrument validation fails.
    * @param json - Required `finstack_quant.instrument/1` envelope.
-   * @param metricPricingOverrides - Serialized JSON object patch applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
+   * @param metricPricingOverrides - Plain `MetricPricingOverridesPatch` object applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
    * @returns Canonical instrument envelope JSON after schema validation.
+   * @throws TypeError if a supplied metric patch is not a plain object, or a validation error if the merged envelope is invalid.
    */
   readonly validateInstrumentJson: typeof wasm.validateInstrumentJson;
   /**
@@ -7901,7 +7864,7 @@ export interface ValuationsInstrumentsNamespace {
    * or the discount curve when omitted; implied financing is an ACT/360 decimal.
    * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,
    * `null`, or `undefined` for none. Keys, each optional:
-   * `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch
+   * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object
    * applied before validation; only supplied fields replace stored overrides
    * (`{}` preserves them), supplied `bump_config` fields merge into the stored
    * object, and an explicit `null` clears a nullable field to its Rust fallback.
@@ -7952,7 +7915,7 @@ export interface ValuationsInstrumentsNamespace {
    * valuation-only result.
    * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,
    * `null`, or `undefined` for none. Keys, each optional:
-   * `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch
+   * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object
    * applied before validation; only supplied fields replace stored overrides
    * (`{}` preserves them), supplied `bump_config` fields merge into the stored
    * object, and an explicit `null` clears a nullable field to its Rust fallback.
@@ -8947,25 +8910,39 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly cdsIndexParamsItraxxEurope: typeof wasm.cdsIndexParamsItraxxEurope;
   /**
+   * Construct validated CDS tranche parameters from their named wire fields.
+   *
+   * # Arguments
+   *
+   * * `fields` - Tranche terms in the wire shape. Attachment and detachment are
+   *   in percent points, notional is positive Money, and coupon is in basis points.
+   *   Omit realized loss to use zero.
+   *
+   * @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Omit realized loss to use zero.
+   * @returns The validated `CdsTrancheParams` object, including the realized-loss default.
+   * @throws Error - Throws with kind `invalid_type` if the argument cannot be represented as JSON, and kind `validation` for invalid fields or tranche bounds.
+   */
+  readonly cdsTrancheParams: typeof wasm.cdsTrancheParams;
+  /**
    * Equity tranche, 0% to 3% (mirrors Rust `CdsTrancheParams::equity_tranche`).
    * @param indexName - Index family name, e.g. `"CDX.NA.IG"`.
    * @param series - Published series number of the index.
-   * @param notional - Tranche notional as a `Money` plain object.
+   * @param notional - Positive tranche notional as a `Money` plain object.
    * @param maturity - Maturity date as an ISO-8601 string.
-   * @param couponBp - Running coupon in basis points.
+   * @param couponBp - Finite running coupon in basis points.
    * @returns The `CdsTrancheParams` plain object for `CdsTranche.standard`.
-   * @throws Error - Throws with kind `validation` if `notional` or `maturity` is malformed, and kind `invalid_type` for a wrong argument type.
+   * @throws Error - Throws with kind `validation` for malformed market terms or a nonpositive `notional`, and kind `invalid_type` for a wrong argument type.
    */
   readonly cdsTrancheParamsEquityTranche: typeof wasm.cdsTrancheParamsEquityTranche;
   /**
    * Mezzanine tranche, 3% to 7% (mirrors Rust `CdsTrancheParams::mezzanine_tranche`).
    * @param indexName - Index family name, e.g. `"CDX.NA.IG"`.
    * @param series - Published series number of the index.
-   * @param notional - Tranche notional as a `Money` plain object.
+   * @param notional - Positive tranche notional as a `Money` plain object.
    * @param maturity - Maturity date as an ISO-8601 string.
-   * @param couponBp - Running coupon in basis points.
+   * @param couponBp - Finite running coupon in basis points.
    * @returns The `CdsTrancheParams` plain object for `CdsTranche.standard`.
-   * @throws Error - Throws with kind `validation` if `notional` or `maturity` is malformed, and kind `invalid_type` for a wrong argument type.
+   * @throws Error - Throws with kind `validation` for malformed market terms or a nonpositive `notional`, and kind `invalid_type` for a wrong argument type.
    */
   readonly cdsTrancheParamsMezzanineTranche: typeof wasm.cdsTrancheParamsMezzanineTranche;
   /**
@@ -9074,33 +9051,10 @@ export interface ValuationsSchemaNamespace {
    */
   readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
   /**
-   * JSON Schema of the canonical instrument envelope.
-   *
-   * The envelope is the `finstack_quant.instrument/1` wrapper carrying a
-   * `type` discriminator and the matching `spec` payload. The document is
-   * large (about one megabyte); read it once and cache the parsed result.
-   * @returns JSON Schema document of the instrument envelope.
-   * @throws Error - Throws with kind `internal` if the schema cannot be rendered (does not occur for a released build).
-   */
-  readonly instrumentEnvelopeSchema: typeof wasm.instrumentEnvelopeSchema;
-  /**
    * Canonical instrument type discriminators, in registry order.
    * @returns Every `type` tag accepted by the instrument envelope, e.g. `"bond"`, `"interest_rate_swap"`.
    */
   readonly instrumentTypes: typeof wasm.instrumentTypes;
-  /**
-   * JSON Schema of one instrument type.
-   * @param instrumentType - Canonical instrument type discriminator from `instrumentTypes()`, e.g. `"bond"`.
-   * @returns JSON Schema document of that instrument type's envelope.
-   * @throws Error - Throws with kind `not_found` if `instrumentType` is not a registered instrument type, and kind `invalid_type` if it is not a string.
-   */
-  readonly instrumentSchema: typeof wasm.instrumentSchema;
-  /**
-   * JSON Schema of the `ValuationResult` envelope returned by the pricing entry points.
-   * @returns JSON Schema document of the valuation result.
-   * @throws Error - Throws with kind `internal` if the schema cannot be rendered (does not occur for a released build).
-   */
-  readonly valuationResultSchema: typeof wasm.valuationResultSchema;
   /**
    * Validate an instrument envelope against the canonical schemas.
    *
@@ -11733,20 +11687,27 @@ export interface PortfolioNamespace {
    */
   readonly aggregateFullCashflows: typeof wasm.aggregateFullCashflows;
   /**
-   * Net same-currency cashflow amounts per date from a cashflow ladder.
+   * Net same-currency cashflow amounts per date from an aggregated report.
    *
-   * Mirrors Python `net_in_currency_by_date` (Rust
-   * `cashflows::net_in_currency_by_date_json`).
-   * @param cashflowsJson - `PortfolioCashflows` from `aggregateFullCashflows` (object or JSON), or a bare `{date: {ccy: {kind: money}}}` map.
+   * Mirrors Python `PortfolioCashflows.net_in_currency_by_date`.
+   * @param cashflows - `PortfolioCashflows` object from `aggregateFullCashflows`.
    * @param currency - ISO-4217 code selecting which per-date currency bucket to net.
-   * @returns `[isoDate, netAmount]` pairs sorted by date; dates with no flows in `currency` are omitted.
+   * @returns `[isoDate, netAmount]` pairs in report date order; dates with no flows in `currency` are omitted.
    *
    * # Errors
    *
-   * Throws with kind `validation` if the input is not JSON, `currency` is not
-   * a known ISO code, or `by_date` is not an object.
+   * Throws a TypeError if the report is not an object and an error with kind
+   * `validation` if the report, currency or monetary total is invalid.
    */
   readonly netInCurrencyByDate: typeof wasm.netInCurrencyByDate;
+  /**
+   * Net same-currency cashflow amounts per date from cashflow-ladder JSON.
+   * @param cashflowsJson - Full report or bare `{date: {ccy: {kind: money}}}` ladder as JSON text.
+   * @param currency - ISO-4217 code selecting which per-date currency bucket to net.
+   * @returns `[isoDate, netAmount]` pairs sorted by date, omitting dates with no flows in `currency`.
+   * @throws TypeError for non-string inputs and an error with kind `validation` for malformed JSON, invalid money or currency, or a non-finite total.
+   */
+  readonly netInCurrencyByDateJson: typeof wasm.netInCurrencyByDateJson;
   /**
    * Collapse a multi-currency cashflow ladder into the base currency per date and kind.
    *
@@ -12384,7 +12345,7 @@ export interface ScenariosSchemaNamespace {
  * ```typescript
  * import init, { scenarios } from "finstack-quant-wasm";
  * await init();
- * console.log(scenarios.listBuiltinTemplates());
+ * console.log(scenarios.listBuiltinTemplateMetadata().map((template) => template.id));
  * ```
  */
 export interface ScenariosNamespace {
@@ -12427,22 +12388,10 @@ export interface ScenariosNamespace {
   /**
    * Check scenario structure and return diagnostics without applying market effects.
    * @param scenario - Bare typed scenario object or JSON text in the canonical ScenarioSpec shape.
-   * @returns Structural errors, advisory diagnostics, instrument requirements and operation count.
+   * @returns Structural errors, instrument requirements and operation count.
    * @throws FinstackWasmError if the input cannot be decoded into the canonical shape or the report cannot be serialized.
    */
   readonly validateScenarioSpec: typeof wasm.validateScenarioSpec;
-  /**
-   * List all built-in template identifiers.
-   *
-   * Returns a JavaScript array of built-in template ID strings in registry order.
-   *
-   * # Errors
-   *
-   * Rejects if the embedded template registry cannot be parsed and validated,
-   * or if its template identifiers cannot be serialized to JavaScript.
-   * @returns Built-in scenario template identifiers.
-   */
-  readonly listBuiltinTemplates: typeof wasm.listBuiltinTemplates;
   /**
    * Get typed metadata for all built-in templates as plain JavaScript objects.
    *
@@ -12467,19 +12416,6 @@ export interface ScenariosNamespace {
    * @returns Validated scenario specification from the built-in template.
    */
   readonly buildFromTemplate: typeof wasm.buildFromTemplate;
-  /**
-   * List component IDs for a built-in composite template.
-   *
-   * Returns a JS array of component ID strings.
-   *
-   * # Errors
-   *
-   * Rejects a failure to load the embedded registry, an unknown `template_id`,
-   * or component identifiers that cannot be serialized to JavaScript.
-   * @param templateId - Identifier of a built-in scenario template in the embedded registry.
-   * @returns Component identifiers of the selected composite template.
-   */
-  readonly listTemplateComponents: typeof wasm.listTemplateComponents;
   /**
    * Build a specific component from a built-in composite template.
    *

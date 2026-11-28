@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
@@ -11,7 +12,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
 
-class BarrierOption:
+class BarrierOption(_FactoryOnly):
     """Option with barrier monitoring and a contractual rebate. The default pricing method follows the selected monitoring convention.
 
     Examples
@@ -77,8 +78,8 @@ class BarrierOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> BarrierOption:
+    @staticmethod
+    def from_json(json: str) -> BarrierOption:
         """
         Deserialize a validated BarrierOption from its canonical v1 envelope.
 
@@ -549,7 +550,7 @@ class BarrierOption:
         """
         ...
 
-class BarrierOptionBuilder:
+class BarrierOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

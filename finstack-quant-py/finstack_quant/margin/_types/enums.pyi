@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from typing import Any
 import pandas as pd
@@ -11,7 +12,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.csa import CsaSpec
 
-class ImCollateralResult:
+class ImCollateralResult(_FactoryOnly):
     """One-way IM account with gross model risk and contractual transfer separated.
 
     Obtain this immutable result from CsaSpec.apply_im_terms. IM remains separate
@@ -116,7 +117,7 @@ class ImCollateralResult:
         """
         ...
 
-class ImMethodology:
+class ImMethodology(_FactoryOnly):
     """
     Initial margin calculation methodology.
 
@@ -267,7 +268,7 @@ class ImMethodology:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
 
-class MarginTenor:
+class MarginTenor(_FactoryOnly):
     """
     How often variation margin is exchanged under the CSA.
 
@@ -402,7 +403,7 @@ class MarginTenor:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
 
-class MarginCallType:
+class MarginCallType(_FactoryOnly):
     """
     Kind of margin call (initial margin, VM post/collect, top-up, substitution).
 
@@ -563,7 +564,7 @@ class MarginCallType:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
 
-class ClearingStatus:
+class ClearingStatus(_FactoryOnly):
     """
     Clearing status for OTC derivatives.
 
@@ -675,7 +676,7 @@ class ClearingStatus:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
 
-class CollateralAssetClass:
+class CollateralAssetClass(_FactoryOnly):
     """
     Collateral asset class per BCBS-IOSCO standards.
 
@@ -937,7 +938,7 @@ class CollateralAssetClass:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
 
-class NettingSetId:
+class NettingSetId(_FactoryOnly):
     """
     Identifies a margin netting set.
 

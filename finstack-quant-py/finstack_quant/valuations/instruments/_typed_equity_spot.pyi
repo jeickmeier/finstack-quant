@@ -5,12 +5,13 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class Equity:
+class Equity(_FactoryOnly):
     """Equity shareholding with an explicit quote currency and market spot identifier.
 
     Examples
@@ -76,8 +77,8 @@ class Equity:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Equity:
+    @staticmethod
+    def from_json(json: str) -> Equity:
         """
         Deserialize a validated Equity from its canonical v1 envelope.
 
@@ -413,7 +414,7 @@ class Equity:
         """
         ...
 
-class EquityBuilder:
+class EquityBuilder(_FactoryOnly):
     """Fluent builder for equity holdings with explicit lifecycle terms.
 
     Examples

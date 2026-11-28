@@ -6,13 +6,14 @@ import datetime
 from decimal import Decimal
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class ForwardRateAgreement:
+class ForwardRateAgreement(_FactoryOnly):
     """Forward rate agreement paying or receiving a contractual fixed rate.
 
     Examples
@@ -85,8 +86,8 @@ class ForwardRateAgreement:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> ForwardRateAgreement:
+    @staticmethod
+    def from_json(json: str) -> ForwardRateAgreement:
         """
         Deserialize a validated ForwardRateAgreement from its canonical v1 envelope.
 
@@ -501,7 +502,7 @@ class ForwardRateAgreement:
         """
         ...
 
-class ForwardRateAgreementBuilder:
+class ForwardRateAgreementBuilder(_FactoryOnly):
     """Fluent authoring of a forward rate agreement using explicit financial terms.
 
     Examples

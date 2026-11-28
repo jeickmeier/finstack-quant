@@ -17,7 +17,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
+from finstack_quant.portfolio import Portfolio, Position, attribute_portfolio_pnl
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
     CompanyMetrics,
@@ -38,6 +38,7 @@ from finstack_quant.statements_analytics import (
     run_three_statement_checks,
     score_relative_value,
 )
+from finstack_quant.valuations.composite import CompositeLegSpec
 from finstack_quant.valuations.instruments import (
     AssetBackedFacility,
     BermudanSwaption,
@@ -48,11 +49,27 @@ from finstack_quant.valuations.instruments import (
     CommoditySpotOption,
     CommoditySwap,
     CommoditySwaption,
+    Equity,
     FxSwap,
     Ndf,
+    PriceExtras,
     Repo,
     StructuredCredit,
+    validate_instrument_json,
 )
+
+
+def call_a_native_instrument_outside_the_old_union() -> None:
+    instrument = Equity.example()
+    assert Position("equity", instrument, 1.0).instrument_id == instrument.id
+    envelope = CompositeLegSpec("equity", instrument, 1.0).instrument_dict()
+    assert Position("equity", envelope, 1.0).instrument_id == instrument.id
+
+
+def call_with_a_dictionary_metric_patch() -> None:
+    PriceExtras(metric_pricing_overrides={"theta_period": None})
+    PriceExtras(metric_pricing_overrides={"theta_period": {"count": 1, "unit": "weeks"}})
+    validate_instrument_json(Bond.example().to_json(), metric_pricing_overrides={"theta_period": None})
 
 
 def _dcf_model() -> FinancialModelSpec:

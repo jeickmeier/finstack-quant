@@ -8,9 +8,10 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class PnlAttribution:
+class PnlAttribution(_FactoryOnly):
     """
     P&L attribution result decomposing total P&L into risk factor contributions.
 

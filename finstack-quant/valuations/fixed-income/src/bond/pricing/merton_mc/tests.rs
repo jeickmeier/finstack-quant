@@ -7,16 +7,16 @@ use finstack_quant_models::credit::{
 };
 
 fn test_merton() -> MertonModel {
-    MertonModel::new_with_dynamics(
+    MertonModel::new(
         200.0,
         0.25,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        },
-        AssetDynamics::GeometricBrownian,
+        }),
+        Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton")
 }
@@ -249,16 +249,18 @@ fn synthetic_schedule_clean_price_subtracts_accrued() {
 /// `dt = 1/steps_per_year` let the legs disagree on stub maturities.
 #[test]
 fn stub_maturity_mc_matches_risk_free_pv_without_default_risk() {
-    let merton = MertonModel::new_with_dynamics(
-        1.0e9, // asset value far above the barrier: no defaults
-        1e-8,  // negligible asset vol: deterministic paths
+    let merton = MertonModel::new(
+        1.0e9,
+        // asset value far above the barrier: no defaults
+        1e-8,
+        // negligible asset vol: deterministic paths
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        },
-        AssetDynamics::GeometricBrownian,
+        }),
+        Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
@@ -606,7 +608,8 @@ fn brownian_bridge_is_deterministic() {
 
 #[test]
 fn terminal_barrier_only_defaults_at_maturity() {
-    let merton_terminal = MertonModel::new(200.0, 0.25, 100.0, 0.04).expect("valid");
+    let merton_terminal =
+        MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton_terminal, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
         num_paths: 2500,
@@ -641,18 +644,18 @@ fn first_passage_default_config_uses_brownian_bridge() {
 
 #[test]
 fn non_gbm_dynamics_rejected() {
-    let merton_jd = MertonModel::new_with_dynamics(
+    let merton_jd = MertonModel::new(
         200.0,
         0.25,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::Terminal,
-        AssetDynamics::JumpDiffusion {
+        Some(0.0),
+        Some(MertonBarrierType::Terminal),
+        Some(AssetDynamics::JumpDiffusion {
             jump_intensity: 0.5,
             jump_mean: -0.05,
             jump_vol: 0.10,
-        },
+        }),
     )
     .expect("valid");
     let config = MertonMcConfig::new(merton_jd, 0.40).expect("0.40 recovery should be valid");
@@ -780,16 +783,16 @@ fn antithetic_se_uses_pair_averages() {
 /// ~zero spread even when the curve shape differs from the flat rate.
 #[test]
 fn effective_spread_zero_for_default_free_bond_on_term_structure_basis() {
-    let merton = MertonModel::new_with_dynamics(
+    let merton = MertonModel::new(
         1.0e9,
         1e-8,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        },
-        AssetDynamics::GeometricBrownian,
+        }),
+        Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton");
     let steep_dfs: Vec<(f64, f64)> = (1..=60)

@@ -6,6 +6,7 @@ every function and that every function raises, so a parameter annotated wider th
 
 from __future__ import annotations
 
+from finstack_quant.analytics import BetaResult
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
@@ -20,10 +21,37 @@ from finstack_quant.valuations.instruments import (
     AssetBackedFacility,
     Bond,
     CommodityForward,
+    Deposit,
     FxSwap,
+    MetricPricingOverrides,
+    PriceExtras,
     Repo,
     StructuredCredit,
+    price_instrument,
+    validate_instrument_json,
 )
+
+
+def call_a_return_only_class_directly() -> None:
+    BetaResult()
+
+
+def call_a_factory_only_class_directly() -> None:
+    Deposit()
+
+
+def call_price_extras_with_stored_metric_overrides() -> None:
+    PriceExtras(metric_pricing_overrides=MetricPricingOverrides())
+
+
+def call_price_with_stored_metric_overrides_as_a_patch() -> None:
+    price_instrument(
+        Bond.example(), MarketContext(), "2025-01-01", extras={"metric_pricing_overrides": MetricPricingOverrides()}
+    )
+
+
+def call_validate_with_stored_metric_overrides_as_a_patch() -> None:
+    validate_instrument_json(Bond.example().to_json(), metric_pricing_overrides=MetricPricingOverrides())
 
 
 def call_with_a_number_for_a_date() -> None:

@@ -19,7 +19,7 @@
 //! };
 //!
 //! // 2-state generator (AAA defaults at rate 0.01/yr)
-//! let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()])
+//! let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], None)
 //!     .expect("valid scale");
 //! let generator = GeneratorMatrix::new(scale.clone(), &[-0.01, 0.01, 0.0, 0.0])
 //!     .expect("valid generator");

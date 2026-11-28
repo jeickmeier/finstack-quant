@@ -242,7 +242,8 @@ mod tests {
 
     fn test_bond_and_config() -> (Bond, MertonMcConfig) {
         let config = MertonMcConfig::new(
-            MertonModel::new(200.0, 0.20, 100.0, 0.03).expect("valid Merton model"),
+            MertonModel::new(200.0, 0.20, 100.0, 0.03, None, None, None)
+                .expect("valid Merton model"),
             0.40,
         )
         .expect("valid Merton MC config")
@@ -333,7 +334,7 @@ mod tests {
     /// tiny barrier and negligible volatility, so every path survives.
     fn default_free_config() -> MertonMcConfig {
         MertonMcConfig::new(
-            MertonModel::new(1.0e9, 1e-8, 1.0, 0.04).expect("valid Merton model"),
+            MertonModel::new(1.0e9, 1e-8, 1.0, 0.04, None, None, None).expect("valid Merton model"),
             0.40,
         )
         .expect("valid Merton MC config")

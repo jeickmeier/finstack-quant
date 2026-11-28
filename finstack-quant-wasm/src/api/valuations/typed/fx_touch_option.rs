@@ -17,7 +17,7 @@ instrument_class!(
     /// import init, { valuations, type JsonInput } from "finstack-quant-wasm";
     /// await init();
     /// // The canonical `fx_touch_option` envelope published with the instrument schema.
-    /// const [envelope] = valuations.schema.instrumentSchema("fx_touch_option").examples as JsonInput[];
+    /// const [envelope] = valuations.schema.get("fx_touch_option.schema.json").examples as JsonInput[];
     /// const option = valuations.instruments.FxTouchOption.fromJson(envelope);
     /// console.log(option.id);
     /// option.free();

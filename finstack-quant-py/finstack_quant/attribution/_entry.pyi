@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -71,7 +72,7 @@ class AttributionInputs:
 
 # Entry Points
 
-def attribute_pnl(instrument: object, inputs: AttributionInputs | Mapping[str, Any]) -> PnlAttribution:
+def attribute_pnl(instrument: _InstrumentInput, inputs: AttributionInputs | Mapping[str, Any]) -> PnlAttribution:
     """
     Run P&L attribution for a single instrument.
 
@@ -83,7 +84,7 @@ def attribute_pnl(instrument: object, inputs: AttributionInputs | Mapping[str, A
 
     Parameters
     ----------
-    instrument : Bond | TermLoan | InterestRateSwap | Swaption | CapFloor | CreditDefaultSwap | CdsIndex | CdsTranche | FxForward | FxOption | ConvertibleBond | EquityOption | StructuredCredit | CompositeInstrument | dict
+    instrument : _InstrumentInput
         Typed instrument wrapper from ``finstack_quant.valuations`` or a
         canonical v1 instrument envelope dict
         (``{"schema": "finstack_quant.instrument/1", "instrument": {...}}``).
@@ -174,7 +175,9 @@ def attribute_pnl(instrument: object, inputs: AttributionInputs | Mapping[str, A
     """
     ...
 
-def attribute_pnl_many(inputs: AttributionInputs | Mapping[str, Any], instruments: list[object]) -> ArrowTable:
+def attribute_pnl_many(
+    inputs: AttributionInputs | Mapping[str, Any], instruments: Sequence[_InstrumentInput]
+) -> ArrowTable:
     """
     Run one attribution set-up against many instruments and tabulate.
 
@@ -192,7 +195,7 @@ def attribute_pnl_many(inputs: AttributionInputs | Mapping[str, Any], instrument
         ``config``, ``full_cross_attribution``, ``model_params_t0``,
         ``credit_factor_model`` and ``credit_factor_detail_options``), applied
         to every instrument. Date-like values use their local calendar date.
-    instruments : list[object]
+    instruments : Sequence[_InstrumentInput]
         Typed instrument wrappers or canonical instrument envelope dicts,
         in the row order wanted.
 
@@ -234,7 +237,7 @@ def attribute_pnl_many(inputs: AttributionInputs | Mapping[str, Any], instrument
     ...
 
 def pnl_bridge(
-    instrument: object,
+    instrument: _InstrumentInput,
     market_t0: MarketContext,
     market_t1: MarketContext,
     as_of_t0: datetime.date | str,
@@ -250,7 +253,7 @@ def pnl_bridge(
 
     Parameters
     ----------
-    instrument : object
+    instrument : _InstrumentInput
         Typed instrument wrapper or canonical instrument envelope dict.
     market_t0 : MarketContext
         Opening market state.

@@ -6,13 +6,14 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.valuations import ValuationResult
 
-class PositionValue:
+class PositionValue(_FactoryOnly):
     """
     Valuation of a single position inside a ``PortfolioValuation``.
 
@@ -287,7 +288,7 @@ class PositionValue:
         """
         ...
 
-class PortfolioValuation:
+class PortfolioValuation(_FactoryOnly):
     """
     Typed wrapper around a ``PortfolioValuation`` result.
 

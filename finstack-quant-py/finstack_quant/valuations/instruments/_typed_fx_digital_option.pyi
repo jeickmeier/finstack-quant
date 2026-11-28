@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
@@ -15,9 +16,10 @@ from finstack_quant._wire.valuations import (
     InstrumentPricingOverrides,
     OptionType,
     ScenarioPricingOverrides,
+    PriceExtras as PriceExtrasWire,
 )
 
-class FxDigitalOption:
+class FxDigitalOption(_FactoryOnly):
     """Binary currency option linked to an exchange-rate threshold and payout terms.
 
     Examples
@@ -83,8 +85,8 @@ class FxDigitalOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxDigitalOption:
+    @staticmethod
+    def from_json(json: str) -> FxDigitalOption:
         """
         Deserialize a validated FxDigitalOption from its canonical v1 envelope.
 
@@ -154,7 +156,7 @@ class FxDigitalOption:
         market: MarketContext,
         as_of: date | str,
         model: str = "default",
-        extras: PriceExtras | dict[str, Any] | None = None,
+        extras: PriceExtras | PriceExtrasWire | None = None,
     ) -> dict[str, float]:
         """Compute the first- and second-order price sensitivities supported by the selected model.
 
@@ -166,9 +168,9 @@ class FxDigitalOption:
             Valuation date used to determine the remaining option life and observed state.
         model : str
             Registered engine name. The default uses the instrument's standard model.
-        extras : PriceExtras or dict, optional
+        extras : PriceExtras or PriceExtrasWire, optional
             Request configuration and overrides accepted by ``price_instrument``.
-            Omit to use the stored instrument controls.
+            The metric patch is a dictionary. Omit extras to use the stored controls.
 
         Returns
         -------
@@ -177,6 +179,8 @@ class FxDigitalOption:
 
         Raises
         ------
+        TypeError
+            If extras or its metric patch has the wrong type.
         ValueError
             If the date or engine is invalid.
         KeyError
@@ -502,7 +506,7 @@ class FxDigitalOption:
         """
         ...
 
-class FxDigitalOptionBuilder:
+class FxDigitalOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

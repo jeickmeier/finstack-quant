@@ -294,12 +294,6 @@ impl PyFacilityProjection {
         serde_to_py(py, &self.inner)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_asset_backed_facility.facility", "FacilityProjection.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_asset_backed_facility.facility", "FacilityProjection.commitment_fees")]
     #[getter]
     fn commitment_fees<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
@@ -345,6 +339,8 @@ impl PyFacilityProjection {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyFacilityProjection, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_asset_backed_facility.facility", "FacilityProjection.__reduce__"));
 
 impl PyFacilityProjection {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
@@ -555,18 +551,13 @@ impl PyAssetBackedFacilityBuilder {
         py: Python<'_>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let converted: TermOutSpec = if value.is_instance_of::<pyo3::types::PyBool>() {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
-                "term_out: expected int or TermOutSpec, got bool",
-            ));
+        use super::facility_terms::PyTermOutSpec;
+        let converted: TermOutSpec = if let Ok(spec) = value.cast::<PyTermOutSpec>() {
+            spec.borrow().inner
+        } else if value.is_instance_of::<pyo3::types::PyDict>() {
+            crate::bindings::module_utils::py_to_serde(py, value, "term_out")?
         } else {
-            match value.extract::<u32>() {
-                Ok(months) => TermOutSpec { months },
-                _ => match value.cast::<super::facility_terms::PyTermOutSpec>() {
-                    Ok(spec) => spec.borrow().inner,
-                    _ => crate::bindings::module_utils::py_to_serde(py, value, "term_out")?,
-                },
-            }
+            PyTermOutSpec::new(value)?.inner
         };
         builder_set!(slf, |b: AssetBackedFacilityBuilder| b.term_out(converted))
     }

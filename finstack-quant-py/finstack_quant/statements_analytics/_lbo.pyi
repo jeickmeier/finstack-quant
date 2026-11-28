@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.statements import CheckReport, FinancialModelSpec
@@ -407,7 +408,7 @@ class LboRequest:
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
 
-class LboFundingResult:
+class LboFundingResult(_FactoryOnly):
     """Reconciled closing cash sources and uses.
 
     Examples
@@ -495,7 +496,7 @@ class LboFundingResult:
         """
         ...
 
-class LboExitBridge:
+class LboExitBridge(_FactoryOnly):
     """Projected common equity bridge and available sponsor multiples.
 
     Examples
@@ -596,7 +597,7 @@ class LboExitBridge:
         """
         ...
 
-class LboResult:
+class LboResult(_FactoryOnly):
     """Dated LBO investment and exit evidence.
 
     Examples

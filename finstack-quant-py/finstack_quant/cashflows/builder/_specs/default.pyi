@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 
-class DefaultModelSpec:
+class DefaultModelSpec(_FactoryOnly):
     """
     Default rate model used to project defaults across a pool or portfolio.
 

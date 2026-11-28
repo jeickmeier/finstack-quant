@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import CreditRating
 import datetime
 import numpy as np
@@ -13,7 +14,7 @@ from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any
 
-class RatingFactorTable:
+class RatingFactorTable(_FactoryOnly):
     """
     Rating-factor table (Moody's WARF methodology) from the embedded credit registry.
 
@@ -228,38 +229,3 @@ class RatingFactorTable:
         This method does not raise.
         """
         ...
-
-def moodys_warf_factor(rating: str | CreditRating) -> float:
-    """
-    Return the Moody's WARF factor for an exact canonical credit-rating notch.
-
-    Parameters
-    ----------
-    rating : str | CreditRating
-        Canonical rating from :mod:`finstack_quant.core.types`, or a rating
-        string in S&P/Fitch (``"BBB-"``) or Moody's (``"Baa3"``) notation.
-
-    Returns
-    -------
-    float
-        Moody's ordinal weighted-average rating factor.
-
-    Raises
-    ------
-    ValueError
-        If the string is not a recognised rating, the embedded
-        credit-assumptions registry is invalid, or the rating has no factor in
-        the configured Moody's table.
-    TypeError
-        If ``rating`` is neither a string nor a ``CreditRating``.
-
-    Examples
-    --------
-    >>> from finstack_quant.core.types import CreditRating
-    >>> from finstack_quant.models.credit import moodys_warf_factor
-    >>> moodys_warf_factor(CreditRating.B)
-    2720.0
-    >>> moodys_warf_factor("B")
-    2720.0
-    """
-    ...

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -12,7 +13,7 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, QuantoSpec, ScenarioPricingOverrides
 
-class EquityFuture:
+class EquityFuture(_FactoryOnly):
     """Exchange-listed future on an equity or index, including fixed-currency quanto terms.
 
     Examples
@@ -78,8 +79,8 @@ class EquityFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> EquityFuture:
+    @staticmethod
+    def from_json(json: str) -> EquityFuture:
         """
         Deserialize a validated EquityFuture from its canonical v1 envelope.
 
@@ -430,7 +431,7 @@ class EquityFuture:
         """
         ...
 
-class EquityFutureBuilder:
+class EquityFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
     Examples

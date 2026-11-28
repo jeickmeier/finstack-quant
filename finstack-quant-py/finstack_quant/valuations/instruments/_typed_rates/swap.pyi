@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.margin import OtcMarginSpec
 import datetime
 from typing import Any, Literal
-from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.core.types import Attributes
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
 from finstack_quant._wire.valuations import ConventionSwapParams, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InterestRateSwap:
+class InterestRateSwap(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``InterestRateSwap`` instrument.
 
@@ -147,8 +147,8 @@ class InterestRateSwap:
         2
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> InterestRateSwap:
+    @staticmethod
+    def from_json(json: str) -> InterestRateSwap:
         """
         Deserialize a validated InterestRateSwap from its canonical v1 envelope.
 
@@ -483,7 +483,7 @@ class InterestRateSwap:
         """
         ...
 
-class InterestRateSwapBuilder:
+class InterestRateSwapBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`InterestRateSwap`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.

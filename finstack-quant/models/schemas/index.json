@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/merton_report.schema.json",
-      "bytes": 11421,
+      "bytes": 11407,
       "kind": "output",
       "path": "schemas/models/1/merton_report.schema.json",
       "summary": "One-call Merton report: model, term structure, grades and CDS terms.",
@@ -569,7 +569,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/merton_report_request.schema.json",
-      "bytes": 10478,
+      "bytes": 10464,
       "kind": "input",
       "path": "schemas/models/1/merton_report_request.schema.json",
       "summary": "Inputs of a Merton report: model source, horizons, CDS maturity and recovery.",

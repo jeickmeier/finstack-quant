@@ -21,6 +21,7 @@ True
 from __future__ import annotations
 
 from typing import Any, Literal
+from finstack_quant._factory_only import _FactoryOnly
 
 __all__ = [
     "CdsConventionSpec",
@@ -35,7 +36,7 @@ __all__ = [
 
 CdsDocClause = Literal["cr14", "mr14", "mm14", "xr14", "isda_na", "isda_eu", "isda_as", "isda_au", "isda_nz", "custom"]
 
-class RateIndexConventions:
+class RateIndexConventions(_FactoryOnly):
     """
     Market conventions for one floating-rate index (SOFR, EURIBOR-3M, ...).
 
@@ -326,7 +327,7 @@ class RateIndexConventions:
         """
         ...
 
-class CdsConventionSpec:
+class CdsConventionSpec(_FactoryOnly):
     """
     Schedule conventions for one CDS family (``isda_na``, ``isda_eu``, ...).
 
@@ -530,7 +531,7 @@ class CdsConventionSpec:
         """
         ...
 
-class SwaptionConventions:
+class SwaptionConventions(_FactoryOnly):
     """
     Market conventions for a swaption family (settlement, fixed-leg schedule, index).
 
@@ -720,7 +721,7 @@ class SwaptionConventions:
         """
         ...
 
-class InflationSwapConventions:
+class InflationSwapConventions(_FactoryOnly):
     """
     Market conventions for a zero-coupon inflation swap family.
 
@@ -916,7 +917,7 @@ class InflationSwapConventions:
         """
         ...
 
-class XccyConventions:
+class XccyConventions(_FactoryOnly):
     """
     Market conventions for a cross-currency basis swap pair.
 
@@ -1185,7 +1186,7 @@ class XccyConventions:
         """
         ...
 
-class IrFutureConventions:
+class IrFutureConventions(_FactoryOnly):
     """
     Contract conventions for a listed interest-rate future.
 

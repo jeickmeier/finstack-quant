@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
@@ -15,7 +16,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class FxSwap:
+class FxSwap(_FactoryOnly):
     """Paired currency exchanges on a near date and a far date.
 
     Examples
@@ -160,8 +161,8 @@ class FxSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxSwap:
+    @staticmethod
+    def from_json(json: str) -> FxSwap:
         """
         Deserialize a validated FxSwap from its canonical v1 envelope.
 
@@ -542,7 +543,7 @@ class FxSwap:
         """
         ...
 
-class FxSwapBuilder:
+class FxSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

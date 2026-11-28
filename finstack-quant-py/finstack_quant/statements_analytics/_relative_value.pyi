@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._comps.peers import CompanyMetrics
 from finstack_quant.statements_analytics._comps.scoring import (
@@ -15,7 +16,7 @@ from finstack_quant.statements_analytics._comps.scoring import (
 )
 from finstack_quant._wire.statements_analytics import RelativeValueReportConfig
 
-class RelativeValueCompany:
+class RelativeValueCompany(_FactoryOnly):
     """
     One company's row in the comps table of a :class:`RelativeValueReport`.
 
@@ -162,7 +163,7 @@ class RelativeValueCompany:
         """
         ...
 
-class RelativeValueMultiple:
+class RelativeValueMultiple(_FactoryOnly):
     """
     One column of the comps table, summarised over the peers.
 
@@ -341,7 +342,7 @@ class RelativeValueMultiple:
         """
         ...
 
-class RelativeValuePoint:
+class RelativeValuePoint(_FactoryOnly):
     """
     One company on a dimension's regression scatter.
 
@@ -521,7 +522,7 @@ class RelativeValuePoint:
         """
         ...
 
-class RelativeValueDimension:
+class RelativeValueDimension(_FactoryOnly):
     """
     One configured scoring dimension of a :class:`RelativeValueReport`, used by the composite or not.
 
@@ -847,7 +848,7 @@ class RelativeValueDimension:
         """
         ...
 
-class RelativeValueReport:
+class RelativeValueReport(_FactoryOnly):
     """
     Comps table, peer statistics, regression scatter and composite score of one subject.
 

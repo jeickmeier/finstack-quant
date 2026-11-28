@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import datetime
+from finstack_quant._factory_only import _FactoryOnly
 
-class SifmaSettlementClass:
+class SifmaSettlementClass(_FactoryOnly):
     """
     SIFMA good-delivery settlement class.
 

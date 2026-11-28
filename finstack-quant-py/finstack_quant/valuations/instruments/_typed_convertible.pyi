@@ -5,10 +5,11 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal
 import pandas as pd
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     CashflowSpec,
     ConvertibleSettlement,
@@ -17,7 +18,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class ConvertibleBond:
+class ConvertibleBond(_FactoryOnly):
     """
     Convertible bond (typed wrapper for the canonical Rust
     ``ConvertibleBond``): debt with an embedded equity conversion option,
@@ -65,8 +66,8 @@ class ConvertibleBond:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> ConvertibleBond:
+    @staticmethod
+    def from_json(json: str) -> ConvertibleBond:
         """
         Deserialize a validated ConvertibleBond from its canonical v1 envelope.
 
@@ -709,7 +710,7 @@ class ConvertibleBond:
         """
         ...
 
-class ConvertibleBondBuilder:
+class ConvertibleBondBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`ConvertibleBond`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
@@ -1272,8 +1273,8 @@ class ConversionSpec:
         'adjust_ratio'
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> ConversionSpec:
+    @staticmethod
+    def from_json(json: str) -> ConversionSpec:
         """
         Deserialize from the canonical JSON shape.
 
@@ -1484,8 +1485,8 @@ class CallPutSchedule:
         []
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CallPutSchedule:
+    @staticmethod
+    def from_json(json: str) -> CallPutSchedule:
         """
         Deserialize from the canonical JSON shape (``{"calls": [...], "puts": [...]}``).
 

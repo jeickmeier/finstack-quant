@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, PeFundWaterfallSpec, ScenarioPricingOverrides
 
-class PrivateMarketsFund:
+class PrivateMarketsFund(_FactoryOnly):
     """Private markets fund interest valued from its capital and distribution cashflows.
 
     Examples
@@ -77,8 +77,8 @@ class PrivateMarketsFund:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> PrivateMarketsFund:
+    @staticmethod
+    def from_json(json: str) -> PrivateMarketsFund:
         """
         Deserialize a validated PrivateMarketsFund from its canonical v1 envelope.
 
@@ -369,7 +369,7 @@ class PrivateMarketsFund:
         """
         ...
 
-class PrivateMarketsFundBuilder:
+class PrivateMarketsFundBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

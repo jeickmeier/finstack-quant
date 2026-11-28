@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
@@ -15,7 +15,7 @@ from finstack_quant._wire.valuations import (
     ScenarioPricingOverrides,
 )
 
-class CallableRangeAccrual:
+class CallableRangeAccrual(_FactoryOnly):
     """Range accrual with contractual coupon observations and call dates.
 
     Examples
@@ -81,8 +81,8 @@ class CallableRangeAccrual:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CallableRangeAccrual:
+    @staticmethod
+    def from_json(json: str) -> CallableRangeAccrual:
         """
         Deserialize a validated CallableRangeAccrual from its canonical v1 envelope.
 
@@ -328,7 +328,7 @@ class CallableRangeAccrual:
         """
         ...
 
-class CallableRangeAccrualBuilder:
+class CallableRangeAccrualBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples

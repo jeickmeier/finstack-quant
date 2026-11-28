@@ -99,7 +99,7 @@ from _shared.analyst_history import history_market
 from finstack_quant.calibration import calibrate
 from finstack_quant.portfolio import Portfolio, ReplayConfig, replay_portfolio
 from finstack_quant.attribution import default_waterfall_order
-from finstack_quant.scenarios import build_from_template, list_builtin_templates, compute_horizon_return
+from finstack_quant.scenarios import build_from_template, list_builtin_template_metadata, compute_horizon_return
 # Quote-space stress rebuilds discount and hazard curves together. It is not an exact parallel zero shift.
 quoted=calibration_envelope("base")
 quote_changes=[]
@@ -116,7 +116,7 @@ equity_shock=ScenarioSpec("equity-down",[OperationSpec.equity_price_pct(["SPX-SP
 applied=apply_scenario(equity_shock, composite_market, AS_OF)
 composite_value=value_portfolio(book,applied.market,metrics=[],strict_risk=True)
 print({"base_usd":base,"quoted_composite_usd":composite_value.total_value,"pnl_usd":composite_value.total_value-base})
-print("Available templates:",list_builtin_templates())
+print("Available templates:",[template.id for template in list_builtin_template_metadata()])
 template=build_from_template("rate_shock_2022")
 print("Template preview (not a historical data observation):",template.to_json())
 # Dated synthetic market history; constant holdings and no intervening payments/flows/trades.
