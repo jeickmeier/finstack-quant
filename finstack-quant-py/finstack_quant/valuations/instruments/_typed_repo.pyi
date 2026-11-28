@@ -84,6 +84,214 @@ class Repo:
         """
         ...
 
+    @staticmethod
+    def overnight(
+        id: str,
+        cash_amount: Money,
+        collateral: CollateralSpec,
+        repo_rate: float,
+        start_date: date | str,
+        calendar_id: str,
+        discount_curve_id: str,
+    ) -> Repo:
+        """
+        Build a standard overnight repo (mirrors Rust ``Repo::overnight``):
+        the start date is rolled Following on ``calendar_id`` and the maturity
+        is the next business day after it. Haircut, tri-party flag, day count
+        and business-day convention are the market defaults of the cash
+        currency.
+
+        Parameters
+        ----------
+        id : str
+            Unique instrument identifier.
+        cash_amount : Money
+            Cash lent or borrowed; its currency selects the market defaults.
+        collateral : CollateralSpec
+            ``CollateralSpec`` as a dict, every key required:
+            ``collateral_type`` (``"general"``, or the special-collateral
+            form), ``instrument_id``, ``quantity`` and ``market_value_id`` (the
+            price identifier in the market context).
+        repo_rate : float
+            Annual repo rate as a decimal (``0.0525`` is 5.25%).
+        start_date : datetime.date | str
+            Start date, ISO 8601; rolled to the next business day when it is
+            not one.
+        calendar_id : str
+            Holiday calendar for the start-date roll and the one-day maturity
+            (``"usny"``, ``"target2"``).
+        discount_curve_id : str
+            Discount curve identifier for valuation.
+
+        Returns
+        -------
+        Repo
+            Validated repo of type ``"overnight"``.
+
+        Raises
+        ------
+        ValueError
+            If ``collateral`` is malformed, the cash currency has no repo
+            defaults, the rate is not finite, or the repo fails validation.
+        KeyError
+            If ``calendar_id`` is unknown.
+        TypeError
+            If ``start_date`` is not date-like.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.valuations.instruments import Repo
+        >>> collateral = {
+        ...     "collateral_type": "general",
+        ...     "instrument_id": "UST-10Y",
+        ...     "quantity": 10000.0,
+        ...     "market_value_id": "UST_10Y_PRICE",
+        ... }
+        >>> repo = Repo.overnight(
+        ...     "REPO-ON", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-05", "usny", "USD-OIS"
+        ... )
+        >>> (repo.start_date, repo.maturity, repo.repo_type)
+        (datetime.date(2024, 1, 5), datetime.date(2024, 1, 8), 'overnight')
+        """
+        ...
+
+    @staticmethod
+    def term(
+        id: str,
+        cash_amount: Money,
+        collateral: CollateralSpec,
+        repo_rate: float,
+        start_date: date | str,
+        maturity: date | str,
+        discount_curve_id: str,
+    ) -> Repo:
+        """
+        Build a term repo with a stated maturity (mirrors Rust ``Repo::term``).
+        Haircut, tri-party flag, day count, business-day convention and
+        calendar are the market defaults of the cash currency; the dates are
+        taken as given.
+
+        Parameters
+        ----------
+        id : str
+            Unique instrument identifier.
+        cash_amount : Money
+            Cash lent or borrowed; its currency selects the market defaults.
+        collateral : CollateralSpec
+            ``CollateralSpec`` as a dict, every key required:
+            ``collateral_type`` (``"general"``, or the special-collateral
+            form), ``instrument_id``, ``quantity`` and ``market_value_id`` (the
+            price identifier in the market context).
+        repo_rate : float
+            Annual repo rate as a decimal (``0.0525`` is 5.25%).
+        start_date : datetime.date | str
+            Start date, ISO 8601.
+        maturity : datetime.date | str
+            Maturity date, ISO 8601; after ``start_date``.
+        discount_curve_id : str
+            Discount curve identifier for valuation.
+
+        Returns
+        -------
+        Repo
+            Validated repo of type ``"term"``.
+
+        Raises
+        ------
+        ValueError
+            If ``collateral`` is malformed, the cash currency has no repo
+            defaults, the rate is not finite, or the repo fails validation
+            (for example a maturity that is not after the start date).
+        TypeError
+            If ``start_date`` or ``maturity`` is not date-like.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.valuations.instruments import Repo
+        >>> collateral = {
+        ...     "collateral_type": "general",
+        ...     "instrument_id": "UST-10Y",
+        ...     "quantity": 10000.0,
+        ...     "market_value_id": "UST_10Y_PRICE",
+        ... }
+        >>> repo = Repo.term(
+        ...     "REPO-GC-7D", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-09", "USD-OIS"
+        ... )
+        >>> (repo.maturity, repo.repo_type)
+        (datetime.date(2024, 1, 9), 'term')
+        """
+        ...
+
+    @staticmethod
+    def open(
+        id: str,
+        cash_amount: Money,
+        collateral: CollateralSpec,
+        repo_rate: float,
+        start_date: date | str,
+        initial_maturity: date | str,
+        discount_curve_id: str,
+    ) -> Repo:
+        """
+        Build an open repo with an initial maturity that can be rolled or
+        terminated later (mirrors Rust ``Repo::open``). Haircut, tri-party
+        flag, day count, business-day convention and calendar are the market
+        defaults of the cash currency; the dates are taken as given.
+
+        Parameters
+        ----------
+        id : str
+            Unique instrument identifier.
+        cash_amount : Money
+            Cash lent or borrowed; its currency selects the market defaults.
+        collateral : CollateralSpec
+            ``CollateralSpec`` as a dict, every key required:
+            ``collateral_type`` (``"general"``, or the special-collateral
+            form), ``instrument_id``, ``quantity`` and ``market_value_id`` (the
+            price identifier in the market context).
+        repo_rate : float
+            Annual repo rate as a decimal (``0.0525`` is 5.25%).
+        start_date : datetime.date | str
+            Start date, ISO 8601.
+        initial_maturity : datetime.date | str
+            First maturity date, ISO 8601; after ``start_date``.
+        discount_curve_id : str
+            Discount curve identifier for valuation.
+
+        Returns
+        -------
+        Repo
+            Validated repo of type ``"open"``.
+
+        Raises
+        ------
+        ValueError
+            If ``collateral`` is malformed, the cash currency has no repo
+            defaults, the rate is not finite, or the repo fails validation
+            (for example a maturity that is not after the start date).
+        TypeError
+            If ``start_date`` or ``initial_maturity`` is not date-like.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.valuations.instruments import Repo
+        >>> collateral = {
+        ...     "collateral_type": "general",
+        ...     "instrument_id": "UST-10Y",
+        ...     "quantity": 10000.0,
+        ...     "market_value_id": "UST_10Y_PRICE",
+        ... }
+        >>> repo = Repo.open(
+        ...     "REPO-OPEN", Money(10_000_000, "USD"), collateral, 0.0525, "2024-01-02", "2024-01-03", "USD-OIS"
+        ... )
+        >>> (repo.maturity, repo.repo_type)
+        (datetime.date(2024, 1, 3), 'open')
+        """
+        ...
+
     @classmethod
     def from_json(cls, json: str) -> Repo:
         """

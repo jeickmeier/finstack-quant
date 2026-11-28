@@ -9,7 +9,11 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    FxSwapTradeDateParams,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class FxSwap:
     """Paired currency exchanges on a near date and a far date.
@@ -74,6 +78,85 @@ class FxSwap:
         >>> from finstack_quant.valuations.instruments import FxSwap
         >>> FxSwap.example().id != ""
         True
+        """
+        ...
+
+    @staticmethod
+    def from_trade_date(params: FxSwapTradeDateParams) -> FxSwap:
+        """
+        Build an FX swap from a trade date and a far-leg tenor (mirrors Rust
+        ``FxSwap::from_trade_date``): the near date is ``trade_date`` plus
+        ``settlement_days`` business days on the joint base/quote calendar,
+        and the far date is ``far_tenor`` after the near date on that calendar
+        with ``business_day_convention`` and optional business-EOM
+        preservation. Every convention is explicit; nothing is inferred from
+        the currencies.
+
+        Parameters
+        ----------
+        params : FxSwapTradeDateParams
+            ``FxSwapTradeDateParams`` as a dict. Required keys:
+
+            - ``id`` (str): unique instrument identifier.
+            - ``base_currency`` / ``quote_currency`` (Currency | str): base
+              (foreign, notional) and quote (domestic) ISO-4217 codes.
+            - ``trade_date`` (datetime.date | str): ISO 8601 trade date.
+            - ``far_tenor`` (Tenor | dict): a ``Tenor`` (``Tenor.parse("6M")``)
+              or its wire dict ``{"count": 6, "unit": "months"}``: tenor from
+              the near date to the far date.
+            - ``notional`` (Money | dict): notional in ``base_currency``,
+              exchanged on both legs; a ``Money`` or its wire dict
+              ``{"amount": "1000000", "currency": "EUR"}``.
+            - ``domestic_discount_curve_id`` / ``foreign_discount_curve_id``
+              (str): quote- and base-currency discount curves.
+            - ``base_calendar_id`` / ``quote_calendar_id`` (str): holiday
+              calendars; their joint calendar counts the spot lag and rolls the
+              far date. A composite id such as ``"target2+usny"`` adds a
+              required USD gate.
+            - ``settlement_days`` (int): spot lag in business days from the
+              trade date to the near date, as the trade's convention states it.
+            - ``business_day_convention`` (str): serde name of the far-date roll
+              (``"modified_following"``, ``"following"``, ...).
+            - ``preserve_business_eom`` (bool): keep a business month-end near
+              date on the business month-end of the far month (month and year
+              tenors only).
+
+        Returns
+        -------
+        FxSwap
+            Validated swap with its near and far dates and both calendars set,
+            and no contract rates (``near_rate`` and ``far_rate`` are ``None``).
+
+        Raises
+        ------
+        ValueError
+            If ``params`` has a missing, unknown or malformed key, the
+            currencies coincide, the tenor or date is invalid, business-EOM
+            preservation is requested with a day or week tenor, or the notional
+            currency differs from ``base_currency``.
+        KeyError
+            If a calendar identifier is unknown.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import FxSwap
+        >>> swap = FxSwap.from_trade_date({
+        ...     "id": "EURUSD-SWAP-6M",
+        ...     "base_currency": "EUR",
+        ...     "quote_currency": "USD",
+        ...     "trade_date": "2025-01-15",
+        ...     "far_tenor": {"count": 6, "unit": "months"},
+        ...     "notional": {"amount": "1000000", "currency": "EUR"},
+        ...     "domestic_discount_curve_id": "USD-OIS",
+        ...     "foreign_discount_curve_id": "EUR-OIS",
+        ...     "base_calendar_id": "target2",
+        ...     "quote_calendar_id": "usny",
+        ...     "settlement_days": 2,
+        ...     "business_day_convention": "modified_following",
+        ...     "preserve_business_eom": False,
+        ... })
+        >>> (swap.near_date, swap.far_date)
+        (datetime.date(2025, 1, 17), datetime.date(2025, 7, 17))
         """
         ...
 

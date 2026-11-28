@@ -6,6 +6,150 @@ use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::rates::repo::{Repo, RepoBuilder};
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen(js_class = Repo)]
+impl JsRepo {
+    /// Build a standard overnight repo.
+    ///
+    /// Mirrors Rust `Repo::overnight`: the start date is rolled Following on
+    /// `calendarId` and the maturity is the next business day after it.
+    /// Haircut, tri-party flag, day count and business-day convention are the
+    /// market defaults of the cash currency.
+    /// @param id - Unique instrument identifier.
+    /// @param cashAmount - Cash lent or borrowed; its currency selects the market defaults.
+    /// @param collateral - `CollateralSpec` (plain object or JSON text), every key required: `collateral_type` (`"general"`, or the special-collateral form), `instrument_id`, `quantity` and `market_value_id` (the price identifier in the market context).
+    /// @param repoRate - Annual repo rate as a decimal (`0.0525` is 5.25%).
+    /// @param startDate - Start date, ISO-8601; rolled to the next business day when it is not one.
+    /// @param calendarId - Holiday calendar for the start-date roll and the one-day maturity (`"usny"`, `"target2"`).
+    /// @param discountCurveId - Discount curve identifier for valuation.
+    /// @returns The validated repo of type `"overnight"`.
+    /// @throws Error - Throws with kind `validation` if `collateral` or `startDate` is malformed, the cash currency has no repo defaults, the rate is not finite, or the repo fails validation; kind `not_found` if `calendarId` is unknown; kind `invalid_type` if an argument has the wrong JavaScript type.
+    #[wasm_bindgen(js_name = overnight)]
+    pub fn overnight(
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "cashAmount")] cash_amount: &JsMoney,
+        #[wasm_bindgen(unchecked_param_type = "generated.valuations.CollateralSpec | JsonInput")]
+        collateral: JsValue,
+        #[wasm_bindgen(js_name = "repoRate", unchecked_param_type = "number")] repo_rate: JsValue,
+        #[wasm_bindgen(js_name = "startDate", unchecked_param_type = "string")] start_date: JsValue,
+        #[wasm_bindgen(js_name = "calendarId", unchecked_param_type = "string")]
+        calendar_id: JsValue,
+        #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
+        discount_curve_id: JsValue,
+    ) -> Result<JsRepo, JsValue> {
+        let id = crate::utils::input::js_string(&id, "id")?;
+        let discount_curve_id =
+            crate::utils::input::js_string(&discount_curve_id, "discountCurveId")?;
+        let collateral = crate::utils::input::from_js_json(&collateral, "collateral")?;
+        let repo_rate = crate::utils::input::js_f64(&repo_rate, "repoRate")?;
+        let start_date = crate::utils::wire::js_date(&start_date, "startDate")?;
+        let calendar_id = crate::utils::input::js_string(&calendar_id, "calendarId")?;
+        Repo::overnight(
+            id.as_str(),
+            cash_amount.inner,
+            collateral,
+            repo_rate,
+            start_date,
+            calendar_id.as_str(),
+            discount_curve_id.as_str(),
+        )
+        .map(|inner| JsRepo { inner })
+        .map_err(crate::utils::to_js_err)
+    }
+
+    /// Build a term repo with a stated maturity.
+    ///
+    /// Mirrors Rust `Repo::term`. Haircut, tri-party flag, day count,
+    /// business-day convention and calendar are the market defaults of the
+    /// cash currency; the dates are taken as given.
+    /// @param id - Unique instrument identifier.
+    /// @param cashAmount - Cash lent or borrowed; its currency selects the market defaults.
+    /// @param collateral - `CollateralSpec` (plain object or JSON text), every key required: `collateral_type` (`"general"`, or the special-collateral form), `instrument_id`, `quantity` and `market_value_id` (the price identifier in the market context).
+    /// @param repoRate - Annual repo rate as a decimal (`0.0525` is 5.25%).
+    /// @param startDate - Start date, ISO-8601.
+    /// @param maturity - Maturity date, ISO-8601; after `startDate`.
+    /// @param discountCurveId - Discount curve identifier for valuation.
+    /// @returns The validated repo of type `"term"`.
+    /// @throws Error - Throws with kind `validation` if `collateral` or a date is malformed, the cash currency has no repo defaults, the rate is not finite, or the repo fails validation (for example a maturity that is not after the start date); kind `invalid_type` if an argument has the wrong JavaScript type.
+    #[wasm_bindgen(js_name = term)]
+    pub fn term(
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "cashAmount")] cash_amount: &JsMoney,
+        #[wasm_bindgen(unchecked_param_type = "generated.valuations.CollateralSpec | JsonInput")]
+        collateral: JsValue,
+        #[wasm_bindgen(js_name = "repoRate", unchecked_param_type = "number")] repo_rate: JsValue,
+        #[wasm_bindgen(js_name = "startDate", unchecked_param_type = "string")] start_date: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
+        #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
+        discount_curve_id: JsValue,
+    ) -> Result<JsRepo, JsValue> {
+        let id = crate::utils::input::js_string(&id, "id")?;
+        let discount_curve_id =
+            crate::utils::input::js_string(&discount_curve_id, "discountCurveId")?;
+        let collateral = crate::utils::input::from_js_json(&collateral, "collateral")?;
+        let repo_rate = crate::utils::input::js_f64(&repo_rate, "repoRate")?;
+        let start_date = crate::utils::wire::js_date(&start_date, "startDate")?;
+        let maturity = crate::utils::wire::js_date(&maturity, "maturity")?;
+        Repo::term(
+            id.as_str(),
+            cash_amount.inner,
+            collateral,
+            repo_rate,
+            start_date,
+            maturity,
+            discount_curve_id.as_str(),
+        )
+        .map(|inner| JsRepo { inner })
+        .map_err(crate::utils::to_js_err)
+    }
+
+    /// Build an open repo with an initial maturity that can be rolled or terminated later.
+    ///
+    /// Mirrors Rust `Repo::open`. Haircut, tri-party flag, day count,
+    /// business-day convention and calendar are the market defaults of the
+    /// cash currency; the dates are taken as given.
+    /// @param id - Unique instrument identifier.
+    /// @param cashAmount - Cash lent or borrowed; its currency selects the market defaults.
+    /// @param collateral - `CollateralSpec` (plain object or JSON text), every key required: `collateral_type` (`"general"`, or the special-collateral form), `instrument_id`, `quantity` and `market_value_id` (the price identifier in the market context).
+    /// @param repoRate - Annual repo rate as a decimal (`0.0525` is 5.25%).
+    /// @param startDate - Start date, ISO-8601.
+    /// @param initialMaturity - First maturity date, ISO-8601; after `startDate`.
+    /// @param discountCurveId - Discount curve identifier for valuation.
+    /// @returns The validated repo of type `"open"`.
+    /// @throws Error - Throws with kind `validation` if `collateral` or a date is malformed, the cash currency has no repo defaults, the rate is not finite, or the repo fails validation (for example a maturity that is not after the start date); kind `invalid_type` if an argument has the wrong JavaScript type.
+    #[wasm_bindgen(js_name = open)]
+    pub fn open(
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "cashAmount")] cash_amount: &JsMoney,
+        #[wasm_bindgen(unchecked_param_type = "generated.valuations.CollateralSpec | JsonInput")]
+        collateral: JsValue,
+        #[wasm_bindgen(js_name = "repoRate", unchecked_param_type = "number")] repo_rate: JsValue,
+        #[wasm_bindgen(js_name = "startDate", unchecked_param_type = "string")] start_date: JsValue,
+        #[wasm_bindgen(js_name = "initialMaturity", unchecked_param_type = "string")]
+        initial_maturity: JsValue,
+        #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
+        discount_curve_id: JsValue,
+    ) -> Result<JsRepo, JsValue> {
+        let id = crate::utils::input::js_string(&id, "id")?;
+        let discount_curve_id =
+            crate::utils::input::js_string(&discount_curve_id, "discountCurveId")?;
+        let collateral = crate::utils::input::from_js_json(&collateral, "collateral")?;
+        let repo_rate = crate::utils::input::js_f64(&repo_rate, "repoRate")?;
+        let start_date = crate::utils::wire::js_date(&start_date, "startDate")?;
+        let initial_maturity = crate::utils::wire::js_date(&initial_maturity, "initialMaturity")?;
+        Repo::open(
+            id.as_str(),
+            cash_amount.inner,
+            collateral,
+            repo_rate,
+            start_date,
+            initial_maturity,
+            discount_curve_id.as_str(),
+        )
+        .map(|inner| JsRepo { inner })
+        .map_err(crate::utils::to_js_err)
+    }
+}
+
 instrument_class!(
     /// A fixed-term repurchase agreement with explicit collateral terms.
     ///

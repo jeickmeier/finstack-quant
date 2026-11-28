@@ -58,6 +58,95 @@ impl PyRepo {
             .map_err(core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_repo", "Repo.overnight")]
+    #[staticmethod]
+    #[pyo3(
+        text_signature = "(id, cash_amount, collateral, repo_rate, start_date, calendar_id, discount_curve_id)"
+    )]
+    fn overnight(
+        id: &str,
+        cash_amount: &PyMoney,
+        collateral: &Bound<'_, PyAny>,
+        repo_rate: f64,
+        start_date: &Bound<'_, PyAny>,
+        calendar_id: &str,
+        discount_curve_id: &str,
+    ) -> PyResult<Self> {
+        let collateral = py_to_serde(collateral.py(), collateral, "collateral")?;
+        let start_date = crate::bindings::date_utils::py_to_date(start_date)?;
+        Repo::overnight(
+            id,
+            cash_amount.inner,
+            collateral,
+            repo_rate,
+            start_date,
+            calendar_id,
+            discount_curve_id,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_repo", "Repo.term")]
+    #[staticmethod]
+    #[pyo3(
+        text_signature = "(id, cash_amount, collateral, repo_rate, start_date, maturity, discount_curve_id)"
+    )]
+    fn term(
+        id: &str,
+        cash_amount: &PyMoney,
+        collateral: &Bound<'_, PyAny>,
+        repo_rate: f64,
+        start_date: &Bound<'_, PyAny>,
+        maturity: &Bound<'_, PyAny>,
+        discount_curve_id: &str,
+    ) -> PyResult<Self> {
+        let collateral = py_to_serde(collateral.py(), collateral, "collateral")?;
+        let start_date = crate::bindings::date_utils::py_to_date(start_date)?;
+        let maturity = crate::bindings::date_utils::py_to_date(maturity)?;
+        Repo::term(
+            id,
+            cash_amount.inner,
+            collateral,
+            repo_rate,
+            start_date,
+            maturity,
+            discount_curve_id,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_repo", "Repo.open")]
+    #[staticmethod]
+    #[pyo3(
+        text_signature = "(id, cash_amount, collateral, repo_rate, start_date, initial_maturity, discount_curve_id)"
+    )]
+    fn open(
+        id: &str,
+        cash_amount: &PyMoney,
+        collateral: &Bound<'_, PyAny>,
+        repo_rate: f64,
+        start_date: &Bound<'_, PyAny>,
+        initial_maturity: &Bound<'_, PyAny>,
+        discount_curve_id: &str,
+    ) -> PyResult<Self> {
+        let collateral = py_to_serde(collateral.py(), collateral, "collateral")?;
+        let start_date = crate::bindings::date_utils::py_to_date(start_date)?;
+        let initial_maturity = crate::bindings::date_utils::py_to_date(initial_maturity)?;
+        Repo::open(
+            id,
+            cash_amount.inner,
+            collateral,
+            repo_rate,
+            start_date,
+            initial_maturity,
+            discount_curve_id,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_repo", "Repo.expiry")]
     #[getter]
     fn expiry<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {

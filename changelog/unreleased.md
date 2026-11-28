@@ -71,6 +71,25 @@ now say `dict`, which is what the bindings take. The wire modules are private
 and have no runtime module: to annotate a variable with one of their types,
 import it under `typing.TYPE_CHECKING`.
 
+### Python and WASM: six convention constructors
+
+Six Rust constructors that build an instrument from market conventions are now
+bound in both hosts, so these trades no longer need the full builder:
+
+- `FxSwap.from_trade_date(params)` (`FxSwap.fromTradeDate`): near date from the
+  trade date and the spot lag on the joint calendar, far date from the tenor.
+- `Ndf.from_trade_date(params)` (`Ndf.fromTradeDate`): spot, maturity and the
+  fixing date from the trade date, the tenor and the fixing offset.
+- `CmsSwap.from_schedule(params)` (`CmsSwap.fromSchedule`): fixing and payment
+  dates of both legs from start, maturity and CMS frequency.
+- `Repo.overnight(...)`, `Repo.term(...)`, `Repo.open(...)`: the cash
+  currency's market defaults for haircut, tri-party flag, day count,
+  business-day convention and calendar.
+
+The three `params` objects are typed (`FxSwapTradeDateParams`,
+`NdfTradeDateParams`, `CmsSwapScheduleParams`), in Python from the generated
+wire types and in TypeScript from the generated contract types.
+
 ### Python: every class prints as itself
 
 164 public classes printed as `<finstack_quant... object at 0x...>`: most

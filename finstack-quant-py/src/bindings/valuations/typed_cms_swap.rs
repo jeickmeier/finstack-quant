@@ -5,7 +5,9 @@ use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations::instruments::rates::cms_swap::{CmsSwap, CmsSwapBuilder};
+use finstack_quant_valuations::instruments::rates::cms_swap::{
+    CmsSwap, CmsSwapBuilder, CmsSwapScheduleParams,
+};
 use pyo3::prelude::*;
 
 use super::convert::{attributes_from_py, instrument_expiry};
@@ -53,6 +55,17 @@ impl PyCmsSwap {
     #[staticmethod]
     fn example() -> PyResult<Self> {
         CmsSwap::example()
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.from_schedule")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(params)")]
+    fn from_schedule(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params: CmsSwapScheduleParams =
+            py_to_serde(params.py(), params, "CmsSwapScheduleParams")?;
+        CmsSwap::from_schedule(params)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }

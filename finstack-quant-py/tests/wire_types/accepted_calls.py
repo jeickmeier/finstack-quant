@@ -11,6 +11,7 @@ import contextlib
 import datetime
 
 from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol
+from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
@@ -33,7 +34,7 @@ from finstack_quant.statements_analytics import (
     run_three_statement_checks,
     score_relative_value,
 )
-from finstack_quant.valuations.instruments import BermudanSwaption
+from finstack_quant.valuations.instruments import BermudanSwaption, CmsSwap, FxSwap, Ndf, Repo
 
 
 def _dcf_model() -> FinancialModelSpec:
@@ -217,6 +218,133 @@ def call_evaluate_scenario_set_with_each_date_form() -> None:
     for as_of in ("2025-01-01", datetime.date(2025, 1, 1)):
         results = evaluate_scenario_set_with_market(model, ScenarioSet({"base": {}}), MarketContext(), as_of)
         assert results.names == ["base"]
+
+
+def call_fx_swap_from_trade_date_with_wire_and_host_values() -> None:
+    wire = FxSwap.from_trade_date({
+        "id": "EURUSD-SWAP-6M",
+        "base_currency": "EUR",
+        "quote_currency": "USD",
+        "trade_date": "2025-01-15",
+        "far_tenor": {"count": 6, "unit": "months"},
+        "notional": {"amount": "1000000", "currency": "EUR"},
+        "domestic_discount_curve_id": "USD-OIS",
+        "foreign_discount_curve_id": "EUR-OIS",
+        "base_calendar_id": "target2",
+        "quote_calendar_id": "usny",
+        "settlement_days": 2,
+        "business_day_convention": "modified_following",
+        "preserve_business_eom": False,
+    })
+    host = FxSwap.from_trade_date({
+        "id": "EURUSD-SWAP-6M",
+        "base_currency": "EUR",
+        "quote_currency": "USD",
+        "trade_date": datetime.date(2025, 1, 15),
+        "far_tenor": Tenor.parse("6M"),
+        "notional": Money(1_000_000, "EUR"),
+        "domestic_discount_curve_id": "USD-OIS",
+        "foreign_discount_curve_id": "EUR-OIS",
+        "base_calendar_id": "target2",
+        "quote_calendar_id": "usny",
+        "settlement_days": 2,
+        "business_day_convention": "modified_following",
+        "preserve_business_eom": False,
+    })
+    assert (wire.near_date, wire.far_date) == (datetime.date(2025, 1, 17), datetime.date(2025, 7, 17))
+    assert (wire.near_rate, wire.far_rate) == (None, None)
+    assert host.to_json() == wire.to_json()
+
+
+def call_ndf_from_trade_date() -> None:
+    ndf = Ndf.from_trade_date({
+        "id": "USDCNY-NDF-3M",
+        "base_currency": "CNY",
+        "settlement_currency": "USD",
+        "trade_date": "2025-01-15",
+        "tenor": {"count": 3, "unit": "months"},
+        "notional": {"amount": "10000000", "currency": "CNY"},
+        "contract_rate": 7.25,
+        "domestic_discount_curve_id": "USD-OIS",
+        "base_calendar_id": "weekends_only",
+        "settlement_calendar_id": "usny",
+        "settlement_days": 2,
+        "fixing_offset_days": 2,
+        "business_day_convention": "modified_following",
+        "preserve_business_eom": False,
+    })
+    assert (ndf.fixing_date, ndf.maturity) == (datetime.date(2025, 4, 15), datetime.date(2025, 4, 17))
+    assert ndf.contract_rate == 7.25
+
+
+def call_cms_swap_from_schedule() -> None:
+    swap = CmsSwap.from_schedule({
+        "id": "CMS10Y-USD-5Y",
+        "start_date": "2025-03-20",
+        "maturity": "2030-03-20",
+        "cms_frequency": {"count": 3, "unit": "months"},
+        "cms_tenor": {"count": 10, "unit": "years"},
+        "cms_spread_bp": "0",
+        "funding_leg": {"type": "fixed", "rate": "0.03", "day_count": "30_360"},
+        "notional": {"amount": "10000000", "currency": "USD"},
+        "day_count": "act_360",
+        "index_id": "USD-SOFR-OIS",
+        "side": "pay",
+        "discount_curve_id": "USD-OIS",
+        "forward_curve_id": "USD-SOFR-OIS",
+        "vol_surface_id": "USD-SWPNVOL",
+    })
+    assert len(swap.payment_dates) == len(swap.fixing_dates) == 20
+
+
+def call_repo_convention_constructors() -> None:
+    overnight = Repo.overnight(
+        "REPO-ON",
+        Money(10_000_000, "USD"),
+        {
+            "collateral_type": "general",
+            "instrument_id": "UST-10Y",
+            "quantity": 10000.0,
+            "market_value_id": "UST_10Y_PRICE",
+        },
+        0.0525,
+        "2024-01-06",
+        "usny",
+        "USD-OIS",
+    )
+    term = Repo.term(
+        "REPO-GC-7D",
+        Money(10_000_000, "USD"),
+        {
+            "collateral_type": "general",
+            "instrument_id": "UST-10Y",
+            "quantity": 10000.0,
+            "market_value_id": "UST_10Y_PRICE",
+        },
+        0.0525,
+        datetime.date(2024, 1, 2),
+        "2024-01-09",
+        "USD-OIS",
+    )
+    open_repo = Repo.open(
+        "REPO-OPEN",
+        Money(10_000_000, "USD"),
+        {
+            "collateral_type": "general",
+            "instrument_id": "UST-10Y",
+            "quantity": 10000.0,
+            "market_value_id": "UST_10Y_PRICE",
+        },
+        0.0525,
+        "2024-01-02",
+        datetime.date(2024, 1, 3),
+        "USD-OIS",
+    )
+    # A Saturday start rolls to Monday; the overnight maturity is the next business day.
+    assert (overnight.start_date, overnight.maturity) == (datetime.date(2024, 1, 8), datetime.date(2024, 1, 9))
+    assert (overnight.repo_type, term.repo_type, open_repo.repo_type) == ("overnight", "term", "open")
+    assert term.to_json() == Repo.example().to_json()
+    assert open_repo.maturity == datetime.date(2024, 1, 3)
 
 
 def call_bermudan_calibration_with_each_date_form() -> None:

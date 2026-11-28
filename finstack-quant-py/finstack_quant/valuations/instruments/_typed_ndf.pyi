@@ -13,6 +13,7 @@ from finstack_quant._wire.valuations import (
     InstrumentPricingOverrides,
     NdfFixingSource,
     NdfQuoteConvention,
+    NdfTradeDateParams,
     ScenarioPricingOverrides,
 )
 
@@ -79,6 +80,94 @@ class Ndf:
         >>> from finstack_quant.valuations.instruments import Ndf
         >>> Ndf.example().id != ""
         True
+        """
+        ...
+
+    @staticmethod
+    def from_trade_date(params: NdfTradeDateParams) -> Ndf:
+        """
+        Build a non-deliverable forward from a trade date and a tenor (mirrors
+        Rust ``Ndf::from_trade_date``): spot is ``trade_date`` plus
+        ``settlement_days`` business days on the joint base/settlement
+        calendar, the maturity is ``tenor`` after spot on that calendar with
+        ``business_day_convention`` and optional business-EOM preservation,
+        and the fixing date is ``fixing_offset_days`` joint business days
+        before the maturity, adjusted Preceding. Every convention is explicit;
+        nothing is inferred from the currencies.
+
+        Parameters
+        ----------
+        params : NdfTradeDateParams
+            ``NdfTradeDateParams`` as a dict. Required keys:
+
+            - ``id`` (str): unique instrument identifier.
+            - ``base_currency`` (Currency | str): restricted (non-deliverable)
+              currency, the numerator and the notional currency.
+            - ``settlement_currency`` (Currency | str): convertible settlement
+              currency (typically USD), the denominator.
+            - ``trade_date`` (datetime.date | str): ISO 8601 trade date.
+            - ``tenor`` (Tenor | dict): a ``Tenor`` (``Tenor.parse("3M")``) or
+              its wire dict ``{"count": 3, "unit": "months"}``: tenor from spot
+              to maturity.
+            - ``notional`` (Money | dict): notional in ``base_currency``, a
+              ``Money`` or its wire dict
+              ``{"amount": "10000000", "currency": "CNY"}``.
+            - ``contract_rate`` (float): contract forward rate, base currency
+              per unit of settlement currency (``7.25`` CNY per USD).
+            - ``domestic_discount_curve_id`` (str): settlement-currency discount
+              curve.
+            - ``base_calendar_id`` / ``settlement_calendar_id`` (str): holiday
+              calendars; their joint calendar counts the spot lag and the
+              fixing offset and rolls the maturity.
+            - ``settlement_days`` (int): spot lag in business days, as the
+              trade's convention states it.
+            - ``fixing_offset_days`` (int): joint business days from the fixing
+              to the maturity (typically ``2``); a negative value places the
+              fixing after the maturity's unadjusted date.
+            - ``business_day_convention`` (str): serde name of the maturity roll
+              (``"modified_following"``, ``"following"``, ...).
+            - ``preserve_business_eom`` (bool): keep a business month-end spot
+              on the business month-end of the maturity month (month and year
+              tenors only).
+
+        Returns
+        -------
+        Ndf
+            Validated forward with its fixing date, maturity, contract rate
+            and both calendars set.
+
+        Raises
+        ------
+        ValueError
+            If ``params`` has a missing, unknown or malformed key, the
+            currencies coincide, the tenor or date is invalid, business-EOM
+            preservation is requested with a day or week tenor, the contract
+            rate is not positive and finite, or the notional currency differs
+            from ``base_currency``.
+        KeyError
+            If a calendar identifier is unknown.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import Ndf
+        >>> ndf = Ndf.from_trade_date({
+        ...     "id": "USDCNY-NDF-3M",
+        ...     "base_currency": "CNY",
+        ...     "settlement_currency": "USD",
+        ...     "trade_date": "2025-01-15",
+        ...     "tenor": {"count": 3, "unit": "months"},
+        ...     "notional": {"amount": "10000000", "currency": "CNY"},
+        ...     "contract_rate": 7.25,
+        ...     "domestic_discount_curve_id": "USD-OIS",
+        ...     "base_calendar_id": "weekends_only",
+        ...     "settlement_calendar_id": "usny",
+        ...     "settlement_days": 2,
+        ...     "fixing_offset_days": 2,
+        ...     "business_day_convention": "modified_following",
+        ...     "preserve_business_eom": False,
+        ... })
+        >>> (ndf.fixing_date, ndf.maturity)
+        (datetime.date(2025, 4, 15), datetime.date(2025, 4, 17))
         """
         ...
 

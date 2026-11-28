@@ -3,8 +3,35 @@
 use crate::api::core::currency::JsCurrency;
 use crate::api::core::money::JsMoney;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::fx::fx_swap::{FxSwap, FxSwapBuilder};
+use finstack_quant_valuations::instruments::fx::fx_swap::{
+    FxSwap, FxSwapBuilder, FxSwapTradeDateParams,
+};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(js_class = FxSwap)]
+impl JsFxSwap {
+    /// Build an FX swap from a trade date and a far-leg tenor.
+    ///
+    /// Mirrors Rust `FxSwap::from_trade_date`: the near date is `trade_date`
+    /// plus `settlement_days` business days on the joint calendar, and the
+    /// far date is `far_tenor` after the near date with the stated
+    /// business-day convention and business-EOM choice.
+    /// @param params - `FxSwapTradeDateParams` (plain object or JSON text), every key required: `id`; `base_currency` - base (foreign) ISO code, the notional currency; `quote_currency` - quote (domestic) ISO code; `trade_date` - ISO-8601 date; `far_tenor` - tenor object from the near date to the far date (e.g. `{ count: 6, unit: "months" }`); `notional` - Money wire object `{ amount: "1000000", currency: "EUR" }` (decimal string amount) in `base_currency`, exchanged on both legs; `domestic_discount_curve_id` / `foreign_discount_curve_id` - quote- and base-currency curves; `base_calendar_id` / `quote_calendar_id` - calendar ids whose joint calendar counts the spot lag and rolls the far date (a composite such as `"target2+usny"` adds a USD gate); `settlement_days` - spot lag in business days; `business_day_convention` - serde name of the far-date roll; `preserve_business_eom` - keep a business month-end near date on the business month-end of the far month (month and year tenors only).
+    /// @returns The validated swap with its near and far dates and both calendars set, and no contract rates.
+    /// @throws Error - Throws with kind `validation` if `params` is malformed, the currencies coincide, or the notional currency differs from `base_currency`; kind `not_found` if a calendar identifier is unknown; kind `invalid_type` if `params` is not an object or JSON text.
+    #[wasm_bindgen(js_name = fromTradeDate)]
+    pub fn from_trade_date(
+        #[wasm_bindgen(
+            unchecked_param_type = "generated.valuations.FxSwapTradeDateParams | JsonInput"
+        )]
+        params: JsValue,
+    ) -> Result<JsFxSwap, JsValue> {
+        let params: FxSwapTradeDateParams = crate::utils::input::from_js_json(&params, "params")?;
+        FxSwap::from_trade_date(params)
+            .map(|inner| JsFxSwap { inner })
+            .map_err(crate::utils::to_js_err)
+    }
+}
 
 instrument_class!(
     /// Typed WASM wrapper for the Rust FX instrument FxSwap.

@@ -7028,7 +7028,7 @@
   "valuations.instruments.CmsSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "fromSchedule"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "accrualFractions",
@@ -8151,7 +8151,7 @@
   "valuations.instruments.Repo": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "open", "overnight", "term"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -8521,7 +8521,7 @@
   "valuations.instruments.FxSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "fromTradeDate"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -8547,7 +8547,7 @@
   "valuations.instruments.Ndf": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "fromTradeDate"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
