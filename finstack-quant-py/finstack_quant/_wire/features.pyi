@@ -7,6 +7,8 @@ coerces a key before serde. Every other name is internal to this module.
 
 from __future__ import annotations
 
+from finstack_quant.features import PanelTransformResult as _host_PanelTransformResult
+from finstack_quant.features import PanelTransformSpec as _host_PanelTransformSpec
 from typing import TypeAlias
 
 from typing import Any, Literal, NotRequired, TypedDict
@@ -77,7 +79,7 @@ class PanelTransformColumn(TypedDict):
     Output values aligned to the input `values` column.
     """
 
-class PanelTransformResult(TypedDict):
+class PanelTransformResultDict(TypedDict):
     """
     Ordered result columns from a panel transform pipeline.
     """
@@ -146,7 +148,7 @@ PanelOperation: TypeAlias = PanelOperationTimeseries | PanelOperationCrossSectio
 A named panel transform operation.
 """
 
-class PanelTransformSpec(TypedDict):
+class PanelTransformSpecDict(TypedDict):
     """
     Specification for a panel transform pipeline.
     """
@@ -172,6 +174,10 @@ class PanelTransformSpec(TypedDict):
     """
     Input numeric value column. `None` represents missing data.
     """
+
+PanelTransformResult: TypeAlias = _host_PanelTransformResult | PanelTransformResultDict
+
+PanelTransformSpec: TypeAlias = _host_PanelTransformSpec | PanelTransformSpecDict
 
 __all__ = [
     "CrossSectionalOp",

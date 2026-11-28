@@ -12,6 +12,7 @@ from finstack_quant.valuations.instruments._typed_structured_credit.specs import
     PrepaymentPenalty,
     SpecialServicingSpec,
 )
+from finstack_quant._wire.valuations import AssetType
 
 class PoolAsset:
     """
@@ -51,7 +52,7 @@ class PoolAsset:
         self,
         *,
         id: str,
-        asset_type: dict[str, Any],
+        asset_type: AssetType,
         balance: Money,
         rate: float,
         maturity: datetime.date | str,
@@ -95,7 +96,7 @@ class PoolAsset:
         ----------
         id : str
             Stable asset identifier, unique within the pool.
-        asset_type : dict[str, Any]
+        asset_type : AssetType
             ``AssetType`` serde object such as ``{"type": "first_lien_loan"}`` or
             ``{"type": "commercial_mortgage", "ltv": 0.6}``; the type decides
             whether the row amortizes (level pay) or pays as a bullet. The

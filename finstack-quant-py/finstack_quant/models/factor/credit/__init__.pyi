@@ -30,6 +30,7 @@ import polars as pl
 
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant.models.factor import FactorCovarianceMatrix, FactorModelConfig
+from finstack_quant._wire.models import CreditCalibrationConfig, CreditCalibrationInputs
 
 class CreditFactorModel:
     """
@@ -517,13 +518,13 @@ class CreditCalibrator:
     1
     """
 
-    def __init__(self, config: Mapping[str, Any] | None = None) -> None:
+    def __init__(self, config: CreditCalibrationConfig | None = None) -> None:
         """
         Construct a calibrator from a ``CreditCalibrationConfig``.
 
         Parameters
         ----------
-        config : Mapping[str, Any] | None
+        config : CreditCalibrationConfig | None
             ``CreditCalibrationConfig`` as a dict. Omitted
             fields take their defaults (``policy="globally_off"``, empty
             hierarchy, ``vol_model="sample"``,
@@ -539,13 +540,13 @@ class CreditCalibrator:
         """
         ...
 
-    def calibrate(self, inputs: Mapping[str, Any]) -> CreditFactorModel:
+    def calibrate(self, inputs: CreditCalibrationInputs) -> CreditFactorModel:
         """
         Run calibration and return a validated factor model.
 
         Parameters
         ----------
-        inputs : Mapping[str, Any]
+        inputs : CreditCalibrationInputs
             ``CreditCalibrationInputs`` as a dict:
             ``history_panel`` (``dates`` + per-issuer decimal spread lists),
             ``issuer_tags``, ``generic_factor``, ``as_of``, ``as_of_spreads``
@@ -588,7 +589,7 @@ class CreditCalibrator:
         generic: pd.Series | pl.Series | Sequence[float] | npt.NDArray[np.float64] | Any,
         generic_spec: Mapping[str, str],
         spread_durations: Mapping[str, float] | pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Any | None = None,
-        config: Mapping[str, Any] | None = None,
+        config: CreditCalibrationConfig | None = None,
         *,
         date_col: str | None = None,
     ) -> CreditFactorModel:
@@ -626,7 +627,7 @@ class CreditCalibrator:
             ``{issuer: years}`` mapping, ``pandas.Series`` indexed by issuer,
             or two-column Polars/pandas/Arrow table of ``(issuer, duration)``;
             required when ``bucket_weighting="dts"``.
-        config : Mapping[str, Any] | None
+        config : CreditCalibrationConfig | None
             ``CreditCalibrationConfig`` dict or ``None`` (see :meth:`__init__`).
         date_col : str | None, optional
             Column name holding observation dates in ``spreads`` (and optional

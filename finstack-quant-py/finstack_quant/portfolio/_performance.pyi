@@ -10,6 +10,7 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
+from finstack_quant._wire.portfolio import TwrrPeriod
 
 class LinkedReturn:
     """
@@ -211,13 +212,13 @@ class LinkedReturn:
         """
         ...
 
-def twrr_modified_dietz(period: dict[str, Any]) -> float:
+def twrr_modified_dietz(period: TwrrPeriod) -> float:
     """
     Compute a Modified-Dietz TWRR sub-period return.
 
     Parameters
     ----------
-    period : dict
+    period : TwrrPeriod
         ``TwrrPeriod`` as a dict: ``beginning_market_value``,
         ``ending_market_value`` and optional ``cashflows: [{amount,
         fraction_of_period_remaining}]`` (omitted means no flows). A positive

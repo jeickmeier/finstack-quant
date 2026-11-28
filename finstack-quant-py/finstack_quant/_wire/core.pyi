@@ -16,7 +16,13 @@ from finstack_quant.core.dates import PeriodPlan as _host_PeriodPlan
 from finstack_quant.core.dates import Schedule as _host_Schedule
 from finstack_quant.core.dates import StubKind as _host_StubKind
 from finstack_quant.core.dates import Tenor as _host_Tenor
+from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
+from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
+from finstack_quant.core.market_data import InflationIndex as _host_InflationIndex
+from finstack_quant.core.market_data import SabrParameterData as _host_SabrParameterData
+from finstack_quant.core.market_data import VolCube as _host_VolCube
 from finstack_quant.core.market_data import VolCubeExpirySlice as _host_VolCubeExpirySlice
+from finstack_quant.core.market_data import VolSurface as _host_VolSurface
 from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.rating_scales import RatingLevel as _host_RatingLevel
 from finstack_quant.core.rating_scales import RatingScaleEntry as _host_RatingScaleEntry
@@ -1205,7 +1211,7 @@ class RatingLevelDict(TypedDict):
     Representative score of the band on the inclusive 0–100 scale.
     """
 
-class SabrParameterData(TypedDict):
+class SabrParameterDataDict(TypedDict):
     """
     Data-only SABR parameters for one volatility-cube node.
 
@@ -1682,7 +1688,7 @@ class ForwardCurveTransform(TypedDict):
     Original, untransformed interpolation pillars.
     """
 
-class InflationIndex(TypedDict):
+class InflationIndexDict(TypedDict):
     """
     Immutable monthly CPI/RPI observation snapshot at an explicit knowledge date `K`.
 
@@ -2175,7 +2181,7 @@ class TableEnvelope(TypedDict):
     Number of rows in the table.
     """
 
-class VolatilityClock(TypedDict):
+class VolatilityClockDict(TypedDict):
     """
     Explicit day-count clock translating calendar expiry dates into year fractions
     relative to a surface or cube reference date.
@@ -2312,7 +2318,7 @@ Serializable state representation for any curve type.
 Produced when persisting market data snapshots through serde.
 """
 
-class FxDeltaVolSurface(TypedDict):
+class FxDeltaVolSurfaceDict(TypedDict):
     """
     Delta-quoted FX volatility surface.
 
@@ -2371,7 +2377,7 @@ class FxDeltaVolSurface(TypedDict):
     25-delta risk reversal per expiry.
     """
 
-class VolCube(TypedDict):
+class VolCubeDict(TypedDict):
     """
     SABR volatility cube on an expiry x tenor grid.
 
@@ -2421,7 +2427,7 @@ class VolCubeExpirySliceDict(TypedDict):
     tenors: list[float]
     vols_row_major: list[float]
 
-class VolSurface(TypedDict):
+class VolSurfaceDict(TypedDict):
     """
     Volatility surface defined on an expiry × secondary-coordinate grid.
 
@@ -2573,6 +2579,10 @@ class MarketDataHierarchy(TypedDict):
     Top-level ordered `(name, node)` entries.
     """
 
+FxDeltaVolSurface: TypeAlias = _host_FxDeltaVolSurface | FxDeltaVolSurfaceDict
+
+InflationIndex: TypeAlias = _host_InflationIndex | InflationIndexDict
+
 Money: TypeAlias = _host_Money | MoneyDict
 
 Period: TypeAlias = _host_Period | PeriodDict
@@ -2583,13 +2593,21 @@ RatingLevel: TypeAlias = _host_RatingLevel | RatingLevelDict
 
 RatingScaleEntry: TypeAlias = _host_RatingScaleEntry | RatingScaleEntryDict
 
+SabrParameterData: TypeAlias = _host_SabrParameterData | SabrParameterDataDict
+
 Schedule: TypeAlias = _host_Schedule | ScheduleDict
 
 ScorecardScale: TypeAlias = _host_ScorecardScale | ScorecardScaleDict
 
 Tenor: TypeAlias = _host_Tenor | TenorDict
 
+VolCube: TypeAlias = _host_VolCube | VolCubeDict
+
 VolCubeExpirySlice: TypeAlias = _host_VolCubeExpirySlice | VolCubeExpirySliceDict
+
+VolSurface: TypeAlias = _host_VolSurface | VolSurfaceDict
+
+VolatilityClock: TypeAlias = _host_VolatilityClock | VolatilityClockDict
 
 __all__ = [
     "BusinessDayConvention",

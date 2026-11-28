@@ -11,6 +11,7 @@ from finstack_quant.valuations.instruments._instruments.term_loan import TermLoa
 from finstack_quant.valuations.instruments._typed_revolving_credit.revolving_credit import RevolvingCredit
 from finstack_quant.valuations.instruments._typed_structured_credit.pool_asset import PoolAsset
 from finstack_quant.valuations.instruments._typed_structured_credit.rep_line import RepLine
+from finstack_quant._wire.valuations import ReinvestmentPeriod
 
 class AssetPool:
     """
@@ -250,7 +251,7 @@ class AssetPool:
         """
         ...
 
-    def with_reinvestment_period(self, value: dict[str, Any]) -> AssetPool:
+    def with_reinvestment_period(self, value: ReinvestmentPeriod) -> AssetPool:
         """
         Configure the deal-level reinvestment period, returning a new pool.
 
@@ -261,7 +262,7 @@ class AssetPool:
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : ReinvestmentPeriod
             ``ReinvestmentPeriod`` in its serde shape: ISO ``end``
             (inclusive), ``is_active``, ``criteria``
             (``max_price_pct`` percent of par, ``min_yield`` annual decimal current

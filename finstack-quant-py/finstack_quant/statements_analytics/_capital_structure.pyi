@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import FinancialModelSpec, StatementResult
+from finstack_quant._wire.statements_analytics import CapitalStructureSummaryConfig
 
 class CapitalStructureTranche:
     """
@@ -846,7 +847,7 @@ class CapitalStructureSummary:
 def capital_structure_summary(
     results: StatementResult,
     model: FinancialModelSpec,
-    config: dict[str, Any],
+    config: CapitalStructureSummaryConfig,
 ) -> CapitalStructureSummary:
     """
     Summarize the debt stack by seniority at one period.
@@ -877,7 +878,7 @@ def capital_structure_summary(
         Model, whose capital structure gives the instruments, their
         declaration order and the payment classes, and whose periods bound the LTM
         window.
-    config : dict
+    config : CapitalStructureSummaryConfig
         ``CapitalStructureSummaryConfig`` document, a dict: ``period`` (the
         reporting period, such as ``"2025Q4"``), ``ebitda_node`` (required; the node
         holding EBITDA for each single period, never inferred from a conventional name)

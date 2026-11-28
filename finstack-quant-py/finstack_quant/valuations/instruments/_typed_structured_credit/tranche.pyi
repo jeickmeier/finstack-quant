@@ -8,7 +8,7 @@ import pandas as pd
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
-from finstack_quant._wire.valuations import CoverageTrigger
+from finstack_quant._wire.valuations import CoverageTrigger, RateSpec
 
 class Tranche:
     """
@@ -628,7 +628,7 @@ class TrancheBuilder:
         """
         ...
 
-    def coupon_floating(self, value: dict[str, Any]) -> TrancheBuilder:
+    def coupon_floating(self, value: RateSpec) -> TrancheBuilder:
         """
         Set a floating-rate coupon from a ``RateSpec::Floating`` dict.
 
@@ -638,7 +638,7 @@ class TrancheBuilder:
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : RateSpec
             Externally-tagged ``RateSpec`` dict, e.g.
             ``{"floating": {...FloatingRateSpec fields...}}``.
 

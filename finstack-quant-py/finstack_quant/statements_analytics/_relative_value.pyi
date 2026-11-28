@@ -13,6 +13,7 @@ from finstack_quant.statements_analytics._comps.scoring import (
     RegressionResult,
     RelativeValueResult,
 )
+from finstack_quant._wire.statements_analytics import RelativeValueReportConfig
 
 class RelativeValueCompany:
     """
@@ -1188,7 +1189,7 @@ class RelativeValueReport:
 def relative_value_report(
     subject: CompanyMetrics | dict[str, Any],
     universe: Sequence[CompanyMetrics | dict[str, Any]],
-    config: dict[str, Any],
+    config: RelativeValueReportConfig,
 ) -> RelativeValueReport:
     """
     Compare one subject with its filtered peers.
@@ -1214,7 +1215,7 @@ def relative_value_report(
         members are typed or serde documents. JSON text is not read, neither as a
         member nor as the whole list; load it with ``json.loads`` first. A member
         with the subject's id is never a peer and does not count as excluded.
-    config : dict
+    config : RelativeValueReportConfig
         ``RelativeValueReportConfig`` document, a dict: ``filter``
         (optional; a ``PeerFilter`` document in which every field is optional, an
         omitted field meaning no constraint and an unknown one rejected; an omitted

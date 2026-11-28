@@ -12,6 +12,7 @@ from finstack_quant._wire.valuations import (
     FinancingLegSpec,
     IndexUnderlyingParams,
     InstrumentPricingOverrides,
+    OtcMarginSpec,
     ScenarioPricingOverrides,
     TrsScheduleSpec,
 )
@@ -608,12 +609,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def margin_spec(self, value: dict[str, object] | None) -> FiIndexTotalReturnSwapBuilder:
+    def margin_spec(self, value: OtcMarginSpec | None) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's margin spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : OtcMarginSpec | None
             Optional OTC margin specification for VM/IM. Fixed income index TRS use duration-based margin calculations.
 
         Returns

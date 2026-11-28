@@ -9,6 +9,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant._wire.statements import PrepaymentSpec
 
 class EcfSweepSpec:
     """
@@ -608,8 +609,8 @@ class WaterfallSpec:
         ecf_sweep: EcfSweepSpec | None = None,
         pik_toggle: PikToggleSpec | None = None,
         payment_classes: list[PaymentClassSpec] | None = None,
-        mandatory_prepayment: Mapping[str, Any] | None = None,
-        voluntary_prepayment: Mapping[str, Any] | None = None,
+        mandatory_prepayment: PrepaymentSpec | None = None,
+        voluntary_prepayment: PrepaymentSpec | None = None,
     ) -> None:
         """
         Configure dynamic cash allocation for a financial-model waterfall.
@@ -632,14 +633,14 @@ class WaterfallSpec:
         payment_classes : list[PaymentClassSpec] or None, default None
             Intra-category seniority classes; ``None`` or empty is one implicit
             class (pro-rata across all instruments).
-        mandatory_prepayment : Mapping[str, Any] or None, default None
+        mandatory_prepayment : PrepaymentSpec | None, default None
             The at-par mandatory prepayment, ``{"amount": node_or_formula,
             "facilities": "all_eligible" | {"named": [...]}}``. The amount is
             the non-negative request per period in the waterfall currency; a
             negative request fails the period. Required when
             ``mandatory_prepayment`` is a listed priority, and invalid without
             it.
-        voluntary_prepayment : Mapping[str, Any] or None, default None
+        voluntary_prepayment : PrepaymentSpec | None, default None
             The at-par voluntary prepayment, in the same form. Required when
             ``voluntary_prepayment`` is a listed priority, and invalid without
             it.

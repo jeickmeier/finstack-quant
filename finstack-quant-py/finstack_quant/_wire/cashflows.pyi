@@ -8,6 +8,7 @@ coerces a key before serde. Every other name is internal to this module.
 from __future__ import annotations
 
 from finstack_quant.cashflows.accrual import AccrualConfig as _host_AccrualConfig
+from finstack_quant.cashflows.accrual import ExCouponRule as _host_ExCouponRule
 from finstack_quant.cashflows.aggregation import PeriodAggregation as _host_PeriodAggregation
 from finstack_quant.cashflows.builder import AmortizationSpec as _host_AmortizationSpec
 from finstack_quant.cashflows.builder import CashFlowMeta as _host_CashFlowMeta
@@ -406,7 +407,7 @@ DefaultModelSpec: TypeAlias = (
 Cashflow default-model specification.
 """
 
-class ExCouponRule(TypedDict):
+class ExCouponRuleDict(TypedDict):
     """
     Ex-coupon rule applied to coupon flows.
 
@@ -1911,6 +1912,8 @@ CashFlow: TypeAlias = _host_CashFlow | CashFlowDict
 CashFlowMeta: TypeAlias = _host_CashFlowMeta | CashFlowMetaDict
 
 CashFlowSchedule: TypeAlias = _host_CashFlowSchedule | CashFlowScheduleDict
+
+ExCouponRule: TypeAlias = _host_ExCouponRule | ExCouponRuleDict
 
 FixedCouponSpec: TypeAlias = _host_FixedCouponSpec | FixedCouponSpecDict
 

@@ -12,6 +12,7 @@ from finstack_quant._wire.valuations import (
     EquityUnderlyingParams,
     FinancingLegSpec,
     InstrumentPricingOverrides,
+    OtcMarginSpec,
     ScenarioPricingOverrides,
     TrsScheduleSpec,
 )
@@ -653,12 +654,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def margin_spec(self, value: dict[str, object] | None) -> EquityTotalReturnSwapBuilder:
+    def margin_spec(self, value: OtcMarginSpec | None) -> EquityTotalReturnSwapBuilder:
         """Set the contract's margin spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : OtcMarginSpec | None
             Optional OTC margin specification for VM/IM. Equity TRS use SIMM equity bucket for margin calculation.
 
         Returns

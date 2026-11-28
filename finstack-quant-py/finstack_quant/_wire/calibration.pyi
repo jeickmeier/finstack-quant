@@ -8,6 +8,7 @@ coerces a key before serde. Every other name is internal to this module.
 from __future__ import annotations
 
 from finstack_quant.calibration import CalibrationConfig as _host_CalibrationConfig
+from finstack_quant.calibration import CalibrationDiagnostics as _host_CalibrationDiagnostics
 from finstack_quant.calibration import CalibrationEnvelope as _host_CalibrationEnvelope
 from finstack_quant.calibration import CalibrationPlan as _host_CalibrationPlan
 from finstack_quant.calibration import CalibrationReport as _host_CalibrationReport
@@ -17,6 +18,7 @@ from finstack_quant.calibration import CalibrationValidationReport as _host_Cali
 from finstack_quant.calibration import CdsQuote as _host_CdsQuote
 from finstack_quant.calibration import CdsTrancheQuote as _host_CdsTrancheQuote
 from finstack_quant.calibration import InflationQuote as _host_InflationQuote
+from finstack_quant.calibration import QuoteQuality as _host_QuoteQuality
 from finstack_quant.calibration import RateBounds as _host_RateBounds
 from finstack_quant.calibration import RateQuote as _host_RateQuote
 from finstack_quant.calibration import SolverConfig as _host_SolverConfig
@@ -25,6 +27,7 @@ from finstack_quant.calibration import VolQuote as _host_VolQuote
 from finstack_quant.calibration import XccyQuote as _host_XccyQuote
 from finstack_quant.calibration.hull_white import CapFloorCalibrationConfig as _host_CapFloorCalibrationConfig
 from finstack_quant.calibration.hull_white import CapFloorQuote as _host_CapFloorQuote
+from finstack_quant.calibration.hull_white import HullWhiteCalibrationParams as _host_HullWhiteCalibrationParams
 from finstack_quant.calibration.hull_white import (
     PiecewiseSigmaCalibrationConfig as _host_PiecewiseSigmaCalibrationConfig,
 )
@@ -32,7 +35,14 @@ from finstack_quant.calibration.hull_white import SwaptionQuote as _host_Swaptio
 from finstack_quant.cashflows.builder import FloatingLegCompounding as _host_FloatingLegCompounding
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
+from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
+from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
+from finstack_quant.core.market_data import InflationIndex as _host_InflationIndex
+from finstack_quant.core.market_data import SabrParameterData as _host_SabrParameterData
+from finstack_quant.core.market_data import VolCube as _host_VolCube
+from finstack_quant.core.market_data import VolSurface as _host_VolSurface
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
+from finstack_quant.models.volatility import SviParams as _host_SviParams
 from typing import TypeAlias
 
 from typing import Any, Literal, NotRequired, TypedDict
@@ -923,7 +933,7 @@ class HazardConditionSource(TypedDict):
     Original `(time_years, hazard_rate)` pillars from `base_date`.
     """
 
-class HullWhiteCalibrationParams(TypedDict):
+class HullWhiteCalibrationParamsDict(TypedDict):
     """
     Validated constant-parameter Hull-White one-factor model.
     """
@@ -1561,7 +1571,7 @@ whitespace-only IDs are rejected when this type is deserialized from the
 wire, and again by [`MarketQuote::validate`](super::market_quote::MarketQuote::validate).
 """
 
-class QuoteQuality(TypedDict):
+class QuoteQualityDict(TypedDict):
     """
     Per-quote quality metrics from a calibration run.
 
@@ -2076,7 +2086,7 @@ Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
 There is no default mode: every financial rounding names one explicitly.
 """
 
-class SabrParameterData(TypedDict):
+class SabrParameterDataDict(TypedDict):
     """
     Data-only SABR parameters for one volatility-cube node.
 
@@ -2781,7 +2791,7 @@ SurfaceExtrapolationPolicy: TypeAlias = Literal["error", "clamp"]
 Extrapolation policy for volatility surface construction.
 """
 
-class SviParams(TypedDict):
+class SviParamsDict(TypedDict):
     """
     SVI (Stochastic Volatility Inspired) raw parameterization.
 
@@ -3121,7 +3131,7 @@ class VolSurfaceSolveConfig(TypedDict):
     Default: `1e-3` (0.10 vol points in decimal vol).
     """
 
-class VolatilityClock(TypedDict):
+class VolatilityClockDict(TypedDict):
     """
     Explicit day-count clock translating calendar expiry dates into year fractions
     relative to a surface or cube reference date.
@@ -3176,7 +3186,7 @@ class XccyQuoteDict(TypedDict):
     Optional spot FX quote (quote currency per 1 unit of base currency).
     """
 
-class CalibrationDiagnostics(TypedDict):
+class CalibrationDiagnosticsDict(TypedDict):
     """
     Calibration diagnostics providing condition number, residual analysis, and fit quality.
 
@@ -4452,7 +4462,7 @@ class ForwardCurveTransform(TypedDict):
     Original, untransformed interpolation pillars.
     """
 
-class FxDeltaVolSurface(TypedDict):
+class FxDeltaVolSurfaceDict(TypedDict):
     """
     Delta-quoted FX volatility surface.
 
@@ -4592,7 +4602,7 @@ class InflationCurveSolveConfig(TypedDict):
     Weighting scheme for global solve residuals.
     """
 
-class InflationIndex(TypedDict):
+class InflationIndexDict(TypedDict):
     """
     Immutable monthly CPI/RPI observation snapshot at an explicit knowledge date `K`.
 
@@ -5853,7 +5863,7 @@ class StepWithQuotes(TypedDict):
     Typed step containing its parameters and quote-set identifier.
     """
 
-class VolCube(TypedDict):
+class VolCubeDict(TypedDict):
     """
     SABR volatility cube on an expiry x tenor grid.
 
@@ -5908,7 +5918,7 @@ VolQuote: TypeAlias = _host_VolQuote | VolQuoteOptionVol | VolQuoteSwaptionVol |
 Option, swaption or cap/floor volatility quote.
 """
 
-class VolSurface(TypedDict):
+class VolSurfaceDict(TypedDict):
     """
     Volatility surface defined on an expiry × secondary-coordinate grid.
 
@@ -6742,6 +6752,8 @@ class MarketDataHierarchy(TypedDict):
 
 CalibrationConfig: TypeAlias = _host_CalibrationConfig | CalibrationConfigDict
 
+CalibrationDiagnostics: TypeAlias = _host_CalibrationDiagnostics | CalibrationDiagnosticsDict
+
 CalibrationEnvelope: TypeAlias = _host_CalibrationEnvelope | CalibrationEnvelopeDict
 
 CalibrationPlan: TypeAlias = _host_CalibrationPlan | CalibrationPlanDict
@@ -6758,19 +6770,37 @@ CapFloorQuote: TypeAlias = _host_CapFloorQuote | CapFloorQuoteDict
 
 CdsTrancheQuote: TypeAlias = _host_CdsTrancheQuote | CdsTrancheQuoteDict
 
+FxDeltaVolSurface: TypeAlias = _host_FxDeltaVolSurface | FxDeltaVolSurfaceDict
+
+HullWhiteCalibrationParams: TypeAlias = _host_HullWhiteCalibrationParams | HullWhiteCalibrationParamsDict
+
+InflationIndex: TypeAlias = _host_InflationIndex | InflationIndexDict
+
 PiecewiseSigmaCalibrationConfig: TypeAlias = _host_PiecewiseSigmaCalibrationConfig | PiecewiseSigmaCalibrationConfigDict
 
+QuoteQuality: TypeAlias = _host_QuoteQuality | QuoteQualityDict
+
 RateBounds: TypeAlias = _host_RateBounds | RateBoundsDict
+
+SabrParameterData: TypeAlias = _host_SabrParameterData | SabrParameterDataDict
 
 SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 
 SolverConfig: TypeAlias = _host_SolverConfig | SolverConfigDict
+
+SviParams: TypeAlias = _host_SviParams | SviParamsDict
 
 SwaptionQuote: TypeAlias = _host_SwaptionQuote | SwaptionQuoteDict
 
 ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
 
 ValidationConfig: TypeAlias = _host_ValidationConfig | ValidationConfigDict
+
+VolCube: TypeAlias = _host_VolCube | VolCubeDict
+
+VolSurface: TypeAlias = _host_VolSurface | VolSurfaceDict
+
+VolatilityClock: TypeAlias = _host_VolatilityClock | VolatilityClockDict
 
 XccyQuote: TypeAlias = _host_XccyQuote | XccyQuoteDict
 

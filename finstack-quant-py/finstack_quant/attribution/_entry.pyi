@@ -14,6 +14,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.attribution._pnl_attribution import PnlAttribution
 from finstack_quant.attribution._result_envelope import AttributionResultEnvelope
 from finstack_quant.attribution._return_contribution import ReturnContributionResult
+from finstack_quant._wire.attribution import AttributionConfig
 
 class AttributionInputs:
     """Capture dated market snapshots and a methodology for P&L attribution.
@@ -37,7 +38,7 @@ class AttributionInputs:
         as_of_t1: datetime.date | str,
         method: str | Mapping[str, Any],
         *,
-        config: Mapping[str, Any] | None = None,
+        config: AttributionConfig | None = None,
     ) -> None:
         """Snapshot the two markets before attributing their movement.
 
@@ -55,7 +56,7 @@ class AttributionInputs:
         method : str or Mapping[str, Any]
             Use "parallel", "metrics_based", {"waterfall": [factor, ...]},
             or {"taylor": {options}} as described by attribute_pnl.
-        config : Mapping[str, Any] or None
+        config : AttributionConfig | None
             Native AttributionConfig fields, including strict_validation,
             with omitted fields taking the attribution engine defaults.
 

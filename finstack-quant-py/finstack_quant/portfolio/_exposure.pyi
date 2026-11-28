@@ -11,6 +11,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.margin import CsaSpec, ExposureProfile, NettingSetId
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant._wire.portfolio import PathSimulationSpec
 
 class _RateExposureFactor(TypedDict):
     kind: Literal["rate"]
@@ -91,7 +92,7 @@ class ExposureSimulationConfig:
         position_ids: Sequence[str],
         dates: Sequence[date | str],
         factors: Sequence[_RateExposureFactor | _FxExposureFactor | _EquityExposureFactor],
-        simulation: dict[str, object],
+        simulation: PathSimulationSpec,
         cash_vm: ExposureCashVm | None = None,
     ) -> None:
         """Bind the market risk and the contractual scope of a simulation.
@@ -110,7 +111,7 @@ class ExposureSimulationConfig:
             Exact market targets keyed by the process state index. Rates are
             successive moves in annual decimal rates. Equity and FX use
             positive market spot levels. FX units are quote per base currency.
-        simulation : dict
+        simulation : PathSimulationSpec
             Canonical PathSimulationSpec with an explicit ACT/365 Fixed grid,
             opening state, process, stream count and exact seed.
         cash_vm : ExposureCashVm or None

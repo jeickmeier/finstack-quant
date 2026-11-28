@@ -11,6 +11,7 @@ from finstack_quant.core.market_data import DiscountCurve, HazardCurve
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._im import SimmCalculator, SimmSensitivities
 from finstack_quant.margin._types.enums import NettingSetId
+from finstack_quant._wire.margin import ExposureBasis
 
 class FundingConfig:
     """
@@ -469,7 +470,7 @@ class ExposureProfile:
         *,
         as_of: date | str | None = None,
         currency: str | None = None,
-        basis: Mapping[str, Any] | None = None,
+        basis: ExposureBasis | None = None,
         diagnostics: ExposureDiagnostics | Mapping[str, Any] | None = None,
         time_col: str | None = None,
     ) -> ExposureProfile:
@@ -497,7 +498,7 @@ class ExposureProfile:
             ISO-4217 exposure currency code. Overrides any ``currency`` stored
             in ``frame.attrs["finstack_exposure"]``; required when absent from
             metadata.
-        basis : Mapping[str, Any] | None, optional
+        basis : ExposureBasis | None, optional
             Optional provenance mapping describing the exposure simulation basis.
             Overrides any ``basis`` stored in ``frame.attrs["finstack_exposure"]``.
         diagnostics : ExposureDiagnostics | Mapping[str, Any] | None, optional

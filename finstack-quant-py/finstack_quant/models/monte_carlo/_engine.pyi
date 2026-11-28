@@ -6,8 +6,9 @@ from typing import Any
 
 from .._closed_form import HestonParams, OptionContractParams
 from finstack_quant.models.monte_carlo._results import MoneyEstimate, PathSummary
+from finstack_quant._wire.models import HestonMcSettings, PathSimulationSpec
 
-def simulate_paths(spec: dict[str, Any]) -> PathSummary:
+def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
     """
     Simulate paths of any built-in process on a shared time grid.
 
@@ -18,7 +19,7 @@ def simulate_paths(spec: dict[str, Any]) -> PathSummary:
 
     Parameters
     ----------
-    spec : dict
+    spec : PathSimulationSpec
         ``PathSimulationSpec`` as a dict, with keys:
 
         - ``process`` : dict tagged by ``"type"`` plus that process's
@@ -207,7 +208,7 @@ def heston_satisfies_feller(kappa: float, theta: float, vol_of_vol: float) -> bo
 def price_heston(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],
-    settings: dict[str, Any] | None = None,
+    settings: HestonMcSettings | None = None,
 ) -> MoneyEstimate:
     """Price a European Heston option using quadratic-exponential Monte Carlo.
 
@@ -219,7 +220,7 @@ def price_heston(
     heston : HestonParams or dict
         Validated opening variance and stochastic variance dynamics or their
         canonical structured form.
-    settings : dict, optional
+    settings : HestonMcSettings | None, optional
         Optional independent estimator count num_paths, Philox seed, uniform
         step count num_steps, and ISO result currency. Omitted keys use the
         registry defaults.

@@ -8,7 +8,7 @@ from typing import Any
 
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, RangeAccrualTerms, ScenarioPricingOverrides
 
 class RangeAccrual:
     """Coupon accrual based on how often the observed reference falls inside a specified range.
@@ -357,12 +357,12 @@ class RangeAccrualBuilder:
         """
         ...
 
-    def terms(self, value: dict[str, object]) -> RangeAccrualBuilder:
+    def terms(self, value: RangeAccrualTerms) -> RangeAccrualBuilder:
         """Set the contract's terms.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : RangeAccrualTerms
             Contract terms of the range accrual, serialized flat at this level.
 
         Returns

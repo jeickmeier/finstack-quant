@@ -8,6 +8,7 @@ import pandas as pd
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, Rate
+from finstack_quant._wire.valuations import AssetType
 
 class RepLine:
     """
@@ -45,7 +46,7 @@ class RepLine:
         maturity: datetime.date | str,
         seasoning_months: int,
         day_count: DayCount | str,
-        asset_type: dict[str, Any],
+        asset_type: AssetType,
         spread_bp: float | Bps | None = None,
         forward_curve_id: str | None = None,
         index_floor_bp: float | None = None,
@@ -78,7 +79,7 @@ class RepLine:
             Weighted average seasoning in months.
         day_count : DayCount | str
             Day count convention.
-        asset_type : dict[str, Any]
+        asset_type : AssetType
             Canonical AssetType JSON object; specifies bullet or level-pay amortization.
         spread_bp : float | Bps, optional
             Weighted average spread over the reference index, in basis

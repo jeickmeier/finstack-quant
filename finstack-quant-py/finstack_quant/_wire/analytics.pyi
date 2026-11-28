@@ -14,6 +14,7 @@ from finstack_quant.analytics import DrawdownEpisode as _host_DrawdownEpisode
 from finstack_quant.analytics import GreeksResult as _host_GreeksResult
 from finstack_quant.analytics import LookbackReturns as _host_LookbackReturns
 from finstack_quant.analytics import LookbackSample as _host_LookbackSample
+from finstack_quant.analytics import MultiFactorResult as _host_MultiFactorResult
 from finstack_quant.analytics import Performance as _host_Performance
 from finstack_quant.analytics import PeriodStats as _host_PeriodStats
 from finstack_quant.analytics import RollingGreeks as _host_RollingGreeks
@@ -382,7 +383,7 @@ such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
 Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
 """
 
-class MultiFactorResult(TypedDict):
+class MultiFactorResultDict(TypedDict):
     """
     Result of a multi-factor regression.
     """
@@ -687,6 +688,8 @@ GreeksResult: TypeAlias = _host_GreeksResult | GreeksResultDict
 LookbackReturns: TypeAlias = _host_LookbackReturns | LookbackReturnsDict
 
 LookbackSample: TypeAlias = _host_LookbackSample | LookbackSampleDict
+
+MultiFactorResult: TypeAlias = _host_MultiFactorResult | MultiFactorResultDict
 
 Performance: TypeAlias = _host_Performance | PerformanceDict
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date
-from typing import Any, Literal, TypedDict
+from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant.statements import FinancialModelSpec, StatementResult
@@ -20,6 +20,7 @@ from finstack_quant.statements_analytics._typed.results import (
     VarianceReport,
 )
 from finstack_quant.statements_analytics._typed.config import ScenarioSet, SensitivityConfig, VarianceConfig
+from finstack_quant._wire.statements_analytics import GoalSeekCell, GoalSeekSearch
 
 def run_sensitivity(model: FinancialModelSpec, config: SensitivityConfig) -> SensitivityResult:
     """Run sensitivity analysis on a financial model.
@@ -559,23 +560,6 @@ def backtest_forecast(actual: list[float], forecast: list[float]) -> ForecastMet
     2
     """
 
-class _GoalCell(TypedDict):
-    node: str
-    period: str
-
-class _GoalBracket(TypedDict):
-    kind: Literal["bracket"]
-    lower: float
-    upper: float
-
-class _GoalExpansion(TypedDict):
-    kind: Literal["bounded"]
-    lower: float
-    upper: float
-    start: float
-    initial_half_width: float
-    max_expansions: int
-
 class GoalSeekSpec:
     """Elect a dated editable forecast cell, target, and allowed root search.
 
@@ -601,13 +585,13 @@ class GoalSeekSpec:
     def __init__(
         self,
         *,
-        driver: _GoalCell,
-        target: _GoalCell,
+        driver: GoalSeekCell,
+        target: GoalSeekCell,
         target_value: Money | float,
         target_tolerance: Money | float,
         driver_tolerance: float,
         max_iterations: int,
-        search: _GoalBracket | _GoalExpansion,
+        search: GoalSeekSearch,
         as_of: date | str,
         observed_through: date | str,
         update_model: bool,
@@ -616,9 +600,9 @@ class GoalSeekSpec:
 
         Parameters
         ----------
-        driver : mapping
+        driver : GoalSeekCell
             Exact node and period of an explicitly authored editable forecast observation.
-        target : mapping
+        target : GoalSeekCell
             Exact target node and period, on or after the driver period.
         target_value : Money or float
             Requested outcome in exactly the target cell's units.
@@ -628,7 +612,7 @@ class GoalSeekSpec:
             Positive numerical root tolerance in represented driver units.
         max_iterations : int
             Positive number of allowed root iterations after locating a bracket.
-        search : mapping
+        search : GoalSeekSearch
             Explicit finite increasing bracket, or bounded expansion with a starting
             driver, positive initial half-width and maximum number of expansions.
         as_of : date or str

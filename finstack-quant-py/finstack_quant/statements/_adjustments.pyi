@@ -7,6 +7,7 @@ from typing import Any
 
 from finstack_quant.core.money import Money
 from finstack_quant.statements._evaluator import StatementResult
+from finstack_quant._wire.statements import AdjustmentCap
 
 class AppliedAdjustment:
     """One adjustment applied to a normalized statement metric.
@@ -738,14 +739,14 @@ class Adjustment:
         """
         ...
 
-    def with_cap(self, cap: Mapping[str, Any]) -> Adjustment:
+    def with_cap(self, cap: AdjustmentCap) -> Adjustment:
         """Return a copy whose magnitude is capped; the adjustment keeps its sign.
 
         Each cap applies to its own adjustment only; it is not a shared basket.
 
         Parameters
         ----------
-        cap : Mapping[str, Any]
+        cap : AdjustmentCap
             The Rust ``AdjustmentCap`` serde form, one of
             ``{"type": "absolute", "amount": amount}``, a non-negative limit
             in the target's units (a number, or

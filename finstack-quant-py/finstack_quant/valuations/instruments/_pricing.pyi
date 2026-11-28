@@ -30,6 +30,13 @@ from finstack_quant.valuations.instruments._typed_rates.swap import InterestRate
 from finstack_quant.valuations.instruments._typed_rates.swaption import Swaption
 from finstack_quant.valuations.instruments._typed_revolving_credit.revolving_credit import RevolvingCredit
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
+from finstack_quant._wire.valuations import (
+    BreakevenConfig,
+    BumpConfig,
+    InstrumentPricingOverrides,
+    MarketHistory as MarketHistoryWire,
+    VarConfig,
+)
 
 _InstrumentInput = (
     dict[str, Any]
@@ -68,7 +75,7 @@ class PriceExtras:
         self,
         *,
         metric_pricing_overrides: MetricPricingOverrides | dict[str, Any] | None = None,
-        instrument_pricing_overrides: dict[str, Any] | None = None,
+        instrument_pricing_overrides: InstrumentPricingOverrides | None = None,
         market_history: MarketHistory | None = None,
         explain: bool = False,
         config: FinstackConfig | None = None,
@@ -81,7 +88,7 @@ class PriceExtras:
             Metric controls such as the theta horizon, risk basis and bump sizes.
             A dictionary describes a patch in which absent fields retain their
             stored values and explicit null leaves clear optional controls.
-        instrument_pricing_overrides : dict, optional
+        instrument_pricing_overrides : InstrumentPricingOverrides | None, optional
             Instrument-specific mark and model control patch. Supply values in
             the same units as the instrument specification. Omitted fields
             retain stored values and explicit nulls clear nullable controls.
@@ -797,19 +804,19 @@ class MetricPricingOverrides:
     def __init__(
         self,
         *,
-        bump_config: dict[str, Any] | None = None,
+        bump_config: BumpConfig | None = None,
         theta_period: Tenor | str | None = None,
-        breakeven_config: dict[str, Any] | None = None,
+        breakeven_config: BreakevenConfig | None = None,
         bond_risk_basis: Literal["bullet_discountable", "callable_oas"] | None = None,
         theta_day_basis: Literal["calendar_365", "trading_252"] | None = None,
-        var_config: dict[str, Any] | None = None,
+        var_config: VarConfig | None = None,
     ) -> None:
         """
         Build metric-time overrides from keyword fields.
 
         Parameters
         ----------
-        bump_config : dict[str, Any], optional
+        bump_config : BumpConfig | None, optional
             Finite-difference bump sizes: ``spot_bump_decimal`` (``0.01`` = 1%),
             ``vol_bump_decimal`` (absolute vol, ``0.01`` = 1 vol point),
             ``rate_bump_bp``, ``credit_spread_bump_bp``, ``ytm_bump_bp`` (basis
@@ -819,7 +826,7 @@ class MetricPricingOverrides:
             ``"1W"``, ``"1M"``, ``"3M"``); day and week tenors roll fixed days,
             month and year tenors roll calendar months. The default horizon is
             one day. The JSON form is ``{"count": 1, "unit": "weeks"}``.
-        breakeven_config : dict[str, Any], optional
+        breakeven_config : BreakevenConfig | None, optional
             Breakeven solve configuration such as
             ``{"target": "z_spread", "mode": "linear"}``.
         bond_risk_basis : {"bullet_discountable", "callable_oas"}, optional
@@ -828,7 +835,7 @@ class MetricPricingOverrides:
         theta_day_basis : {"calendar_365", "trading_252"}, optional
             Day basis for per-day analytic option theta (EquityOption,
             FxOption, FxDigitalOption): annual theta / 365 (default) or / 252.
-        var_config : dict[str, Any], optional
+        var_config : VarConfig | None, optional
             Historical VaR / expected-shortfall configuration override
             (confidence level, horizon, decay).
 
@@ -1168,13 +1175,13 @@ class MarketHistory:
         ...
 
     @staticmethod
-    def from_dict(data: dict[str, Any]) -> MarketHistory:
+    def from_dict(data: MarketHistoryWire) -> MarketHistory:
         """
         Build from a plain ``dict`` with keys ``base_date``, ``window_days`` and ``scenarios``.
 
         Parameters
         ----------
-        data : dict[str, Any]
+        data : MarketHistoryWire
             Same document shape as :meth:`to_json` emits, as a Python dict.
 
         Returns

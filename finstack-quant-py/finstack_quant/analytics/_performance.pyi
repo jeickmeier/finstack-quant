@@ -22,6 +22,7 @@ from finstack_quant.analytics._types import (
     PeriodStats,
     RollingGreeks,
 )
+from finstack_quant._wire.core import TableEnvelope
 
 # Performance engine
 
@@ -2073,13 +2074,13 @@ def multi_factor_greeks(
     """
     ...
 
-def validate_summary(table: dict[str, Any]) -> None:
+def validate_summary(table: TableEnvelope) -> None:
     """
     Validate a complete fixed analytics-summary table and its sample metadata.
 
     Parameters
     ----------
-    table : dict[str, Any]
+    table : TableEnvelope
         TableEnvelope mapping containing the fixed 22 metric
         columns, ordered ticker rows, explicit cash/frequency/MAR/Omega/tail
         inputs and own/paired sample metadata. Result values use canonical

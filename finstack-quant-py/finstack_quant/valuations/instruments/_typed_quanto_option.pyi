@@ -816,12 +816,12 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def correlation(self, value: object) -> QuantoOptionBuilder:
+    def correlation(self, value: float) -> QuantoOptionBuilder:
         """Set the contract's correlation.
 
         Parameters
         ----------
-        value : object
+        value : float
             Correlation between equity price and FX rate
 
         Returns

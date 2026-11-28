@@ -10,6 +10,7 @@ from __future__ import annotations
 from finstack_quant.core.config import RoundingMode as _host_RoundingMode
 from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
+from finstack_quant.margin import DrcPosition as _host_DrcPosition
 from finstack_quant.margin import EadResult as _host_EadResult
 from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
 from finstack_quant.margin import ExcessCollateral as _host_ExcessCollateral
@@ -26,6 +27,7 @@ from finstack_quant.margin import MarginFundingCost as _host_MarginFundingCost
 from finstack_quant.margin import MarginUtilization as _host_MarginUtilization
 from finstack_quant.margin import MvaResult as _host_MvaResult
 from finstack_quant.margin import NettingSetId as _host_NettingSetId
+from finstack_quant.margin import OtcMarginSpec as _host_OtcMarginSpec
 from finstack_quant.margin import SaCcrNettingSetConfig as _host_SaCcrNettingSetConfig
 from finstack_quant.margin import SaCcrTrade as _host_SaCcrTrade
 from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
@@ -1309,7 +1311,7 @@ class CollateralEligibility(TypedDict):
     If None, no rating constraint applies.
     """
 
-class DrcPosition(TypedDict):
+class DrcPositionDict(TypedDict):
     """
     A position subject to the Default Risk Charge.
 
@@ -2103,7 +2105,7 @@ class MvaResultDict(TypedDict):
     Expected funding cost in reporting currency per calculation horizon.
     """
 
-class OtcMarginSpec(TypedDict):
+class OtcMarginSpecDict(TypedDict):
     """
     OTC derivative margin specification (ISDA CSA compliant).
 
@@ -2472,6 +2474,8 @@ OTC derivative margin specifications including CSA terms, thresholds, and collat
 
 CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 
+DrcPosition: TypeAlias = _host_DrcPosition | DrcPositionDict
+
 EadResult: TypeAlias = _host_EadResult | EadResultDict
 
 EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
@@ -2499,6 +2503,8 @@ MarginFundingCost: TypeAlias = _host_MarginFundingCost | MarginFundingCostDict
 MarginUtilization: TypeAlias = _host_MarginUtilization | MarginUtilizationDict
 
 MvaResult: TypeAlias = _host_MvaResult | MvaResultDict
+
+OtcMarginSpec: TypeAlias = _host_OtcMarginSpec | OtcMarginSpecDict
 
 SaCcrNettingSetConfig: TypeAlias = _host_SaCcrNettingSetConfig | SaCcrNettingSetConfigDict
 

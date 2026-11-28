@@ -30,6 +30,7 @@ import polars as pl
 from finstack_quant.core.table import ArrowTable
 
 from .pd import MasterScaleResult
+from finstack_quant._wire.models import CreditScoreRequest
 
 __all__ = [
     "AltmanZDoublePrimeInput",
@@ -1722,7 +1723,7 @@ def zmijewski_score(input: ZmijewskiInput) -> ScoringResult:
     """
     ...
 
-def credit_score_report(request: dict[str, Any]) -> CreditScoreReport:
+def credit_score_report(request: CreditScoreRequest) -> CreditScoreReport:
     """
     Score one model and grade its implied PD on the default PD master scale.
 
@@ -1732,7 +1733,7 @@ def credit_score_report(request: dict[str, Any]) -> CreditScoreReport:
 
     Parameters
     ----------
-    request : dict[str, Any]
+    request : CreditScoreRequest
         ``CreditScoreRequest`` as a dict: ``model`` (one of
         ``"altman_z_score"``, ``"altman_z_prime"``, ``"altman_z_double_prime"``,
         ``"altman_em_score"``, ``"ohlson_o_score"``, ``"zmijewski_score"``) and

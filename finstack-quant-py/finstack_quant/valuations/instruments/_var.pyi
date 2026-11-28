@@ -9,13 +9,14 @@ import polars as pl
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._pricing import MarketHistory
+from finstack_quant._wire.valuations import VarConfig
 
 def calculate_var(
     instruments: list[Any],
     market: MarketContext,
     history: MarketHistory | dict[str, Any],
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
-    config: dict[str, Any] | None = None,
+    config: VarConfig | None = None,
     model: str = "default",
 ) -> VarResult:
     """
@@ -41,7 +42,7 @@ def calculate_var(
         one scenario.
     as_of : datetime.date | datetime.datetime | pd.Timestamp | str
         Valuation date for the base and every scenario revaluation.
-    config : dict[str, Any] | None, default None
+    config : VarConfig | None, default None
         Rust ``VarConfig``: ``confidence_level`` (decimal in ``(0, 1)``),
         ``method`` (``"full_revaluation"`` or ``"taylor_approximation"``) and
         ``reporting_currency`` (required for mixed-currency portfolios).

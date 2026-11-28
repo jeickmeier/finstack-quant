@@ -14,21 +14,31 @@ from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
+from finstack_quant.margin import DrcPosition as _host_DrcPosition
 from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
 from finstack_quant.margin import FrtbSensitivities as _host_FrtbSensitivities
 from finstack_quant.margin import NettingSetId as _host_NettingSetId
 from finstack_quant.models.factor.risk import FactorContribution as _host_FactorContribution
+from finstack_quant.models.factor.risk import PositionFactorContribution as _host_PositionFactorContribution
+from finstack_quant.models.factor.risk import PositionResidualContribution as _host_PositionResidualContribution
 from finstack_quant.models.factor.risk import RiskDecomposition as _host_RiskDecomposition
+from finstack_quant.models.volatility import LocalVolSurface as _host_LocalVolSurface
 from finstack_quant.portfolio import BrinsonPeriodResult as _host_BrinsonPeriodResult
 from finstack_quant.portfolio import CarinoLinkedAttribution as _host_CarinoLinkedAttribution
 from finstack_quant.portfolio import Constraint as _host_Constraint
 from finstack_quant.portfolio import CreditVolReport as _host_CreditVolReport
+from finstack_quant.portfolio import CsrQuoteDelta as _host_CsrQuoteDelta
+from finstack_quant.portfolio import CsrQuoteSource as _host_CsrQuoteSource
 from finstack_quant.portfolio import DurationCellTable as _host_DurationCellTable
 from finstack_quant.portfolio import ExcessReturnResult as _host_ExcessReturnResult
 from finstack_quant.portfolio import FactorAssignmentReport as _host_FactorAssignmentReport
 from finstack_quant.portfolio import FactorBrinsonResult as _host_FactorBrinsonResult
 from finstack_quant.portfolio import FactorContributionDelta as _host_FactorContributionDelta
 from finstack_quant.portfolio import FactorPnlProfile as _host_FactorPnlProfile
+from finstack_quant.portfolio import FiAttributionResult as _host_FiAttributionResult
+from finstack_quant.portfolio import FiCarinoLinkedResult as _host_FiCarinoLinkedResult
+from finstack_quant.portfolio import GirrQuoteDelta as _host_GirrQuoteDelta
+from finstack_quant.portfolio import GirrQuoteTarget as _host_GirrQuoteTarget
 from finstack_quant.portfolio import GridAttributionResult as _host_GridAttributionResult
 from finstack_quant.portfolio import GridCarinoLinkedResult as _host_GridCarinoLinkedResult
 from finstack_quant.portfolio import LinkedReturn as _host_LinkedReturn
@@ -1558,7 +1568,7 @@ LoadPhase: TypeAlias = Literal["parse", "version", "structure", "semantic", "can
 Stage of persisted artifact loading that produced a diagnostic.
 """
 
-class LocalVolSurface(TypedDict):
+class LocalVolSurfaceDict(TypedDict):
     """
     Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
     grid, extracted from an implied volatility surface via the Dupire formula.
@@ -2251,7 +2261,7 @@ class PositionExcess(TypedDict):
     Position identifier (mirrors [`ExcessReturnPosition::id`]).
     """
 
-class PositionFactorContribution(TypedDict):
+class PositionFactorContributionDict(TypedDict):
     """
     Contribution of a single position to a specific factor bucket.
     """
@@ -4904,7 +4914,7 @@ class CsrQuoteRisk(TypedDict):
     Exact admitted CSR non-securitisation vertex.
     """
 
-class CsrQuoteSource(TypedDict):
+class CsrQuoteSourceDict(TypedDict):
     """
     Exact market source and quote grid for one classified issuer CDS curve.
     """
@@ -4979,7 +4989,7 @@ class Diagnostic(TypedDict):
     Whether the finding is fatal or recoverable.
     """
 
-class DrcPosition(TypedDict):
+class DrcPositionDict(TypedDict):
     """
     A position subject to the Default Risk Charge.
 
@@ -5462,7 +5472,7 @@ GirrQuoteSource: TypeAlias = GirrQuoteSourceDiscount | GirrQuoteSourceProjection
 The held and rebuilt views of an ordinary GIRR yield curve.
 """
 
-class GirrQuoteTarget(TypedDict):
+class GirrQuoteTargetDict(TypedDict):
     """
     Source and grouping for one qualified ordinary GIRR delta vertex.
     """
@@ -6153,7 +6163,7 @@ class PositionFilterByAttribute(TypedDict):
 
     by_attribute: AttributeTest
 
-class PositionResidualContribution(TypedDict):
+class PositionResidualContributionDict(TypedDict):
     """
     Annualized residual variance contributed by a single position.
 
@@ -7058,7 +7068,7 @@ class CsaSpecDict(TypedDict):
     Governs daily mark-to-market collateral exchange.
     """
 
-class CsrQuoteDelta(TypedDict):
+class CsrQuoteDeltaDict(TypedDict):
     """
     Ordinary non-securitisation CSR sensitivities and signed issuer CDS quote reprices.
     """
@@ -7900,7 +7910,7 @@ class ExposureSimulationConfig(TypedDict):
     internal to the process, such as variance driving the equity spot.
     """
 
-class FiAttributionResult(TypedDict):
+class FiAttributionResultDict(TypedDict):
     """
     Single-period Campisi benchmark-relative attribution result.
 
@@ -7957,7 +7967,7 @@ class FiAttributionResult(TypedDict):
     Sum of sector residual effects.
     """
 
-class FiCarinoLinkedResult(TypedDict):
+class FiCarinoLinkedResultDict(TypedDict):
     """
     Multi-period Carino-linked Campisi attribution.
     """
@@ -8004,7 +8014,7 @@ class FiCarinoLinkedResult(TypedDict):
     Geometrically compounded portfolio return `∏(1 + r_p,t) − 1`.
     """
 
-class GirrQuoteDelta(TypedDict):
+class GirrQuoteDeltaDict(TypedDict):
     """
     Ordinary GIRR regulatory inputs and their signed position-level quote reprices.
     """
@@ -8490,6 +8500,12 @@ CreditVolReport: TypeAlias = _host_CreditVolReport | CreditVolReportDict
 
 CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 
+CsrQuoteDelta: TypeAlias = _host_CsrQuoteDelta | CsrQuoteDeltaDict
+
+CsrQuoteSource: TypeAlias = _host_CsrQuoteSource | CsrQuoteSourceDict
+
+DrcPosition: TypeAlias = _host_DrcPosition | DrcPositionDict
+
 DurationCellTable: TypeAlias = _host_DurationCellTable | DurationCellTableDict
 
 EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
@@ -8506,13 +8522,23 @@ FactorContributionDelta: TypeAlias = _host_FactorContributionDelta | FactorContr
 
 FactorPnlProfile: TypeAlias = _host_FactorPnlProfile | FactorPnlProfileDict
 
+FiAttributionResult: TypeAlias = _host_FiAttributionResult | FiAttributionResultDict
+
+FiCarinoLinkedResult: TypeAlias = _host_FiCarinoLinkedResult | FiCarinoLinkedResultDict
+
 FrtbSensitivities: TypeAlias = _host_FrtbSensitivities | FrtbSensitivitiesDict
+
+GirrQuoteDelta: TypeAlias = _host_GirrQuoteDelta | GirrQuoteDeltaDict
+
+GirrQuoteTarget: TypeAlias = _host_GirrQuoteTarget | GirrQuoteTargetDict
 
 GridAttributionResult: TypeAlias = _host_GridAttributionResult | GridAttributionResultDict
 
 GridCarinoLinkedResult: TypeAlias = _host_GridCarinoLinkedResult | GridCarinoLinkedResultDict
 
 LinkedReturn: TypeAlias = _host_LinkedReturn | LinkedReturnDict
+
+LocalVolSurface: TypeAlias = _host_LocalVolSurface | LocalVolSurfaceDict
 
 MaterializationReport: TypeAlias = _host_MaterializationReport | MaterializationReportDict
 
@@ -8543,6 +8569,10 @@ PortfolioResult: TypeAlias = _host_PortfolioResult | PortfolioResultDict
 PortfolioValuation: TypeAlias = _host_PortfolioValuation | PortfolioValuationDict
 
 PositionAssignment: TypeAlias = _host_PositionAssignment | PositionAssignmentDict
+
+PositionFactorContribution: TypeAlias = _host_PositionFactorContribution | PositionFactorContributionDict
+
+PositionResidualContribution: TypeAlias = _host_PositionResidualContribution | PositionResidualContributionDict
 
 PositionValue: TypeAlias = _host_PositionValue | PositionValueDict
 

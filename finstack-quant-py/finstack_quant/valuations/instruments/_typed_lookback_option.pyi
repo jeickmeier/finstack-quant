@@ -587,12 +587,12 @@ class LookbackOptionBuilder:
         """
         ...
 
-    def strike(self, value: dict[str, object] | None) -> LookbackOptionBuilder:
+    def strike(self, value: float | None) -> LookbackOptionBuilder:
         """Set the contract's strike.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : float | None
             Strike price (None for floating strike lookbacks)
 
         Returns

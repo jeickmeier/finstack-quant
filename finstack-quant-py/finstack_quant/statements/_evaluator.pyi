@@ -18,6 +18,7 @@ from finstack_quant.statements._types.model import (
     FinancialModelSpec,
     NumericMode,
 )
+from finstack_quant._wire.statements import PricingFlowSelection
 
 class StatementResult:
     """
@@ -387,7 +388,7 @@ class StatementResult:
         """
         ...
 
-    def to_pricing_flows(self, selection: dict[str, Any]) -> list[tuple[date, Money]]:
+    def to_pricing_flows(self, selection: PricingFlowSelection) -> list[tuple[date, Money]]:
         """
         Read one monetary node as signed economic cash flows for pricing.
 
@@ -399,7 +400,7 @@ class StatementResult:
 
         Parameters
         ----------
-        selection : dict[str, Any]
+        selection : PricingFlowSelection
             A ``PricingFlowSelection`` mapping: ``node_id``, the
             expected ``currency`` code, ``sign`` (``"inflow_positive"`` for a
             signed cash flow or ``"outflow_magnitude"`` for a non-negative

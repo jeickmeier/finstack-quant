@@ -12,6 +12,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._attribution import PortfolioAttribution
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._valuation import PortfolioValuation
+from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
 class ReplayConfig:
     """Configure replay mode, per-snapshot valuation, and failure policy.
@@ -28,7 +29,7 @@ class ReplayConfig:
         mode: Literal["pv_only", "pv_and_pnl", "full_attribution"],
         *,
         attribution_method: str = "parallel",
-        valuation_options: dict[str, Any] | None = None,
+        valuation_options: PortfolioValuationOptions | None = None,
         on_error: Literal["strict", "best_effort"] = "strict",
     ) -> None:
         """Build replay settings for one timeline.
@@ -40,7 +41,7 @@ class ReplayConfig:
             for mark changes with the configured attribution method.
         attribution_method : str
             Canonical attribution method label. Used in full_attribution only.
-        valuation_options : dict or None
+        valuation_options : PortfolioValuationOptions | None
             Valuation option mapping for each replay date.
             Omit to use the standard valuation profile.
         on_error : str

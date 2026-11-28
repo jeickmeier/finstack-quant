@@ -13,6 +13,7 @@ from finstack_quant.portfolio._valuation import PortfolioValuation
 
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio._attribution import PortfolioAttribution
+from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
 class ScenarioAttributionView:
     """Market, carry, and contract attribution for one applied scenario.
@@ -608,7 +609,7 @@ def apply_scenario_and_revalue(
     scenario: ScenarioSpec,
     market: MarketContext,
     *,
-    options: dict[str, object] | None = None,
+    options: PortfolioValuationOptions | None = None,
 ) -> ScenarioRevalueView:
     """
     Apply a scenario and revalue the portfolio.
@@ -622,7 +623,7 @@ def apply_scenario_and_revalue(
         shocks. Load JSON text with ``ScenarioSpec.from_json``.
     market : MarketContext
         Base market context to shock before revaluation.
-    options : dict[str, object] | None
+    options : PortfolioValuationOptions | None
         Portfolio valuation options as a mapping. Omit for
         standard metrics and strict risk. Use ``{"metrics": {"mode": "only", "metrics": []}}`` for PV
         only, or ``{"strict_risk": False}`` to permit PV-only fallback on error.

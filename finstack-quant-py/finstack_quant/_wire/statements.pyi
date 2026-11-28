@@ -34,13 +34,20 @@ from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.types import Attributes as _host_Attributes
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
 from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
+from finstack_quant.margin import OtcMarginSpec as _host_OtcMarginSpec
 from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
 from finstack_quant.models.credit import AssetDynamics as _host_AssetDynamics
+from finstack_quant.models.credit import DynamicRecoverySpec as _host_DynamicRecoverySpec
+from finstack_quant.models.credit import EndogenousHazardSpec as _host_EndogenousHazardSpec
 from finstack_quant.models.credit import MertonBarrierType as _host_MertonBarrierType
+from finstack_quant.models.credit import MertonModel as _host_MertonModel
+from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
 from finstack_quant.statements import Adjustment as _host_Adjustment
 from finstack_quant.statements import AppliedAdjustment as _host_AppliedAdjustment
+from finstack_quant.statements import CapitalStructureCashflows as _host_CapitalStructureCashflows
 from finstack_quant.statements import CheckConfig as _host_CheckConfig
+from finstack_quant.statements import CheckReport as _host_CheckReport
 from finstack_quant.statements import CheckSuiteSpec as _host_CheckSuiteSpec
 from finstack_quant.statements import FinancialModelSpec as _host_FinancialModelSpec
 from finstack_quant.statements import ForecastSpec as _host_ForecastSpec
@@ -56,14 +63,18 @@ from finstack_quant.statements import RollupSpec as _host_RollupSpec
 from finstack_quant.statements import StatementResult as _host_StatementResult
 from finstack_quant.valuations.instruments import BarrierCrossing as _host_BarrierCrossing
 from finstack_quant.valuations.instruments import Bond as _host_Bond
+from finstack_quant.valuations.instruments import CallPutSchedule as _host_CallPutSchedule
 from finstack_quant.valuations.instruments import CapFloor as _host_CapFloor
 from finstack_quant.valuations.instruments import ConversionSpec as _host_ConversionSpec
 from finstack_quant.valuations.instruments import ConvertibleBond as _host_ConvertibleBond
 from finstack_quant.valuations.instruments import FixedLegSpec as _host_FixedLegSpec
 from finstack_quant.valuations.instruments import FloatLegSpec as _host_FloatLegSpec
 from finstack_quant.valuations.instruments import InterestRateSwap as _host_InterestRateSwap
+from finstack_quant.valuations.instruments import MertonMcCalibrationSpec as _host_MertonMcCalibrationSpec
+from finstack_quant.valuations.instruments import MertonMcConfig as _host_MertonMcConfig
 from finstack_quant.valuations.instruments import MetricPricingOverrides as _host_MetricPricingOverrides
 from finstack_quant.valuations.instruments import PikMode as _host_PikMode
+from finstack_quant.valuations.instruments import PikSchedule as _host_PikSchedule
 from finstack_quant.valuations.instruments import RevolvingCredit as _host_RevolvingCredit
 from finstack_quant.valuations.instruments import Swaption as _host_Swaption
 from finstack_quant.valuations.instruments import TermLoan as _host_TermLoan
@@ -1366,7 +1377,7 @@ DynamicRecoveryModel: TypeAlias = (
 Recovery model specification.
 """
 
-class DynamicRecoverySpec(TypedDict):
+class DynamicRecoverySpecDict(TypedDict):
     """
     Specification for dynamic (notional-dependent) recovery rate.
 
@@ -2265,7 +2276,7 @@ MertonBarrierType: TypeAlias = _host_MertonBarrierType | Literal["terminal"] | M
 Barrier monitoring type for default determination.
 """
 
-class MertonMcCalibrationSpec(TypedDict):
+class MertonMcCalibrationSpecDict(TypedDict):
     """
     Calibration settings for MC-to-market matching.
 
@@ -2304,7 +2315,7 @@ class MertonMcCalibrationSpec(TypedDict):
     Absolute tolerance on the **PV residual** (currency units at `as_of`).
     """
 
-class MertonModel(TypedDict):
+class MertonModelDict(TypedDict):
     """
     Merton structural credit model.
 
@@ -2940,7 +2951,7 @@ class PikScheduleStepped(TypedDict):
 
     stepped: list[tuple[float, PikMode] | list[float | PikMode]]
 
-PikSchedule: TypeAlias = PikScheduleUniform | PikScheduleStepped
+PikSchedule: TypeAlias = _host_PikSchedule | PikScheduleUniform | PikScheduleStepped
 """
 Time-varying PIK schedule for the MC engine.
 
@@ -3749,7 +3760,10 @@ class ToggleExerciseModelOptimalExercise(TypedDict):
     optimal_exercise: OptimalToggle
 
 ToggleExerciseModel: TypeAlias = (
-    ToggleExerciseModelThreshold | ToggleExerciseModelStochastic | ToggleExerciseModelOptimalExercise
+    _host_ToggleExerciseModel
+    | ToggleExerciseModelThreshold
+    | ToggleExerciseModelStochastic
+    | ToggleExerciseModelOptimalExercise
 )
 """
 Toggle exercise model for PIK/cash decision.
@@ -4278,7 +4292,7 @@ class CallPut(TypedDict):
     First date when the option can be exercised.
     """
 
-class CallPutSchedule(TypedDict):
+class CallPutScheduleDict(TypedDict):
     """
     Schedule of call and put options for a bond.
 
@@ -5161,7 +5175,7 @@ class EligibleCollateralScheduleDict(TypedDict):
     For VM, rehypothecation may be permitted by bilateral agreement.
     """
 
-class EndogenousHazardSpec(TypedDict):
+class EndogenousHazardSpecDict(TypedDict):
     """
     Specification for endogenous (leverage-dependent) hazard rate.
 
@@ -5588,7 +5602,7 @@ class McConfig(TypedDict):
     factor uncorrelated (kept fixed in 2‑factor mode).
     """
 
-class MertonMcConfig(TypedDict):
+class MertonMcConfigDict(TypedDict):
     """
     Configuration for Monte Carlo PIK bond pricing.
     """
@@ -6908,7 +6922,7 @@ the JSON shape is the struct's fields plus a `type` tag. Convert into a
 boxed [`Check`] via [`BuiltinCheckSpec::to_check`].
 """
 
-class CapitalStructureCashflows(TypedDict):
+class CapitalStructureCashflowsDict(TypedDict):
     """
     Aggregated cashflows from capital structure instruments by period.
 
@@ -7062,7 +7076,7 @@ class CashReconciliation(TypedDict):
     Node for total classified cash flow of each period, inflows positive.
     """
 
-class CheckReport(TypedDict):
+class CheckReportDict(TypedDict):
     """
     Full report aggregating all [`CheckResult`]s from a check run.
     """
@@ -7851,7 +7865,7 @@ ModelEdit: TypeAlias = (
 One named change to a financial model, applied atomically with the others in its batch.
 """
 
-class OtcMarginSpec(TypedDict):
+class OtcMarginSpecDict(TypedDict):
     """
     OTC derivative margin specification (ISDA CSA compliant).
 
@@ -9603,7 +9617,11 @@ Attributes: TypeAlias = _host_Attributes | AttributesDict
 
 Bond: TypeAlias = _host_Bond | BondDict
 
+CallPutSchedule: TypeAlias = _host_CallPutSchedule | CallPutScheduleDict
+
 CapFloor: TypeAlias = _host_CapFloor | CapFloorDict
+
+CapitalStructureCashflows: TypeAlias = _host_CapitalStructureCashflows | CapitalStructureCashflowsDict
 
 CashFlow: TypeAlias = _host_CashFlow | CashFlowDict
 
@@ -9613,6 +9631,8 @@ CashFlowSchedule: TypeAlias = _host_CashFlowSchedule | CashFlowScheduleDict
 
 CheckConfig: TypeAlias = _host_CheckConfig | CheckConfigDict
 
+CheckReport: TypeAlias = _host_CheckReport | CheckReportDict
+
 CheckSuiteSpec: TypeAlias = _host_CheckSuiteSpec | CheckSuiteSpecDict
 
 ConversionSpec: TypeAlias = _host_ConversionSpec | ConversionSpecDict
@@ -9621,7 +9641,11 @@ ConvertibleBond: TypeAlias = _host_ConvertibleBond | ConvertibleBondDict
 
 CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 
+DynamicRecoverySpec: TypeAlias = _host_DynamicRecoverySpec | DynamicRecoverySpecDict
+
 EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
+
+EndogenousHazardSpec: TypeAlias = _host_EndogenousHazardSpec | EndogenousHazardSpecDict
 
 FinancialModelSpec: TypeAlias = _host_FinancialModelSpec | FinancialModelSpecDict
 
@@ -9638,6 +9662,12 @@ FloatingRateSpec: TypeAlias = _host_FloatingRateSpec | FloatingRateSpecDict
 FormulaCheckSpec: TypeAlias = _host_FormulaCheckSpec | FormulaCheckSpecDict
 
 InterestRateSwap: TypeAlias = _host_InterestRateSwap | InterestRateSwapDict
+
+MertonMcCalibrationSpec: TypeAlias = _host_MertonMcCalibrationSpec | MertonMcCalibrationSpecDict
+
+MertonMcConfig: TypeAlias = _host_MertonMcConfig | MertonMcConfigDict
+
+MertonModel: TypeAlias = _host_MertonModel | MertonModelDict
 
 MetricDefinition: TypeAlias = _host_MetricDefinition | MetricDefinitionDict
 
@@ -9656,6 +9686,8 @@ NormalizationConfig: TypeAlias = _host_NormalizationConfig | NormalizationConfig
 NormalizationResult: TypeAlias = _host_NormalizationResult | NormalizationResultDict
 
 Notional: TypeAlias = _host_Notional | NotionalDict
+
+OtcMarginSpec: TypeAlias = _host_OtcMarginSpec | OtcMarginSpecDict
 
 Period: TypeAlias = _host_Period | PeriodDict
 

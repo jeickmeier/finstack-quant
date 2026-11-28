@@ -13,6 +13,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin import FrtbSensitivities, ImCollateralResult, ImMethodology, NettingSetId, SimmSensitivities
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant._wire.portfolio import CalibrationQuoteCoordinate, GirrQuoteSource
 
 class NettingSetMargin:
     """
@@ -800,23 +801,6 @@ def portfolio_margin(
     """
     ...
 
-class _DiscountGirrSource(TypedDict):
-    kind: Literal["discount"]
-    curve_id: str
-
-class _ProjectionGirrSource(TypedDict):
-    kind: Literal["projection"]
-    curve_id: str
-
-class _LinkedOisGirrSource(TypedDict):
-    kind: Literal["linked_ois"]
-    discount_curve_id: str
-    forward_curve_id: str
-
-class _CalibrationQuoteCoordinate(TypedDict):
-    quote_id: str
-    pillar_date: str
-
 class GirrQuoteTarget:
     """Identify the exact executed quote that supplies one ordinary FRTB GIRR vertex.
 
@@ -840,8 +824,8 @@ class GirrQuoteTarget:
         risk_currency: str,
         risk_curve_id: str,
         vertex: str,
-        source: _DiscountGirrSource | _ProjectionGirrSource | _LinkedOisGirrSource,
-        quote: _CalibrationQuoteCoordinate,
+        source: GirrQuoteSource,
+        quote: CalibrationQuoteCoordinate,
     ) -> None:
         """Record the identity and execution coordinate of a quoted yield.
 
@@ -854,11 +838,11 @@ class GirrQuoteTarget:
             the discount identifier of reciprocal OIS views.
         vertex : str
             Case-sensitive Basel vertex such as ``"0.25Y"`` or ``"10Y"``.
-        source : dict
+        source : GirrQuoteSource
             Discount or projection curve identifier, or both reciprocal OIS
             curve identifiers. The chosen source determines which curve
             views are rebuilt and which observations are held.
-        quote : dict
+        quote : CalibrationQuoteCoordinate
             Calibration quote identifier and its original ISO contractual
             pillar date after applying market conventions.
 
@@ -1062,7 +1046,7 @@ class CsrQuoteSource:
         *,
         curve_id: str,
         classification: CsrQuoteClassification,
-        vertices: dict[str, _CalibrationQuoteCoordinate],
+        vertices: dict[str, CalibrationQuoteCoordinate],
     ) -> None:
         """Author exact quote IDs and contractual dates for a classified curve.
 
@@ -1072,7 +1056,7 @@ class CsrQuoteSource:
             Exact hazard curve identifier in the market.
         classification : CsrQuoteClassification
             Dated issuer, currency, seniority and bucket evidence.
-        vertices : dict
+        vertices : dict[str, CalibrationQuoteCoordinate]
             The keyed source mapping 0.5Y, 1Y, 3Y, 5Y and 10Y to each executed
             quote_id and ISO pillar_date. The repricer checks completeness and
             matches the coordinates to the executed calibration.

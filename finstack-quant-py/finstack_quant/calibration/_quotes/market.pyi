@@ -6,6 +6,7 @@ import datetime
 from decimal import Decimal
 from typing import Any
 from finstack_quant.core.currency import Currency
+from finstack_quant._wire.calibration import CdsTrancheQuote as CdsTrancheQuoteWire
 
 class InflationQuote:
     """An inflation-swap market quote (zero-coupon or year-on-year) for inflation-curve steps.
@@ -405,12 +406,12 @@ class CdsTrancheQuote:
 
     """
 
-    def __init__(self, params: dict[str, Any]) -> None:
+    def __init__(self, params: CdsTrancheQuoteWire) -> None:
         """Build a CDS index tranche quote.
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : CdsTrancheQuoteWire
             Wire fields of the Rust ``CdsTrancheQuote`` as a dict. Every key is required:
 
             - ``id`` (str): Unique quote identifier.

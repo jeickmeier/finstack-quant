@@ -12,6 +12,7 @@ from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    CallPutSchedule,
     CashflowSpec,
     FloatingBondParamsInput,
     InstrumentPricingOverrides,
@@ -1361,13 +1362,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def call_put(self, value: dict[str, object]) -> BondBuilder:
+    def call_put(self, value: CallPutSchedule) -> BondBuilder:
         """
         Set the call/put schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CallPutSchedule
             Rust ``CallPutSchedule`` in serde form (a ``dict``), e.g. ``{"calls": [{"start": "2027-01-15", "end": "2029-01-15", "price_pct_of_par": 100.0}], "puts": []}``.
 
         Returns

@@ -10,8 +10,9 @@ A schema definition gets a host class when all of these hold:
 - a public class of the same name is exported by exactly one public ``finstack_quant`` module chain
   (the shortest module path that exports it is used);
 - a real instance exists to test with: ``Class.example()``, an enum-like class attribute, a factory that
-  takes no argument, an entry of ``RECIPES``, or a schema example (the root's own, or a nested value found inside any example)
-  loaded through ``Class.from_json``;
+  takes no argument, an entry of ``RECIPES``, an object the class's own documented examples build, or a
+  schema example (the root's own, or a nested value found inside any example) loaded through
+  ``Class.from_json``;
 - every such instance, encoded by the hook, validates against the definition in every crate that defines it.
 
 The hook is reached through ``ModelBuilder.with_meta``, which stores an arbitrary value with the same
@@ -30,8 +31,10 @@ import argparse
 import ast
 import collections
 import contextlib
+import doctest
 import importlib
 import inspect
+import io
 import json
 from pathlib import Path
 import re
@@ -99,6 +102,43 @@ def recipe_instances(cls: type) -> list[object]:
             found.append(cls(*args) if method == "__call__" else getattr(cls, method)(*args))
         except Exception:
             continue
+    return found
+
+
+def documented_instances(cls: type) -> list[object]:
+    """Return the objects of this class that its own documented examples build.
+
+    Every public class documents a runnable example. The examples of the class docstring, of its constructor
+    and of each public member are run, one docstring to a namespace. The objects of the class are collected
+    from the names the examples bind and from each call the examples make (an example often builds its
+    instance inside a larger expression), so every call is evaluated once more on its own. An example or a
+    call that raises is skipped: it is the doctest tier's to report.
+    """
+    docs = [cls.__doc__ or ""]
+    for name, member in vars(cls).items():
+        if name == "__init__" or not name.startswith("_"):
+            docs.append(getattr(member, "__doc__", None) or "")
+    parser = doctest.DocTestParser()
+    found: list[object] = []
+
+    def keep(value: object) -> None:
+        if isinstance(value, cls) and not any(value is seen for seen in found):
+            found.append(value)
+
+    for doc in docs:
+        namespace: dict[str, object] = {}
+        # The repository's own documented examples, run as the doctest tier runs them.
+        for example in parser.get_examples(doc):
+            with contextlib.suppress(Exception), contextlib.redirect_stdout(io.StringIO()):
+                exec(compile(example.source, "<documented example>", "single"), namespace)  # noqa: S102
+            with contextlib.suppress(SyntaxError):
+                for node in ast.walk(ast.parse(example.source)):
+                    if isinstance(node, ast.Call):
+                        with contextlib.suppress(Exception), contextlib.redirect_stdout(io.StringIO()):
+                            code = compile(ast.Expression(node), "<documented example>", "eval")
+                            keep(eval(code, namespace))  # noqa: S307
+        for value in list(namespace.values()):
+            keep(value)
     return found
 
 
@@ -185,6 +225,7 @@ def instances(cls: type, schema_examples: list[object]) -> list[object]:
             found.append(value)
     found.extend(factory_instances(cls))
     found.extend(recipe_instances(cls))
+    found.extend(documented_instances(cls))
     from_json = getattr(cls, "from_json", None)
     if callable(from_json):
         for payload in schema_examples:

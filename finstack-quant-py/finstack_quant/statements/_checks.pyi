@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
+from finstack_quant._wire.statements import FormulaCheckSpec as FormulaCheckSpecWire
 
 class CheckSuiteSpec:
     """
@@ -926,12 +926,12 @@ class FormulaCheckSpec:
 
     """
 
-    def __init__(self, spec: Mapping[str, object]) -> None:
+    def __init__(self, spec: FormulaCheckSpecWire) -> None:
         """Define a formula check from its canonical fields.
 
         Parameters
         ----------
-        spec : Mapping[str, object]
+        spec : FormulaCheckSpecWire
             The Rust ``FormulaCheckSpec`` serde form; unknown keys are
             rejected and nothing is defaulted beyond the two optional keys.
             Required keys: ``id`` (unique within a suite), ``name``,

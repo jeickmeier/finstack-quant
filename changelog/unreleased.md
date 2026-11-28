@@ -12,23 +12,42 @@ a type checker reports a misspelt key, a missing required key or a label
 outside the vocabulary. Nothing changes at runtime: the same dicts are
 accepted and the same errors are raised.
 
-Typed so far: `InterestRateSwap.from_conventions`, `FxForward.from_trade_date`,
-`FxOption.european`, `CdsIndex.from_preset`, `Bond.floating`,
-`Bond.floating_with_convention`, `instrument_pricing_overrides` and
-`scenario_pricing_overrides` on every instrument builder, and 84 builder
-setters that take a nested spec (`BondBuilder.cashflow_spec`,
-`FxOptionBuilder.delivery`, `XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params`
-and so on). Two of those were annotated wrongly before: `accrual_fractions` on
-`CmsSwapBuilder` and `CmsOptionBuilder` is a list of numbers, not a dict.
+Typed: the shortcut constructors (`InterestRateSwap.from_conventions`,
+`FxForward.from_trade_date`, `FxOption.european`, `CdsIndex.from_preset`,
+`Bond.floating`, `Bond.floating_with_convention`),
+`instrument_pricing_overrides` and `scenario_pricing_overrides` on every
+instrument builder, 89 builder setters that take a nested spec
+(`BondBuilder.cashflow_spec`, `FxOptionBuilder.delivery`,
+`XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params` and so on), and 62
+parameters of module functions and constructors (`calculate_var(config=)`,
+`simulate_paths(spec)`, `option_calculation(request)`, `tranche_oas(config=)`,
+`CoverageRules(ccc_bucket=)`, `GoalSeekSpec(driver=, target=, search=)` and so
+on). Twenty-one parameters keep an unnamed dict; each is listed with its
+reason in `scripts/check_python_input_forms.py`, which now fails
+`mise run python-lint` on a new one.
+
+Four annotations were wrong and are corrected: `accrual_fractions` on
+`CmsSwapBuilder` and `CmsOptionBuilder` is a list of numbers,
+`LookbackOptionBuilder.strike` is a number or `None`, and
+`QuantoOptionBuilder.correlation` is a number. `evaluate_dcf` and
+`dcf_sensitivity` now also show the `DcfInputs` and `DcfOptions` objects they
+have always taken beside the dict.
 
 A key may hold its wire value or the host object the bindings accept for it
 (a `Money`, a `Tenor`, a `DayCount`, a `datetime.date`, a `Decimal`), and the
 types say so. A pair such as a dated amount may be a tuple or a list, so the
-output of `to_dict()` passes as it is. `Bond.floating` takes `FloatingBondParamsInput`, whose
-`spread_bp` also accepts `Bps`, `Rate` and plain numbers, as the binding does.
+output of `to_dict()` passes as it is. `Bond.floating` takes
+`FloatingBondParamsInput`, whose `spread_bp` also accepts `Bps`, `Rate` and
+plain numbers, as the binding does.
 
-The wire modules are private and have no runtime module. To annotate your own
-code with one of their types, import it under `typing.TYPE_CHECKING`.
+**What a type checker now reports that it did not before.** These parameters
+were `dict[str, Any]`, which accepts any dict. A `TypedDict` parameter accepts
+a dict literal written at the call, or a variable annotated with the type; a
+dict built in an un-annotated variable is inferred as `dict[str, ...]` and is
+flagged at the call, although it runs. Parameters annotated `Mapping[str, Any]`
+now say `dict`, which is what the bindings take. The wire modules are private
+and have no runtime module: to annotate a variable with one of their types,
+import it under `typing.TYPE_CHECKING`.
 
 ### Statements: one LBO evaluator, `evaluate_lbo`, on the dated contract
 

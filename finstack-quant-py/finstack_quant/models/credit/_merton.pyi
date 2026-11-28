@@ -14,6 +14,7 @@ from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any
 from finstack_quant.models.credit import pd
 from finstack_quant.models.credit._paths import SimulatedPaths
+from finstack_quant._wire.models import MertonReportRequest
 
 class MertonBarrierType:
     """
@@ -712,7 +713,7 @@ class MertonReport:
         """
         ...
 
-def merton_report(request: dict[str, Any]) -> MertonReport:
+def merton_report(request: MertonReportRequest) -> MertonReport:
     """
     Compute a Merton report in one call.
 
@@ -722,7 +723,7 @@ def merton_report(request: dict[str, Any]) -> MertonReport:
 
     Parameters
     ----------
-    request : dict[str, Any]
+    request : MertonReportRequest
         ``MertonReportRequest`` as a dict: ``source`` (``{"kind":
         "model", "model": ...}`` with canonical `MertonModel` JSON, or
         ``{"kind": "equity", "equity_value", "equity_vol", "short_term_debt",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 import datetime
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
@@ -24,6 +24,11 @@ from finstack_quant.statements_analytics._valuation.inputs import (
     ValuationDiscounts,
 )
 from finstack_quant.statements_analytics._valuation.sensitivity import CorporateValuationResult, DcfSensitivityResult
+from finstack_quant._wire.statements_analytics import (
+    CorporateAnalysisOptions,
+    DcfInputs as DcfInputsWire,
+    DcfOptions as DcfOptionsWire,
+)
 
 class LboCheckMappings:
     """
@@ -291,8 +296,8 @@ class CorporateAnalysis:
 
 def evaluate_dcf(
     model: FinancialModelSpec,
-    inputs: Mapping[str, Any],
-    options: Mapping[str, Any] | None = None,
+    inputs: DcfInputs | DcfInputsWire,
+    options: DcfOptions | DcfOptionsWire | None = None,
     market: MarketContext | None = None,
     as_of: Any | None = None,
 ) -> CorporateValuationResult:
@@ -303,10 +308,10 @@ def evaluate_dcf(
     model : FinancialModelSpec
         A ``FinancialModelSpec``; metadata must contain
         a ``"currency"`` key.
-    inputs : dict
-        The Rust ``DcfInputs`` serde form (the document WASM ``evaluateDcf``
-        takes as ``inputs``), as a dict. Unknown keys raise
-        ``ValueError``:
+    inputs : DcfInputs | DcfInputsWire
+        A ``DcfInputs``, or the Rust ``DcfInputs`` serde form (the document
+        WASM ``evaluateDcf`` takes as ``inputs``) as a dict. Unknown keys
+        raise ``ValueError``:
 
         * ``wacc`` (float, required): weighted average cost of capital in
           decimal form (``0.10`` = 10%).
@@ -323,8 +328,9 @@ def evaluate_dcf(
           must be monetary in model currency and available at a period ending
           on or before the inclusive valuation date; future balances are
           rejected.
-    options : dict | None
-        The Rust ``DcfOptions`` serde form. Every key is optional and a
+    options : DcfOptions | DcfOptionsWire | None
+        A ``DcfOptions``, or the Rust ``DcfOptions`` serde form as a dict.
+        Every key is optional and a
         missing one takes its Rust default: ``mid_year_convention``
         (``False``), ``max_stable_growth_rate`` (``0.05``),
         ``shares_outstanding``, ``equity_bridge`` / ``valuation_discounts``
@@ -389,7 +395,7 @@ def dcf_sensitivity(
     terminal_value: Any,
     ufcf_node: str = "ufcf",
     net_debt_override: float | None = None,
-    options: Mapping[str, Any] | None = None,
+    options: DcfOptions | DcfOptionsWire | None = None,
 ) -> DcfSensitivityResult:
     """Rank the headline DCF assumptions by enterprise-value impact.
 
@@ -417,9 +423,9 @@ def dcf_sensitivity(
         cash must be monetary in model currency and available at a period
         ending on or before the inclusive valuation date; future balances are
         rejected.
-    options : dict | None
-        The Rust ``DcfOptions`` serde form (the document WASM
-        ``dcfSensitivity`` takes as ``optionsJson``). Every key is optional
+    options : DcfOptions | DcfOptionsWire | None
+        A ``DcfOptions``, or the Rust ``DcfOptions`` serde form as a dict
+        (the document WASM ``dcfSensitivity`` takes as ``optionsJson``). Every key is optional
         and a missing one takes its Rust default: ``wacc_sensitivity_bump``
         (``0.01`` = +/-100bp on WACC and terminal growth),
         ``wacc_denominator_epsilon`` (``0.005``), ``max_stable_growth_rate``
@@ -648,7 +654,7 @@ def wacc(inputs: WaccInputs) -> float:
 
 def run_corporate_analysis(
     model: FinancialModelSpec,
-    options: Mapping[str, Any] | None = None,
+    options: CorporateAnalysisOptions | None = None,
     market: MarketContext | None = None,
 ) -> CorporateAnalysis:
     """Run the full corporate analysis pipeline.
@@ -661,7 +667,7 @@ def run_corporate_analysis(
     ----------
     model : FinancialModelSpec
         A ``FinancialModelSpec``.
-    options : dict | None
+    options : CorporateAnalysisOptions | None
         The Rust ``CorporateAnalysisOptions`` serde form, as a dict. Every
         key is optional; ``None`` or an omitted key takes the
         default below, and an unknown key raises ``ValueError``:

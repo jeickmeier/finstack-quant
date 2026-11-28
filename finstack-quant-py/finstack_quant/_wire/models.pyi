@@ -8,28 +8,102 @@ coerces a key before serde. Every other name is internal to this module.
 from __future__ import annotations
 
 from decimal import Decimal
+from finstack_quant.calibration.hull_white import HullWhiteCalibrationParams as _host_HullWhiteCalibrationParams
 from finstack_quant.cashflows.builder import DefaultModelSpec as _host_DefaultModelSpec
 from finstack_quant.cashflows.builder import PrepaymentModelSpec as _host_PrepaymentModelSpec
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.money import Money as _host_Money
+from finstack_quant.models import BsGreeks as _host_BsGreeks
+from finstack_quant.models import ForwardGreeks as _host_ForwardGreeks
+from finstack_quant.models import HestonParams as _host_HestonParams
+from finstack_quant.models import OptionCalculationResult as _host_OptionCalculationResult
 from finstack_quant.models.correlation import CopulaSpec as _host_CopulaSpec
+from finstack_quant.models.correlation import CreditExposure as _host_CreditExposure
+from finstack_quant.models.correlation import PortfolioLossConfig as _host_PortfolioLossConfig
+from finstack_quant.models.correlation import PortfolioLossResult as _host_PortfolioLossResult
 from finstack_quant.models.correlation import RecoverySpec as _host_RecoverySpec
+from finstack_quant.models.correlation import TrancheLossStatistics as _host_TrancheLossStatistics
 from finstack_quant.models.credit import AssetDynamics as _host_AssetDynamics
+from finstack_quant.models.credit import CreditState as _host_CreditState
+from finstack_quant.models.credit import DynamicRecoverySpec as _host_DynamicRecoverySpec
+from finstack_quant.models.credit import EndogenousHazardSpec as _host_EndogenousHazardSpec
 from finstack_quant.models.credit import MertonBarrierType as _host_MertonBarrierType
+from finstack_quant.models.credit import MertonModel as _host_MertonModel
+from finstack_quant.models.credit import MertonReport as _host_MertonReport
 from finstack_quant.models.credit import RatingFactorTable as _host_RatingFactorTable
+from finstack_quant.models.credit import SimulatedPaths as _host_SimulatedPaths
+from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
+from finstack_quant.models.credit.lgd import BetaRecovery as _host_BetaRecovery
+from finstack_quant.models.credit.lgd import CollateralPiece as _host_CollateralPiece
 from finstack_quant.models.credit.lgd import DownturnLgd as _host_DownturnLgd
+from finstack_quant.models.credit.lgd import EadCalculator as _host_EadCalculator
 from finstack_quant.models.credit.lgd import WorkoutCosts as _host_WorkoutCosts
+from finstack_quant.models.credit.lgd import WorkoutLgd as _host_WorkoutLgd
+from finstack_quant.models.credit.lgd import WorkoutLgdResult as _host_WorkoutLgdResult
+from finstack_quant.models.credit.liability_management import ExchangeOffer as _host_ExchangeOffer
+from finstack_quant.models.credit.liability_management import ExchangeOfferAnalysis as _host_ExchangeOfferAnalysis
+from finstack_quant.models.credit.liability_management import LeverageImpact as _host_LeverageImpact
+from finstack_quant.models.credit.liability_management import LmeAnalysis as _host_LmeAnalysis
+from finstack_quant.models.credit.liability_management import LmeTerms as _host_LmeTerms
+from finstack_quant.models.credit.migration import GeneratorMatrix as _host_GeneratorMatrix
+from finstack_quant.models.credit.migration import MigrationSimulator as _host_MigrationSimulator
+from finstack_quant.models.credit.migration import RatingPath as _host_RatingPath
 from finstack_quant.models.credit.migration import RatingScale as _host_RatingScale
+from finstack_quant.models.credit.migration import TransitionMatrix as _host_TransitionMatrix
 from finstack_quant.models.credit.pd import MasterScale as _host_MasterScale
+from finstack_quant.models.credit.pd import MasterScaleGrade as _host_MasterScaleGrade
+from finstack_quant.models.credit.pd import MasterScaleResult as _host_MasterScaleResult
+from finstack_quant.models.credit.recovery_waterfall import RecoveryAllocation as _host_RecoveryAllocation
+from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim as _host_RecoveryClaim
+from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult as _host_RecoveryWaterfallResult
+from finstack_quant.models.credit.scoring import AltmanZDoublePrimeInput as _host_AltmanZDoublePrimeInput
+from finstack_quant.models.credit.scoring import AltmanZPrimeInput as _host_AltmanZPrimeInput
+from finstack_quant.models.credit.scoring import AltmanZScoreInput as _host_AltmanZScoreInput
+from finstack_quant.models.credit.scoring import CreditScoreReport as _host_CreditScoreReport
+from finstack_quant.models.credit.scoring import OhlsonOScoreInput as _host_OhlsonOScoreInput
+from finstack_quant.models.credit.scoring import ScoringResult as _host_ScoringResult
+from finstack_quant.models.credit.scoring import ZmijewskiInput as _host_ZmijewskiInput
 from finstack_quant.models.factor import FactorCovarianceMatrix as _host_FactorCovarianceMatrix
 from finstack_quant.models.factor import FactorDefinition as _host_FactorDefinition
 from finstack_quant.models.factor import FactorModelConfig as _host_FactorModelConfig
 from finstack_quant.models.factor import MarketMapping as _host_MarketMapping
 from finstack_quant.models.factor.credit import CreditFactorModel as _host_CreditFactorModel
+from finstack_quant.models.factor.credit import LevelsAtDate as _host_LevelsAtDate
+from finstack_quant.models.factor.credit import PeriodDecomposition as _host_PeriodDecomposition
 from finstack_quant.models.factor.risk import FactorContribution as _host_FactorContribution
+from finstack_quant.models.factor.risk import PositionBudgetEntry as _host_PositionBudgetEntry
+from finstack_quant.models.factor.risk import PositionEsContribution as _host_PositionEsContribution
+from finstack_quant.models.factor.risk import PositionFactorContribution as _host_PositionFactorContribution
+from finstack_quant.models.factor.risk import PositionResidualContribution as _host_PositionResidualContribution
+from finstack_quant.models.factor.risk import PositionRiskDecomposition as _host_PositionRiskDecomposition
+from finstack_quant.models.factor.risk import PositionRiskReport as _host_PositionRiskReport
+from finstack_quant.models.factor.risk import PositionVarContribution as _host_PositionVarContribution
+from finstack_quant.models.factor.risk import RiskBudgetResult as _host_RiskBudgetResult
 from finstack_quant.models.factor.risk import RiskDecomposition as _host_RiskDecomposition
+from finstack_quant.models.factor.risk import StressAttribution as _host_StressAttribution
+from finstack_quant.models.factor.risk import StressPositionEntry as _host_StressPositionEntry
+from finstack_quant.models.factor.risk import TailScenarioBreakdown as _host_TailScenarioBreakdown
+from finstack_quant.models.liquidity import AlmgrenChrissModel as _host_AlmgrenChrissModel
+from finstack_quant.models.liquidity import ExecutionTrajectory as _host_ExecutionTrajectory
+from finstack_quant.models.liquidity import ImpactEstimate as _host_ImpactEstimate
+from finstack_quant.models.liquidity import KyleLambdaModel as _host_KyleLambdaModel
+from finstack_quant.models.liquidity import LiquidityProfile as _host_LiquidityProfile
+from finstack_quant.models.liquidity import LvarBangiaScalar as _host_LvarBangiaScalar
+from finstack_quant.models.liquidity import TradeParams as _host_TradeParams
+from finstack_quant.models.monte_carlo import LrmGreeks as _host_LrmGreeks
 from finstack_quant.models.monte_carlo import MoneyEstimate as _host_MoneyEstimate
+from finstack_quant.models.monte_carlo import PathSummary as _host_PathSummary
+from finstack_quant.models.rates.dtsm import DieboldLi as _host_DieboldLi
+from finstack_quant.models.rates.dtsm import FactorTimeSeries as _host_FactorTimeSeries
+from finstack_quant.models.rates.dtsm import YieldForecast as _host_YieldForecast
+from finstack_quant.models.rates.dtsm import YieldPanel as _host_YieldPanel
+from finstack_quant.models.rates.dtsm import YieldPca as _host_YieldPca
+from finstack_quant.models.rates.dtsm import YieldPcaView as _host_YieldPcaView
+from finstack_quant.models.rates.hull_white import HullWhiteParams as _host_HullWhiteParams
+from finstack_quant.models.volatility import ArbitrageReport as _host_ArbitrageReport
+from finstack_quant.models.volatility import LocalVolSurface as _host_LocalVolSurface
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
+from finstack_quant.models.volatility import SviParams as _host_SviParams
 from typing import TypeAlias
 import datetime
 
@@ -55,7 +129,7 @@ AdderVolSource: TypeAlias = (
 Source provenance of an issuer's idiosyncratic vol estimate.
 """
 
-class AlmgrenChrissModel(TypedDict):
+class AlmgrenChrissModelDict(TypedDict):
     """
     Almgren-Chriss (2001) market impact model.
     """
@@ -74,7 +148,7 @@ class AlmgrenChrissModel(TypedDict):
     Permanent impact coefficient (gamma).
     """
 
-class AltmanZDoublePrimeInput(TypedDict):
+class AltmanZDoublePrimeInputDict(TypedDict):
     """
     Input ratios for the Altman Z''-Score (non-manufacturing firms).
     """
@@ -96,7 +170,7 @@ class AltmanZDoublePrimeInput(TypedDict):
     X1: Working Capital / Total Assets.
     """
 
-class AltmanZPrimeInput(TypedDict):
+class AltmanZPrimeInputDict(TypedDict):
     """
     Input ratios for the Altman Z'-Score (private firms).
     """
@@ -122,7 +196,7 @@ class AltmanZPrimeInput(TypedDict):
     X1: Working Capital / Total Assets.
     """
 
-class AltmanZScoreInput(TypedDict):
+class AltmanZScoreInputDict(TypedDict):
     """
     Input ratios for the original Altman Z-Score (1968).
     """
@@ -285,7 +359,7 @@ BasisKind: TypeAlias = Literal["laguerre", "polynomial", "normalized_polynomial"
 Supported regression basis families for LSMC pricers.
 """
 
-class BetaRecovery(TypedDict):
+class BetaRecoveryDict(TypedDict):
     """
     Beta distribution parameterization for recovery rates.
 
@@ -361,7 +435,7 @@ class BrownianParams(TypedDict):
     Constant diffusion scale per square root year.
     """
 
-class BsGreeks(TypedDict):
+class BsGreeksDict(TypedDict):
     """
     Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size).
     """
@@ -667,7 +741,7 @@ class CreditConversionFactor(TypedDict):
 
     ccf: ClosedUnitIntervalF64Wire
 
-class CreditExposure(TypedDict):
+class CreditExposureDict(TypedDict):
     """
     One name in a finite credit portfolio.
     """
@@ -730,7 +804,7 @@ class CreditScoreRequestAltmanEmScore(TypedDict):
     input: AltmanZDoublePrimeInput
     model: Literal["altman_em_score"]
 
-class CreditState(TypedDict):
+class CreditStateDict(TypedDict):
     """
     Observable credit state at a point in time.
     """
@@ -1194,7 +1268,7 @@ DynamicRecoveryModel: TypeAlias = (
 Recovery model specification.
 """
 
-class DynamicRecoverySpec(TypedDict):
+class DynamicRecoverySpecDict(TypedDict):
     """
     Specification for dynamic (notional-dependent) recovery rate.
     """
@@ -1283,7 +1357,7 @@ and is reported back on [`ExchangeOfferAnalysis`] for audit purposes; it
 does not change the arithmetic.
 """
 
-class ExecutionTrajectory(TypedDict):
+class ExecutionTrajectoryDict(TypedDict):
     """
     Optimal execution schedule for a trade.
     """
@@ -1381,7 +1455,7 @@ Factor: TypeAlias = int
 
 Residual: TypeAlias = int
 
-class FactorTimeSeries(TypedDict):
+class FactorTimeSeriesDict(TypedDict):
     """
     Time series of extracted Nelson-Siegel factors.
     """
@@ -1489,7 +1563,7 @@ class FitQuality(TypedDict):
     `y − β x` in basis points of spread move.
     """
 
-class ForwardGreeks(TypedDict):
+class ForwardGreeksDict(TypedDict):
     """
     Undiscounted forward Greeks of a European option on a forward.
     """
@@ -1585,7 +1659,7 @@ class HestonMcSettings(TypedDict):
     Root seed of the Philox path streams.
     """
 
-class HestonParams(TypedDict):
+class HestonParamsDict(TypedDict):
     """
     Heston stochastic volatility model parameters.
     """
@@ -1654,7 +1728,7 @@ class HistoryPanel(TypedDict):
     decimal (`0.01` = 100 bp), converted to bp at calibrate entry.
     """
 
-class HullWhiteCalibrationParams(TypedDict):
+class HullWhiteCalibrationParamsDict(TypedDict):
     """
     Validated constant-parameter Hull-White one-factor model.
     """
@@ -1700,7 +1774,7 @@ cannot be compared or mixed accidentally, preventing entire classes of bugs.
 safely share and clone IDs with minimal synchronization overhead.
 """
 
-class ImpactEstimate(TypedDict):
+class ImpactEstimateDict(TypedDict):
     """
     Estimated market-impact execution *costs* from a trade.
     """
@@ -1820,8 +1894,8 @@ Uses `BTreeMap` so that serialization is deterministic and two artifacts
 built from identical inputs produce byte-identical JSON.
 """
 
-KyleLambdaModel = TypedDict(
-    "KyleLambdaModel",
+KyleLambdaModelDict = TypedDict(
+    "KyleLambdaModelDict",
     {
         "lambda": float,
     },
@@ -1904,7 +1978,7 @@ class LevelsAtAnchor(TypedDict):
     Value of the generic PC factor at `as_of`.
     """
 
-class LevelsAtDate(TypedDict):
+class LevelsAtDateDict(TypedDict):
     """
     Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.
     """
@@ -1975,7 +2049,7 @@ LeverageHazardMap: TypeAlias = LeverageHazardMapPowerLaw | LeverageHazardMapExpo
 Map from leverage to hazard rate.
 """
 
-class LeverageImpact(TypedDict):
+class LeverageImpactDict(TypedDict):
     """
     Gross-leverage impact of a liability management exercise.
 
@@ -2060,7 +2134,7 @@ class LmmParams(TypedDict):
     Inner: N forwards, each with up to 3 factor loadings.
     """
 
-class LocalVolSurface(TypedDict):
+class LocalVolSurfaceDict(TypedDict):
     """
     Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
     grid, extracted from an implied volatility surface via the Dupire formula.
@@ -2093,7 +2167,7 @@ class LocalVolSurface(TypedDict):
     positive.
     """
 
-class LvarBangiaScalar(TypedDict):
+class LvarBangiaScalarDict(TypedDict):
     """
     Scalar Bangia LVaR outputs for an isolated position where relative spread statistics are already known.
     """
@@ -2306,7 +2380,7 @@ MarketMapping: TypeAlias = (
 How a factor movement translates to market-data perturbations.
 """
 
-class MasterScaleGrade(TypedDict):
+class MasterScaleGradeDict(TypedDict):
     """
     A single grade in a master scale.
     """
@@ -2329,7 +2403,7 @@ class MasterScaleGrade(TypedDict):
     exactly on the boundary maps to the better grade.
     """
 
-class MasterScaleResult(TypedDict):
+class MasterScaleResultDict(TypedDict):
     """
     Result of mapping a PD to a master scale grade.
     """
@@ -2395,7 +2469,7 @@ MertonJumpCf = TypedDict(
     },
 )
 
-class MertonModel(TypedDict):
+class MertonModelDict(TypedDict):
     """
     Merton structural credit model.
     """
@@ -2434,7 +2508,7 @@ class MertonModel(TypedDict):
     Continuously compounded risk-free rate `r`, as a decimal fraction.
     """
 
-class MertonReport(TypedDict):
+class MertonReportDict(TypedDict):
     """
     One-call Merton report: model, term structure, grades and CDS terms.
     """
@@ -2687,7 +2761,7 @@ NonNegativeF64Wire: TypeAlias = float
 Finite JSON number greater than or equal to zero.
 """
 
-class OhlsonOScoreInput(TypedDict):
+class OhlsonOScoreInputDict(TypedDict):
     """
     Input for the Ohlson O-Score logistic model (1980).
 
@@ -3067,7 +3141,7 @@ PathSamplingMethod: TypeAlias = Literal["all"] | PathSamplingMethodRandomSample
 Records how a captured dataset was selected from the full simulation.
 """
 
-class PathSummary(TypedDict):
+class PathSummaryDict(TypedDict):
     """
     Simulated paths on a shared time grid.
     """
@@ -3121,8 +3195,8 @@ class PdCycleParams(TypedDict):
     - z > 0 corresponds to benign conditions (PiT < TtC).
     """
 
-PeriodDecomposition = TypedDict(
-    "PeriodDecomposition",
+PeriodDecompositionDict = TypedDict(
+    "PeriodDecompositionDict",
     {
         "by_level": list[LevelValuesDelta],
         "d_adder": dict[str, float],
@@ -3149,7 +3223,7 @@ PoolGranularity: TypeAlias = Literal["per_name", "large_homogeneous"]
 AssetPool-granularity policy for the structured-credit default engine.
 """
 
-class PortfolioLossConfig(TypedDict):
+class PortfolioLossConfigDict(TypedDict):
     """
     Portfolio credit-loss simulation settings.
     """
@@ -3171,7 +3245,7 @@ class PortfolioLossConfig(TypedDict):
     Root seed for path-indexed Philox streams.
     """
 
-class PortfolioLossResult(TypedDict):
+class PortfolioLossResultDict(TypedDict):
     """
     Portfolio credit-loss distribution and tail statistics.
     """
@@ -3198,7 +3272,7 @@ class PortfolioLossResult(TypedDict):
     Loss-positive nearest-rank VaR at the configured confidence.
     """
 
-class PositionEsContribution(TypedDict):
+class PositionEsContributionDict(TypedDict):
     """
     Expected Shortfall decomposition result for a single portfolio position.
     """
@@ -3234,7 +3308,7 @@ class PositionEsContribution(TypedDict):
     Component ES as a fraction of total portfolio ES.
     """
 
-class PositionFactorContribution(TypedDict):
+class PositionFactorContributionDict(TypedDict):
     """
     Contribution of a single position to a specific factor bucket.
     """
@@ -3308,7 +3382,7 @@ PositionRiskSource: TypeAlias = PositionRiskSourceParametric | PositionRiskSourc
 Where a position VaR/ES decomposition comes from.
 """
 
-class PositionVarContribution(TypedDict):
+class PositionVarContributionDict(TypedDict):
     """
     Risk decomposition result for a single portfolio position.
 
@@ -3934,7 +4008,7 @@ class RatingScaleDict(TypedDict):
     index_map: dict[str, int]
     labels: list[str]
 
-class RecoveryAllocation(TypedDict):
+class RecoveryAllocationDict(TypedDict):
     """
     Recovery allocated to one claim.
     """
@@ -3976,7 +4050,7 @@ class RecoveryAllocation(TypedDict):
     Total recovery from collateral and the general estate.
     """
 
-class RecoveryClaim(TypedDict):
+class RecoveryClaimDict(TypedDict):
     """
     A claim participating in a recovery waterfall.
     """
@@ -4046,7 +4120,7 @@ RecoverySpec: TypeAlias = _host_RecoverySpec | RecoverySpecConstant | RecoverySp
 Recovery model specification for configuration and serialization.
 """
 
-class RecoveryWaterfallResult(TypedDict):
+class RecoveryWaterfallResultDict(TypedDict):
     """
     Result of allocating a distributable estate across claims.
     """
@@ -4360,7 +4434,7 @@ class SimulatedPath(TypedDict):
     Time points along the path
     """
 
-class SimulatedPaths(TypedDict):
+class SimulatedPathsDict(TypedDict):
     """
     Results from Monte Carlo path simulation.
     """
@@ -4744,7 +4818,7 @@ class StochasticToggle(TypedDict):
     Credit metric to observe.
     """
 
-class StressPositionEntry(TypedDict):
+class StressPositionEntryDict(TypedDict):
     """
     Single position's contribution to tail stress.
     """
@@ -4766,7 +4840,7 @@ class StressPositionEntry(TypedDict):
     Worst single-scenario P&L for this position.
     """
 
-class SviParams(TypedDict):
+class SviParamsDict(TypedDict):
     """
     SVI (Stochastic Volatility Inspired) raw parameterization.
     """
@@ -4792,7 +4866,7 @@ class SviParams(TypedDict):
     Smoothing parameter.
     """
 
-class TailScenarioBreakdown(TypedDict):
+class TailScenarioBreakdownDict(TypedDict):
     """
     Breakdown of a single tail scenario.
     """
@@ -4889,13 +4963,16 @@ class ToggleExerciseModelOptimalExercise(TypedDict):
     optimal_exercise: OptimalToggle
 
 ToggleExerciseModel: TypeAlias = (
-    ToggleExerciseModelThreshold | ToggleExerciseModelStochastic | ToggleExerciseModelOptimalExercise
+    _host_ToggleExerciseModel
+    | ToggleExerciseModelThreshold
+    | ToggleExerciseModelStochastic
+    | ToggleExerciseModelOptimalExercise
 )
 """
 Toggle exercise model for PIK/cash decision.
 """
 
-class TrancheLossStatistics(TypedDict):
+class TrancheLossStatisticsDict(TypedDict):
     """
     Loss statistics for one attachment/detachment tranche over a simulated pool loss distribution.
     """
@@ -4945,7 +5022,7 @@ class TrancheLossStatistics(TypedDict):
     Nearest-rank tranche loss fraction at the distribution's confidence.
     """
 
-class TransitionMatrix(TypedDict):
+class TransitionMatrixDict(TypedDict):
     """
     Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.
     """
@@ -5173,7 +5250,7 @@ class WorkoutCostsDict(TypedDict):
     Indirect costs as fraction of EAD (opportunity cost, management distraction). Typical: 2-5%.
     """
 
-class WorkoutLgdResult(TypedDict):
+class WorkoutLgdResultDict(TypedDict):
     """
     Outcome of evaluating a `WorkoutLgd` model at one exposure at default.
     """
@@ -5192,7 +5269,7 @@ class WorkoutLgdResult(TypedDict):
     Recovery rate `1 - lgd` as a decimal fraction in `[0, 1]`.
     """
 
-class YieldForecast(TypedDict):
+class YieldForecastDict(TypedDict):
     """
     h-step ahead yield curve forecast with confidence bands.
     """
@@ -5224,7 +5301,7 @@ class YieldForecast(TypedDict):
 
 Yield: TypeAlias = int
 
-class YieldPanel(TypedDict):
+class YieldPanelDict(TypedDict):
     """
     A panel of yield observations: rows = dates, columns = tenors.
     """
@@ -5249,7 +5326,7 @@ MeanChangeItem: TypeAlias = int
 
 Score: TypeAlias = int
 
-class YieldPca(TypedDict):
+class YieldPcaDict(TypedDict):
     """
     PCA decomposition of yield curve changes.
     """
@@ -5283,7 +5360,7 @@ class YieldPca(TypedDict):
     Fraction of total variance explained by each component.
     """
 
-class YieldPcaView(TypedDict):
+class YieldPcaViewDict(TypedDict):
     """
     Serializable view of the leading components of a `YieldPca` fit.
     """
@@ -5317,7 +5394,7 @@ class YieldPcaView(TypedDict):
     Tenor grid in years, in loading-row order.
     """
 
-class ZmijewskiInput(TypedDict):
+class ZmijewskiInputDict(TypedDict):
     """
     Input for the Zmijewski (1984) probit bankruptcy prediction model.
 
@@ -5463,7 +5540,7 @@ class CheyetteRoughVolParams(TypedDict):
     Base volatility term structure σ₀(t) for the rate process.
     """
 
-class CollateralPiece(TypedDict):
+class CollateralPieceDict(TypedDict):
     """
     A single piece of collateral in the recovery waterfall.
     """
@@ -5560,8 +5637,8 @@ class DependencyFilter(TypedDict):
     FX pairs use the canonical `BASE/QUOTE` form, for example `USD/EUR`.
     """
 
-DieboldLi = TypedDict(
-    "DieboldLi",
+DieboldLiDict = TypedDict(
+    "DieboldLiDict",
     {
         "factors": NotRequired[FactorTimeSeries | None],
         "lambda": float,
@@ -5582,7 +5659,7 @@ class DownturnLgdDict(TypedDict):
     Downturn adjustment method.
     """
 
-class EadCalculator(TypedDict):
+class EadCalculatorDict(TypedDict):
     """
     Exposure at Default calculator.
     """
@@ -5591,7 +5668,7 @@ class EadCalculator(TypedDict):
     drawn: NonNegativeF64Wire
     undrawn: NonNegativeF64Wire
 
-class EndogenousHazardSpec(TypedDict):
+class EndogenousHazardSpecDict(TypedDict):
     """
     Specification for endogenous (leverage-dependent) hazard rate.
     """
@@ -5609,7 +5686,7 @@ class EndogenousHazardSpec(TypedDict):
     Mapping function from leverage to hazard rate.
     """
 
-class ExchangeOffer(TypedDict):
+class ExchangeOfferDict(TypedDict):
     """
     Terms of a distressed exchange offer, from the creditor's side.
     """
@@ -5639,7 +5716,7 @@ class ExchangeOffer(TypedDict):
     non-negative.
     """
 
-class ExchangeOfferAnalysis(TypedDict):
+class ExchangeOfferAnalysisDict(TypedDict):
     """
     Hold-versus-tender economics of a distressed exchange offer.
     """
@@ -5934,7 +6011,7 @@ class GbmEuropeanFdSpec(TypedDict):
     Annualized GBM volatility (decimal); must be strictly positive.
     """
 
-class GeneratorMatrix(TypedDict):
+class GeneratorMatrixDict(TypedDict):
     """
     Continuous-time generator (intensity) matrix for a CTMC.
 
@@ -6001,7 +6078,7 @@ class HullWhite1FParams(TypedDict):
     theta_times: list[float]
     volatility: PiecewiseConstantCurve
 
-class HullWhiteParams(TypedDict):
+class HullWhiteParamsDict(TypedDict):
     """
     Hull-White parameters with piecewise-constant short-rate volatility.
     """
@@ -6142,7 +6219,7 @@ LatentFactorSpec: TypeAlias = LatentFactorSpecSingleFactor | LatentFactorSpecTwo
 Factor model specification for configuration and serialization.
 """
 
-class LiquidityProfile(TypedDict):
+class LiquidityProfileDict(TypedDict):
     """
     Market microstructure data for a single instrument.
 
@@ -6211,7 +6288,7 @@ class LiquidityProfile(TypedDict):
     (`relative` when omitted from the wire form).
     """
 
-class LmeAnalysis(TypedDict):
+class LmeAnalysisDict(TypedDict):
     """
     Issuer-side economics of a liability management exercise.
     """
@@ -6247,7 +6324,7 @@ class LmeAnalysis(TypedDict):
     only for a [`LmeType::Dropdown`].
     """
 
-class LmeTerms(TypedDict):
+class LmeTermsDict(TypedDict):
     """
     Terms of a liability management exercise, from the issuer's side.
     """
@@ -6296,7 +6373,7 @@ class LocalVolParams(TypedDict):
     grid.
     """
 
-class LrmGreeks(TypedDict):
+class LrmGreeksDict(TypedDict):
     """
     Monte Carlo price with likelihood-ratio delta and vega from the same paths.
     """
@@ -6392,7 +6469,7 @@ class MertonReportRequest(TypedDict):
     Where the model comes from.
     """
 
-class MigrationSimulator(TypedDict):
+class MigrationSimulatorDict(TypedDict):
     """
     Simulator for generating rating paths from a generator matrix.
     """
@@ -6425,7 +6502,7 @@ class OptionCalculation(TypedDict):
     Price at a volatility, or implied volatility of a price.
     """
 
-class OptionCalculationResult(TypedDict):
+class OptionCalculationResultDict(TypedDict):
     """
     Price, volatility and Greeks of one closed-form option calculation.
     """
@@ -6534,7 +6611,7 @@ class PathDataset(TypedDict):
     Sampling method used to retain `paths`.
     """
 
-class PositionBudgetEntry(TypedDict):
+class PositionBudgetEntryDict(TypedDict):
     """
     Budget comparison for a single position.
     """
@@ -6571,7 +6648,7 @@ class PositionBudgetEntry(TypedDict):
     `±inf` marks a non-zero component against a zero target.
     """
 
-class PositionResidualContribution(TypedDict):
+class PositionResidualContributionDict(TypedDict):
     """
     Annualized residual variance contributed by a single position.
 
@@ -6596,7 +6673,7 @@ class PositionResidualContribution(TypedDict):
     Where the residual variance came from.
     """
 
-class PositionRiskDecomposition(TypedDict):
+class PositionRiskDecompositionDict(TypedDict):
     """
     Complete position-level risk decomposition of a portfolio.
     """
@@ -6736,7 +6813,7 @@ Parameters are re-validated when [`simulate_paths`](super::simulate_paths) runs,
 from JSON cannot bypass the range checks of the Rust constructors.
 """
 
-class RatingPath(TypedDict):
+class RatingPathDict(TypedDict):
     """
     A simulated rating trajectory: sequence of (time, state_index) pairs.
     """
@@ -6757,7 +6834,7 @@ class RatingPath(TypedDict):
     Transition events as (time, state_index) pairs, starting with (0.0, s₀).
     """
 
-class RiskBudgetResult(TypedDict):
+class RiskBudgetResultDict(TypedDict):
     """
     Result of comparing actual risk decomposition against a risk budget.
 
@@ -6887,7 +6964,7 @@ class SabrCalibrationOutcome(TypedDict):
     Initial alpha, nu, and rho values for the selected start.
     """
 
-class ScoringResult(TypedDict):
+class ScoringResultDict(TypedDict):
     """
     Result from any academic scoring model.
 
@@ -6933,7 +7010,7 @@ class SeniorityCalibration(TypedDict):
     Source label (e.g., "Moody's 1982-2023").
     """
 
-class StressAttribution(TypedDict):
+class StressAttributionDict(TypedDict):
     """
     Per-position attribution of portfolio losses in tail scenarios.
 
@@ -6975,7 +7052,7 @@ class StressAttribution(TypedDict):
     "tail events"). Loss convention: reported as a negative number.
     """
 
-class TradeParams(TypedDict):
+class TradeParamsDict(TypedDict):
     """
     Input parameters for a market impact calculation.
     """
@@ -7015,7 +7092,7 @@ class TradeParams(TypedDict):
     Almgren-Chriss trajectory solver).
     """
 
-class WorkoutLgd(TypedDict):
+class WorkoutLgdDict(TypedDict):
     """
     Workout-based LGD model using a collateral-first recovery waterfall.
     """
@@ -7037,7 +7114,7 @@ class WorkoutLgd(TypedDict):
     Expected workout duration in years. Typical: 1-5 years.
     """
 
-class ArbitrageReport(TypedDict):
+class ArbitrageReportDict(TypedDict):
     """
     Aggregated arbitrage report for a volatility surface.
     """
@@ -7242,7 +7319,7 @@ class CreditHierarchicalConfig(TypedDict):
     working.
     """
 
-class CreditScoreReport(TypedDict):
+class CreditScoreReportDict(TypedDict):
     """
     A scoring model's result and the default master-scale grade of its implied PD.
     """
@@ -7332,7 +7409,7 @@ class PathSimulationSpec(TypedDict):
     Simulation dates.
     """
 
-class PositionRiskReport(TypedDict):
+class PositionRiskReportDict(TypedDict):
     """
     Position VaR/ES decomposition with its optional risk budget and tail stress attribution.
     """
@@ -7499,9 +7576,45 @@ MatchingConfig: TypeAlias = (
 Declarative matcher configuration that can be serialized and rebuilt.
 """
 
+AlmgrenChrissModel: TypeAlias = _host_AlmgrenChrissModel | AlmgrenChrissModelDict
+
+AltmanZDoublePrimeInput: TypeAlias = _host_AltmanZDoublePrimeInput | AltmanZDoublePrimeInputDict
+
+AltmanZPrimeInput: TypeAlias = _host_AltmanZPrimeInput | AltmanZPrimeInputDict
+
+AltmanZScoreInput: TypeAlias = _host_AltmanZScoreInput | AltmanZScoreInputDict
+
+ArbitrageReport: TypeAlias = _host_ArbitrageReport | ArbitrageReportDict
+
+BetaRecovery: TypeAlias = _host_BetaRecovery | BetaRecoveryDict
+
+BsGreeks: TypeAlias = _host_BsGreeks | BsGreeksDict
+
+CollateralPiece: TypeAlias = _host_CollateralPiece | CollateralPieceDict
+
+CreditExposure: TypeAlias = _host_CreditExposure | CreditExposureDict
+
 CreditFactorModel: TypeAlias = _host_CreditFactorModel | CreditFactorModelDict
 
+CreditScoreReport: TypeAlias = _host_CreditScoreReport | CreditScoreReportDict
+
+CreditState: TypeAlias = _host_CreditState | CreditStateDict
+
+DieboldLi: TypeAlias = _host_DieboldLi | DieboldLiDict
+
 DownturnLgd: TypeAlias = _host_DownturnLgd | DownturnLgdDict
+
+DynamicRecoverySpec: TypeAlias = _host_DynamicRecoverySpec | DynamicRecoverySpecDict
+
+EadCalculator: TypeAlias = _host_EadCalculator | EadCalculatorDict
+
+EndogenousHazardSpec: TypeAlias = _host_EndogenousHazardSpec | EndogenousHazardSpecDict
+
+ExchangeOffer: TypeAlias = _host_ExchangeOffer | ExchangeOfferDict
+
+ExchangeOfferAnalysis: TypeAlias = _host_ExchangeOfferAnalysis | ExchangeOfferAnalysisDict
+
+ExecutionTrajectory: TypeAlias = _host_ExecutionTrajectory | ExecutionTrajectoryDict
 
 FactorContribution: TypeAlias = _host_FactorContribution | FactorContributionDict
 
@@ -7511,21 +7624,131 @@ FactorDefinition: TypeAlias = _host_FactorDefinition | FactorDefinitionDict
 
 FactorModelConfig: TypeAlias = _host_FactorModelConfig | FactorModelConfigDict
 
+FactorTimeSeries: TypeAlias = _host_FactorTimeSeries | FactorTimeSeriesDict
+
+ForwardGreeks: TypeAlias = _host_ForwardGreeks | ForwardGreeksDict
+
+GeneratorMatrix: TypeAlias = _host_GeneratorMatrix | GeneratorMatrixDict
+
+HestonParams: TypeAlias = _host_HestonParams | HestonParamsDict
+
+HullWhiteCalibrationParams: TypeAlias = _host_HullWhiteCalibrationParams | HullWhiteCalibrationParamsDict
+
+HullWhiteParams: TypeAlias = _host_HullWhiteParams | HullWhiteParamsDict
+
+ImpactEstimate: TypeAlias = _host_ImpactEstimate | ImpactEstimateDict
+
+KyleLambdaModel: TypeAlias = _host_KyleLambdaModel | KyleLambdaModelDict
+
+LevelsAtDate: TypeAlias = _host_LevelsAtDate | LevelsAtDateDict
+
+LeverageImpact: TypeAlias = _host_LeverageImpact | LeverageImpactDict
+
+LiquidityProfile: TypeAlias = _host_LiquidityProfile | LiquidityProfileDict
+
+LmeAnalysis: TypeAlias = _host_LmeAnalysis | LmeAnalysisDict
+
+LmeTerms: TypeAlias = _host_LmeTerms | LmeTermsDict
+
+LocalVolSurface: TypeAlias = _host_LocalVolSurface | LocalVolSurfaceDict
+
+LrmGreeks: TypeAlias = _host_LrmGreeks | LrmGreeksDict
+
+LvarBangiaScalar: TypeAlias = _host_LvarBangiaScalar | LvarBangiaScalarDict
+
 MasterScale: TypeAlias = _host_MasterScale | MasterScaleDict
+
+MasterScaleGrade: TypeAlias = _host_MasterScaleGrade | MasterScaleGradeDict
+
+MasterScaleResult: TypeAlias = _host_MasterScaleResult | MasterScaleResultDict
+
+MertonModel: TypeAlias = _host_MertonModel | MertonModelDict
+
+MertonReport: TypeAlias = _host_MertonReport | MertonReportDict
+
+MigrationSimulator: TypeAlias = _host_MigrationSimulator | MigrationSimulatorDict
 
 Money: TypeAlias = _host_Money | MoneyDict
 
 MoneyEstimate: TypeAlias = _host_MoneyEstimate | MoneyEstimateDict
 
+OhlsonOScoreInput: TypeAlias = _host_OhlsonOScoreInput | OhlsonOScoreInputDict
+
+OptionCalculationResult: TypeAlias = _host_OptionCalculationResult | OptionCalculationResultDict
+
+PathSummary: TypeAlias = _host_PathSummary | PathSummaryDict
+
+PeriodDecomposition: TypeAlias = _host_PeriodDecomposition | PeriodDecompositionDict
+
+PortfolioLossConfig: TypeAlias = _host_PortfolioLossConfig | PortfolioLossConfigDict
+
+PortfolioLossResult: TypeAlias = _host_PortfolioLossResult | PortfolioLossResultDict
+
+PositionBudgetEntry: TypeAlias = _host_PositionBudgetEntry | PositionBudgetEntryDict
+
+PositionEsContribution: TypeAlias = _host_PositionEsContribution | PositionEsContributionDict
+
+PositionFactorContribution: TypeAlias = _host_PositionFactorContribution | PositionFactorContributionDict
+
+PositionResidualContribution: TypeAlias = _host_PositionResidualContribution | PositionResidualContributionDict
+
+PositionRiskDecomposition: TypeAlias = _host_PositionRiskDecomposition | PositionRiskDecompositionDict
+
+PositionRiskReport: TypeAlias = _host_PositionRiskReport | PositionRiskReportDict
+
+PositionVarContribution: TypeAlias = _host_PositionVarContribution | PositionVarContributionDict
+
 RatingFactorTable: TypeAlias = _host_RatingFactorTable | RatingFactorTableDict
 
+RatingPath: TypeAlias = _host_RatingPath | RatingPathDict
+
 RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
+
+RecoveryAllocation: TypeAlias = _host_RecoveryAllocation | RecoveryAllocationDict
+
+RecoveryClaim: TypeAlias = _host_RecoveryClaim | RecoveryClaimDict
+
+RecoveryWaterfallResult: TypeAlias = _host_RecoveryWaterfallResult | RecoveryWaterfallResultDict
+
+RiskBudgetResult: TypeAlias = _host_RiskBudgetResult | RiskBudgetResultDict
 
 RiskDecomposition: TypeAlias = _host_RiskDecomposition | RiskDecompositionDict
 
 SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 
+ScoringResult: TypeAlias = _host_ScoringResult | ScoringResultDict
+
+SimulatedPaths: TypeAlias = _host_SimulatedPaths | SimulatedPathsDict
+
+StressAttribution: TypeAlias = _host_StressAttribution | StressAttributionDict
+
+StressPositionEntry: TypeAlias = _host_StressPositionEntry | StressPositionEntryDict
+
+SviParams: TypeAlias = _host_SviParams | SviParamsDict
+
+TailScenarioBreakdown: TypeAlias = _host_TailScenarioBreakdown | TailScenarioBreakdownDict
+
+TradeParams: TypeAlias = _host_TradeParams | TradeParamsDict
+
+TrancheLossStatistics: TypeAlias = _host_TrancheLossStatistics | TrancheLossStatisticsDict
+
+TransitionMatrix: TypeAlias = _host_TransitionMatrix | TransitionMatrixDict
+
 WorkoutCosts: TypeAlias = _host_WorkoutCosts | WorkoutCostsDict
+
+WorkoutLgd: TypeAlias = _host_WorkoutLgd | WorkoutLgdDict
+
+WorkoutLgdResult: TypeAlias = _host_WorkoutLgdResult | WorkoutLgdResultDict
+
+YieldForecast: TypeAlias = _host_YieldForecast | YieldForecastDict
+
+YieldPanel: TypeAlias = _host_YieldPanel | YieldPanelDict
+
+YieldPca: TypeAlias = _host_YieldPca | YieldPcaDict
+
+YieldPcaView: TypeAlias = _host_YieldPcaView | YieldPcaViewDict
+
+ZmijewskiInput: TypeAlias = _host_ZmijewskiInput | ZmijewskiInputDict
 
 __all__ = [
     "AdderVolSource",

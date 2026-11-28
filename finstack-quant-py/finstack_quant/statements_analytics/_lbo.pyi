@@ -3,36 +3,13 @@
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal, TypedDict
+from typing import Literal
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.statements import CheckReport, CheckSuiteSpec, FinancialModelSpec
-from finstack_quant.statements_analytics._valuation.corporate import LboCheckMappings
+from finstack_quant.statements import CheckReport, FinancialModelSpec
 from finstack_quant.statements_analytics._valuation.inputs import StatementValuationCut
-
-class _CashFree(TypedDict):
-    kind: Literal["cash_free_debt_free"]
-
-class _SellerAndRefinancing(TypedDict):
-    kind: Literal["seller_and_refinancing"]
-    seller_consideration: Money
-    refinancing: Money
-    closing_reserves: Money
-
-_Acquisition = _CashFree | _SellerAndRefinancing
-
-class _SpecSuite(TypedDict):
-    kind: Literal["spec"]
-    spec: CheckSuiteSpec | dict[str, Any]
-
-class _LboSuite(TypedDict):
-    kind: Literal["lbo"]
-    mappings: LboCheckMappings | dict[str, Any]
-
-class _Qualification(TypedDict):
-    suite: _SpecSuite | _LboSuite
-    required: bool
+from finstack_quant._wire.statements_analytics import LboAcquisition, LboQualification
 
 class LboEarnings:
     """Named, period-matched earnings and the corresponding valuation multiple.
@@ -218,7 +195,7 @@ class LboFunding:
         self,
         *,
         date: str,
-        acquisition: _Acquisition,
+        acquisition: LboAcquisition,
         transaction_fees: Money,
         closing_credits: Money,
         debt: Sequence[LboDebtFunding],
@@ -230,7 +207,7 @@ class LboFunding:
         ----------
         date : str
             Effective entry date in ISO YYYY-MM-DD format.
-        acquisition : _Acquisition
+        acquisition : LboAcquisition
             Cash-free/debt-free purchase or explicit cash seller consideration, refinancing and reserves.
         transaction_fees : Money
             Nonnegative closing fees in transaction currency.
@@ -341,7 +318,7 @@ class LboRequest:
         exit_debt_node: str,
         exit_cash_node: str,
         exit_claims_node: str | None = None,
-        checks: _Qualification | None = None,
+        checks: LboQualification | None = None,
     ) -> None:
         """Point-in-time assumptions for an acquisition and projected exit.
 
@@ -363,7 +340,7 @@ class LboRequest:
             Projected eligible closing cash node.
         exit_claims_node : str | None
             Optional node for other claims ranking ahead of common equity.
-        checks : _Qualification | None
+        checks : LboQualification | None
             Optional check suite and requirement policy:
             ``{"suite": ..., "required": bool}``. ``suite`` is a tagged choice:
             ``{"kind": "spec", "spec": CheckSuiteSpec}`` runs an explicit suite

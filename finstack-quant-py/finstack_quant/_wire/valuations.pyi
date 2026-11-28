@@ -36,11 +36,16 @@ from finstack_quant.core.types import CreditRating as _host_CreditRating
 from finstack_quant.core.types import Rate as _host_Rate
 from finstack_quant.margin import CsaSpec as _host_CsaSpec
 from finstack_quant.margin import EligibleCollateralSchedule as _host_EligibleCollateralSchedule
+from finstack_quant.margin import OtcMarginSpec as _host_OtcMarginSpec
 from finstack_quant.margin import SimmCreditClassification as _host_SimmCreditClassification
 from finstack_quant.models.correlation import CopulaSpec as _host_CopulaSpec
 from finstack_quant.models.correlation import RecoverySpec as _host_RecoverySpec
 from finstack_quant.models.credit import AssetDynamics as _host_AssetDynamics
+from finstack_quant.models.credit import DynamicRecoverySpec as _host_DynamicRecoverySpec
+from finstack_quant.models.credit import EndogenousHazardSpec as _host_EndogenousHazardSpec
 from finstack_quant.models.credit import MertonBarrierType as _host_MertonBarrierType
+from finstack_quant.models.credit import MertonModel as _host_MertonModel
+from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
 from finstack_quant.models.monte_carlo import MoneyEstimate as _host_MoneyEstimate
 from finstack_quant.models.volatility import SabrParameters as _host_SabrParameters
 from finstack_quant.statements_analytics import EquityBridge as _host_EquityBridge
@@ -58,10 +63,12 @@ from finstack_quant.valuations.instruments import AdvanceRate as _host_AdvanceRa
 from finstack_quant.valuations.instruments import AgencyCmo as _host_AgencyCmo
 from finstack_quant.valuations.instruments import AgencyMbsPassthrough as _host_AgencyMbsPassthrough
 from finstack_quant.valuations.instruments import AgencyTba as _host_AgencyTba
+from finstack_quant.valuations.instruments import AmortizationEvent as _host_AmortizationEvent
 from finstack_quant.valuations.instruments import AsianOption as _host_AsianOption
 from finstack_quant.valuations.instruments import AssetBackedFacility as _host_AssetBackedFacility
 from finstack_quant.valuations.instruments import AssetPool as _host_AssetPool
 from finstack_quant.valuations.instruments import Autocallable as _host_Autocallable
+from finstack_quant.valuations.instruments import BalloonSpec as _host_BalloonSpec
 from finstack_quant.valuations.instruments import BarrierCrossing as _host_BarrierCrossing
 from finstack_quant.valuations.instruments import BarrierOption as _host_BarrierOption
 from finstack_quant.valuations.instruments import BasisSwap as _host_BasisSwap
@@ -75,9 +82,12 @@ from finstack_quant.valuations.instruments import BondQuoteSet as _host_BondQuot
 from finstack_quant.valuations.instruments import BondWorkoutLadder as _host_BondWorkoutLadder
 from finstack_quant.valuations.instruments import BondWorkoutRow as _host_BondWorkoutRow
 from finstack_quant.valuations.instruments import BorrowingBaseRules as _host_BorrowingBaseRules
+from finstack_quant.valuations.instruments import CallAssumption as _host_CallAssumption
+from finstack_quant.valuations.instruments import CallPutSchedule as _host_CallPutSchedule
 from finstack_quant.valuations.instruments import CallableRangeAccrual as _host_CallableRangeAccrual
 from finstack_quant.valuations.instruments import CapFloor as _host_CapFloor
 from finstack_quant.valuations.instruments import CdsIndex as _host_CdsIndex
+from finstack_quant.valuations.instruments import CdsIndexConstituent as _host_CdsIndexConstituent
 from finstack_quant.valuations.instruments import CdsOption as _host_CdsOption
 from finstack_quant.valuations.instruments import CdsTranche as _host_CdsTranche
 from finstack_quant.valuations.instruments import CliquetOption as _host_CliquetOption
@@ -126,6 +136,7 @@ from finstack_quant.valuations.instruments import FxSpot as _host_FxSpot
 from finstack_quant.valuations.instruments import FxSwap as _host_FxSwap
 from finstack_quant.valuations.instruments import FxTouchOption as _host_FxTouchOption
 from finstack_quant.valuations.instruments import FxVarianceSwap as _host_FxVarianceSwap
+from finstack_quant.valuations.instruments import HedgeSwap as _host_HedgeSwap
 from finstack_quant.valuations.instruments import InflationCapFloor as _host_InflationCapFloor
 from finstack_quant.valuations.instruments import InflationLinkedBond as _host_InflationLinkedBond
 from finstack_quant.valuations.instruments import InflationSwap as _host_InflationSwap
@@ -134,13 +145,17 @@ from finstack_quant.valuations.instruments import InterestRateFuture as _host_In
 from finstack_quant.valuations.instruments import InterestRateFutureOption as _host_InterestRateFutureOption
 from finstack_quant.valuations.instruments import InterestRateSwap as _host_InterestRateSwap
 from finstack_quant.valuations.instruments import LeveredRealEstateEquity as _host_LeveredRealEstateEquity
+from finstack_quant.valuations.instruments import LiquidationSpec as _host_LiquidationSpec
 from finstack_quant.valuations.instruments import ListedFutureTerms as _host_ListedFutureTerms
 from finstack_quant.valuations.instruments import LookbackOption as _host_LookbackOption
 from finstack_quant.valuations.instruments import MarketHistory as _host_MarketHistory
+from finstack_quant.valuations.instruments import MertonMcCalibrationSpec as _host_MertonMcCalibrationSpec
+from finstack_quant.valuations.instruments import MertonMcConfig as _host_MertonMcConfig
 from finstack_quant.valuations.instruments import MetricPricingOverrides as _host_MetricPricingOverrides
 from finstack_quant.valuations.instruments import Ndf as _host_Ndf
 from finstack_quant.valuations.instruments import OasResult as _host_OasResult
 from finstack_quant.valuations.instruments import PikMode as _host_PikMode
+from finstack_quant.valuations.instruments import PikSchedule as _host_PikSchedule
 from finstack_quant.valuations.instruments import PoolAsset as _host_PoolAsset
 from finstack_quant.valuations.instruments import PoolConcentrationEntry as _host_PoolConcentrationEntry
 from finstack_quant.valuations.instruments import PoolReport as _host_PoolReport
@@ -152,13 +167,16 @@ from finstack_quant.valuations.instruments import ProtectionLegSpec as _host_Pro
 from finstack_quant.valuations.instruments import QuantoOption as _host_QuantoOption
 from finstack_quant.valuations.instruments import RangeAccrual as _host_RangeAccrual
 from finstack_quant.valuations.instruments import RealEstateAsset as _host_RealEstateAsset
+from finstack_quant.valuations.instruments import RepLine as _host_RepLine
 from finstack_quant.valuations.instruments import Repo as _host_Repo
 from finstack_quant.valuations.instruments import RevolvingCredit as _host_RevolvingCredit
 from finstack_quant.valuations.instruments import ScenarioTable as _host_ScenarioTable
 from finstack_quant.valuations.instruments import SimulationDiagnostics as _host_SimulationDiagnostics
 from finstack_quant.valuations.instruments import SimulationRun as _host_SimulationRun
 from finstack_quant.valuations.instruments import Snowball as _host_Snowball
+from finstack_quant.valuations.instruments import SpecialServicingSpec as _host_SpecialServicingSpec
 from finstack_quant.valuations.instruments import StandardDealParams as _host_StandardDealParams
+from finstack_quant.valuations.instruments import StochasticPricingResult as _host_StochasticPricingResult
 from finstack_quant.valuations.instruments import StructuredCredit as _host_StructuredCredit
 from finstack_quant.valuations.instruments import StructuredCreditTranche as _host_StructuredCreditTranche
 from finstack_quant.valuations.instruments import Swaption as _host_Swaption
@@ -173,6 +191,7 @@ from finstack_quant.valuations.instruments import VarResult as _host_VarResult
 from finstack_quant.valuations.instruments import VarianceSwap as _host_VarianceSwap
 from finstack_quant.valuations.instruments import VolatilityIndexFuture as _host_VolatilityIndexFuture
 from finstack_quant.valuations.instruments import VolatilityIndexFutureOption as _host_VolatilityIndexFutureOption
+from finstack_quant.valuations.instruments import Waterfall as _host_Waterfall
 from finstack_quant.valuations.instruments import XccySwap as _host_XccySwap
 from finstack_quant.valuations.instruments import YoYInflationSwap as _host_YoYInflationSwap
 from finstack_quant.valuations.market import CdsConventionSpec as _host_CdsConventionSpec
@@ -746,7 +765,7 @@ shared by the Monte Carlo payoffs and the `averaging_method` wire field of
 the Asian option instruments.
 """
 
-class BalloonSpec(TypedDict):
+class BalloonSpecDict(TypedDict):
     """
     Balloon terms of a commercial mortgage at its maturity.
 
@@ -2385,7 +2404,7 @@ DynamicRecoveryModel: TypeAlias = (
 Recovery model specification.
 """
 
-class DynamicRecoverySpec(TypedDict):
+class DynamicRecoverySpecDict(TypedDict):
     """
     Specification for dynamic (notional-dependent) recovery rate.
 
@@ -3475,7 +3494,7 @@ LeverageHazardMap: TypeAlias = LeverageHazardMapPowerLaw | LeverageHazardMapExpo
 Map from leverage to hazard rate.
 """
 
-class LiquidationSpec(TypedDict):
+class LiquidationSpecDict(TypedDict):
     """
     Resolution timeline of a non-performing loan.
 
@@ -3833,7 +3852,7 @@ MertonBarrierType: TypeAlias = _host_MertonBarrierType | Literal["terminal"] | M
 Barrier monitoring type for default determination.
 """
 
-class MertonMcCalibrationSpec(TypedDict):
+class MertonMcCalibrationSpecDict(TypedDict):
     """
     Calibration settings for MC-to-market matching.
 
@@ -3872,7 +3891,7 @@ class MertonMcCalibrationSpec(TypedDict):
     Absolute tolerance on the **PV residual** (currency units at `as_of`).
     """
 
-class MertonModel(TypedDict):
+class MertonModelDict(TypedDict):
     """
     Merton structural credit model.
 
@@ -4930,7 +4949,7 @@ class PikScheduleStepped(TypedDict):
 
     stepped: list[tuple[float, PikMode] | list[float | PikMode]]
 
-PikSchedule: TypeAlias = PikScheduleUniform | PikScheduleStepped
+PikSchedule: TypeAlias = _host_PikSchedule | PikScheduleUniform | PikScheduleStepped
 """
 Time-varying PIK schedule for the MC engine.
 
@@ -5716,7 +5735,7 @@ class ReinvestmentPeriod(TypedDict):
     Whether reinvestment is currently active.
     """
 
-class RepLine(TypedDict):
+class RepLineDict(TypedDict):
     """
     Representative line for aggregated pool modeling
     """
@@ -6454,7 +6473,7 @@ SnowballVariant: TypeAlias = Literal["snowball", "inverse_floater"]
 Snowball note variant.
 """
 
-class SpecialServicingSpec(TypedDict):
+class SpecialServicingSpecDict(TypedDict):
     """
     Special-servicing state of a commercial mortgage.
 
@@ -7215,7 +7234,10 @@ class ToggleExerciseModelOptimalExercise(TypedDict):
     optimal_exercise: OptimalToggle
 
 ToggleExerciseModel: TypeAlias = (
-    ToggleExerciseModelThreshold | ToggleExerciseModelStochastic | ToggleExerciseModelOptimalExercise
+    _host_ToggleExerciseModel
+    | ToggleExerciseModelThreshold
+    | ToggleExerciseModelStochastic
+    | ToggleExerciseModelOptimalExercise
 )
 """
 Toggle exercise model for PIK/cash decision.
@@ -7953,7 +7975,9 @@ class AmortizationEventDate(TypedDict):
     """
     kind: Literal["date"]
 
-AmortizationEvent: TypeAlias = AmortizationEventDate | AmortizationEventCumulativeLoss | AmortizationEventExcessSpread
+AmortizationEvent: TypeAlias = (
+    _host_AmortizationEvent | AmortizationEventDate | AmortizationEventCumulativeLoss | AmortizationEventExcessSpread
+)
 """
 Event that ends the revolving period early and turns the facility out
 (principal collections then repay the lender sequentially).
@@ -8279,7 +8303,7 @@ class BreakevenConfig(TypedDict):
     Which valuation parameter to solve for.
     """
 
-class CallAssumption(TypedDict):
+class CallAssumptionDict(TypedDict):
     """
     Assumed optional redemption on a date at a price.
     """
@@ -8345,7 +8369,7 @@ class CallPut(TypedDict):
     First date when the option can be exercised.
     """
 
-class CallPutSchedule(TypedDict):
+class CallPutScheduleDict(TypedDict):
     """
     Schedule of call and put options for a bond.
 
@@ -9654,7 +9678,7 @@ class EligibleCollateralScheduleDict(TypedDict):
     For VM, rehypothecation may be permitted by bilateral agreement.
     """
 
-class EndogenousHazardSpec(TypedDict):
+class EndogenousHazardSpecDict(TypedDict):
     """
     Specification for endogenous (leverage-dependent) hazard rate.
 
@@ -10536,7 +10560,7 @@ class McConfig(TypedDict):
     factor uncorrelated (kept fixed in 2‑factor mode).
     """
 
-class MertonMcConfig(TypedDict):
+class MertonMcConfigDict(TypedDict):
     """
     Configuration for Monte Carlo PIK bond pricing.
     """
@@ -12416,7 +12440,7 @@ class CdsConventionSpecDict(TypedDict):
     Stub convention used when constructing the premium schedule.
     """
 
-class CdsIndexConstituent(TypedDict):
+class CdsIndexConstituentDict(TypedDict):
     """
     Constituent in a CDS index with weight and credit parameters.
     """
@@ -13633,7 +13657,7 @@ class NdfTradeDateParams(TypedDict):
     Trade date from which the spot date is rolled.
     """
 
-class OtcMarginSpec(TypedDict):
+class OtcMarginSpecDict(TypedDict):
     """
     OTC derivative margin specification (ISDA CSA compliant).
 
@@ -15087,7 +15111,7 @@ class StepUpCouponSpecDict(TypedDict):
     whole number of periods.
     """
 
-class StochasticPricingResult(TypedDict):
+class StochasticPricingResultDict(TypedDict):
     """
     Stochastic pricing result for a structured credit deal.
     """
@@ -15930,7 +15954,7 @@ class VolatilityIndexFutureOptionDict(TypedDict):
     Complete listed or bilateral option-on-future terms.
     """
 
-class Waterfall(TypedDict):
+class WaterfallDict(TypedDict):
     """
     Main waterfall engine with tier-based distribution
     """
@@ -22349,7 +22373,7 @@ class CashflowSpecFloating(TypedDict):
 
     floating: FloatingCouponSpec
 
-class HedgeSwap(TypedDict):
+class HedgeSwapDict(TypedDict):
     """
     An interest rate swap the deal pays and receives through its waterfall.
     """
@@ -24472,6 +24496,8 @@ Attributes: TypeAlias = _host_Attributes | AttributesDict
 
 Autocallable: TypeAlias = _host_Autocallable | AutocallableDict
 
+BalloonSpec: TypeAlias = _host_BalloonSpec | BalloonSpecDict
+
 BarrierOption: TypeAlias = _host_BarrierOption | BarrierOptionDict
 
 BasisSwap: TypeAlias = _host_BasisSwap | BasisSwapDict
@@ -24496,6 +24522,10 @@ BondWorkoutRow: TypeAlias = _host_BondWorkoutRow | BondWorkoutRowDict
 
 BorrowingBaseRules: TypeAlias = _host_BorrowingBaseRules | BorrowingBaseRulesDict
 
+CallAssumption: TypeAlias = _host_CallAssumption | CallAssumptionDict
+
+CallPutSchedule: TypeAlias = _host_CallPutSchedule | CallPutScheduleDict
+
 CallableRangeAccrual: TypeAlias = _host_CallableRangeAccrual | CallableRangeAccrualDict
 
 CapFloor: TypeAlias = _host_CapFloor | CapFloorDict
@@ -24509,6 +24539,8 @@ CashFlowSchedule: TypeAlias = _host_CashFlowSchedule | CashFlowScheduleDict
 CdsConventionSpec: TypeAlias = _host_CdsConventionSpec | CdsConventionSpecDict
 
 CdsIndex: TypeAlias = _host_CdsIndex | CdsIndexDict
+
+CdsIndexConstituent: TypeAlias = _host_CdsIndexConstituent | CdsIndexConstituentDict
 
 CdsOption: TypeAlias = _host_CdsOption | CdsOptionDict
 
@@ -24568,9 +24600,13 @@ Deposit: TypeAlias = _host_Deposit | DepositDict
 
 DollarRoll: TypeAlias = _host_DollarRoll | DollarRollDict
 
+DynamicRecoverySpec: TypeAlias = _host_DynamicRecoverySpec | DynamicRecoverySpecDict
+
 EligibilityRule: TypeAlias = _host_EligibilityRule | EligibilityRuleDict
 
 EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | EligibleCollateralScheduleDict
+
+EndogenousHazardSpec: TypeAlias = _host_EndogenousHazardSpec | EndogenousHazardSpecDict
 
 EnhancedMonteCarloResult: TypeAlias = _host_EnhancedMonteCarloResult | EnhancedMonteCarloResultDict
 
@@ -24626,6 +24662,8 @@ FxTouchOption: TypeAlias = _host_FxTouchOption | FxTouchOptionDict
 
 FxVarianceSwap: TypeAlias = _host_FxVarianceSwap | FxVarianceSwapDict
 
+HedgeSwap: TypeAlias = _host_HedgeSwap | HedgeSwapDict
+
 InflationCapFloor: TypeAlias = _host_InflationCapFloor | InflationCapFloorDict
 
 InflationLinkedBond: TypeAlias = _host_InflationLinkedBond | InflationLinkedBondDict
@@ -24646,11 +24684,19 @@ IrFutureConventions: TypeAlias = _host_IrFutureConventions | IrFutureConventions
 
 LeveredRealEstateEquity: TypeAlias = _host_LeveredRealEstateEquity | LeveredRealEstateEquityDict
 
+LiquidationSpec: TypeAlias = _host_LiquidationSpec | LiquidationSpecDict
+
 ListedFutureTerms: TypeAlias = _host_ListedFutureTerms | ListedFutureTermsDict
 
 LookbackOption: TypeAlias = _host_LookbackOption | LookbackOptionDict
 
 MarketHistory: TypeAlias = _host_MarketHistory | MarketHistoryDict
+
+MertonMcCalibrationSpec: TypeAlias = _host_MertonMcCalibrationSpec | MertonMcCalibrationSpecDict
+
+MertonMcConfig: TypeAlias = _host_MertonMcConfig | MertonMcConfigDict
+
+MertonModel: TypeAlias = _host_MertonModel | MertonModelDict
 
 MetricPricingOverrides: TypeAlias = _host_MetricPricingOverrides | MetricPricingOverridesDict
 
@@ -24663,6 +24709,8 @@ Ndf: TypeAlias = _host_Ndf | NdfDict
 Notional: TypeAlias = _host_Notional | NotionalDict
 
 OasResult: TypeAlias = _host_OasResult | OasResultDict
+
+OtcMarginSpec: TypeAlias = _host_OtcMarginSpec | OtcMarginSpecDict
 
 PoolAsset: TypeAlias = _host_PoolAsset | PoolAssetDict
 
@@ -24686,6 +24734,8 @@ RateIndexConventions: TypeAlias = _host_RateIndexConventions | RateIndexConventi
 
 RealEstateAsset: TypeAlias = _host_RealEstateAsset | RealEstateAssetDict
 
+RepLine: TypeAlias = _host_RepLine | RepLineDict
+
 Repo: TypeAlias = _host_Repo | RepoDict
 
 RevolvingCredit: TypeAlias = _host_RevolvingCredit | RevolvingCreditDict
@@ -24700,9 +24750,13 @@ SimulationRun: TypeAlias = _host_SimulationRun | SimulationRunDict
 
 Snowball: TypeAlias = _host_Snowball | SnowballDict
 
+SpecialServicingSpec: TypeAlias = _host_SpecialServicingSpec | SpecialServicingSpecDict
+
 StandardDealParams: TypeAlias = _host_StandardDealParams | StandardDealParamsDict
 
 StepUpCouponSpec: TypeAlias = _host_StepUpCouponSpec | StepUpCouponSpecDict
+
+StochasticPricingResult: TypeAlias = _host_StochasticPricingResult | StochasticPricingResultDict
 
 StructuredCredit: TypeAlias = _host_StructuredCredit | StructuredCreditDict
 
@@ -24741,6 +24795,8 @@ VarianceSwap: TypeAlias = _host_VarianceSwap | VarianceSwapDict
 VolatilityIndexFuture: TypeAlias = _host_VolatilityIndexFuture | VolatilityIndexFutureDict
 
 VolatilityIndexFutureOption: TypeAlias = _host_VolatilityIndexFutureOption | VolatilityIndexFutureOptionDict
+
+Waterfall: TypeAlias = _host_Waterfall | WaterfallDict
 
 XccyConventions: TypeAlias = _host_XccyConventions | XccyConventionsDict
 

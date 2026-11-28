@@ -1,11 +1,11 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/models/monte_carlo/greeks.rs``."""
 
 from __future__ import annotations
-from typing import Any
 from finstack_quant.models.monte_carlo._results import Estimate
+from finstack_quant._wire.models import GbmEuropeanFdSpec
 
 def finite_diff_delta(
-    spec: dict[str, Any],
+    spec: GbmEuropeanFdSpec,
 ) -> Estimate:
     """
     Finite-difference delta for a vanilla European option under GBM.
@@ -17,7 +17,7 @@ def finite_diff_delta(
 
     Parameters
     ----------
-    spec : dict
+    spec : GbmEuropeanFdSpec
         Serde form of the Rust ``GbmEuropeanFdSpec``, as a dict.
         Required keys: ``spot`` (finite positive spot price; the down-bumped
         state must remain at least ``1e-12``); ``strike`` (same units as
@@ -67,7 +67,7 @@ def finite_diff_delta(
     ...
 
 def finite_diff_gamma(
-    spec: dict[str, Any],
+    spec: GbmEuropeanFdSpec,
 ) -> Estimate:
     """
     Finite-difference gamma for a vanilla European option under GBM.
@@ -78,7 +78,7 @@ def finite_diff_gamma(
 
     Parameters
     ----------
-    spec : dict
+    spec : GbmEuropeanFdSpec
         Serde form of the Rust ``GbmEuropeanFdSpec``, as a dict.
         Required keys: ``spot`` (finite positive spot price; the down-bumped
         state must remain at least ``1e-12``); ``strike`` (same units as
