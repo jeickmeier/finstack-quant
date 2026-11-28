@@ -4,7 +4,8 @@ Each helper accepts a :class:`pandas.DataFrame` or :class:`polars.DataFrame`
 plus key selectors, forwards the selected columns to the compiled feature
 transforms, and returns a ``Series`` (or ``DataFrame`` for :func:`panel`) in the
 same host library (pandas in -> pandas out; Polars in -> Polars out). Numeric
-value columns may contain ``NaN``/``None``/``null`` for missing data; for pandas
+value columns may contain ``NaN``/``None``/``null`` for missing data. Pandas
+outputs with missing values use the nullable ``Float64`` dtype. For pandas
 frames key selectors may refer to columns, named index levels, or integer index
 level positions, whereas Polars frames select key columns by name (with unique
 ``Date``/``Datetime`` auto-detection when ``time_key`` or ``order`` is omitted).
@@ -32,7 +33,6 @@ Examples:
 
 from collections.abc import Mapping, Sequence
 from importlib import import_module as _import_module
-import math
 import sys
 from typing import Any
 
@@ -100,19 +100,12 @@ def _require_columns(df: Any, columns: Sequence[str]) -> None:
         raise KeyError(f"DataFrame is missing required column(s): {missing}")
 
 
-def _numeric_column(df: Any, column: str) -> list[float | None]:
+def _numeric_column(df: Any, column: str) -> Any:
     _require_columns(df, [column])
-    if (pl := _polars_for(df)) is not None:
-        series = df.get_column(column)
-        dtype = series.dtype
-        if not dtype.is_numeric() and dtype != pl.Null:
-            raise TypeError(f"Column {column!r} has non-numeric Polars dtype {dtype}; expected numeric values")
-        return [
-            None if v is None or (isinstance(v, float) and math.isnan(v)) else v
-            for v in series.cast(pl.Float64).to_list()
-        ]
-    pd = _require_pandas()
-    return [None if pd.isna(value) else value for value in df[column].tolist()]
+    if _is_polars_dataframe(df):
+        return df.get_column(column)
+    _require_pandas()
+    return df[column]
 
 
 def _index_level_name_count(df: Any, key: str) -> int:
@@ -205,7 +198,7 @@ def _key_column(
     return values.tolist()
 
 
-def _exposure_columns(df: Any, columns: Sequence[str]) -> list[list[float | None]]:
+def _exposure_columns(df: Any, columns: Sequence[str]) -> list[Any]:
     _require_columns(df, columns)
     return [_numeric_column(df, column) for column in columns]
 
@@ -214,7 +207,8 @@ def _series(df: Any, values: list[float | None], name: str | None) -> Any:
     if (pl := _polars_for(df)) is not None:
         return pl.Series(name=name or "", values=values, dtype=pl.Float64)
     pd = _require_pandas()
-    return pd.Series(values, index=df.index, name=name)
+    dtype = "Float64" if None in values else "float64"
+    return pd.Series(values, index=df.index, name=name, dtype=dtype)
 
 
 def cross_sectional(
@@ -391,38 +385,27 @@ def panel(
     >>> panel(frame, "signal", operations, time_key="date")["rank"].tolist()
     [0.0, 1.0, 0.0, 1.0]
     """
-    if (pl := _polars_for(df)) is not None:
-        spec: dict[str, Any] = {
-            "values": _numeric_column(df, value),
-            "operations": [dict(operation) for operation in operations],
-        }
-        if entity is not None:
-            spec["entity"] = _key_column(df, entity, role="entity")
-        date_cols = _polars_date_columns(df, pl)
-        for role, key in (("order", order), ("time_key", time_key)):
-            if key is not None:
-                spec[role] = _key_column(df, key, role=role)
-            elif len(date_cols) == 1:
-                spec[role] = df.get_column(date_cols[0]).to_list()
-        result = _transform_panel(spec)
-        return result.to_polars()
-
-    _require_pandas()
+    pl = _polars_for(df)
     spec = {
         "values": _numeric_column(df, value),
         "operations": [dict(operation) for operation in operations],
     }
-    # Pass whichever keys the frame supplies; Rust ``transform_panel`` decides
-    # which operation family needs which key and raises ``ValueError``.
     if entity is not None:
         spec["entity"] = _key_column(df, entity, role="entity")
-    for role, key in (("order", order), ("time_key", time_key)):
-        if key is not None:
-            spec[role] = _key_column(df, key, role=role)
-        elif _is_datetime_index(df):
-            spec[role] = df.index.tolist()
+    date_columns = _polars_date_columns(df, pl) if pl is not None else []
+    has_default = len(date_columns) == 1 if pl is not None else _is_datetime_index(df)
+    for role, key, family in (
+        ("order", order, "timeseries"),
+        ("time_key", time_key, "cross_sectional"),
+    ):
+        if (
+            key is not None
+            or has_default
+            or (len(date_columns) > 1 and any(operation.get("family") == family for operation in operations))
+        ):
+            spec[role] = _key_column(df, key, role=role, default_datetime_index=True)
     result = _transform_panel(spec)
-    return result.to_pandas(index=df.index)
+    return result.to_polars() if pl is not None else result.to_pandas(index=df.index)
 
 
 def grouped(

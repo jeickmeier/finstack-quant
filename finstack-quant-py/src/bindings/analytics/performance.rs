@@ -23,7 +23,7 @@ use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
 use finstack_quant_core::table::TableEnvelope;
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PySlice, PyString};
+use pyo3::types::PySlice;
 
 type PyPeriodicReturnPanel<'py> = Vec<Vec<(Bound<'py, PyAny>, f64)>>;
 
@@ -46,23 +46,7 @@ fn parse_cagr_day_count(day_count: Option<&Bound<'_, PyAny>>) -> PyResult<CagrDa
 }
 
 fn extract_factor_sequences(factor_returns: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
-    if factor_returns.is_instance_of::<PyString>() || factor_returns.is_instance_of::<PyBytes>() {
-        return Err(PyTypeError::new_err(
-            "factor_returns must be factor-major sequences of floats",
-        ));
-    }
-    if let Ok(factors) = factor_returns.extract::<Vec<Vec<f64>>>() {
-        return Ok(factors);
-    }
-    let iter = factor_returns.try_iter().map_err(|_| {
-        PyTypeError::new_err("factor_returns must be factor-major sequences of floats")
-    })?;
-    let mut factors = Vec::new();
-    for item in iter {
-        let item = item?;
-        factors.push(extract_f64_vec(&item, "factor_returns")?);
-    }
-    Ok(factors)
+    crate::bindings::dataframe_utils::extract_numeric_rows(factor_returns, "factor_returns")
 }
 
 enum FactorPanelSource {
@@ -197,11 +181,6 @@ fn align_factor_panel(
         }
     };
 
-    if columns.iter().flatten().any(|value| !value.is_finite()) {
-        return Err(crate::errors::value_error(
-            "each aligned factor return must be finite",
-        ));
-    }
     Ok(columns)
 }
 

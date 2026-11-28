@@ -451,10 +451,7 @@ fn extract_square_matrix(
     matrix: &Bound<'_, PyAny>,
     n: usize,
 ) -> PyResult<Vec<f64>> {
-    if let Ok(flat) = matrix.extract::<Vec<f64>>() {
-        return Ok(flat);
-    }
-    crate::bindings::matrix_input::extract_square_matrix(py, matrix, n, "matrix")
+    crate::bindings::matrix_input::extract_flat_or_square_matrix(py, matrix, n, "matrix")
 }
 
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "correlation_bounds")]

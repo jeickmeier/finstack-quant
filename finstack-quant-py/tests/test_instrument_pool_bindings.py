@@ -348,11 +348,12 @@ def test_diagnostics_dataframe_preserves_join_order_values_and_empty_dtypes(empt
             "first_breaches": [],
         })
     )
-    expected = {"date": pd.Series(dates, dtype="str"), "pool_balance": pd.Series(balances, dtype="float64")}
+    expected = {"date": pd.Series(dates, dtype="string[python]"), "pool_balance": pd.Series(balances, dtype="float64")}
     for key, value in values.items():
         expected[key] = pd.Series([value] * len(dates), dtype="float64")
     for key, value in averages.items():
-        expected[key] = pd.Series([value] * len(dates), dtype="float64")
+        dtype = "Float64" if value is None and dates else "float64"
+        expected[key] = pd.Series([value] * len(dates), dtype=dtype)
     expected["reserve_interest"] = pd.Series([] if empty else [21.0, 22.0, 21.0, 0.0], dtype="float64")
     columns = [
         "date",
@@ -375,7 +376,9 @@ def test_diagnostics_dataframe_preserves_join_order_values_and_empty_dtypes(empt
         "servicer_advances_outstanding",
         "excess_spread",
     ]
-    pd.testing.assert_frame_equal(diagnostics.to_pandas(), pd.DataFrame(expected, columns=columns))
+    pd.testing.assert_frame_equal(
+        diagnostics.to_pandas(), pd.DataFrame(expected, columns=pd.Index(columns, dtype=object))
+    )
 
 
 @pytest.mark.parametrize("empty", [False, True])

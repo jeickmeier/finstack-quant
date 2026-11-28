@@ -249,7 +249,7 @@ impl PyExposureProfile {
         time_col: Option<&str>,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            is_dataframe_like, is_pandas_dataframe, table_column_to_pylist,
+            is_dataframe_like, is_pandas_dataframe, materialize_arrow_input, table_column_to_pylist,
         };
         let py = frame.py();
         if !is_dataframe_like(frame)? && !frame.hasattr("attrs")? {
@@ -287,6 +287,7 @@ impl PyExposureProfile {
                 "exposure DataFrame has no finstack_exposure metadata; pass as_of=... and currency=...",
             ));
         }
+        let frame = &materialize_arrow_input(frame)?;
         let date_items = table_column_to_pylist(frame, "dates")?.ok_or_else(|| {
             crate::errors::value_error("exposure DataFrame has no 'dates' column")
         })?;

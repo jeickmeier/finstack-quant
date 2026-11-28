@@ -1,10 +1,51 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 
+import numpy as np
 import pytest
 
 from finstack_quant.portfolio import StrategyAllocationInput, WeightAllocationSpec, allocate_weights
+
+
+def test_empty_numpy_covariance_matches_empty_rows_without_aborting_python() -> None:
+    script = """
+import os
+
+if os.name == 'posix':
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+import numpy as np
+from finstack_quant.portfolio import PortfolioError, StrategyAllocationInput, WeightAllocationSpec, allocate_weights
+
+strategies = [StrategyAllocationInput('a', risk_budget=1.0)]
+empty_matrix = np.empty((0, 0))
+equal = WeightAllocationSpec('equal', 100.0, strategies, covariance=empty_matrix)
+assert allocate_weights(equal).allocations[0]['weight'] == 1.0
+
+errors = []
+for empty in ([], empty_matrix):
+    request = WeightAllocationSpec('risk_budget', 100.0, strategies, covariance=empty)
+    try:
+        allocate_weights(request)
+    except PortfolioError as error:
+        errors.append(str(error))
+assert len(errors) == 2 and errors[0] == errors[1]
+"""
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and test script, no shell.
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=20, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("covariance", [[[True]], np.array([[True]])])
+def test_covariance_rejects_boolean_values(covariance: object) -> None:
+    strategies = [StrategyAllocationInput("a", risk_budget=1.0)]
+    with pytest.raises(TypeError, match="covariance"):
+        WeightAllocationSpec("risk_budget", 100.0, strategies, covariance=covariance)
 
 
 def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:

@@ -18,7 +18,7 @@ use arrow::ipc::writer::StreamWriter;
 use arrow::record_batch::{RecordBatch, RecordBatchIterator};
 use finstack_quant_core::table::TableEnvelope;
 use numpy::PyArray1;
-use pyo3::exceptions::{PyImportError, PyKeyError, PyTypeError};
+use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyCapsule, PyDict, PyList, PyString};
 
@@ -207,13 +207,7 @@ impl PyArrowTable {
         slf: &Bound<'py, Self>,
         py: Python<'py>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        match Self::to_pyarrow(slf, py) {
-            Ok(pa_table) => pa_table.call_method0("to_pandas"),
-            Err(err) if err.is_instance_of::<PyImportError>(py) => {
-                record_batch_to_pandas(py, &slf.borrow().batch)
-            }
-            Err(err) => Err(err),
-        }
+        record_batch_to_pandas(py, &slf.borrow().batch)
     }
 
     #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.to_dict")]

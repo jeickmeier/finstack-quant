@@ -136,17 +136,8 @@ pub(crate) fn attach_submodule(
 ///
 /// Anything else raises the standard ``TypeError: Object of type ... is not
 /// JSON serializable``.
-static DECIMAL_CLASS: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
 static DATETIME_DATE_CLASS: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
 static JSON_MODULE: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
-
-fn decimal_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
-    DECIMAL_CLASS
-        .get_or_try_init(py, || {
-            Ok(py.import("decimal")?.getattr("Decimal")?.unbind())
-        })
-        .map(|cls| cls.bind(py))
-}
 
 fn datetime_date_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
     DATETIME_DATE_CLASS
@@ -170,9 +161,11 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
     use crate::bindings::core::dates::daycount::PyDayCount;
     use crate::bindings::core::dates::schedule::PyStubKind;
     use crate::bindings::core::dates::tenor::PyTenor;
+    use crate::bindings::core::money::is_python_decimal;
+    use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
     use crate::bindings::dataframe_utils::{
-        arrow_to_pyarrow_table, has_arrow_c_stream, is_pandas_dataframe, is_pandas_series,
-        is_polars_dataframe, is_polars_series,
+        is_pandas_dataframe, is_pandas_series, is_polars_dataframe, is_polars_series,
+        table_to_py_records,
     };
     use crate::bindings::json_bridge::serde_to_py;
     use crate::bindings::statements::types::PyNodeType;
@@ -210,29 +203,26 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
     if let Ok(value) = obj.cast::<PyLeaseGrowthConvention>() {
         return serde_to_py(py, value.get());
     }
-    if obj.is_instance(decimal_class(py)?)? {
+    if is_python_decimal(obj)? {
         return Ok(obj.str()?.into_any());
-    }
-    if is_polars_dataframe(obj)? {
-        return obj.call_method0("to_dicts");
     }
     if is_polars_series(obj)? {
         return obj.call_method0("to_list");
     }
-    if is_pandas_dataframe(obj)? {
-        return obj.call_method1("to_dict", ("records",));
-    }
     if is_pandas_series(obj)? {
         return obj.call_method0("tolist");
     }
-    if obj.is_instance_of::<crate::bindings::core::table::PyArrowTable>() {
-        return obj.call_method0("to_records");
-    }
-    if obj.is_instance_of::<crate::bindings::core::table::PyLabeledSeries>() {
+    if obj.is_instance_of::<PyLabeledSeries>() {
         return obj.call_method0("to_dict");
     }
-    if !obj.hasattr("to_arrow")? && has_arrow_c_stream(obj)? {
-        return arrow_to_pyarrow_table(py, obj)?.call_method0("to_pylist");
+    // Result wrappers that offer a table export still use their wire form.
+    if (obj.is_instance_of::<PyArrowTable>()
+        || !obj.hasattr("to_arrow")?
+        || is_polars_dataframe(obj)?
+        || is_pandas_dataframe(obj)?)
+        && let Some(records) = table_to_py_records(py, obj)?
+    {
+        return Ok(records);
     }
     if obj.get_type().name()? == "datetime64" {
         let iso = crate::bindings::date_utils::py_to_date(obj)?.to_string();
@@ -257,10 +247,21 @@ fn json_default<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound
         .call_method1("default", (obj,))
 }
 
-/// The `json.dumps` ``default`` hook that encodes typed wrappers
-/// ([`json_default`]).
-fn typed_wrapper_json_hook<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-    Ok(wrap_pyfunction!(json_default, py)?.into_any())
+fn encode_python_json(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    let kwargs = pyo3::types::PyDict::new(py);
+    kwargs.set_item("default", wrap_pyfunction!(json_default, py)?)?;
+    kwargs.set_item("allow_nan", false)?;
+    json_module(py)?
+        .call_method("dumps", (obj,), Some(&kwargs))?
+        .extract()
+}
+
+fn non_finite_input_error(error: &PyErr, label: &str) -> Option<PyErr> {
+    error.to_string().contains("Out of range float").then(|| {
+        crate::errors::value_error(format!(
+            "invalid {label}: non-finite float ({error}); float fields must be finite"
+        ))
+    })
 }
 
 /// Convert a Python object (e.g. dict or string) to a `serde_json::Value`.
@@ -277,13 +278,10 @@ pub(crate) fn py_to_json_value<'py>(
         return Ok(Value::String(text));
     }
 
-    let json_mod = py.import("json")?;
-    let kwargs = pyo3::types::PyDict::new(py);
-    kwargs.set_item("default", typed_wrapper_json_hook(py)?)?;
-    let json: String = json_mod
-        .call_method("dumps", (obj,), Some(&kwargs))
-        .and_then(|value| value.extract())
-        .map_err(|e| crate::errors::value_error(format!("invalid {label}: {e}")))?;
+    let json = encode_python_json(py, obj).map_err(|error| {
+        non_finite_input_error(&error, label)
+            .unwrap_or_else(|| crate::errors::value_error(format!("invalid {label}: {error}")))
+    })?;
     serde_json::from_str(&json)
         .map_err(|e| crate::errors::value_error(format!("invalid {label} JSON: {e}")))
 }
@@ -314,22 +312,8 @@ pub(crate) fn py_to_serde<'py, T: serde::de::DeserializeOwned + Send>(
     obj: &Bound<'py, PyAny>,
     label: &str,
 ) -> PyResult<T> {
-    let json_mod = py.import("json")?;
-    let kwargs = pyo3::types::PyDict::new(py);
-    kwargs.set_item("default", typed_wrapper_json_hook(py)?)?;
-    kwargs.set_item("allow_nan", false)?;
-    let json_str: String = json_mod
-        .call_method("dumps", (obj,), Some(&kwargs))
-        .map_err(|err| {
-            if err.to_string().contains("Out of range float") {
-                crate::errors::value_error(format!(
-                    "invalid {label}: non-finite float ({err}); float fields must be finite"
-                ))
-            } else {
-                err
-            }
-        })?
-        .extract()?;
+    let json_str = encode_python_json(py, obj)
+        .map_err(|error| non_finite_input_error(&error, label).unwrap_or(error))?;
     py.detach(move || serde_json::from_str(&json_str))
         .map_err(|e| crate::errors::serde_json_to_py(e, &format!("invalid {label}")))
 }

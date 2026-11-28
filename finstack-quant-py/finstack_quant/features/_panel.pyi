@@ -302,7 +302,8 @@ class PanelTransformResult:
         Returns
         -------
         pandas.DataFrame
-            ``None`` outputs become ``NaN``.
+            Columns with missing results use nullable ``Float64`` and represent
+            missing values as ``pandas.NA``. Complete columns use ``float64``.
 
         Raises
         ------

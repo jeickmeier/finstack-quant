@@ -1,5 +1,7 @@
 //! Key-column, exposure, and parameter parsing helpers for feature bindings.
 
+pub(super) use crate::bindings::dataframe_utils::extract_opt_f64_vec;
+use crate::bindings::dataframe_utils::observation_iter;
 use crate::bindings::module_utils::py_to_json_value;
 use crate::errors::core_to_py;
 use pyo3::prelude::*;
@@ -17,11 +19,10 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
     let datetime_type = datetime_module.getattr("datetime")?;
     let date_type = datetime_module.getattr("date")?;
     let mut aware_kind = None;
-    for item in obj.try_iter().map_err(|_| {
-        pyo3::exceptions::PyTypeError::new_err(format!(
-            "{role} must be a sequence of str or date-like values"
-        ))
-    })? {
+    for item in observation_iter(
+        obj,
+        &format!("{role} must be a sequence of str or date-like values"),
+    )? {
         let item = item?;
         match item.extract::<String>() {
             Ok(text) => {
@@ -146,13 +147,6 @@ where
     ))
 }
 
-pub(super) fn extract_opt_f64_vec(
-    obj: &Bound<'_, PyAny>,
-    role: &str,
-) -> PyResult<Vec<Option<f64>>> {
-    crate::bindings::dataframe_utils::extract_opt_f64_vec(obj, role)
-}
-
 pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Option<f64>>>> {
     use crate::bindings::dataframe_utils::{
         arrow_to_pyarrow_table, has_arrow_c_stream, is_pandas_dataframe, is_polars_dataframe,
@@ -178,24 +172,17 @@ pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Opti
         let cols: Vec<String> = tbl.getattr("column_names")?.extract()?;
         let mut out = Vec::with_capacity(cols.len());
         for c in &cols {
-            let py_items: Vec<Bound<'_, PyAny>> = tbl
+            let list = tbl
                 .call_method1("column", (c,))?
-                .call_method0("to_pylist")?
-                .extract()?;
-            let list = pyo3::types::PyList::new(obj.py(), py_items)?;
+                .call_method0("to_pylist")?;
             out.push(extract_opt_f64_vec(&list, c)?);
         }
         return Ok(out);
     }
-    let iter = obj.try_iter().map_err(|_| {
-        pyo3::exceptions::PyTypeError::new_err(
-            "exposures must be column-major sequences of optional floats or a DataFrame",
-        )
-    })?;
-    let mut out = Vec::new();
-    for item in iter {
-        let item = item?;
-        out.push(extract_opt_f64_vec(&item, "exposures")?);
-    }
-    Ok(out)
+    observation_iter(
+        obj,
+        "exposures must be column-major sequences of optional floats or a DataFrame",
+    )?
+    .map(|item| extract_opt_f64_vec(&item?, "exposures"))
+    .collect()
 }

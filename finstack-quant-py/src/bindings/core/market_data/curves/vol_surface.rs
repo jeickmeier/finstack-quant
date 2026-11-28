@@ -13,65 +13,30 @@ use pyo3::prelude::*;
 
 use super::helpers::columns_to_arrow_table;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::extract_f64_vec;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
-pub(super) enum VolInput {
-    Flat(Vec<f64>),
-    Rows(Vec<Vec<f64>>),
-}
+pub(super) use crate::bindings::dataframe_utils::NumericSequence as VolInput;
 
 /// Preserve nested rows until the canonical Rust constructor validates their shape.
 pub(super) fn extract_vol_grid(obj: &Bound<'_, PyAny>) -> PyResult<VolInput> {
-    if crate::bindings::dataframe_utils::is_dataframe_like(obj)?
-        && let Some((flat, _nrows, ncols)) =
-            crate::bindings::dataframe_utils::extract_2d_f64(obj, "vols")?
-    {
-        if ncols == 0 {
-            return Ok(VolInput::Flat(Vec::new()));
-        }
-        let rows = flat.chunks_exact(ncols).map(<[f64]>::to_vec).collect();
-        return Ok(VolInput::Rows(rows));
+    use crate::bindings::dataframe_utils::{extract_2d_f64, extract_numeric_sequence};
+    use numpy::PyUntypedArrayMethods;
+
+    let is_flat_array = obj
+        .cast::<numpy::PyUntypedArray>()
+        .is_ok_and(|array| array.ndim() == 1);
+    if !is_flat_array && let Some((flat, rows, cols)) = extract_2d_f64(obj, "vols")? {
+        let values = if cols == 0 {
+            vec![Vec::new(); rows]
+        } else {
+            flat.chunks_exact(cols).map(<[f64]>::to_vec).collect()
+        };
+        return Ok(VolInput::Rows(values));
     }
-    if let Ok(untyped) = obj.cast::<numpy::PyUntypedArray>() {
-        use numpy::PyUntypedArrayMethods;
-        let ndim = untyped.ndim();
-        if ndim == 1 {
-            return Ok(VolInput::Flat(
-                crate::bindings::dataframe_utils::extract_f64_vec(obj, "vols")?,
-            ));
-        }
-        if ndim == 2 {
-            let casted = obj.call_method1("astype", ("float64",))?;
-            let array = casted.extract::<numpy::PyReadonlyArray2<'_, f64>>()?;
-            let ncols = array.shape()[1];
-            let flat = crate::bindings::matrix_input::numpy_row_major(&array);
-            let rows = if ncols == 0 {
-                Vec::new()
-            } else {
-                flat.chunks_exact(ncols).map(<[f64]>::to_vec).collect()
-            };
-            return Ok(VolInput::Rows(rows));
-        }
-    }
-    if let Ok(rows) = obj.extract::<Vec<Vec<f64>>>() {
-        return Ok(VolInput::Rows(rows));
-    }
-    if let Ok(flat) = obj.extract::<Vec<f64>>() {
-        return Ok(VolInput::Flat(flat));
-    }
-    if obj.hasattr("tolist")? {
-        let listed = obj.call_method0("tolist")?;
-        if let Ok(rows) = listed.extract::<Vec<Vec<f64>>>() {
-            return Ok(VolInput::Rows(rows));
-        }
-        if let Ok(flat) = listed.extract::<Vec<f64>>() {
-            return Ok(VolInput::Flat(flat));
-        }
-    }
-    Err(pyo3::exceptions::PyTypeError::new_err(
-        "vols must be a flat row-major list of floats, a list of rows, a DataFrame, or a 2-D numpy array",
-    ))
+
+    extract_numeric_sequence(obj, "vols")
 }
 
 /// Two-dimensional implied volatility surface on an expiry x secondary-coordinate grid.
@@ -172,8 +137,8 @@ impl PyVolSurface {
     )]
     fn new(
         id: &str,
-        expiries: Vec<f64>,
-        secondary_values: Vec<f64>,
+        expiries: &Bound<'_, PyAny>,
+        secondary_values: &Bound<'_, PyAny>,
         vols: &Bound<'_, PyAny>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
@@ -200,7 +165,11 @@ impl PyVolSurface {
                         interpolation_mode = Some(serde_parse(&raw).map_err(core_to_py)?);
                     }
                     "displacements" => {
-                        displacements = value.extract::<Option<Vec<f64>>>()?;
+                        displacements = if value.is_none() {
+                            None
+                        } else {
+                            Some(extract_f64_vec(&value, "displacements")?)
+                        };
                     }
                     "expiry_clock" => {
                         expiry_clock = value
@@ -237,6 +206,8 @@ impl PyVolSurface {
             )
         })?;
 
+        let expiries = extract_f64_vec(expiries, "expiries")?;
+        let secondary_values = extract_f64_vec(secondary_values, "secondary_values")?;
         let grid = extract_vol_grid(vols)?;
         let surface = match grid {
             VolInput::Flat(values) => VolSurface::from_grid(

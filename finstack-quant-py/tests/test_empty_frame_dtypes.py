@@ -134,7 +134,7 @@ class TestOtherSchemaFrames:
         )
         checks = report.to_pandas()
         findings = report.to_findings_table().to_pandas()
-        assert str(checks.dtypes["outcome"]) == "str"
+        assert checks.dtypes["outcome"] == pd.StringDtype(storage="python")
         assert str(checks.dtypes["finding_count"]) == "int64"
         assert str(findings.dtypes["materiality_absolute"]) == "float64"
 

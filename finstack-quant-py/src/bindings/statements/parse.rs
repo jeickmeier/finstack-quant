@@ -32,10 +32,11 @@ pub(crate) fn extract_period_pairs<'py>(
     values: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<(String, Bound<'py, PyAny>)>> {
     use crate::bindings::dataframe_utils::{
-        is_dataframe_like, table_column_names, table_column_to_pylist,
+        is_dataframe_like, materialize_arrow_input, table_column_names, table_column_to_pylist,
     };
     let mut out = Vec::new();
     if is_dataframe_like(values)? {
+        let values = &materialize_arrow_input(values)?;
         let cols = table_column_names(values)?;
         if cols.len() != 2 {
             return Err(crate::errors::value_error(format!(

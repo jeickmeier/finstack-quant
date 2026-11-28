@@ -2,8 +2,8 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{
-    arrow_to_pyarrow_table, extract_2d_f64, extract_arrow_float64_column, extract_f64_vec,
-    has_arrow_c_stream, is_polars_dataframe, table_column_names, table_column_to_pylist,
+    extract_2d_f64, extract_numeric_table_column, has_arrow_c_stream, is_polars_dataframe,
+    materialize_arrow_input, table_column_names, table_column_to_pylist,
     transpose_cols_to_row_major,
 };
 use crate::bindings::json_bridge::serde_to_py;
@@ -52,18 +52,15 @@ impl PyFactorCovarianceMatrix {
     #[staticmethod]
     fn from_dataframe(df: &Bound<'_, PyAny>) -> PyResult<Self> {
         if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
+            let df = &materialize_arrow_input(df)?;
             let cols = table_column_names(df)?;
             if cols.is_empty() {
                 return Self::new(Vec::new(), df);
             }
-            let py = df.py();
-            let is_polars = is_polars_dataframe(df)?;
-            let nrows: usize = if is_polars {
+            let nrows: usize = if is_polars_dataframe(df)? {
                 df.getattr("height")?.extract()?
             } else {
-                arrow_to_pyarrow_table(py, df)?
-                    .getattr("num_rows")?
-                    .extract()?
+                df.getattr("num_rows")?.extract()?
             };
             if nrows == cols.len() {
                 let (flat, _, _) = extract_2d_f64(df, "data")?
@@ -84,25 +81,10 @@ impl PyFactorCovarianceMatrix {
                         "DataFrame row and column factor identifiers must match in order",
                     ));
                 }
-                let mut col_data = Vec::with_capacity(names.len());
-                if is_polars {
-                    for col in &names {
-                        col_data.push(extract_f64_vec(&df.get_item(col)?, col)?);
-                    }
-                } else {
-                    let tbl = arrow_to_pyarrow_table(py, df)?;
-                    let pa = py.import("pyarrow")?;
-                    let pa_types = pa.getattr("types")?;
-                    let float64_ty = pa.getattr("float64")?.call0()?;
-                    for col in &names {
-                        col_data.push(extract_arrow_float64_column(
-                            &pa_types,
-                            &float64_ty,
-                            &tbl.call_method1("column", (col,))?,
-                            col,
-                        )?);
-                    }
-                }
+                let col_data = names
+                    .iter()
+                    .map(|name| extract_numeric_table_column(df, name))
+                    .collect::<PyResult<Vec<_>>>()?;
                 let (flat, _, _) = transpose_cols_to_row_major(&col_data);
                 let ids: Vec<FactorId> = names.into_iter().map(FactorId::new).collect();
                 let inner = FactorCovarianceMatrix::new(ids, flat).map_err(core_to_py)?;
@@ -126,7 +108,7 @@ impl PyFactorCovarianceMatrix {
                 "DataFrame row and column factor identifiers must match in order",
             ));
         }
-        Self::new(names, &df.call_method1("to_numpy", ("float64",))?)
+        Self::new(names, df)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.variance")]

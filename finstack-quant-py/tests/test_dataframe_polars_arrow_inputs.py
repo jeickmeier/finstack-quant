@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import sys
 
 import numpy as np
 import pandas as pd
@@ -18,6 +19,7 @@ from finstack_quant.cashflows.builder import CashFlowSchedule, Notional
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.core.math import linalg, stats, summation
+from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import (
     Covenant,
     CovenantEngine,
@@ -76,7 +78,7 @@ from finstack_quant.portfolio import (
     twrr_linked,
 )
 from finstack_quant.scenarios import ScenarioSpec
-from finstack_quant.statements import ModelBuilder
+from finstack_quant.statements import ForecastSpec, ModelBuilder
 from finstack_quant.statements_analytics import PeerSet
 
 # ---------------------------------------------------------------------------
@@ -206,6 +208,36 @@ def test_brinson_linked_tidy_frame_list_of_frames_and_carino_link_typed() -> Non
         assert brinson_linked(tidy).linked_selection == pytest.approx(baseline.linked_selection)
 
 
+def test_native_brinson_rows_do_not_require_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        {
+            "sector": "Tech",
+            "portfolio_weight": 0.7,
+            "benchmark_weight": 0.5,
+            "portfolio_return": 0.10,
+            "benchmark_return": 0.06,
+        },
+        {
+            "sector": "Energy",
+            "portfolio_weight": 0.3,
+            "benchmark_weight": 0.5,
+            "portfolio_return": 0.04,
+            "benchmark_return": 0.05,
+        },
+    ]
+    table = pa.Table.from_pylist(rows)
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    native_table = ArrowTable.from_ipc(sink.getvalue().to_pybytes())
+    direct = brinson_fachler(rows).to_json()
+    linked = brinson_linked([rows]).to_json()
+
+    monkeypatch.setitem(sys.modules, "pyarrow", None)
+    assert brinson_fachler(native_table).to_json() == direct
+    assert brinson_linked([native_table]).to_json() == linked
+
+
 def test_sa_ccr_trade_from_dataframe_handles_nat_nan_polars_and_arrow() -> None:
     pd_tape = pd.DataFrame([
         {
@@ -241,6 +273,8 @@ def test_sa_ccr_trade_from_dataframe_handles_nat_nan_polars_and_arrow() -> None:
     ])
     trades_pd = SaCcrTrade.from_dataframe(pd_tape)
     assert [t.trade_id for t in trades_pd] == ["IRS-1", "IRS-2"]
+    with pytest.raises(ValueError, match=r"notional.*must be numeric"):
+        SaCcrTrade.from_dataframe(pd_tape.assign(notional=True))
 
     pl_tape = pl.DataFrame({
         "trade_id": ["IRS-1"],
@@ -594,14 +628,19 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
     market = MarketContext().insert(curve)
     fm = FactorModel.from_config(FactorModelConfig.from_json(cfg))
     base_pnl = fm.factor_stress_pnl(book, market, "2025-01-15", [("usd_rates", 1.0)]).total_pnl
+    assert abs(base_pnl) > 0.0
+    arrow_stresses = pa.table({"factor_id": ["usd_rates"], "shift": [1.0]})
     for stresses in (
         {"usd_rates": 1.0},
         pd.Series({"usd_rates": 1.0}),
         pl.DataFrame({"factor_id": ["usd_rates"], "shift": [1.0]}),
-        pa.table({"factor_id": ["usd_rates"], "shift": [1.0]}),
+        arrow_stresses,
     ):
         assert fm.factor_stress_pnl(book, market, "2025-01-15", stresses).total_pnl == pytest.approx(base_pnl)
         assert fm.factor_stress(book, market, "2025-01-15", stresses).stressed_decomposition.total_risk >= 0.0
+    assert fm.factor_stress_pnl(book, market, "2025-01-15", arrow_stresses.to_reader()).total_pnl == pytest.approx(
+        base_pnl
+    )
 
 
 def test_margin_polars_and_arrow_inputs() -> None:
@@ -626,7 +665,8 @@ def test_margin_polars_and_arrow_inputs() -> None:
     })
     diag = ExposureDiagnostics(total_time_points=1)
     basis = {"kind": "external", "source_id": "example", "policy_id": "unsecured"}
-    for tbl in (pl_exp, pl_exp.to_arrow()):
+    arrow_exp = pl_exp.to_arrow()
+    for tbl in (pl_exp, arrow_exp, arrow_exp.to_reader()):
         loaded = ExposureProfile.from_dataframe(
             tbl, as_of="2025-01-01", currency="USD", basis=basis, diagnostics=diag, time_col="t"
         )
@@ -648,14 +688,18 @@ def test_margin_polars_and_arrow_inputs() -> None:
     # VmCalculator.generate_margin_calls & MarginFundingSpread.dated with 2-col frames
     calc = VmCalculator(CsaSpec.usd_regulatory())
     calls_pl = pl.DataFrame({"date": ["2024-06-17", "2024-06-18"], "exposure": [1e6, 4e5]})
-    assert calc.generate_margin_calls(calls_pl, 0.0).to_dict()["call_type"] == [
+    expected_calls = calc.generate_margin_calls(calls_pl, 0.0).to_dict()
+    assert expected_calls["call_type"] == [
         "variation_margin_collect",
         "variation_margin_post",
     ]
-    assert isinstance(
-        MarginFundingSpread.dated(pa.table({"date": ["2024-06-17", "2025-06-17"], "spread_bp": [40.0, 50.0]})),
-        MarginFundingSpread,
-    )
+    arrow_calls = calls_pl.to_arrow()
+    for tbl in (calls_pl.to_pandas(), arrow_calls, arrow_calls.to_reader()):
+        assert calc.generate_margin_calls(tbl, 0.0).to_dict() == expected_calls
+
+    spread = pa.table({"date": ["2024-06-17", "2025-06-17"], "spread_bp": [40.0, 50.0]})
+    for tbl in (spread.to_pandas(), spread, spread.to_reader()):
+        assert isinstance(MarginFundingSpread.dated(tbl), MarginFundingSpread)
 
 
 def test_covenants_series_polars_and_arrow_inputs() -> None:
@@ -679,15 +723,23 @@ def test_covenants_series_polars_and_arrow_inputs() -> None:
         ]
         out_explicit = engine.evaluate_series(tbl, date_col="test_date").to_pandas()
         assert out_explicit["passed"].tolist() == out["passed"].tolist()
+    arrow_metrics = pl_metrics.to_arrow()
+    assert (
+        engine.evaluate_series(arrow_metrics.to_reader()).to_dict() == engine.evaluate_series(arrow_metrics).to_dict()
+    )
 
     spec = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "3M", "max_leverage"), "debt_to_ebitda")
     fc_pl = pl.DataFrame({"d": [dt.date(2026, 3, 31), dt.date(2026, 6, 30)], "debt_to_ebitda": [4.0, 5.0]})
     assert forecast_covenant(spec, fc_pl).breach_probability == pytest.approx([0.0, 1.0])
     assert forecast_covenant(spec, fc_pl.to_arrow(), date_col="d").breach_probability == pytest.approx([0.0, 1.0])
+    assert forecast_covenant(spec, fc_pl.to_arrow().to_reader()).breach_probability == pytest.approx([0.0, 1.0])
     assert (
         len(
             forecast_breaches(
-                engine, pl_metrics.to_arrow(), CovenantForecastConfig().with_scope("incurrence"), date_col="test_date"
+                engine,
+                arrow_metrics.to_reader(),
+                CovenantForecastConfig().with_scope("incurrence"),
+                date_col="test_date",
             )
         )
         == 1
@@ -716,6 +768,13 @@ def test_models_polars_and_arrow_inputs() -> None:
         date_col="dt",
     )
     assert model_pl.n_issuers == 1
+    spreads_pd = spreads_pl.to_pandas().set_index("dt")
+    tags_pd = tags_pl.to_pandas()
+    for tags in (tags_pd, tags_pd.set_index("issuer")):
+        model_pd = CreditCalibrator.from_dataframe(
+            spreads_pd, tags, [0.010, 0.0101], {"name": "G", "series_id": "G"}, config=cfg
+        )
+        assert model_pd.n_issuers == model_pl.n_issuers
 
     model_pa = CreditCalibrator.from_dataframe(
         spreads_pl.to_arrow(),
@@ -725,6 +784,16 @@ def test_models_polars_and_arrow_inputs() -> None:
         config=cfg,
     )
     assert model_pa.n_issuers == 1
+    assert (
+        CreditCalibrator.from_dataframe(
+            spreads_pl.to_arrow().to_reader(),
+            tags_pl.to_arrow().to_reader(),
+            [0.010, 0.0101],
+            {"name": "G", "series_id": "G"},
+            config=cfg,
+        ).n_issuers
+        == 1
+    )
 
     lvl = decompose_levels(model_pl, pl.DataFrame({"issuer": ["A"], "spread": [0.0125]}), 0.0120, "2024-03-01")
     assert lvl.generic == pytest.approx(120.0)
@@ -733,6 +802,7 @@ def test_models_polars_and_arrow_inputs() -> None:
     cov_pl = pl.DataFrame({"equity": [0.04, 0.01], "rates": [0.01, 0.02]})
     assert FactorCovarianceMatrix.from_dataframe(cov_pl).variance("equity") == pytest.approx(0.04)
     assert FactorCovarianceMatrix.from_dataframe(cov_pl.to_arrow()).variance("rates") == pytest.approx(0.02)
+    assert FactorCovarianceMatrix.from_dataframe(cov_pl.to_arrow().to_reader()).variance("rates") == pytest.approx(0.02)
 
     # YieldPanel.from_dataframe (dated and undated across pandas/Polars/Arrow)
     yp_pl = pl.DataFrame({
@@ -745,6 +815,8 @@ def test_models_polars_and_arrow_inputs() -> None:
     assert YieldPanel.from_dataframe(yp_pl.to_arrow(), date_col="obs_date").num_tenors == 2
     assert YieldPanel.from_dataframe(yp_undated_pl).dates is None
     assert YieldPanel.from_dataframe(yp_undated_pl.to_arrow()).tenors == pytest.approx([1.0, 2.0])
+    assert YieldPanel.from_dataframe(yp_pl.to_arrow().to_reader()).num_dates == 2
+    assert YieldPanel.from_dataframe(yp_undated_pl.to_arrow().to_reader()).num_dates == 2
 
     # TransitionMatrix.from_dataframe
     tm_pl = pl.DataFrame({"A": [0.9, 0.0], "D": [0.1, 1.0]})
@@ -752,6 +824,9 @@ def test_models_polars_and_arrow_inputs() -> None:
         tm_pl, 1.0, scale=RatingScale.custom_with_default(["A", "D"], "D")
     ).probability("A", "D") == pytest.approx(0.1)
     assert TransitionMatrix.from_dataframe(tm_pl.to_arrow(), 1.0).probability("A", "D") == pytest.approx(0.1)
+    assert TransitionMatrix.from_dataframe(tm_pl.to_arrow().to_reader(), 1.0).probability("A", "D") == pytest.approx(
+        0.1
+    )
 
     # simulate_portfolio_loss
     exp_pa = pa.Table.from_pylist([
@@ -764,6 +839,7 @@ def test_models_polars_and_arrow_inputs() -> None:
     pnls_pl = pl.DataFrame({"A": [-8.0, -2.0] + [0.5] * 38, "B": [-2.0, -4.0] + [0.5] * 38})
     assert build_stress_attribution(None, pnls_pl).var_threshold == pytest.approx(-6.0)
     assert build_stress_attribution(None, pnls_pl.to_arrow()).var_threshold == pytest.approx(-6.0)
+    assert build_stress_attribution(None, pnls_pl.to_arrow().to_reader()).var_threshold == pytest.approx(-6.0)
 
 
 def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
@@ -772,11 +848,19 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
     spec_pl = ModelBuilder("demo").periods("2025Q1..Q1").from_dataframe(stmt_pl, node_id_column="node_id").build()
     spec_pa = ModelBuilder("demo").periods("2025Q1..Q1").from_dataframe(stmt_pl.to_arrow()).build()
     assert spec_pl.to_json() == spec_pa.to_json()
+    spec_reader = ModelBuilder("demo").periods("2025Q1..Q1").from_dataframe(stmt_pl.to_arrow().to_reader()).build()
+    assert spec_reader.to_json() == spec_pl.to_json()
+
+    overrides = pa.table({"period": ["2025Q1", "2025Q2"], "value": [1.0, 2.0]})
+    expected_overrides = ForecastSpec.overrides({"2025Q1": 1.0, "2025Q2": 2.0}).to_json()
+    assert ForecastSpec.overrides(overrides).to_json() == expected_overrides
+    assert ForecastSpec.overrides(overrides.to_reader()).to_json() == expected_overrides
 
     # PeerSet.from_dataframe
     peer_pl = pl.DataFrame({"company": ["SUBJ", "PEER"], "leverage": [3.0, 2.0]})
     assert PeerSet.from_dataframe(peer_pl, "SUBJ", "ltm", id_column="company").peer_count == 1
     assert PeerSet.from_dataframe(peer_pl.to_arrow(), "SUBJ", "ltm").peer_count == 1
+    assert PeerSet.from_dataframe(peer_pl.to_arrow().to_reader(), "SUBJ", "ltm").peer_count == 1
 
     # Return contribution attribution
     pos_pl = pl.DataFrame({"id": ["A", "B"], "market_value": [100.0, -60.0], "return": [0.02, 0.01]})
@@ -787,6 +871,13 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
     )
     assert attr_pl.portfolio_return == pytest.approx(0.035)
     assert attr_pa.to_json() == attr_pl.to_json()
+    attr_reader = attribute_return_contribution(
+        pos_pl.to_arrow().to_reader(),
+        as_of="2026-01-02",
+        weighting="net_market_value",
+        factors=fac_pl.to_arrow().to_reader(),
+    )
+    assert attr_reader.to_json() == attr_pa.to_json()
 
     # CashFlowSchedule.from_flows
     cf_pl = pl.DataFrame({
@@ -807,3 +898,72 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
         .kind.name
         == "fixed"
     )
+    cashflows = CashFlowSchedule.from_flows(
+        cf_pl.to_arrow().to_reader(), Notional.par(1_000.0, "USD"), DayCount.ACT_360
+    )
+    assert cashflows.get_flows()[0].amount.amount == 100.0
+
+
+@pytest.mark.parametrize(
+    "matrix",
+    [
+        [[True, False], [False, True]],
+        [[np.bool_(True), 0], [0, 1]],
+        np.eye(2, dtype=bool),
+        [["1", "0"], ["0", "1"]],
+        np.eye(2, dtype=int).astype(str),
+        pd.DataFrame({"a": ["1", "0"], "b": ["0", "1"]}),
+        pl.DataFrame({"a": [True, False], "b": [False, True]}),
+        pa.table({"a": ["1", "0"], "b": ["0", "1"]}),
+    ],
+)
+def test_matrix_numeric_policy_rejects_boolean_and_text(matrix: object) -> None:
+    with pytest.raises(TypeError, match="numeric"):
+        linalg.cholesky_decomposition(matrix)
+    with pytest.raises(TypeError, match="numeric"):
+        FactorCovarianceMatrix(["a", "b"], matrix)
+    with pytest.raises(TypeError, match="numeric"):
+        VolSurface(
+            "STRICT",
+            [1, 2],
+            [90, 100],
+            matrix,
+            secondary_axis="strike",
+            quote_type="black_lognormal",
+            interpolation_mode="vol",
+        )
+
+
+def test_numeric_policy_preserves_nullable_columns_and_rejects_mapping_keys() -> None:
+    groups = ["d", "d", "d"]
+    expected = [0.0, None, 1.0]
+    for values in (
+        [1, None, 3],
+        np.array([1, np.nan, 3]),
+        pd.Series([1, pd.NA, 3], dtype="Int64"),
+        pl.Series([1, None, 3]),
+    ):
+        assert transform_cross_sectional(values, groups, "rank") == expected
+
+    mapping = {5: 100, 2: 200}
+    with pytest.raises(TypeError, match="sequence"):
+        linalg.apply_lower_triangular(np.eye(2), mapping)
+    with pytest.raises(TypeError, match="sequence"):
+        transform_cross_sectional(mapping, ["d", "d"], "rank")
+    with pytest.raises(TypeError, match="sequence"):
+        transform_cross_sectional([1, 3], "dd", "rank")
+
+
+def test_square_transition_table_reports_invalid_values_without_reinterpreting_labels() -> None:
+    with pytest.raises(TypeError, match="AAA"):
+        TransitionMatrix.from_dataframe(pa.table({"AAA": ["0.9", "0"], "D": [0.1, 1.0]}), 1.0)
+
+
+def test_polars_panel_uses_the_same_ambiguous_date_key_error_as_scalar_transforms() -> None:
+    frame = pl.DataFrame({
+        "first": [dt.date(2026, 1, 1)] * 2,
+        "second": [dt.date(2026, 1, 2)] * 2,
+        "x": [1.0, 2.0],
+    })
+    with pytest.raises(ValueError, match="ambiguous default time_key"):
+        feat_df.panel(frame, "x", [{"name": "r", "family": "cross_sectional", "op": "rank"}])

@@ -317,10 +317,22 @@ def test_evaluate_series_and_reports_to_dataframe() -> None:
     assert out["as_of"].iloc[0] == "2026-03-31"
     assert out_tbl.to_polars().height == 6
 
-    reports = engine.evaluate({"total_leverage": 5.0, "senior_leverage": 3.0}, "2026-03-31")
-    table = covenants.reports_table(reports).to_pandas()
+    reports = engine.evaluate({"total_leverage": 6.0, "senior_leverage": 3.0}, "2026-03-31")
+    report_tbl = covenants.reports_table(reports)
+    table = report_tbl.to_pandas()
     assert table["covenant"].tolist() == ["max_total_leverage", "max_senior_leverage", "negative"]
     assert bool(table["passed"].all())
+    first_date = [
+        {key: value for key, value in row.items() if key != "as_of"}
+        for row in out_tbl.to_records()
+        if row["as_of"] == "2026-03-31"
+    ]
+    assert first_date == report_tbl.to_records()
+    for row in first_date:
+        key = row.pop("covenant")
+        single = reports[key].to_arrow().to_records()[0]
+        assert single.pop("covenant_id") == key
+        assert single == row
 
 
 def test_forecast_covenant_and_breaches_from_dataframe() -> None:

@@ -234,9 +234,12 @@ class ArrowTable:
         """
         ``pandas.DataFrame`` view of this table (lazily imports ``pandas``).
 
-        Uses ``pyarrow.table(self).to_pandas()`` when ``pyarrow`` is available,
-        and falls back to direct Arrow buffer conversion so ``pandas`` alone
-        is sufficient when ``pyarrow`` is not installed.
+        Decodes Arrow nulls, strings, signed and unsigned integers, Boolean
+        values, Float32 and Float64, Date32 and Date64, and Decimal128 and
+        Decimal256 directly. Requires only pandas. Nullable numeric data uses
+        pandas extension dtypes, preserving exact integers and distinguishing
+        Arrow nulls from floating-point NaN values. Decimal and date columns
+        contain Python ``Decimal`` and ``datetime.date`` objects, respectively.
 
         Returns
         -------
@@ -247,12 +250,20 @@ class ArrowTable:
         ------
         ImportError
             If ``pandas`` is not installed.
+        TypeError
+            If a column uses an unsupported type. Use ``to_pyarrow()`` for
+            other Arrow types.
+        ValueError
+            If a date cannot be represented as a Python date.
         """
         ...
 
     def to_dict(self) -> dict[str, list[Any]]:
         """
         Convert columns to a plain ``dict[str, list[Any]]`` mapping.
+
+        Uses the same scalar types as ``to_records()``. Decimal values keep
+        their original scale, and Arrow nulls become ``None``.
 
         Returns
         -------
@@ -261,14 +272,20 @@ class ArrowTable:
 
         Raises
         ------
+        TypeError
+            If a column uses an unsupported native Arrow type.
         ValueError
-            If a column array cannot be decoded into Python values.
+            If names repeat or a date cannot be represented as a Python date.
         """
         ...
 
     def to_records(self) -> list[dict[str, Any]]:
         """
         Convert rows to a list of per-row ``dict[str, Any]`` records.
+
+        Decodes Arrow nulls, strings, integers, Boolean values, Float32 and
+        Float64, Date32 and Date64, and Decimal128 and Decimal256 into
+        corresponding Python objects. Arrow nulls become ``None``.
 
         Returns
         -------
@@ -277,8 +294,10 @@ class ArrowTable:
 
         Raises
         ------
+        TypeError
+            If a column uses an unsupported native Arrow type.
         ValueError
-            If a column array cannot be decoded into Python values.
+            If names repeat or a date cannot be represented as a Python date.
         """
         ...
 

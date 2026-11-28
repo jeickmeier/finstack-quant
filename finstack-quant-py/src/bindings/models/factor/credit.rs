@@ -7,8 +7,9 @@
 use super::config::{PyFactorCovarianceMatrix, PyFactorModelConfig};
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
-    extract_f64_vec, has_arrow_c_stream, is_dataframe_like, is_missing_cell, is_polars_dataframe,
-    table_column_names, table_column_to_pylist, table_to_py_records,
+    extract_f64_vec, extract_numeric_table_column, is_dataframe_like, is_missing_cell,
+    is_pandas_dataframe, materialize_arrow_input, table_column_names, table_column_to_pylist,
+    table_to_py_records,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
@@ -263,46 +264,64 @@ fn extract_issuer_tags_map(
     tags: &Bound<'_, PyAny>,
     label: &str,
 ) -> PyResult<BTreeMap<IssuerId, IssuerTags>> {
-    if is_polars_dataframe(tags)? || has_arrow_c_stream(tags)? {
-        let cols = table_column_names(tags)?;
-        let id_col = cols
-            .iter()
-            .find(|c| c.as_str() == "issuer" || c.as_str() == "issuer_id")
-            .cloned()
-            .or_else(|| cols.first().cloned())
-            .ok_or_else(|| value_error("tags DataFrame cannot be empty"))?;
-        let records = table_to_py_records(py, tags)?
-            .ok_or_else(|| value_error("tags DataFrame has no records"))?;
-        let rows: Vec<Bound<'_, PyDict>> = records.extract()?;
-        let mut out = BTreeMap::new();
-        for row in rows {
-            let copy = row.copy()?;
-            let issuer: String = copy
-                .call_method1("pop", (&id_col,))
-                .map_err(|_| {
-                    value_error(format!("tags DataFrame row missing issuer key {id_col:?}"))
-                })?
-                .str()?
-                .extract()?;
-            let mut tags_map = BTreeMap::new();
-            for (k, v) in copy.iter() {
-                if !is_missing_cell(&v)? {
-                    tags_map.insert(k.extract::<String>()?, v.str()?.extract::<String>()?);
-                }
-            }
-            out.insert(IssuerId::new(issuer), IssuerTags(tags_map));
-        }
-        return Ok(out);
+    if !is_dataframe_like(tags)? {
+        let value = py_to_json_value(py, tags, label)?;
+        return serde_json::from_value(value)
+            .map_err(|e| serde_json_to_py(e, &format!("invalid {label}")));
     }
-    let obj = if tags.hasattr("to_dict")? && !tags.is_instance_of::<PyDict>() {
-        let kwargs = PyDict::new(py);
-        kwargs.set_item("orient", "index")?;
-        tags.call_method("to_dict", (), Some(&kwargs))?
-    } else {
+
+    let tags = if tags.is_instance_of::<PyArrowTable>() {
         tags.clone()
+    } else {
+        materialize_arrow_input(tags)?
     };
-    let value = py_to_json_value(py, &obj, label)?;
-    serde_json::from_value(value).map_err(|e| serde_json_to_py(e, &format!("invalid {label}")))
+    let cols = table_column_names(&tags)?;
+    let id_col = cols
+        .iter()
+        .find(|c| matches!(c.as_str(), "issuer" | "issuer_id"));
+    let from_index = id_col.is_none() && is_pandas_dataframe(&tags)?;
+    let id_col = if from_index {
+        None
+    } else {
+        id_col.or(cols.first())
+    };
+    let records = table_to_py_records(py, &tags)?
+        .ok_or_else(|| value_error("tags DataFrame has no records"))?;
+    let rows: Vec<Bound<'_, PyDict>> = records.extract()?;
+    let index: Option<Vec<Bound<'_, PyAny>>> = if from_index {
+        Some(tags.getattr("index")?.call_method0("tolist")?.extract()?)
+    } else {
+        None
+    };
+    let mut out = BTreeMap::new();
+    for (position, row) in rows.into_iter().enumerate() {
+        let issuer = if let Some(labels) = &index {
+            labels.get(position).cloned()
+        } else {
+            row.get_item(id_col.ok_or_else(|| value_error("tags DataFrame has no issuer column"))?)?
+        };
+        let issuer: String = issuer
+            .filter(|value| !value.is_none())
+            .ok_or_else(|| value_error("tags DataFrame row is missing an issuer label"))?
+            .str()?
+            .extract()?;
+        let mut tags_map = BTreeMap::new();
+        for (key, value) in row.iter() {
+            let key: String = key.extract()?;
+            if id_col != Some(&key) && !is_missing_cell(&value)? {
+                tags_map.insert(key, value.str()?.extract::<String>()?);
+            }
+        }
+        if out
+            .insert(IssuerId::new(issuer.as_str()), IssuerTags(tags_map))
+            .is_some()
+        {
+            return Err(value_error(format!(
+                "duplicate issuer {issuer:?} in tags DataFrame"
+            )));
+        }
+    }
+    Ok(out)
 }
 
 fn extract_issuer_f64_map(
@@ -312,6 +331,7 @@ fn extract_issuer_f64_map(
     col_hint: &str,
 ) -> PyResult<BTreeMap<IssuerId, f64>> {
     if is_dataframe_like(obj)? {
+        let obj = &materialize_arrow_input(obj)?;
         let cols = table_column_names(obj)?;
         if cols.len() != 2 {
             return Err(value_error(format!(
@@ -324,15 +344,7 @@ fn extract_issuer_f64_map(
             .into_iter()
             .map(|item| item.str()?.extract::<String>())
             .collect::<PyResult<_>>()?;
-        let vals = if is_polars_dataframe(obj)? {
-            extract_f64_vec(&obj.get_item(&cols[1])?, &cols[1])?
-        } else {
-            let vals_py = table_column_to_pylist(obj, &cols[1])?.unwrap_or_default();
-            vals_py
-                .into_iter()
-                .map(|v| v.extract::<f64>())
-                .collect::<PyResult<_>>()?
-        };
+        let vals = extract_numeric_table_column(obj, &cols[1])?;
         return Ok(ids
             .into_iter()
             .zip(vals)

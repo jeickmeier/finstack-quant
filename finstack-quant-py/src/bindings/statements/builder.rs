@@ -232,10 +232,11 @@ impl PyModelBuilder {
         node_id_column: Option<&str>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         use crate::bindings::dataframe_utils::{
-            has_arrow_c_stream, is_missing_cell, is_polars_dataframe, table_column_names,
-            table_column_to_pylist,
+            has_arrow_c_stream, is_missing_cell, is_polars_dataframe, materialize_arrow_input,
+            table_column_names, table_column_to_pylist,
         };
         if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
+            let df = &materialize_arrow_input(df)?;
             let cols = table_column_names(df)?;
             if cols.is_empty() {
                 return Err(value_error("from_dataframe: DataFrame has no columns"));

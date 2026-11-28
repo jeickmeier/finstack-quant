@@ -195,7 +195,7 @@ impl PyYieldPanel {
         if has_arrow_c_stream(df)? {
             let tbl = arrow_to_pyarrow_table(py, df)?;
             let pa_types = py.import("pyarrow")?.getattr("types")?;
-            let cols = table_column_names(df)?;
+            let cols = table_column_names(&tbl)?;
             let mut has_date = date_col.is_some();
             if !has_date {
                 let mut date_matches = 0usize;
@@ -216,13 +216,13 @@ impl PyYieldPanel {
             }
             if has_date {
                 let panel = extract_dataframe_panel(
-                    df,
+                    &tbl,
                     date_col,
                     "YieldPanel.from_dataframe expects a DataFrame with tenor columns",
                 )?;
                 return panel_to_yield_panel(panel);
             }
-            return undated_frame_to_yield_panel(&cols, df);
+            return undated_frame_to_yield_panel(&cols, &tbl);
         }
         let df_type = py.import("pandas")?.getattr("DataFrame")?;
         if !df.is_instance(&df_type)? {

@@ -1,14 +1,13 @@
 //! Python bindings for `finstack_quant_core::math::linalg`.
 
 use finstack_quant_core::math::linalg;
-use numpy::{
-    PyArrayDescrMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods,
-};
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyList, PyModule, PyString};
+use pyo3::types::{PyList, PyModule};
 
-use crate::errors::core_to_py;
+use crate::bindings::dataframe_utils::{
+    NumericSequence, extract_2d_f64, extract_f64_vec, extract_numeric_sequence,
+};
+use crate::errors::{core_to_py, value_error};
 
 pyo3::create_exception!(
     finstack_quant.core.math.linalg,
@@ -27,151 +26,28 @@ fn cholesky_err(e: finstack_quant_core::math::linalg::CholeskyError) -> PyErr {
     }
 }
 
-/// Extract a numeric scalar as `f64`, rejecting Python `bool` and NumPy `bool_`.
-fn extract_linalg_f64(elem: &Bound<'_, PyAny>, what: &str) -> PyResult<f64> {
-    if elem.is_instance_of::<PyBool>()
-        || elem
-            .get_type()
-            .name()
-            .is_ok_and(|name| name == "bool" || name == "bool_")
-    {
-        return Err(PyTypeError::new_err(format!(
-            "{what} must be a number, not bool"
-        )));
-    }
-    elem.extract::<f64>()
-        .map_err(|_| PyTypeError::new_err(format!("{what} must be a number")))
-}
-
-/// Extract a 1-D numeric vector, rejecting `bool` and non-numeric types with `TypeError`.
-fn extract_vector(vec_obj: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<f64>> {
-    if crate::bindings::dataframe_utils::is_polars_series(vec_obj)?
-        || crate::bindings::dataframe_utils::is_pandas_series(vec_obj)?
-    {
-        return crate::bindings::dataframe_utils::extract_f64_vec(vec_obj, label);
-    }
-    if let Ok(untyped) = vec_obj.cast::<PyUntypedArray>() {
-        let kind = untyped.dtype().kind();
-        if !matches!(kind, b'f' | b'i' | b'u') {
-            return Err(PyTypeError::new_err(format!(
-                "{label} must have a real numeric dtype, not bool or non-numeric"
-            )));
-        }
-        if untyped.ndim() != 1 {
-            return Err(crate::errors::value_error(format!(
-                "{label} must be a 1-D sequence, got {}-D array",
-                untyped.ndim()
-            )));
-        }
-        if let Ok(array) = vec_obj.extract::<PyReadonlyArray1<'_, f64>>() {
-            return Ok(array.as_array().iter().copied().collect());
-        }
-        let casted = vec_obj.call_method1("astype", ("float64",))?;
-        let array = casted.extract::<PyReadonlyArray1<'_, f64>>()?;
-        return Ok(array.as_array().iter().copied().collect());
-    }
-    if vec_obj.is_instance_of::<PyString>() || vec_obj.is_instance_of::<PyBytes>() {
-        return Err(PyTypeError::new_err(format!(
-            "{label} must be a 1-D sequence of numbers"
-        )));
-    }
-    let iter = vec_obj
-        .try_iter()
-        .map_err(|_| PyTypeError::new_err(format!("{label} must be a 1-D sequence of numbers")))?;
-    let mut out = Vec::new();
-    for item in iter {
-        let item = item?;
-        out.push(extract_linalg_f64(&item, &format!("{label} element"))?);
-    }
-    Ok(out)
-}
-
 /// Extract a matrix in logical row-major order regardless of NumPy strides.
-///
-/// Shape mismatches (1-D numeric list, wrong array dimensionality, or ragged
-/// rows) raise `ValueError`; non-sequence containers, strings, `bool` values,
-/// and non-numeric entries raise `TypeError`.
 pub(super) fn extract_matrix(matrix: &Bound<'_, PyAny>) -> PyResult<(Vec<f64>, usize, usize)> {
-    if crate::bindings::dataframe_utils::is_dataframe_like(matrix)?
-        && let Some(mat) = crate::bindings::dataframe_utils::extract_2d_f64(matrix, "matrix")?
-    {
+    if let Some(mat) = extract_2d_f64(matrix, "matrix")? {
         return Ok(mat);
     }
-    if let Ok(untyped) = matrix.cast::<PyUntypedArray>() {
-        let kind = untyped.dtype().kind();
-        if !matches!(kind, b'f' | b'i' | b'u') {
-            return Err(PyTypeError::new_err(
-                "matrix elements must have a real numeric dtype, not bool or non-numeric",
-            ));
-        }
-        if untyped.ndim() != 2 {
-            return Err(crate::errors::value_error(
+    let rows = match extract_numeric_sequence(matrix, "matrix")? {
+        NumericSequence::Rows(rows) => rows,
+        NumericSequence::Flat(values) if values.is_empty() => return Ok((values, 0, 0)),
+        NumericSequence::Flat(_) => {
+            return Err(value_error(
                 "expected a rectangular nested list or 2-D array",
             ));
         }
-        if let Ok(array) = matrix.extract::<PyReadonlyArray2<'_, f64>>() {
-            let shape = array.shape();
-            let (rows, cols) = (shape[0], shape[1]);
-            return Ok((
-                crate::bindings::matrix_input::numpy_row_major(&array),
-                rows,
-                cols,
-            ));
-        }
-        let casted = matrix.call_method1("astype", ("float64",))?;
-        let array = casted.extract::<PyReadonlyArray2<'_, f64>>()?;
-        let shape = array.shape();
-        let (rows, cols) = (shape[0], shape[1]);
-        return Ok((
-            crate::bindings::matrix_input::numpy_row_major(&array),
-            rows,
-            cols,
-        ));
-    }
-    if matrix.is_instance_of::<PyString>() || matrix.is_instance_of::<PyBytes>() {
-        return Err(PyTypeError::new_err(
-            "expected a 2-D sequence of numbers or NumPy array",
-        ));
-    }
-    let outer = matrix
-        .try_iter()
-        .map_err(|_| PyTypeError::new_err("expected a 2-D sequence of numbers or NumPy array"))?;
-    let mut rows: Vec<Vec<f64>> = Vec::new();
-    for (i, row_res) in outer.enumerate() {
-        let row_obj = row_res?;
-        if row_obj.is_instance_of::<PyString>() || row_obj.is_instance_of::<PyBytes>() {
-            return Err(PyTypeError::new_err(
-                "expected a 2-D sequence of numbers, got string row",
-            ));
-        }
-        if !row_obj.is_instance_of::<PyBool>()
-            && (row_obj.is_instance_of::<PyFloat>() || row_obj.is_instance_of::<PyInt>())
-        {
-            return Err(crate::errors::value_error(
-                "expected a rectangular nested list or 2-D array",
-            ));
-        }
-        let row_iter = row_obj.try_iter().map_err(|_| {
-            PyTypeError::new_err("expected a 2-D sequence of numbers or NumPy array")
-        })?;
-        let mut row = Vec::new();
-        for elem_res in row_iter {
-            let elem = elem_res?;
-            row.push(extract_linalg_f64(&elem, "matrix element")?);
-        }
-        if let Some(first) = rows.first()
-            && row.len() != first.len()
-        {
-            return Err(crate::errors::value_error(format!(
-                "Row {i} has length {} but expected {} (ragged matrix)",
-                row.len(),
-                first.len()
-            )));
-        }
-        rows.push(row);
-    }
+    };
     let nrows = rows.len();
     let ncols = rows.first().map_or(0, Vec::len);
+    if let Some((i, row)) = rows.iter().enumerate().find(|(_, row)| row.len() != ncols) {
+        return Err(value_error(format!(
+            "Row {i} has length {} but expected {ncols} (ragged matrix)",
+            row.len()
+        )));
+    }
     Ok((rows.into_iter().flatten().collect(), nrows, ncols))
 }
 
@@ -250,7 +126,7 @@ fn cholesky_solve(
     b: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<f64>> {
     let (flat, _) = square_matrix(chol)?;
-    let b = extract_vector(b, "b")?;
+    let b = extract_f64_vec(b, "b")?;
     let mut x = vec![0.0; b.len()];
     py.detach(|| linalg::cholesky_solve(&flat, &b, &mut x))
         .map_err(core_to_py)?;
@@ -276,7 +152,7 @@ fn apply_lower_triangular(
     z: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<f64>> {
     let (flat, n) = square_matrix(l)?;
-    let z = extract_vector(z, "z")?;
+    let z = extract_f64_vec(z, "z")?;
     py.detach(|| linalg::apply_lower_triangular(&flat, n, &z))
         .map_err(core_to_py)
 }

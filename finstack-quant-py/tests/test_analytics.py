@@ -600,8 +600,13 @@ class TestMultiFactor:
         with pytest.raises(ValueError, match="duplicate factor date"):
             perf_prices.multi_factor_greeks("ACME", duplicate, 0.0)
         frame.loc[dates[0], "factor"] = float("inf")
-        with pytest.raises(ValueError, match="aligned factor return must be finite"):
+        with pytest.raises(AnalyticsError, match=r"[Nn]on-finite"):
             perf_prices.multi_factor_greeks("ACME", frame, 0.0)
+
+    def test_multi_factor_rejects_boolean_predictors(self, perf_prices: Performance) -> None:
+        n = len(perf_prices.get_dates())
+        with pytest.raises(TypeError, match="not bool"):
+            perf_prices.multi_factor_greeks("ACME", [[True] * n], 0.0)
 
     def test_multi_factor_rejects_non_finite_inputs(self, perf_prices: Performance) -> None:
         n = len(perf_prices.get_dates())
@@ -852,7 +857,7 @@ class TestPolarsAndDateCol:
             perf.multi_factor_greeks("ACME", factor_pl.filter(pl.col("obs") != active[0]), 0.0)
         with pytest.raises(ValueError, match="duplicate factor date"):
             perf.multi_factor_greeks("ACME", pl.concat([factor_pl, factor_pl.head(1)]), 0.0)
-        with pytest.raises(ValueError, match="aligned factor return must be finite"):
+        with pytest.raises(AnalyticsError, match=r"[Nn]on-finite"):
             perf.multi_factor_greeks(
                 "ACME",
                 factor_pl.with_columns(

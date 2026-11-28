@@ -481,9 +481,9 @@ def test_tranche_metrics_report_the_to_call_twins() -> None:
         "dm_to_call_bp",
         "dm_bp",
     ]
-    assert math.isnan(frame["dm_to_call_bp"].iloc[0])
+    assert frame["dm_to_call_bp"].isna().iloc[0]
     assert metrics.dm_bp is None
-    assert math.isnan(frame["dm_bp"].iloc[0])
+    assert frame["dm_bp"].isna().iloc[0]
     assert metrics.spread_convexity > 0.0
     assert frame["spread_convexity"].iloc[0] == metrics.spread_convexity
     payload = json.loads(metrics.to_json())
