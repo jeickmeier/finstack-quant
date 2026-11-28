@@ -30,7 +30,9 @@ def call_with_a_number_for_a_date() -> None:
     builder = ModelBuilder("scenarios")
     builder.periods("2025Q1..Q2", None)
     builder.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
-    evaluate_scenario_set_with_market(builder.build(), ScenarioSet({"base": {}}), MarketContext(), 20250101)
+    evaluate_scenario_set_with_market(
+        builder.build(), ScenarioSet({"base": {}}), MarketContext(), 20250101, "full_snapshot"
+    )
 
 
 def call_with_a_report_that_lacks_its_keys() -> None:

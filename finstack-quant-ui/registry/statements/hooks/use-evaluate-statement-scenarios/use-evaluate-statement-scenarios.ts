@@ -9,7 +9,7 @@ export type {
   StatementScenarioRequest,
   StatementScenarioResults,
 } from "@/workers/finstack-contract";
-/** Snapshot model, scenario set, market and as-of. Null disables evaluation. */
+/** Snapshot the model, scenario set and optional market pricing inputs. Null disables evaluation. */
 export function evaluateStatementScenariosOptions(
   client: FinstackClient | null,
   session: number,

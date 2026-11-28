@@ -419,9 +419,8 @@ def credit_assessment(results: StatementResult, period: str) -> CreditAssessment
     Raises
     ------
     ValueError
-        If ``period`` is not a valid period identifier, is not one of
-        ``results.periods``, or the results'
-        period plan is weekly (a weekly plan has no twelve-month window).
+        If ``period`` is invalid or absent from ``results.periods``,
+        or a ratio requires a twelve-month window on a weekly plan.
 
     Examples
     --------
@@ -441,9 +440,9 @@ def credit_assessment_report_text(results: StatementResult, period: str) -> str:
     Parameters
     ----------
     results : StatementResult
-        A ``StatementResult``.
+        A ``StatementResult`` with a reporting period plan.
     period : str
-        Period identifier for the assessment (a ``PeriodId``, not a date).
+        Period identifier from the results' plan, in the model's frequency.
 
     Returns
     -------
@@ -455,10 +454,8 @@ def credit_assessment_report_text(results: StatementResult, period: str) -> str:
     Raises
     ------
     ValueError
-        If ``period`` is not a valid period identifier,
-        ``results`` hold ``ebitda`` or ``interest_expense``
-        without a period plan, ``period`` is not in that plan, or the plan
-        is weekly.
+        If ``period`` is invalid or absent from the results' period plan,
+        or a ratio requires a twelve-month window on a weekly plan.
 
     Examples
     --------

@@ -5,9 +5,60 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::evaluator::ObservationCutoff;
 use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, ForecastSpec};
 use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
 use indexmap::IndexMap;
+use time::macros::date;
+
+#[test]
+fn market_scenarios_use_the_explicit_observation_cutoff() {
+    use finstack_quant_core::market_data::context::MarketContext;
+
+    let quarter = PeriodId::quarter(2025, 1).expect("quarter");
+    let publication = date!(2025 - 04 - 25);
+    let pricing = date!(2025 - 06 - 30);
+    let mut builder = ModelBuilder::new("scenario-cutoff");
+    builder
+        .periods("2025Q1..Q2", Some("2025Q1"))
+        .expect("periods");
+    builder.value("revenue", &[(quarter, AmountOrScalar::scalar(100.0))]);
+    builder
+        .availability_dates("revenue", &[(quarter, publication)])
+        .expect("availability");
+    builder.source_snapshot("quarterly-filings");
+    let mut model = builder.build().expect("model");
+    let market = MarketContext::new();
+    let set = ScenarioSet {
+        scenarios: IndexMap::from([("base".to_owned(), ScenarioDefinition::default())]),
+    };
+
+    for (cutoff, expected) in [
+        (ObservationCutoff::Through(date!(2025 - 04 - 24)), None),
+        (ObservationCutoff::Through(publication), Some(100.0)),
+        (ObservationCutoff::FullSnapshot, Some(100.0)),
+    ] {
+        let result = set
+            .evaluate_all_with_market(&model, &market, pricing, cutoff)
+            .expect("scenario");
+        let base = &result.scenarios["base"];
+        assert_eq!(base.get("revenue", &quarter), expected);
+        let provenance = base.provenance.as_ref().expect("provenance");
+        assert_eq!(provenance.observation_cutoff, cutoff);
+        assert_eq!(provenance.valuation_date, Some(pricing));
+    }
+
+    model.source_snapshot = None;
+    assert!(
+        set.evaluate_all_with_market(
+            &model,
+            &market,
+            pricing,
+            ObservationCutoff::Through(publication)
+        )
+        .is_err()
+    );
+}
 
 fn build_simple_model() -> FinancialModelSpec {
     let period_q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
@@ -698,7 +749,7 @@ fn scenarios_evaluate_the_capital_structure() {
 
     let plain = set.evaluate_all(&model).expect("plain scenario evaluation");
     let priced = set
-        .evaluate_all_with_market(&model, &market, issue)
+        .evaluate_all_with_market(&model, &market, issue, ObservationCutoff::FullSnapshot)
         .expect("market scenario evaluation");
 
     for results in [&plain, &priced] {

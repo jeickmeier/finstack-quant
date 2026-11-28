@@ -234,7 +234,9 @@ def call_evaluate_scenario_set_with_each_date_form() -> None:
     builder.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
     model = builder.build()
     for as_of in ("2025-01-01", datetime.date(2025, 1, 1)):
-        results = evaluate_scenario_set_with_market(model, ScenarioSet({"base": {}}), MarketContext(), as_of)
+        results = evaluate_scenario_set_with_market(
+            model, ScenarioSet({"base": {}}), MarketContext(), as_of, "full_snapshot"
+        )
         assert results.names == ["base"]
 
 

@@ -316,6 +316,7 @@ it("routes scenario sets, rollups and data-gap checks to WASM", async () => {
         scenarioSetJson,
         marketJson: market,
         asOf,
+        observationCutoff: "full_snapshot",
       }),
     ),
   ).toEqual(
@@ -324,14 +325,37 @@ it("routes scenario sets, rollups and data-gap checks to WASM", async () => {
       scenarioSetJson,
       market,
       asOf,
+      "full_snapshot",
     ),
   );
+  // @ts-expect-error Validate an incomplete request from an untyped caller.
   const incomplete = await harness.proxy.evaluateStatementScenarios({
     modelJson: canonical,
     scenarioSetJson,
+    marketJson: market,
     asOf,
   });
   expect(incomplete.ok).toBe(false);
+
+  const dated = new native.ModelBuilder("dated-scenario");
+  dated.periods("2025Q1..Q2", "2025Q1");
+  dated.valueScalar("revenue", { "2025Q1": 100 });
+  dated.availabilityDates("revenue", { "2025Q1": "2025-04-25" });
+  dated.sourceSnapshot("quarterly-filings");
+  const cut = unwrap(
+    await harness.proxy.evaluateStatementScenarios({
+      modelJson: JSON.stringify(dated.build()),
+      scenarioSetJson: JSON.stringify({ scenarios: { base: {} } }),
+      marketJson: market,
+      asOf,
+      observationCutoff: "2025-04-24",
+    }),
+  );
+  expect(cut.base.cells.revenue["2025Q1"]).toEqual({
+    status: "unavailable",
+    reason: "hidden_by_cutoff",
+  });
+  expect(cut.base.provenance?.valuation_date).toBe(asOf);
 
   const resultsJson = JSON.stringify(
     new native.Evaluator().evaluate(canonical),

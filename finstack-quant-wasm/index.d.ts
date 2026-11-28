@@ -10086,28 +10086,22 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly evaluateScenarioSet: typeof wasm.evaluateScenarioSet;
   /**
-   * Evaluate all scenarios in a scenario set against a market as of a date.
+   * Evaluate all scenarios with market pricing and an explicit observation cutoff.
    *
    * Twin of Python `evaluate_scenario_set_with_market` (Rust
    * `ScenarioSet::evaluate_all_with_market`). Each scenario is evaluated like
    * `Evaluator.evaluateWithMarket`: capital-structure instruments are priced
-   * from `market` as of `asOf` (floating coupons, swaps, caps), so every result
-   * carries `cs_cashflows`, and explicit actuals not yet available at `asOf`
-   * are hidden. `evaluateScenarioSet` evaluates the capital structure from an
-   * empty market, which serves fixed-rate instruments only.
+   * from `market` as of `asOf` (floating coupons, swaps, caps). The separate
+   * `observationCutoff` determines which published actuals each scenario can
+   * read. `evaluateScenarioSet` prices fixed-rate instruments from an empty market.
    *
-   * # Errors
-   *
-   * Rejects malformed model, scenario-set or market input, an `asOf` that is
-   * not an ISO date, an empty scenario set, invalid parent chains, overrides
-   * of missing or incompatible nodes, invalid forecast overrides, an
-   * instrument needing market data `market` lacks (kind `not_found`), or a
-   * failure to evaluate any scenario.
    * @param modelJson - Financial-model specification JSON.
    * @param scenarioSetJson - Scenario-set JSON keyed by scenario name.
    * @param market - `MarketContext` state supplying curves, fixings and FX (object or JSON), shared by every scenario.
-   * @param asOf - ISO 8601 date (`"2025-01-15"`): the pricing date for capital-structure instruments and the cutoff for explicit-value visibility.
+   * @param asOf - ISO 8601 pricing date for capital-structure instruments.
+   * @param observationCutoff - `"full_snapshot"` reads every observation. An ISO 8601 date reads observations published on or before that date and requires a source snapshot and availability dates for actual observations.
    * @returns Map of scenario name to `StatementResult` plain object.
+   * @throws Error with kind `validation` for malformed input, invalid dates, missing observation provenance, incompatible overrides, or invalid scenario definitions. Missing nodes or market data produce `not_found`. Evaluation or serialization failures propagate as errors.
    */
   readonly evaluateScenarioSetWithMarket: typeof wasm.evaluateScenarioSetWithMarket;
   /**
@@ -10289,12 +10283,11 @@ export interface StatementsAnalyticsNamespace {
    * # Errors
    *
    * Rejects malformed `results_json`, a `period` value that is not a valid
-   * statement period identifier, results holding `ebitda` or
-   * `interest_expense` without a period plan, a `period` outside that plan,
-   * or a weekly plan.
+   * statement period identifier, a `period` absent from the results' plan,
+   * or a ratio that requires a trailing-year window on a weekly plan.
    * @param resultsJson - Evaluated statement-result JSON.
-   * @param period - Statement period identifier, such as `2025Q4` or `2025A`.
-   * @returns Returns a human-readable text report, not JSON.
+   * @param period - Statement period identifier, such as `2025Q4`, in the results' own timeline and frequency.
+   * @returns Formatted text with the available credit metrics at the requested period.
    */
   readonly creditAssessmentReportText: typeof wasm.creditAssessmentReportText;
   /**
@@ -10334,15 +10327,14 @@ export interface StatementsAnalyticsNamespace {
    * Trailing-year ratios step through the results' period plan in its own
    * calendar: they need every annual, semiannual, quarterly or monthly period
    * of the twelve months, or every calendar day of a daily plan (a
-   * business-day grid is incomplete, so its ratios are `null`). A weekly plan
-   * is an error.
+   * business-day grid is incomplete, so its ratios are `null`).
    *
    * # Errors
    *
    * Rejects malformed `results_json`, a `period` value that is not a valid
    * statement period identifier, a `period` that is not one of the results'
-   * `periods` (kind `validation`), or failure to serialize the assessment to
-   * JavaScript.
+   * `periods` (kind `validation`), a ratio that requires a trailing-year
+   * window on a weekly plan, or failure to serialize the assessment to JavaScript.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param period - Statement period identifier, such as `2025Q4`, that is a period of the results in the model's own frequency: `2025` is the annual period, not the last quarter of a quarterly model.
    * @returns Credit-assessment result object from the statement results.

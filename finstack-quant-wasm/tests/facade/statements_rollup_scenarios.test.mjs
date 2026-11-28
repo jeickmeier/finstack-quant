@@ -122,7 +122,13 @@ test('statements_analytics scenario forecast overrides replace the forecast spec
     },
   };
   const plain = sa.evaluateScenarioSet(model, scenarioSet);
-  const priced = sa.evaluateScenarioSetWithMarket(model, scenarioSet, EMPTY_MARKET, '2025-07-01');
+  const priced = sa.evaluateScenarioSetWithMarket(
+    model,
+    scenarioSet,
+    EMPTY_MARKET,
+    '2025-07-01',
+    'full_snapshot'
+  );
 
   for (const results of [plain, priced]) {
     const curve = QUARTERS.map(([id]) => results.curve.cells.revenue[id].value);
@@ -130,7 +136,45 @@ test('statements_analytics scenario forecast overrides replace the forecast spec
     assert.ok(Math.abs(results.base.cells.revenue['2025Q4'].value - 100 * 1.05 ** 3) < 1e-9);
   }
   assert.throws(
-    () => sa.evaluateScenarioSetWithMarket(model, scenarioSet, EMPTY_MARKET, 'not-a-date'),
+    () =>
+      sa.evaluateScenarioSetWithMarket(
+        model,
+        scenarioSet,
+        EMPTY_MARKET,
+        'not-a-date',
+        'full_snapshot'
+      ),
     (e) => e instanceof Error
   );
+});
+
+test('market scenario evaluation honors its separate observation cutoff', () => {
+  const model = {
+    ...quarterlyModel(1),
+    nodes: {
+      revenue: {
+        node_id: 'revenue',
+        node_type: 'value',
+        values: { '2025Q1': 100 },
+        availability_dates: { '2025Q1': '2025-04-25' },
+      },
+    },
+  };
+  const scenarioSet = { scenarios: { base: {} } };
+  const asOf = '2025-06-30';
+  const evaluate = (cutoff) =>
+    sa.evaluateScenarioSetWithMarket(model, scenarioSet, EMPTY_MARKET, asOf, cutoff).base;
+
+  assert.throws(() => evaluate(undefined), /observationCutoff/);
+  assert.throws(() => evaluate('2025-04-25'), /source_snapshot/);
+  model.source_snapshot = 'quarterly-filings';
+  const before = evaluate('2025-04-24');
+  assert.deepEqual(before.cells.revenue['2025Q1'], {
+    status: 'unavailable',
+    reason: 'hidden_by_cutoff',
+  });
+  assert.equal(before.provenance.valuation_date, asOf);
+  assert.deepEqual(before.provenance.observation_cutoff, { through: '2025-04-24' });
+  assert.equal(evaluate('2025-04-25').cells.revenue['2025Q1'].value, 100);
+  assert.equal(evaluate('full_snapshot').cells.revenue['2025Q1'].value, 100);
 });

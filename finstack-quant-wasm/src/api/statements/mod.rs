@@ -23,4 +23,4 @@ pub use builder::{JsMixedNodeBuilder, JsModelBuilder};
 pub use exports::*;
 pub use handles::{JsEvaluator, JsRegistry};
 pub use validation::*;
-pub(crate) use validation::{load_model, load_model_text};
+pub(crate) use validation::{load_model, load_model_text, observation_cutoff};

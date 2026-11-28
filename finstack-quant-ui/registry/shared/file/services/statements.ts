@@ -141,21 +141,36 @@ export function createStatementsService(
     },
     evaluateStatementScenarios(request) {
       return context.result(() => {
-        const { modelJson, scenarioSetJson, marketJson, asOf } = request;
-        if (marketJson === undefined && asOf === undefined)
+        const {
+          modelJson,
+          scenarioSetJson,
+          marketJson,
+          asOf,
+          observationCutoff,
+        } = request;
+        if (
+          marketJson === undefined &&
+          asOf === undefined &&
+          observationCutoff === undefined
+        )
           return native.statements_analytics.evaluateScenarioSet(
             modelJson,
             scenarioSetJson,
           );
-        if (marketJson === undefined || asOf === undefined)
+        if (
+          marketJson === undefined ||
+          asOf === undefined ||
+          observationCutoff === undefined
+        )
           throw new TypeError(
-            "Statement market JSON and as-of date must be supplied together",
+            "Statement scenario market JSON, as-of date and observation cutoff must be supplied together",
           );
         return native.statements_analytics.evaluateScenarioSetWithMarket(
           modelJson,
           scenarioSetJson,
           marketJson,
           asOf,
+          observationCutoff,
         );
       });
     },

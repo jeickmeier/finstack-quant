@@ -1224,7 +1224,7 @@ Wire changes. Each field below is now nullable; every value that exists is uncha
 
 - `ScenarioDefinition.forecast_overrides` replaces a node's whole `ForecastSpec` in a scenario: the method and every parameter (growth rates, curves, seeds, volatilities, external series, bounds). Child scenarios replace a parent's spec for the same node, and explicit values still win (`Value > Forecast > Formula`). Python `ScenarioSet` accepts a `ForecastSpec` as an override value.
 - `StatementResult::rollup(&model, &RollupSpec)` rolls results up to a coarser frequency (monthly into quarterly, semi-annual or annual; quarterly into semi-annual or annual; semi-annual into annual; fiscal periods keep their `FY` labels). Nodes sum by default; `period_end` nodes take the last source value and `formula` nodes re-evaluate their formula on the rolled-up values. Every target period must be complete. Python `StatementResult.rollup` / `RollupSpec`; WASM `statements.statementResultRollup`.
-- `ScenarioSet::evaluate_all_with_market(&model, &market, as_of)` evaluates every scenario like `Evaluator::evaluate_with_market`. Python `evaluate_scenario_set_with_market`; WASM `statements_analytics.evaluateScenarioSetWithMarket`.
+- `ScenarioSet::evaluate_all_with_market(&model, &market, as_of, observation_cutoff)` evaluates every scenario like `Evaluator::evaluate_with_market`. Python `evaluate_scenario_set_with_market`, WASM `statements_analytics.evaluateScenarioSetWithMarket`, and the UI worker require an explicit observation cutoff separate from the pricing date. Use `full_snapshot` for runs that intentionally read every observation.
 
 #### Changed
 

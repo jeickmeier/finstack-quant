@@ -121,20 +121,11 @@ impl JsEvaluator {
         #[wasm_bindgen(js_name = "observationCutoff", unchecked_param_type = "string")]
         observation_cutoff: JsValue,
     ) -> Result<JsValue, JsValue> {
-        use finstack_quant_statements::evaluator::ObservationCutoff;
-
         let model = crate::api::statements::load_model(&model, "model")?;
         let market: finstack_quant_core::market_data::context::MarketContext =
             from_js_json(&market, "market")?;
         let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
-        let cutoff = if observation_cutoff.as_string().as_deref() == Some("full_snapshot") {
-            ObservationCutoff::FullSnapshot
-        } else {
-            ObservationCutoff::Through(crate::utils::wire::js_date(
-                &observation_cutoff,
-                "observationCutoff",
-            )?)
-        };
+        let cutoff = super::observation_cutoff(&observation_cutoff)?;
         to_js_value(
             &self
                 .inner
@@ -180,15 +171,10 @@ impl JsEvaluator {
             (false, false) => {
                 let market: finstack_quant_core::market_data::context::MarketContext =
                     from_js_json(&market, "market")?;
-                let cutoff = if absent(&observation_cutoff)
-                    || observation_cutoff.as_string().as_deref() == Some("full_snapshot")
-                {
+                let cutoff = if absent(&observation_cutoff) {
                     ObservationCutoff::FullSnapshot
                 } else {
-                    ObservationCutoff::Through(crate::utils::wire::js_date(
-                        &observation_cutoff,
-                        "observationCutoff",
-                    )?)
+                    super::observation_cutoff(&observation_cutoff)?
                 };
                 Some((market, crate::utils::wire::js_date(&as_of, "asOf")?, cutoff))
             }

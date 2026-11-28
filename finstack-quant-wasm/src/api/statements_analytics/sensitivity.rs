@@ -124,28 +124,22 @@ pub fn evaluate_scenario_set(
     to_js_value(&results)
 }
 
-/// Evaluate all scenarios in a scenario set against a market as of a date.
+/// Evaluate all scenarios with market pricing and an explicit observation cutoff.
 ///
 /// Twin of Python `evaluate_scenario_set_with_market` (Rust
 /// `ScenarioSet::evaluate_all_with_market`). Each scenario is evaluated like
 /// `Evaluator.evaluateWithMarket`: capital-structure instruments are priced
-/// from `market` as of `asOf` (floating coupons, swaps, caps), so every result
-/// carries `cs_cashflows`, and explicit actuals not yet available at `asOf`
-/// are hidden. `evaluateScenarioSet` evaluates the capital structure from an
-/// empty market, which serves fixed-rate instruments only.
+/// from `market` as of `asOf` (floating coupons, swaps, caps). The separate
+/// `observationCutoff` determines which published actuals each scenario can
+/// read. `evaluateScenarioSet` prices fixed-rate instruments from an empty market.
 ///
-/// # Errors
-///
-/// Rejects malformed model, scenario-set or market input, an `asOf` that is
-/// not an ISO date, an empty scenario set, invalid parent chains, overrides
-/// of missing or incompatible nodes, invalid forecast overrides, an
-/// instrument needing market data `market` lacks (kind `not_found`), or a
-/// failure to evaluate any scenario.
 /// @param modelJson - Financial-model specification JSON.
 /// @param scenarioSetJson - Scenario-set JSON keyed by scenario name.
 /// @param market - `MarketContext` state supplying curves, fixings and FX (object or JSON), shared by every scenario.
-/// @param asOf - ISO 8601 date (`"2025-01-15"`): the pricing date for capital-structure instruments and the cutoff for explicit-value visibility.
+/// @param asOf - ISO 8601 pricing date for capital-structure instruments.
+/// @param observationCutoff - `"full_snapshot"` reads every observation. An ISO 8601 date reads observations published on or before that date and requires a source snapshot and availability dates for actual observations.
 /// @returns Map of scenario name to `StatementResult` plain object.
+/// @throws Error with kind `validation` for malformed input, invalid dates, missing observation provenance, incompatible overrides, or invalid scenario definitions. Missing nodes or market data produce `not_found`. Evaluation or serialization failures propagate as errors.
 #[wasm_bindgen(js_name = evaluateScenarioSetWithMarket, unchecked_return_type = "ScenarioResults")]
 pub fn evaluate_scenario_set_with_market(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
@@ -153,6 +147,8 @@ pub fn evaluate_scenario_set_with_market(
     scenario_set_json: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] market: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(js_name = "observationCutoff", unchecked_param_type = "string")]
+    observation_cutoff: JsValue,
 ) -> Result<JsValue, JsValue> {
     let model = crate::api::statements::load_model(&model_json, "modelJson")?;
     let scenario_set: finstack_quant_statements_analytics::analysis::ScenarioSet =
@@ -161,8 +157,9 @@ pub fn evaluate_scenario_set_with_market(
     let market: finstack_quant_core::market_data::context::MarketContext =
         crate::utils::input::from_js_json(&market, "market")?;
     let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
+    let cutoff = crate::api::statements::observation_cutoff(&observation_cutoff)?;
     let results = scenario_set
-        .evaluate_all_with_market(&model, &market, as_of)
+        .evaluate_all_with_market(&model, &market, as_of, cutoff)
         .map_err(to_js_err)?;
     to_js_value(&results)
 }

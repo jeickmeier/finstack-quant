@@ -306,6 +306,7 @@ it("keys rollup, scenario and check queries by every request field and the worke
     scenarioSetJson,
     marketJson: market,
     asOf: "2025-07-01",
+    observationCutoff: "full_snapshot",
   });
   const suite: StatementSuiteChecksRequest = {
     modelJson: analystModel,
