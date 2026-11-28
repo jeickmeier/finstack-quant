@@ -28,6 +28,8 @@ pub struct PyQuantoOption {
     pub(crate) inner: QuantoOption,
 }
 
+crate::bindings::macros::serde_repr!(PyQuantoOption, "QuantoOption");
+
 instrument_envelope_methods!(
     PyQuantoOption(
         "QuantoOption",

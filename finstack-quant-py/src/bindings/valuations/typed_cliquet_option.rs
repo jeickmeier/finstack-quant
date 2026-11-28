@@ -25,6 +25,8 @@ pub struct PyCliquetOption {
     pub(crate) inner: CliquetOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCliquetOption, "CliquetOption");
+
 instrument_envelope_methods!(
     PyCliquetOption(
         "CliquetOption",

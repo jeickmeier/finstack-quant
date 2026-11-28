@@ -268,6 +268,27 @@ macro_rules! wire_methods {
 }
 pub(crate) use wire_methods;
 
+/// Generate `__repr__` for a wrapper holding `inner: T` where `T: Serialize`.
+///
+/// `serde_repr!(PyType, "Name")` renders `Name(id=..., field=value, ...)` from
+/// the fields the wire form names (`repr_id_first_from_serde`): the `id` when
+/// there is one, then the first few fields, with collections summarised. A
+/// wrapper whose identifying fields deserve their own wording writes
+/// `__repr__` by hand instead; a class has one or the other, and
+/// `tests/test_repr.py` fails when it has neither.
+macro_rules! serde_repr {
+    ($py_type:ident, $name:literal) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            /// Return ``repr(self)``.
+            fn __repr__(&self) -> String {
+                $crate::bindings::repr_support::repr_id_first_from_serde($name, &self.inner)
+            }
+        }
+    };
+}
+pub(crate) use serde_repr;
+
 /// Generate the class surface of an enum-like wrapper holding
 /// `pub(crate) inner: T` for a `Copy + PartialEq` Rust enum `T`.
 ///

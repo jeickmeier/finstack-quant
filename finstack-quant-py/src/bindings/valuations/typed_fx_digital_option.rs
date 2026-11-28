@@ -28,6 +28,8 @@ pub struct PyFxDigitalOption {
     pub(crate) inner: FxDigitalOption,
 }
 
+crate::bindings::macros::serde_repr!(PyFxDigitalOption, "FxDigitalOption");
+
 instrument_envelope_methods!(
     PyFxDigitalOption(
         "FxDigitalOption",

@@ -23,6 +23,8 @@ pub struct PyCmsSwap {
     pub(crate) inner: CmsSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyCmsSwap, "CmsSwap");
+
 instrument_envelope_methods!(
     PyCmsSwap(
         "CmsSwap",

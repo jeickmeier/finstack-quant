@@ -613,6 +613,8 @@ pub(super) struct PyGoalSeekSpec {
     inner: finstack_quant_statements_analytics::analysis::GoalSeekSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyGoalSeekSpec, "GoalSeekSpec");
+
 #[pymethods]
 impl PyGoalSeekSpec {
     #[new]
@@ -640,6 +642,8 @@ impl PyGoalSeekSpec {
 pub struct PyGoalSeekResult {
     pub(crate) inner: GoalSeekResult,
 }
+
+crate::bindings::macros::serde_repr!(PyGoalSeekResult, "GoalSeekResult");
 
 fn goal_value_to_py<'py>(
     py: Python<'py>,

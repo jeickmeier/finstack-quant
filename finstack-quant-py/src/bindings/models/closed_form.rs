@@ -64,6 +64,8 @@ struct PyOptionMarketParams {
     inner: OptionMarketParams,
 }
 
+crate::bindings::macros::serde_repr!(PyOptionMarketParams, "OptionMarketParams");
+
 #[pymethods]
 impl PyOptionMarketParams {
     #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.__init__")]
@@ -145,6 +147,8 @@ pub(crate) fn option_contract(contract: &Bound<'_, PyAny>) -> PyResult<OptionCon
 struct PyOptionContractParams {
     inner: OptionContractParams,
 }
+
+crate::bindings::macros::serde_repr!(PyOptionContractParams, "OptionContractParams");
 
 #[pymethods]
 impl PyOptionContractParams {

@@ -25,6 +25,8 @@ pub struct PyVarianceSwap {
     pub(crate) inner: VarianceSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyVarianceSwap, "VarianceSwap");
+
 instrument_envelope_methods!(
     PyVarianceSwap(
         "VarianceSwap",

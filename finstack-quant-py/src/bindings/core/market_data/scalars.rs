@@ -308,6 +308,8 @@ pub struct PyInflationObservation {
     inner: InflationObservation,
 }
 
+crate::bindings::macros::serde_repr!(PyInflationObservation, "InflationObservation");
+
 #[pymethods]
 impl PyInflationObservation {
     #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationObservation.__init__")]
@@ -356,6 +358,8 @@ impl PyInflationObservation {
 pub struct PyInflationExpectedRelease {
     inner: InflationExpectedRelease,
 }
+
+crate::bindings::macros::serde_repr!(PyInflationExpectedRelease, "InflationExpectedRelease");
 
 #[pymethods]
 impl PyInflationExpectedRelease {

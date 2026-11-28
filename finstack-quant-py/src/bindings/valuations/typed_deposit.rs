@@ -26,6 +26,8 @@ pub struct PyDeposit {
     pub(crate) inner: Deposit,
 }
 
+crate::bindings::macros::serde_repr!(PyDeposit, "Deposit");
+
 instrument_envelope_methods!(
     PyDeposit(
         "Deposit",

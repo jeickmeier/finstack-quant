@@ -27,6 +27,8 @@ pub struct PyRealEstateAsset {
     pub(crate) inner: RealEstateAsset,
 }
 
+crate::bindings::macros::serde_repr!(PyRealEstateAsset, "RealEstateAsset");
+
 instrument_envelope_methods!(
     PyRealEstateAsset(
         "RealEstateAsset",

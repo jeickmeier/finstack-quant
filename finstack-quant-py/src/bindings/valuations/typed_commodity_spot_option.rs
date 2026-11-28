@@ -24,6 +24,8 @@ pub struct PyCommoditySpotOption {
     pub(crate) inner: CommoditySpotOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCommoditySpotOption, "CommoditySpotOption");
+
 instrument_envelope_methods!(
     PyCommoditySpotOption(
         "CommoditySpotOption",

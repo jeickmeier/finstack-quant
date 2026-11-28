@@ -21,6 +21,8 @@ struct PyLboEarnings {
     inner: native::LboEarnings,
 }
 
+crate::bindings::macros::serde_repr!(PyLboEarnings, "LboEarnings");
+
 #[pymethods]
 impl PyLboEarnings {
     #[new]
@@ -51,6 +53,8 @@ crate::bindings::macros::wire_methods!(
 struct PyLboDebtFunding {
     inner: native::LboDebtFunding,
 }
+
+crate::bindings::macros::serde_repr!(PyLboDebtFunding, "LboDebtFunding");
 
 #[pymethods]
 impl PyLboDebtFunding {
@@ -83,6 +87,8 @@ struct PyLboFunding {
     inner: native::LboFunding,
 }
 
+crate::bindings::macros::serde_repr!(PyLboFunding, "LboFunding");
+
 #[pymethods]
 impl PyLboFunding {
     #[new]
@@ -114,6 +120,8 @@ struct PyLboRequest {
     inner: native::LboRequest,
 }
 
+crate::bindings::macros::serde_repr!(PyLboRequest, "LboRequest");
+
 #[pymethods]
 impl PyLboRequest {
     #[new]
@@ -144,6 +152,8 @@ crate::bindings::macros::wire_methods!(
 struct PyLboFundingResult {
     inner: native::LboFundingResult,
 }
+
+crate::bindings::macros::serde_repr!(PyLboFundingResult, "LboFundingResult");
 
 #[pymethods]
 impl PyLboFundingResult {
@@ -195,6 +205,8 @@ impl PyLboFundingResult {
 struct PyLboExitBridge {
     inner: native::LboExitBridge,
 }
+
+crate::bindings::macros::serde_repr!(PyLboExitBridge, "LboExitBridge");
 
 #[pymethods]
 impl PyLboExitBridge {
@@ -252,6 +264,8 @@ impl PyLboExitBridge {
 struct PyLboResult {
     inner: native::LboResult,
 }
+
+crate::bindings::macros::serde_repr!(PyLboResult, "LboResult");
 
 #[pymethods]
 impl PyLboResult {

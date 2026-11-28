@@ -24,6 +24,8 @@ pub struct PyCommoditySwaption {
     pub(crate) inner: CommoditySwaption,
 }
 
+crate::bindings::macros::serde_repr!(PyCommoditySwaption, "CommoditySwaption");
+
 instrument_envelope_methods!(
     PyCommoditySwaption(
         "CommoditySwaption",

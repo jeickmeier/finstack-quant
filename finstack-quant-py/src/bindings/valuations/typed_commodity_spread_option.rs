@@ -24,6 +24,8 @@ pub struct PyCommoditySpreadOption {
     pub(crate) inner: CommoditySpreadOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCommoditySpreadOption, "CommoditySpreadOption");
+
 instrument_envelope_methods!(
     PyCommoditySpreadOption(
         "CommoditySpreadOption",

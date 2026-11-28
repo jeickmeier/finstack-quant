@@ -22,6 +22,8 @@ pub struct PyXccySwap {
     pub(crate) inner: XccySwap,
 }
 
+crate::bindings::macros::serde_repr!(PyXccySwap, "XccySwap");
+
 instrument_envelope_methods!(
     PyXccySwap(
         "XccySwap",

@@ -28,6 +28,8 @@ pub struct PyFxTouchOption {
     pub(crate) inner: FxTouchOption,
 }
 
+crate::bindings::macros::serde_repr!(PyFxTouchOption, "FxTouchOption");
+
 instrument_envelope_methods!(
     PyFxTouchOption(
         "FxTouchOption",

@@ -15,6 +15,8 @@ pub struct PySimulationRun {
     /// Canonical Rust simulation result.
     pub(crate) inner: SimulationRun,
 }
+
+crate::bindings::macros::serde_repr!(PySimulationRun, "SimulationRun");
 crate::bindings::macros::wire_methods!(
     PySimulationRun,
     SimulationRun,

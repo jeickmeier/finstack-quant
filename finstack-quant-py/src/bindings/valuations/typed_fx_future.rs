@@ -22,6 +22,8 @@ pub struct PyFxFuture {
     pub(crate) inner: FxFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyFxFuture, "FxFuture");
+
 instrument_envelope_methods!(
     PyFxFuture(
         "FxFuture",

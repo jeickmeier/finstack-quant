@@ -620,6 +620,8 @@ struct PyImProjectionSpec {
     inner: mva::ImProjectionSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyImProjectionSpec, "ImProjectionSpec");
+
 #[pymethods]
 impl PyImProjectionSpec {
     #[new]
@@ -657,6 +659,8 @@ impl PyImProjectionSpec {
 struct PyMarginFundingSpread {
     inner: mva::MarginFundingSpread,
 }
+
+crate::bindings::macros::serde_repr!(PyMarginFundingSpread, "MarginFundingSpread");
 
 #[pymethods]
 impl PyMarginFundingSpread {

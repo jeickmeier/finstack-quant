@@ -269,6 +269,8 @@ struct PyFiQuote {
     inner: FiQuote,
 }
 
+crate::bindings::macros::serde_repr!(PyFiQuote, "FiQuote");
+
 #[pymethods]
 impl PyFiQuote {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiQuote.__init__")]
@@ -290,6 +292,8 @@ impl PyFiQuote {
 struct PyFiQuoteLeg {
     inner: FiQuoteLeg,
 }
+
+crate::bindings::macros::serde_repr!(PyFiQuoteLeg, "FiQuoteLeg");
 
 #[pymethods]
 impl PyFiQuoteLeg {
@@ -322,6 +326,8 @@ impl PyFiQuoteLeg {
 struct PyFiReportingBasis {
     inner: FiReportingBasis,
 }
+
+crate::bindings::macros::serde_repr!(PyFiReportingBasis, "FiReportingBasis");
 
 #[pymethods]
 impl PyFiReportingBasis {
@@ -359,6 +365,8 @@ struct PyFiAttributionConfig {
     inner: FiAttributionConfig,
 }
 
+crate::bindings::macros::serde_repr!(PyFiAttributionConfig, "FiAttributionConfig");
+
 #[pymethods]
 impl PyFiAttributionConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionConfig.__init__")]
@@ -395,6 +403,8 @@ impl PyFiAttributionConfig {
 struct PyFiPositionSnapshot {
     inner: FiPositionSnapshot,
 }
+
+crate::bindings::macros::serde_repr!(PyFiPositionSnapshot, "FiPositionSnapshot");
 
 #[pymethods]
 impl PyFiPositionSnapshot {

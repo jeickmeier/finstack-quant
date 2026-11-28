@@ -27,6 +27,8 @@ pub struct PyBondFuture {
     pub(crate) inner: BondFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyBondFuture, "BondFuture");
+
 instrument_envelope_methods!(
     PyBondFuture(
         "BondFuture",

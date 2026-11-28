@@ -24,6 +24,8 @@ pub struct PyLeveredRealEstateEquity {
     pub(crate) inner: LeveredRealEstateEquity,
 }
 
+crate::bindings::macros::serde_repr!(PyLeveredRealEstateEquity, "LeveredRealEstateEquity");
+
 instrument_envelope_methods!(
     PyLeveredRealEstateEquity(
         "LeveredRealEstateEquity",

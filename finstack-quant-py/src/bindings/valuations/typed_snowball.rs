@@ -23,6 +23,8 @@ pub struct PySnowball {
     pub(crate) inner: Snowball,
 }
 
+crate::bindings::macros::serde_repr!(PySnowball, "Snowball");
+
 instrument_envelope_methods!(
     PySnowball(
         "Snowball",

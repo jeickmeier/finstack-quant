@@ -17,6 +17,8 @@ macro_rules! define_step_params {
                 inner: schema::$native,
             }
 
+            crate::bindings::macros::serde_repr!($name, $py_name);
+
             #[pymethods]
             impl $name {
                 #[doc = pydoc!("finstack_quant.calibration._step_params", $constructor_doc)]

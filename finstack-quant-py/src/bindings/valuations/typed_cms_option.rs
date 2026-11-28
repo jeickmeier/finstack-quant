@@ -23,6 +23,8 @@ pub struct PyCmsOption {
     pub(crate) inner: CmsOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCmsOption, "CmsOption");
+
 instrument_envelope_methods!(
     PyCmsOption(
         "CmsOption",

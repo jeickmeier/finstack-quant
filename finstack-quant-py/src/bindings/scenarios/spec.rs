@@ -342,6 +342,8 @@ pub(crate) struct PyScenarioValidationReport {
     inner: finstack_quant_scenarios::ScenarioValidationReport,
 }
 
+crate::bindings::macros::serde_repr!(PyScenarioValidationReport, "ScenarioValidationReport");
+
 impl PyScenarioValidationReport {
     pub(super) fn from_inner(inner: finstack_quant_scenarios::ScenarioValidationReport) -> Self {
         Self { inner }

@@ -24,6 +24,8 @@ pub struct PyStructuredCreditTranche {
     pub(crate) inner: StructuredCreditTranche,
 }
 
+crate::bindings::macros::serde_repr!(PyStructuredCreditTranche, "StructuredCreditTranche");
+
 instrument_trait_methods!(
     PyStructuredCreditTranche,
     "StructuredCreditTranche",

@@ -71,6 +71,17 @@ now say `dict`, which is what the bindings take. The wire modules are private
 and have no runtime module: to annotate a variable with one of their types,
 import it under `typing.TYPE_CHECKING`.
 
+### Python: every class prints as itself
+
+164 public classes printed as `<finstack_quant... object at 0x...>`: most
+typed instruments (`FxSwap`, `Repo`, `Deposit`, ...), the calibration step
+parameters, and many spec, config and result classes. They now print
+`Name(id=..., field=value, ...)` from their serde form: the `id` first when
+there is one, then the first few fields, with lists and nested objects
+summarised (`[<3 items>]`, `{<4 fields>}`). Classes that already had a repr are
+unchanged. Four classes keep the default repr and are listed with the reason in
+`tests/test_repr.py`, which fails when a new public class has none.
+
 ### Statements: one LBO evaluator, `evaluate_lbo`, on the dated contract
 
 `evaluate_lbo` (WASM `evaluateLbo`) now takes an `LboRequest` and returns an

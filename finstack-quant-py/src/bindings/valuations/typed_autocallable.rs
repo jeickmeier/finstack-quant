@@ -25,6 +25,8 @@ pub struct PyAutocallable {
     pub(crate) inner: Autocallable,
 }
 
+crate::bindings::macros::serde_repr!(PyAutocallable, "Autocallable");
+
 instrument_envelope_methods!(
     PyAutocallable(
         "Autocallable",

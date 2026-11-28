@@ -20,6 +20,8 @@ pub(crate) struct PyListedFutureTerms {
     pub(crate) inner: ListedFutureTerms,
 }
 
+crate::bindings::macros::serde_repr!(PyListedFutureTerms, "ListedFutureTerms");
+
 #[pymethods]
 impl PyListedFutureTerms {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_listed", "ListedFutureTerms.__init__")]
@@ -94,6 +96,8 @@ crate::bindings::macros::wire_methods!(
 pub(crate) struct PyFutureOptionTerms {
     pub(crate) inner: finstack_quant_valuations::instruments::FutureOptionTerms,
 }
+
+crate::bindings::macros::serde_repr!(PyFutureOptionTerms, "FutureOptionTerms");
 
 #[pymethods]
 impl PyFutureOptionTerms {

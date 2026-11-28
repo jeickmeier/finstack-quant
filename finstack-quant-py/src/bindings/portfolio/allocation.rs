@@ -23,6 +23,8 @@ struct PyStrategyAllocationInput {
     inner: StrategyAllocationInput,
 }
 
+crate::bindings::macros::serde_repr!(PyStrategyAllocationInput, "StrategyAllocationInput");
+
 #[pymethods]
 impl PyStrategyAllocationInput {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "StrategyAllocationInput.__init__")]
@@ -55,6 +57,8 @@ impl PyStrategyAllocationInput {
 struct PyWeightAllocationSpec {
     inner: WeightAllocationSpec,
 }
+
+crate::bindings::macros::serde_repr!(PyWeightAllocationSpec, "WeightAllocationSpec");
 
 #[pymethods]
 impl PyWeightAllocationSpec {

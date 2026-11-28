@@ -18,6 +18,8 @@ pub(super) struct PyImpairedExposure {
     inner: rust_ecl::ImpairedExposure,
 }
 
+crate::bindings::macros::serde_repr!(PyImpairedExposure, "ImpairedExposure");
+
 #[pymethods]
 impl PyImpairedExposure {
     #[new]
@@ -42,6 +44,8 @@ pub(super) struct PyRecoveryEvidence {
     inner: rust_ecl::RecoveryEvidence,
 }
 
+crate::bindings::macros::serde_repr!(PyRecoveryEvidence, "RecoveryEvidence");
+
 #[pymethods]
 impl PyRecoveryEvidence {
     #[new]
@@ -65,6 +69,8 @@ impl PyRecoveryEvidence {
 pub(super) struct PyImpairedEclResult {
     inner: rust_ecl::ImpairedEclResult,
 }
+
+crate::bindings::macros::serde_repr!(PyImpairedEclResult, "ImpairedEclResult");
 
 #[pymethods]
 impl PyImpairedEclResult {
@@ -129,6 +135,8 @@ pub(super) struct PyImpairedEclScenario {
     inner: rust_ecl::ImpairedEclScenario,
 }
 
+crate::bindings::macros::serde_repr!(PyImpairedEclScenario, "ImpairedEclScenario");
+
 #[pymethods]
 impl PyImpairedEclScenario {
     #[new]
@@ -164,6 +172,8 @@ impl PyImpairedEclScenario {
 pub(super) struct PyWeightedImpairedEclResult {
     inner: rust_ecl::WeightedImpairedEclResult,
 }
+
+crate::bindings::macros::serde_repr!(PyWeightedImpairedEclResult, "WeightedImpairedEclResult");
 
 #[pymethods]
 impl PyWeightedImpairedEclResult {

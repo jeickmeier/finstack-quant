@@ -24,6 +24,8 @@ pub struct PyRepo {
     pub(crate) inner: Repo,
 }
 
+crate::bindings::macros::serde_repr!(PyRepo, "Repo");
+
 instrument_envelope_methods!(
     PyRepo(
         "Repo",

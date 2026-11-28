@@ -25,6 +25,8 @@ pub struct PyBermudanSwaption {
     pub(crate) inner: BermudanSwaption,
 }
 
+crate::bindings::macros::serde_repr!(PyBermudanSwaption, "BermudanSwaption");
+
 instrument_envelope_methods!(
     PyBermudanSwaption(
         "BermudanSwaption",

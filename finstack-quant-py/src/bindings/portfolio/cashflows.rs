@@ -31,6 +31,11 @@ pub(crate) struct PyPortfolioCashflowPositionSummary {
     inner: finstack_quant_portfolio::cashflows::PortfolioCashflowPositionSummary,
 }
 
+crate::bindings::macros::serde_repr!(
+    PyPortfolioCashflowPositionSummary,
+    "PortfolioCashflowPositionSummary"
+);
+
 #[pymethods]
 impl PyPortfolioCashflowPositionSummary {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.position_id")]

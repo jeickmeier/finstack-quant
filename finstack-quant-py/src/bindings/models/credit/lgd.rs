@@ -397,6 +397,14 @@ impl PyWorkoutLgdBuilder {
 
 #[pymethods]
 impl PyWorkoutLgdBuilder {
+    /// Return ``repr(self)``.
+    fn __repr__(&self) -> String {
+        format!(
+            "WorkoutLgdBuilder(consumed={})",
+            crate::bindings::valuations::convert::bool_repr(self.inner.is_none())
+        )
+    }
+
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgdBuilder.collateral")]
     #[pyo3(text_signature = "($self, piece)")]
     fn collateral<'py>(

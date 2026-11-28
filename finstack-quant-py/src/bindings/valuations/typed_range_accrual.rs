@@ -24,6 +24,8 @@ pub struct PyRangeAccrual {
     pub(crate) inner: RangeAccrual,
 }
 
+crate::bindings::macros::serde_repr!(PyRangeAccrual, "RangeAccrual");
+
 instrument_envelope_methods!(
     PyRangeAccrual(
         "RangeAccrual",

@@ -23,6 +23,8 @@ pub struct PyTarn {
     pub(crate) inner: Tarn,
 }
 
+crate::bindings::macros::serde_repr!(PyTarn, "Tarn");
+
 instrument_envelope_methods!(
     PyTarn(
         "Tarn",

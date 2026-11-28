@@ -25,6 +25,8 @@ pub struct PyEquityTotalReturnSwap {
     pub(crate) inner: EquityTotalReturnSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyEquityTotalReturnSwap, "EquityTotalReturnSwap");
+
 instrument_envelope_methods!(
     PyEquityTotalReturnSwap(
         "EquityTotalReturnSwap",

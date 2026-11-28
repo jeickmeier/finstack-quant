@@ -25,6 +25,8 @@ pub struct PyYoYInflationSwap {
     pub(crate) inner: YoYInflationSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyYoYInflationSwap, "YoYInflationSwap");
+
 instrument_envelope_methods!(
     PyYoYInflationSwap(
         "YoYInflationSwap",

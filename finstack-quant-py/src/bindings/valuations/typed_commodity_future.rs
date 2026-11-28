@@ -24,6 +24,8 @@ pub struct PyCommodityFuture {
     pub(crate) inner: CommodityFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyCommodityFuture, "CommodityFuture");
+
 instrument_envelope_methods!(
     PyCommodityFuture(
         "CommodityFuture",

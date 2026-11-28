@@ -126,6 +126,14 @@ impl PyCsaSpecBuilder {
 
 #[pymethods]
 impl PyCsaSpecBuilder {
+    /// Return ``repr(self)``.
+    fn __repr__(&self) -> String {
+        format!(
+            "CsaSpecBuilder(consumed={})",
+            crate::bindings::valuations::convert::bool_repr(self.inner.is_none())
+        )
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpecBuilder.build")]
     fn build(&mut self) -> PyResult<PyCsaSpec> {
         Ok(PyCsaSpec {
@@ -731,6 +739,8 @@ pub(crate) struct PySimmCreditClassification {
     inner: fm::types::SimmCreditClassification,
 }
 
+crate::bindings::macros::serde_repr!(PySimmCreditClassification, "SimmCreditClassification");
+
 #[pymethods]
 impl PySimmCreditClassification {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "SimmCreditClassification.qualifying")]
@@ -767,6 +777,8 @@ impl PySimmCreditClassification {
 pub(crate) struct PyOtcMarginSpec {
     inner: fm::types::OtcMarginSpec,
 }
+
+crate::bindings::macros::serde_repr!(PyOtcMarginSpec, "OtcMarginSpec");
 
 pub(crate) fn extract_otc_margin_spec(
     py: Python<'_>,

@@ -497,6 +497,8 @@ pub struct PyStepWithQuotes {
     inner: StepWithQuotes,
 }
 
+crate::bindings::macros::serde_repr!(PyStepWithQuotes, "StepWithQuotes");
+
 #[pymethods]
 impl PyStepWithQuotes {
     #[doc = pydoc!("finstack_quant.calibration._envelope", "StepWithQuotes.__init__")]

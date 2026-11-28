@@ -541,6 +541,8 @@ pub(super) struct PyEclScenario {
     inner: rust_ecl::EclScenario,
 }
 
+crate::bindings::macros::serde_repr!(PyEclScenario, "EclScenario");
+
 #[pymethods]
 impl PyEclScenario {
     #[new]
@@ -578,6 +580,8 @@ impl PyEclScenario {
 pub(super) struct PyEclScenarioOutcome {
     inner: rust_ecl::EclScenarioOutcome,
 }
+
+crate::bindings::macros::serde_repr!(PyEclScenarioOutcome, "EclScenarioOutcome");
 
 #[pymethods]
 impl PyEclScenarioOutcome {

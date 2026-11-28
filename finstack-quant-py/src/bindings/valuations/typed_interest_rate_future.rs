@@ -25,6 +25,8 @@ pub struct PyInterestRateFuture {
     pub(crate) inner: InterestRateFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyInterestRateFuture, "InterestRateFuture");
+
 instrument_envelope_methods!(
     PyInterestRateFuture(
         "InterestRateFuture",

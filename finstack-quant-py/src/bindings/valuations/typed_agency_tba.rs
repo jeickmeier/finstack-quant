@@ -23,6 +23,8 @@ pub struct PyAgencyTba {
     pub(crate) inner: AgencyTba,
 }
 
+crate::bindings::macros::serde_repr!(PyAgencyTba, "AgencyTba");
+
 instrument_envelope_methods!(
     PyAgencyTba(
         "AgencyTba",

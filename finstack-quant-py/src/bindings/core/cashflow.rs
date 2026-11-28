@@ -178,6 +178,8 @@ pub struct PyCashFlowAccrual {
     pub(crate) inner: CashFlowAccrual,
 }
 
+crate::bindings::macros::serde_repr!(PyCashFlowAccrual, "CashFlowAccrual");
+
 impl PyCashFlowAccrual {
     /// Build from an existing Rust [`CashFlowAccrual`].
     pub(crate) const fn from_inner(inner: CashFlowAccrual) -> Self {

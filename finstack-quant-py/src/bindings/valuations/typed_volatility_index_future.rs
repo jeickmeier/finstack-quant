@@ -25,6 +25,8 @@ pub struct PyVolatilityIndexFuture {
     pub(crate) inner: VolatilityIndexFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyVolatilityIndexFuture, "VolatilityIndexFuture");
+
 instrument_envelope_methods!(
     PyVolatilityIndexFuture(
         "VolatilityIndexFuture",

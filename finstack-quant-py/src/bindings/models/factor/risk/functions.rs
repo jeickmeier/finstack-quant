@@ -55,6 +55,11 @@ impl PyRiskMeasure {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
+
+    /// Return ``repr(self)``.
+    fn __repr__(&self) -> String {
+        crate::bindings::repr_support::enum_repr_from_serde("RiskMeasure", &self.inner)
+    }
 }
 
 pub(in crate::bindings::models::factor) fn extract_risk_measure(

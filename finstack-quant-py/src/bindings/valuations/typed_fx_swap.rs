@@ -22,6 +22,8 @@ pub struct PyFxSwap {
     pub(crate) inner: FxSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyFxSwap, "FxSwap");
+
 instrument_envelope_methods!(
     PyFxSwap(
         "FxSwap",

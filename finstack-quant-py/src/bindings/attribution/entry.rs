@@ -39,6 +39,8 @@ pub(super) struct PyAttributionInputs {
     inner: AttributionInputs,
 }
 
+crate::bindings::macros::serde_repr!(PyAttributionInputs, "AttributionInputs");
+
 #[pymethods]
 impl PyAttributionInputs {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "AttributionInputs.__init__")]

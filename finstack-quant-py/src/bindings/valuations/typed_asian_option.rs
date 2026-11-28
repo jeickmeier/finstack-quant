@@ -24,6 +24,8 @@ pub struct PyAsianOption {
     pub(crate) inner: AsianOption,
 }
 
+crate::bindings::macros::serde_repr!(PyAsianOption, "AsianOption");
+
 instrument_envelope_methods!(
     PyAsianOption(
         "AsianOption",

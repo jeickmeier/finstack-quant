@@ -338,6 +338,8 @@ struct PyPriceExtras {
     inner: PriceExtras,
 }
 
+crate::bindings::macros::serde_repr!(PyPriceExtras, "PriceExtras");
+
 #[pymethods]
 impl PyPriceExtras {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "PriceExtras.__init__")]

@@ -17,6 +17,8 @@ pub struct PySimmCurvatureSensitivity {
     pub(super) inner: SimmCurvatureSensitivity,
 }
 
+crate::bindings::macros::serde_repr!(PySimmCurvatureSensitivity, "SimmCurvatureSensitivity");
+
 #[pymethods]
 impl PySimmCurvatureSensitivity {
     /// Construct and validate a factor's `sigma * dPV/dsigma` input before SF or HVR.

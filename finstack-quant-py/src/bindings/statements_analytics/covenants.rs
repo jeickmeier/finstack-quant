@@ -77,6 +77,8 @@ struct PyStatementCovenantSpec {
     inner: finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyStatementCovenantSpec, "StatementCovenantSpec");
+
 #[pymethods]
 impl PyStatementCovenantSpec {
     #[new]
@@ -103,6 +105,8 @@ impl PyStatementCovenantSpec {
 struct PyStatementCovenantAssessment {
     inner: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
 }
+
+crate::bindings::macros::serde_repr!(PyStatementCovenantAssessment, "StatementCovenantAssessment");
 
 #[pymethods]
 impl PyStatementCovenantAssessment {
@@ -174,6 +178,8 @@ crate::bindings::macros::wire_methods!(
 struct PyStatementCovenantForecast {
     inner: finstack_quant_statements_analytics::analysis::StatementCovenantForecast,
 }
+
+crate::bindings::macros::serde_repr!(PyStatementCovenantForecast, "StatementCovenantForecast");
 
 #[pymethods]
 impl PyStatementCovenantForecast {

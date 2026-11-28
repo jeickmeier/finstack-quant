@@ -23,6 +23,8 @@ pub struct PyNdf {
     pub(crate) inner: Ndf,
 }
 
+crate::bindings::macros::serde_repr!(PyNdf, "Ndf");
+
 instrument_envelope_methods!(
     PyNdf(
         "Ndf",

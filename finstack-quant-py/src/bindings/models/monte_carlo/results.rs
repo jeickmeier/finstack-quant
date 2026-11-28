@@ -435,6 +435,8 @@ pub(super) struct PyExerciseBoundaryPoint {
     inner: ExerciseBoundaryPoint,
 }
 
+crate::bindings::macros::serde_repr!(PyExerciseBoundaryPoint, "ExerciseBoundaryPoint");
+
 py_getters!(PyExerciseBoundaryPoint |s| {
     #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.step")]
     step -> usize = s.inner.step;
@@ -465,6 +467,8 @@ py_getters!(PyExerciseBoundaryPoint |s| {
 pub(super) struct PyLsmcResult {
     inner: LsmcResult,
 }
+
+crate::bindings::macros::serde_repr!(PyLsmcResult, "LsmcResult");
 
 impl PyLsmcResult {
     pub(super) fn from_inner(inner: LsmcResult) -> Self {
