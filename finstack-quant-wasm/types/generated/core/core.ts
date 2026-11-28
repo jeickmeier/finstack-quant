@@ -851,6 +851,19 @@ export type NelsonSiegelModel =
  */
 export type DecimalWire = string;
 /**
+ * Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
+ *
+ * There is no default mode: every financial rounding names one explicitly.
+ */
+export type RoundingMode = "bankers" | "midpoint_away_from_zero" | "toward_zero" | "floor" | "ceil";
+/**
+ * Finite JSON number that is strictly greater than zero.
+ *
+ * This type is used by serde field adapters so runtime deserialization and
+ * generated schemas enforce the same positive-number contract.
+ */
+export type PositiveF64Wire = number;
+/**
  * At-the-money strike convention on [`FxDeltaVolSurface`].
  */
 export type FxAtmConvention = "delta_neutral_straddle";
@@ -1140,6 +1153,19 @@ export type TableColumnData =
 export type TableColumnRole = "dimension" | "index" | "measure" | "attribute";
 
 /**
+ * Versioned, namespaced extension map carried alongside the core config.
+ *
+ * Keys must match the `{crate}.{domain}.v{N}` pattern (one or more
+ * dot-separated `snake_case` segments followed by a `v{N}` version segment,
+ * e.g. `calibration.config.v1` or
+ * `valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
+ * do not match, so obvious typos fail loudly instead of being silently
+ * carried along.
+ */
+export interface ConfigExtensions {
+  [k: string]: unknown;
+}
+/**
  * Serializable state for credit index data.
  *
  * Instead of serializing `Arc<Curve>` directly, we store curve IDs that
@@ -1203,6 +1229,19 @@ export interface CurrencyPair {
    * Quote (to) currency in which the rate is expressed.
    */
   quote: Currency;
+}
+/**
+ * Policy mapping that determines decimal places for each currency at ingest/output.
+ *
+ * The policy stores currency-specific overrides only.
+ */
+export interface CurrencyScalePolicy {
+  /**
+   * Explicit currency overrides, each within Decimal's supported 0..=28 scale.
+   */
+  overrides: {
+    [k: string]: number;
+  };
 }
 export interface CurveAdjustmentSegment {
   /**
@@ -1526,6 +1565,61 @@ export interface DividendSchedule {
   id: Id;
   share_basis: string;
   underlying: Id;
+}
+/**
+ * Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.
+ */
+export interface FinstackConfig {
+  /**
+   * Optional module-specific configuration sections (versioned, namespaced keys).
+   *
+   * Keys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.
+   * Values are validated by the owning crate's strict serde schema.
+   */
+  extensions?: ConfigExtensions;
+  /**
+   * Detailed rounding policy (ingest/output scales by currency).
+   */
+  rounding: RoundingPolicy;
+  /**
+   * Numerical tolerance settings for floating-point comparisons.
+   */
+  tolerances?: ToleranceConfig;
+}
+/**
+ * Full rounding policy used at IO boundaries and normalization steps.
+ */
+export interface RoundingPolicy {
+  /**
+   * Decimal places applied when normalizing inbound values by currency.
+   * A currency without an override is not ingest-rounded.
+   */
+  ingest_scale: CurrencyScalePolicy;
+  /**
+   * Explicitly selected rounding mode; `None` (absent on the wire) means no
+   * mode was selected. A configured ingest scale without a mode is an
+   * incomplete policy and errors at use instead of inferring Bankers.
+   */
+  mode?: RoundingMode | null;
+  /**
+   * Decimal places used at output/serialization for each currency.
+   */
+  output_scale: CurrencyScalePolicy;
+}
+/**
+ * Numerical tolerance configuration for floating-point comparisons.
+ *
+ * Provides the configurable epsilon for generic floating-point zero-checks.
+ * The default is chosen to balance numerical stability with practical
+ * precision requirements.
+ */
+export interface ToleranceConfig {
+  /**
+   * Epsilon for generic floating-point comparisons (default: 1e-10).
+   *
+   * Used for general numerical comparisons where higher tolerance is acceptable.
+   */
+  generic_epsilon?: PositiveF64Wire;
 }
 /**
  * Configuration for fiscal year periods.

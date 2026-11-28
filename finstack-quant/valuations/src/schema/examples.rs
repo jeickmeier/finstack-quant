@@ -837,6 +837,29 @@ pub(super) fn cds_tranche_params() -> Result<Vec<Value>> {
     )
 }
 
+/// T+1 settlement with no ex-coupon period, counted on the SIFMA calendar.
+pub(super) fn bond_settlement_convention() -> Result<Vec<Value>> {
+    example(
+        &crate::instruments::fixed_income::bond::BondSettlementConvention {
+            settlement_days: 1,
+            ex_coupon_days: 0,
+            ex_coupon_calendar_id: Some(finstack_quant_core::types::CalendarId::new("sifma")),
+        },
+    )
+}
+
+/// A WTI crude contract priced in US dollars per barrel.
+pub(super) fn commodity_underlying_params() -> Result<Vec<Value>> {
+    example(
+        &crate::instruments::commodity::CommodityUnderlyingParams::new(
+            "Energy",
+            "CL",
+            "BBL",
+            Currency::USD,
+        ),
+    )
+}
+
 /// Two daily scenarios shifting one rate and one equity factor.
 pub(super) fn market_history() -> Result<Vec<Value>> {
     use crate::metrics::risk::{MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType};

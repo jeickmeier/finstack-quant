@@ -5,7 +5,8 @@ use std::path::Path;
 use finstack_quant_core::schema::{ARTIFACTS, SchemaGenerationCommand, run_schema_generator};
 
 /// Schema families owned by core; each is regenerated (and pruned) on its own.
-const ROOTS: [&str; 5] = [
+const ROOTS: [&str; 6] = [
+    "schemas/config",
     "schemas/dates",
     "schemas/market_data",
     "schemas/math",

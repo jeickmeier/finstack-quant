@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 /// @param asOfT0 - ISO-8601 date of the opening snapshot.
 /// @param asOfT1 - ISO-8601 date of the closing snapshot.
 /// @param method - `AttributionMethod` wire value: a unit variant name such as `"parallel"` or `"metrics_based"`, an object such as `{ waterfall: ["carry", "rates_curves"] }`, or the same value as JSON text.
-/// @param config - Optional `FinstackConfig` object or JSON; omit for the Rust default configuration.
+/// @param config - Optional `FinstackConfig` as a plain object or JSON text (`rounding` with its two scale policies is required; `tolerances` and `extensions` are optional); omit for the Rust default configuration.
 /// @returns The `PortfolioAttribution`.
 ///
 /// # Errors
@@ -36,7 +36,8 @@ pub fn attribute_portfolio_pnl(
     #[wasm_bindgen(js_name = "asOfT0", unchecked_param_type = "string")] as_of_t0: JsValue,
     #[wasm_bindgen(js_name = "asOfT1", unchecked_param_type = "string")] as_of_t1: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] method: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput")] config: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "generated.core.FinstackConfig | JsonInput")]
+    config: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let as_of_t0 = crate::utils::parse_iso_date(&js_string(&as_of_t0, "asOfT0")?)?;
     let as_of_t1 = crate::utils::parse_iso_date(&js_string(&as_of_t1, "asOfT1")?)?;

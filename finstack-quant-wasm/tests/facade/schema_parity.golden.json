@@ -180,6 +180,13 @@
         "schema_index_version": 1,
         "artifacts": [
           {
+            "path": "schemas/config/1/finstack_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/config/1/finstack_config.schema.json",
+            "type_name": "FinstackConfig",
+            "kind": "input",
+            "bytes": 6766
+          },
+          {
             "path": "schemas/dates/1/period_plan.schema.json",
             "$id": "https://finstack_quant.dev/schemas/dates/1/period_plan.schema.json",
             "type_name": "PeriodPlan",
@@ -3012,6 +3019,13 @@
             "bytes": 3919
           },
           {
+            "path": "schemas/common/1/bond_settlement_convention.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/bond_settlement_convention.schema.json",
+            "type_name": "BondSettlementConvention",
+            "kind": "component",
+            "bytes": 1201
+          },
+          {
             "path": "schemas/common/1/business_day_convention.schema.json",
             "$id": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
             "type_name": "BusinessDayConvention",
@@ -3059,6 +3073,13 @@
             "type_name": "CmsSwapScheduleParams",
             "kind": "input",
             "bytes": 6985
+          },
+          {
+            "path": "schemas/common/1/commodity_underlying_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/commodity_underlying_params.schema.json",
+            "type_name": "CommodityUnderlyingParams",
+            "kind": "component",
+            "bytes": 1234
           },
           {
             "path": "schemas/common/1/convention_swap_params.schema.json",
@@ -4639,6 +4660,14 @@
           },
           {
             "domain": "core",
+            "path": "schemas/config/1/finstack_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/config/1/finstack_config.schema.json",
+            "type_name": "FinstackConfig",
+            "kind": "input",
+            "bytes": 6766
+          },
+          {
+            "domain": "core",
             "path": "schemas/dates/1/period_plan.schema.json",
             "$id": "https://finstack_quant.dev/schemas/dates/1/period_plan.schema.json",
             "type_name": "PeriodPlan",
@@ -5583,6 +5612,14 @@
           },
           {
             "domain": "valuations",
+            "path": "schemas/common/1/bond_settlement_convention.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/bond_settlement_convention.schema.json",
+            "type_name": "BondSettlementConvention",
+            "kind": "component",
+            "bytes": 1201
+          },
+          {
+            "domain": "valuations",
             "path": "schemas/common/1/business_day_convention.schema.json",
             "$id": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
             "type_name": "BusinessDayConvention",
@@ -5636,6 +5673,14 @@
             "type_name": "CmsSwapScheduleParams",
             "kind": "input",
             "bytes": 6985
+          },
+          {
+            "domain": "valuations",
+            "path": "schemas/common/1/commodity_underlying_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/commodity_underlying_params.schema.json",
+            "type_name": "CommodityUnderlyingParams",
+            "kind": "component",
+            "bytes": 1234
           },
           {
             "domain": "valuations",

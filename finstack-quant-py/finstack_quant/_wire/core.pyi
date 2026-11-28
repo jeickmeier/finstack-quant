@@ -8,6 +8,9 @@ coerces a key before serde. Every other name is internal to this module.
 from __future__ import annotations
 
 from decimal import Decimal
+from finstack_quant.core.config import FinstackConfig as _host_FinstackConfig
+from finstack_quant.core.config import RoundingMode as _host_RoundingMode
+from finstack_quant.core.config import ToleranceConfig as _host_ToleranceConfig
 from finstack_quant.core.currency import Currency as _host_Currency
 from finstack_quant.core.dates import BusinessDayConvention as _host_BusinessDayConvention
 from finstack_quant.core.dates import DayCount as _host_DayCount
@@ -55,6 +58,18 @@ markets for determining payment dates, fixing dates, and maturity dates.
 - **ISDA**: 2006 ISDA Definitions, Section 4.12
 - **FpML**: BusinessDayConventionEnum
 - **ISO 20022**: Business Day Convention codes
+"""
+
+ConfigExtensions: TypeAlias = dict[str, Any]
+"""
+Versioned, namespaced extension map carried alongside the core config.
+
+Keys must match the `{crate}.{domain}.v{N}` pattern (one or more
+dot-separated `snake_case` segments followed by a `v{N}` version segment,
+e.g. `calibration.config.v1` or
+`valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
+do not match, so obvious typos fail loudly instead of being silently
+carried along.
 """
 
 class CreditIndexState(TypedDict):
@@ -286,6 +301,18 @@ class CurrencyPair(TypedDict):
     quote: Currency
     """
     Quote (to) currency in which the rate is expressed.
+    """
+
+class CurrencyScalePolicy(TypedDict):
+    """
+    Policy mapping that determines decimal places for each currency at ingest/output.
+
+    The policy stores currency-specific overrides only.
+    """
+
+    overrides: dict[str, int]
+    """
+    Explicit currency overrides, each within Decimal's supported 0..=28 scale.
     """
 
 class CurveAdjustmentSegment(TypedDict):
@@ -1037,6 +1064,14 @@ class PiecewiseLinearAdjustment(TypedDict):
     Sorted, merged linear segments.
     """
 
+PositiveF64Wire: TypeAlias = float
+"""
+Finite JSON number that is strictly greater than zero.
+
+This type is used by serde field adapters so runtime deserialization and
+generated schemas enforce the same positive-number contract.
+"""
+
 PriceCurveKind: TypeAlias = Literal["price", "vol_index"]
 """
 Level family a [`PriceCurve`] represents.
@@ -1209,6 +1244,36 @@ class RatingLevelDict(TypedDict):
     score: float
     """
     Representative score of the band on the inclusive 0–100 scale.
+    """
+
+RoundingMode: TypeAlias = (
+    _host_RoundingMode | Literal["bankers", "midpoint_away_from_zero", "toward_zero", "floor", "ceil"]
+)
+"""
+Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).
+
+There is no default mode: every financial rounding names one explicitly.
+"""
+
+class RoundingPolicy(TypedDict):
+    """
+    Full rounding policy used at IO boundaries and normalization steps.
+    """
+
+    ingest_scale: CurrencyScalePolicy
+    """
+    Decimal places applied when normalizing inbound values by currency.
+    A currency without an override is not ingest-rounded.
+    """
+    mode: NotRequired[RoundingMode | None]
+    """
+    Explicitly selected rounding mode; `None` (absent on the wire) means no
+    mode was selected. A configured ingest scale without a mode is an
+    incomplete policy and errors at use instead of inferring Bankers.
+    """
+    output_scale: CurrencyScalePolicy
+    """
+    Decimal places used at output/serialization for each currency.
     """
 
 class SabrParameterDataDict(TypedDict):
@@ -1420,6 +1485,22 @@ TenorUnit: TypeAlias = Literal["days", "weeks", "months", "years"]
 """
 Unit of a tenor period.
 """
+
+class ToleranceConfigDict(TypedDict):
+    """
+    Numerical tolerance configuration for floating-point comparisons.
+
+    Provides the configurable epsilon for generic floating-point zero-checks.
+    The default is chosen to balance numerical stability with practical
+    precision requirements.
+    """
+
+    generic_epsilon: NotRequired[PositiveF64Wire]
+    """
+    Epsilon for generic floating-point comparisons (default: 1e-10).
+
+    Used for general numerical comparisons where higher tolerance is acceptable.
+    """
 
 VolInterpolationMode: TypeAlias = Literal["vol", "total_variance"]
 """
@@ -1666,6 +1747,27 @@ class DividendSchedule(TypedDict):
     id: Id
     share_basis: str
     underlying: Id
+
+class FinstackConfigDict(TypedDict):
+    """
+    Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.
+    """
+
+    extensions: NotRequired[ConfigExtensions]
+    """
+    Optional module-specific configuration sections (versioned, namespaced keys).
+
+    Keys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.
+    Values are validated by the owning crate's strict serde schema.
+    """
+    rounding: RoundingPolicy
+    """
+    Detailed rounding policy (ingest/output scales by currency).
+    """
+    tolerances: NotRequired[ToleranceConfig]
+    """
+    Numerical tolerance settings for floating-point comparisons.
+    """
 
 class ForwardCurveTransform(TypedDict):
     """
@@ -2579,6 +2681,8 @@ class MarketDataHierarchy(TypedDict):
     Top-level ordered `(name, node)` entries.
     """
 
+FinstackConfig: TypeAlias = _host_FinstackConfig | FinstackConfigDict
+
 FxDeltaVolSurface: TypeAlias = _host_FxDeltaVolSurface | FxDeltaVolSurfaceDict
 
 InflationIndex: TypeAlias = _host_InflationIndex | InflationIndexDict
@@ -2601,6 +2705,8 @@ ScorecardScale: TypeAlias = _host_ScorecardScale | ScorecardScaleDict
 
 Tenor: TypeAlias = _host_Tenor | TenorDict
 
+ToleranceConfig: TypeAlias = _host_ToleranceConfig | ToleranceConfigDict
+
 VolCube: TypeAlias = _host_VolCube | VolCubeDict
 
 VolCubeExpirySlice: TypeAlias = _host_VolCubeExpirySlice | VolCubeExpirySliceDict
@@ -2611,9 +2717,11 @@ VolatilityClock: TypeAlias = _host_VolatilityClock | VolatilityClockDict
 
 __all__ = [
     "BusinessDayConvention",
+    "ConfigExtensions",
     "CreditIndexState",
     "Currency",
     "CurrencyPair",
+    "CurrencyScalePolicy",
     "CurveAdjustmentSegment",
     "CurveState",
     "DateWire",
@@ -2624,6 +2732,7 @@ __all__ = [
     "DividendEvent",
     "DividendSchedule",
     "ExtrapolationPolicy",
+    "FinstackConfig",
     "FiscalConfig",
     "ForwardCurveTransform",
     "FxAtmConvention",
@@ -2659,6 +2768,7 @@ __all__ = [
     "PeriodId",
     "PeriodPlan",
     "PiecewiseLinearAdjustment",
+    "PositiveF64Wire",
     "PriceCurveKind",
     "RateCalibrationCurveRole",
     "RateCalibrationExecution",
@@ -2670,6 +2780,8 @@ __all__ = [
     "RateQuoteBinding",
     "RatingLevel",
     "RatingScaleEntry",
+    "RoundingMode",
+    "RoundingPolicy",
     "SabrParameterData",
     "ScalarTimeSeries",
     "Schedule",
@@ -2686,6 +2798,7 @@ __all__ = [
     "TableEnvelope",
     "Tenor",
     "TenorUnit",
+    "ToleranceConfig",
     "VolCube",
     "VolCubeExpirySlice",
     "VolInterpolationMode",

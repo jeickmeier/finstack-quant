@@ -35,12 +35,14 @@ pub fn artifacts_slice() -> &'static [SchemaArtifact] {
 pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::MarketDependencies;
     use crate::instruments::cashflow_export::{CurrencyLadder, InstrumentCashflowEnvelope};
+    use crate::instruments::commodity::CommodityUnderlyingParams;
     use crate::instruments::composite::{CompositeHistoryRow, CompositeRebalanceResult};
     use crate::instruments::credit_derivatives::cds::CdsTradeParams;
     use crate::instruments::credit_derivatives::cds_index::CdsIndexParams;
     use crate::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
     use crate::instruments::fixed_income::BondQuoteInput;
     use crate::instruments::fixed_income::asset_backed_facility::FacilityProjection;
+    use crate::instruments::fixed_income::bond::BondSettlementConvention;
     use crate::instruments::fixed_income::bond::FloatingBondParams;
     use crate::instruments::fixed_income::bond::pricing::merton_mc::MertonMcResult;
     use crate::instruments::fixed_income::bond::pricing::quote_conversions::{
@@ -649,6 +651,24 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         )
         .with_packager(package_valuations_schema)
         .with_examples(examples::floating_bond_params),
+        finstack_quant_core::schema_artifact!(
+            BondSettlementConvention,
+            "common",
+            "bond_settlement_convention",
+            Component,
+            "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own."
+        )
+        .with_packager(package_valuations_schema)
+        .with_examples(examples::bond_settlement_convention),
+        finstack_quant_core::schema_artifact!(
+            CommodityUnderlyingParams,
+            "common",
+            "commodity_underlying_params",
+            Component,
+            "Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own."
+        )
+        .with_packager(package_valuations_schema)
+        .with_examples(examples::commodity_underlying_params),
         finstack_quant_core::schema_artifact!(
             FxForwardTradeDateParams,
             "common",

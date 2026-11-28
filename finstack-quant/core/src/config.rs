@@ -108,6 +108,7 @@ impl std::str::FromStr for RoundingMode {
 /// assert_eq!(cfg.output_scale(Currency::CHF), 2);
 /// ```
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FinstackConfig {
     /// Detailed rounding policy (ingest/output scales by currency).
@@ -130,8 +131,15 @@ pub struct FinstackConfig {
 /// e.g. `calibration.config.v1` or
 /// `valuations.structured_credit.ytm.v1`). Deserialization rejects keys that
 /// do not match, so obvious typos fail loudly instead of being silently
-/// carried along .
+/// carried along.
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "json-schema",
+    schemars(extend("propertyNames" = {
+        "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+\\.v[0-9]+$"
+    }))
+)]
 pub struct ConfigExtensions {
     #[serde(flatten)]
     pub(crate) inner: BTreeMap<String, JsonValue>,
@@ -327,6 +335,7 @@ where
 
 /// Full rounding policy used at IO boundaries and normalization steps.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RoundingPolicy {
     /// Explicitly selected rounding mode; `None` (absent on the wire) means no

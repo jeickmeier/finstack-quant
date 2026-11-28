@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
 from finstack_quant.statements import ModelBuilder
 from finstack_quant.statements_analytics import (
     ScenarioSet,
@@ -15,7 +16,7 @@ from finstack_quant.statements_analytics import (
     evaluate_scenario_set_with_market,
     render_check_report_text,
 )
-from finstack_quant.valuations.instruments import FxSwap, Repo
+from finstack_quant.valuations.instruments import Bond, CommodityForward, FxSwap, Repo
 
 
 def call_with_a_number_for_a_date() -> None:
@@ -60,4 +61,29 @@ def call_with_a_repo_collateral_that_lacks_its_type() -> None:
         "2024-01-02",
         "2024-01-09",
         "USD-OIS",
+    )
+
+
+def call_with_a_misspelt_commodity_underlying_key() -> None:
+    CommodityForward.builder().underlying({
+        "commodity_type": "Energy",
+        "underlying_tickr": "CL",
+        "unit": "BBL",
+        "currency": "USD",
+    })
+
+
+def call_with_a_settlement_convention_key_that_does_not_exist() -> None:
+    Bond.builder().settlement_convention({"settlement_days": 2, "ex_coupon_lag": 0})
+
+
+def call_with_a_config_that_lacks_its_rounding_policy() -> None:
+    attribute_portfolio_pnl(
+        Portfolio.from_json('{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'),
+        MarketContext(),
+        MarketContext(),
+        "2025-01-01",
+        "2025-01-02",
+        "parallel",
+        {"tolerances": {"generic_epsilon": 1e-10}},
     )

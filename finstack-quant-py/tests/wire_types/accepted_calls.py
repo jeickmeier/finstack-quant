@@ -11,9 +11,12 @@ import contextlib
 import datetime
 
 from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol
+from finstack_quant.core.config import FinstackConfig
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
 from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.statements_analytics import (
     CompanyMetrics,
@@ -34,7 +37,19 @@ from finstack_quant.statements_analytics import (
     run_three_statement_checks,
     score_relative_value,
 )
-from finstack_quant.valuations.instruments import BermudanSwaption, CmsSwap, FxSwap, Ndf, Repo
+from finstack_quant.valuations.instruments import (
+    BermudanSwaption,
+    Bond,
+    CmsSwap,
+    CommodityAsianOption,
+    CommodityForward,
+    CommoditySpotOption,
+    CommoditySwap,
+    CommoditySwaption,
+    FxSwap,
+    Ndf,
+    Repo,
+)
 
 
 def _dcf_model() -> FinancialModelSpec:
@@ -345,6 +360,76 @@ def call_repo_convention_constructors() -> None:
     assert (overnight.repo_type, term.repo_type, open_repo.repo_type) == ("overnight", "term", "open")
     assert term.to_json() == Repo.example().to_json()
     assert open_repo.maturity == datetime.date(2024, 1, 3)
+
+
+def call_commodity_underlying_setters_with_wire_and_host_values() -> None:
+    forward = CommodityForward.builder()
+    assert forward.underlying({
+        "commodity_type": "Energy",
+        "underlying_ticker": "CL",
+        "unit": "BBL",
+        "currency": Currency("USD"),
+    })
+    CommoditySwap.builder().underlying({
+        "commodity_type": "Energy",
+        "underlying_ticker": "NG",
+        "unit": "MMBTU",
+        "currency": "USD",
+    })
+    CommodityAsianOption.builder().underlying({
+        "commodity_type": "Energy",
+        "underlying_ticker": "CL",
+        "unit": "BBL",
+        "currency": "USD",
+    })
+    CommoditySpotOption.builder().underlying({
+        "commodity_type": "Metal",
+        "underlying_ticker": "GC",
+        "unit": "OZ",
+        "currency": "USD",
+    })
+    CommoditySwaption.builder().underlying({
+        "commodity_type": "Energy",
+        "underlying_ticker": "NG",
+        "unit": "MMBTU",
+        "currency": "USD",
+    })
+
+
+def call_bond_settlement_convention_with_all_some_and_no_keys() -> None:
+    Bond.builder().settlement_convention({"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None})
+    Bond.builder().settlement_convention({"settlement_days": 1, "ex_coupon_calendar_id": "sifma"})
+    Bond.builder().settlement_convention({})
+
+
+def call_attribute_portfolio_pnl_with_a_config_and_its_dict() -> None:
+    spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
+    with_object = attribute_portfolio_pnl(
+        Portfolio.from_json(spec),
+        MarketContext(),
+        MarketContext(),
+        "2025-01-01",
+        "2025-01-02",
+        "parallel",
+        FinstackConfig(rounding_mode="bankers"),
+    )
+    with_dict = attribute_portfolio_pnl(
+        Portfolio.from_json(spec),
+        MarketContext(),
+        MarketContext(),
+        "2025-01-01",
+        "2025-01-02",
+        "parallel",
+        {
+            "rounding": {
+                "mode": "bankers",
+                "ingest_scale": {"overrides": {}},
+                "output_scale": {"overrides": {"JPY": 0}},
+            },
+            "tolerances": {"generic_epsilon": 1e-10},
+        },
+    )
+    assert with_object.total_pnl.amount == with_dict.total_pnl.amount == 0
 
 
 def call_bermudan_calibration_with_each_date_form() -> None:

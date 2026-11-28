@@ -8219,6 +8219,24 @@ class BondFutureSpecs(TypedDict):
     Standard maturity in years for conversion factor calculation.
     """
 
+class BondSettlementConvention(TypedDict):
+    """
+    Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.
+    """
+
+    ex_coupon_calendar_id: NotRequired[Id | None]
+    """
+    Calendar identifier for ex-coupon day counting.
+    """
+    ex_coupon_days: NotRequired[int]
+    """
+    Number of ex-coupon days before coupon date.
+    """
+    settlement_days: NotRequired[int]
+    """
+    Number of settlement days after trade date (e.g., 2 for T+2).
+    """
+
 class BondWorkoutRowDict(TypedDict):
     """
     One admissible exit of a bond: a row of a [`BondWorkoutLadder`].
@@ -8916,6 +8934,28 @@ class CommoditySpotOptionExercise(TypedDict):
     spot: float
     """
     Positive observed commodity spot price in strike units.
+    """
+
+class CommodityUnderlyingParams(TypedDict):
+    """
+    Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own.
+    """
+
+    commodity_type: str
+    """
+    Commodity type (e.g., "Energy", "Metal", "Agricultural")
+    """
+    currency: Currency
+    """
+    Base currency for pricing
+    """
+    underlying_ticker: str
+    """
+    Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
+    """
+    unit: str
+    """
+    Unit of measurement (e.g., "BBL", "OZ", "MT", "MMBTU")
     """
 
 class CompositeExposureReportDict(TypedDict):
@@ -24897,6 +24937,7 @@ __all__ = [
     "BondQuoteInput",
     "BondQuoteSet",
     "BondRiskBasis",
+    "BondSettlementConvention",
     "BondWorkoutLadder",
     "BondWorkoutRow",
     "BorrowingBaseReport",
@@ -24974,6 +25015,7 @@ __all__ = [
     "CommoditySpreadOption",
     "CommoditySwap",
     "CommoditySwaption",
+    "CommodityUnderlyingParams",
     "CompositeExposureReport",
     "CompositeHistoryRow",
     "CompositeInstrument",

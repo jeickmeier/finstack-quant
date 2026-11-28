@@ -28,6 +28,15 @@
       "type_name": "BondQuoteInput"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/common/1/bond_settlement_convention.schema.json",
+      "bytes": 1201,
+      "kind": "component",
+      "path": "schemas/common/1/bond_settlement_convention.schema.json",
+      "summary": "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.",
+      "title": "BondSettlementConvention",
+      "type_name": "BondSettlementConvention"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
       "bytes": 1989,
       "kind": "component",
@@ -89,6 +98,15 @@
       "summary": "Schedule, CMS terms, funding leg, notional and curves of a CMS swap built from its schedule.",
       "title": "CmsSwapScheduleParams",
       "type_name": "CmsSwapScheduleParams"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/common/1/commodity_underlying_params.schema.json",
+      "bytes": 1234,
+      "kind": "component",
+      "path": "schemas/common/1/commodity_underlying_params.schema.json",
+      "summary": "Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own.",
+      "title": "CommodityUnderlyingParams",
+      "type_name": "CommodityUnderlyingParams"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/convention_swap_params.schema.json",

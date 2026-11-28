@@ -12020,7 +12020,7 @@ export interface PortfolioNamespace {
    * @param asOfT0 - ISO-8601 date of the opening snapshot.
    * @param asOfT1 - ISO-8601 date of the closing snapshot.
    * @param method - `AttributionMethod` wire value: a unit variant name such as `"parallel"` or `"metrics_based"`, an object such as `{ waterfall: ["carry", "rates_curves"] }`, or the same value as JSON text.
-   * @param config - Optional `FinstackConfig` object or JSON; omit for the Rust default configuration.
+   * @param config - Optional `FinstackConfig` as a plain object or JSON text (`rounding` with its two scale policies is required; `tolerances` and `extensions` are optional); omit for the Rust default configuration.
    * @returns The `PortfolioAttribution`.
    *
    * # Errors

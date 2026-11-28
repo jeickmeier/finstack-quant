@@ -17891,6 +17891,23 @@ export interface BondQuoteSet {
   z_spread?: number | null;
 }
 /**
+ * Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.
+ */
+export interface BondSettlementConvention {
+  /**
+   * Calendar identifier for ex-coupon day counting.
+   */
+  ex_coupon_calendar_id?: Id | null;
+  /**
+   * Number of ex-coupon days before coupon date.
+   */
+  ex_coupon_days?: number;
+  /**
+   * Number of settlement days after trade date (e.g., 2 for T+2).
+   */
+  settlement_days?: number;
+}
+/**
  * Yield and I-spread to every call, put and maturity exit of a bond, with the worst marked.
  */
 export interface BondWorkoutLadder {
@@ -18405,6 +18422,27 @@ export interface CmsSwapScheduleParams {
    * Swaption volatility surface for the CMS convexity adjustment.
    */
   vol_surface_id: Id;
+}
+/**
+ * Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own.
+ */
+export interface CommodityUnderlyingParams {
+  /**
+   * Commodity type (e.g., "Energy", "Metal", "Agricultural")
+   */
+  commodity_type: string;
+  /**
+   * Base currency for pricing
+   */
+  currency: Currency;
+  /**
+   * Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
+   */
+  underlying_ticker: string;
+  /**
+   * Unit of measurement (e.g., "BBL", "OZ", "MT", "MMBTU")
+   */
+  unit: string;
 }
 /**
  * Complete primitive decomposition with path, net, and gross views.

@@ -9,6 +9,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     CommoditySpotOptionExercise,
+    CommodityUnderlyingParams,
     InstrumentPricingOverrides,
     ScenarioPricingOverrides,
 )
@@ -570,13 +571,15 @@ class CommoditySpotOptionBuilder:
         """
         ...
 
-    def underlying(self, value: dict[str, object]) -> CommoditySpotOptionBuilder:
+    def underlying(self, value: CommodityUnderlyingParams) -> CommoditySpotOptionBuilder:
         """Set the contract's underlying.
 
         Parameters
         ----------
-        value : dict[str, object]
-            Commodity underlying parameters (commodity_type, underlying_ticker, unit, currency).
+        value : CommodityUnderlyingParams
+            Rust ``CommodityUnderlyingParams`` in serde form (a ``dict``): ``commodity_type``,
+            ``underlying_ticker``, ``unit`` and ``currency``, all required, e.g.
+            ``{"commodity_type": "Energy", "underlying_ticker": "CL", "unit": "BBL", "currency": "USD"}``.
 
         Returns
         -------

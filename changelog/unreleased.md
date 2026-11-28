@@ -16,14 +16,16 @@ Typed: the shortcut constructors (`InterestRateSwap.from_conventions`,
 `FxForward.from_trade_date`, `FxOption.european`, `CdsIndex.from_preset`,
 `Bond.floating`, `Bond.floating_with_convention`),
 `instrument_pricing_overrides` and `scenario_pricing_overrides` on every
-instrument builder, 89 builder setters that take a nested spec
-(`BondBuilder.cashflow_spec`, `FxOptionBuilder.delivery`,
-`XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params` and so on), and 62
+instrument builder, 95 builder setters that take a nested spec
+(`BondBuilder.cashflow_spec`, `BondBuilder.settlement_convention`,
+`FxOptionBuilder.delivery`, `XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params`,
+the `underlying` of the five commodity builders and so on), and 63
 parameters of module functions and constructors (`calculate_var(config=)`,
 `simulate_paths(spec)`, `option_calculation(request)`, `tranche_oas(config=)`,
-`CoverageRules(ccc_bucket=)`, `GoalSeekSpec(driver=, target=, search=)` and so
-on). Twenty-one parameters keep an unnamed dict; each is listed with its
-reason in `scripts/check_python_input_forms.py`, which now fails
+`attribute_portfolio_pnl(config=)`, `CoverageRules(ccc_bucket=)`,
+`GoalSeekSpec(driver=, target=, search=)` and so on). Fourteen parameters keep
+an unnamed dict; each is listed with its reason in
+`scripts/check_python_input_forms.py`, which now fails
 `mise run python-lint` on a new one.
 
 Twelve parameters of module functions that were `Any` now name what they
@@ -70,6 +72,29 @@ flagged at the call, although it runs. Parameters annotated `Mapping[str, Any]`
 now say `dict`, which is what the bindings take. The wire modules are private
 and have no runtime module: to annotate a variable with one of their types,
 import it under `typing.TYPE_CHECKING`.
+
+### Schemas: `FinstackConfig`, `BondSettlementConvention`, `CommodityUnderlyingParams`
+
+Three types that had no schema definition of their own now have one, so both
+hosts can name them. `FinstackConfig` is new in core
+(`schemas/config/1/finstack_config.schema.json`, with `RoundingPolicy` and
+`ConfigExtensions`, whose keys carry the `{crate}.{domain}.v{N}` pattern). The
+other two are flattened into their instrument, which is why the instrument
+schema never named them; they are now published beside the `*Params` types
+(`schemas/common/1/bond_settlement_convention.schema.json`,
+`schemas/common/1/commodity_underlying_params.schema.json`). No wire form
+changes: the same keys are read and written.
+
+In Python, `attribute_portfolio_pnl(config=)` is annotated
+`FinstackConfig | None`, where the wire type covers both forms the binding has
+always taken, the `FinstackConfig` object and its dict;
+`BondBuilder.settlement_convention` and the five commodity `underlying`
+setters take the generated types. In TypeScript,
+`attributePortfolioPnl(config)` is `generated.core.FinstackConfig | JsonInput`.
+
+Still an unnamed dict: `credit_model` on `StructuredCreditBuilder` and
+`AssetBackedFacilityBuilder`. `CreditModelConfig` read on its own ignores an
+unknown key, so a generated type would refuse dicts the setter accepts.
 
 ### Python and WASM: six convention constructors
 

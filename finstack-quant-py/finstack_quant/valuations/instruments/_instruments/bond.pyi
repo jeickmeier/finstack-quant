@@ -12,6 +12,7 @@ from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    BondSettlementConvention,
     CallPutSchedule,
     CashflowSpec,
     FloatingBondParamsInput,
@@ -1442,14 +1443,14 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
-    def settlement_convention(self, value: dict[str, object]) -> BondBuilder:
+    def settlement_convention(self, value: BondSettlementConvention) -> BondBuilder:
         """
         Set the settlement convention (settlement lag and ex-coupon period).
 
         Parameters
         ----------
-        value : dict[str, object]
-            Rust ``BondSettlementConvention`` in serde form (a ``dict``), e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``.
+        value : BondSettlementConvention
+            Rust ``BondSettlementConvention`` in serde form (a ``dict``); every key is optional, e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``.
 
         Returns
         -------

@@ -131,11 +131,11 @@ JSON_NAMED: dict[tuple[str, str], str] = {
 # The two names that carry JSON text for every type.
 _JSON_FORM_NAMES = frozenset({"to_json", "from_json"})
 
-_COMMODITY_UNDERLYING = (
-    "its Rust type `CommodityUnderlyingParams` is flattened into the instrument and has no JSON schema "
-    "definition of its own, so no wire type is generated for it"
+_CREDIT_MODEL = (
+    "its Rust type `CreditModelConfig` ignores an unknown key when read on its own (it is flattened into the "
+    "instrument and has no `deny_unknown_fields`), so a generated type, which is closed, would refuse dicts "
+    "the setter accepts; it has no JSON schema definition until that is settled"
 )
-_CREDIT_MODEL = "its Rust type `CreditModelConfig` has no JSON schema definition, so no wire type is generated for it"
 _FEATURE_PARAMS = (
     "the parameters of one feature operation: the Rust side reads the keys by hand from untyped JSON, "
     "so no Rust type or schema has this shape"
@@ -154,9 +154,6 @@ UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
     ("features/dataframe.pyi", "pairwise", "params"): _FEATURE_PARAMS,
     ("features/dataframe.pyi", "rolling_regression_residual", "params"): _FEATURE_PARAMS,
     ("features/dataframe.pyi", "timeseries", "params"): _FEATURE_PARAMS,
-    ("portfolio/_attribution.pyi", "attribute_portfolio_pnl", "config"): (
-        "its Rust type `FinstackConfig` has no JSON schema definition, so no wire type is generated for it"
-    ),
     ("portfolio/_container.pyi", "Portfolio.from_spec", "spec"): (
         "`PortfolioSpec` reaches every instrument and, through them, `CashFlowAccrual`, a class the host proof "
         "has no instance of (scripts/prove_python_wire_host_types.py)"
@@ -172,9 +169,6 @@ UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
         "`CashFlowSchedule` reaches `CashFlowAccrual`, a class the host proof has no instance of "
         "(scripts/prove_python_wire_host_types.py)"
     ),
-    (f"{_INSTRUMENTS}/_instruments/bond.pyi", "BondBuilder.settlement_convention", "value"): (
-        "its Rust type `BondSettlementConvention` has no JSON schema definition, so no wire type is generated for it"
-    ),
     (f"{_INSTRUMENTS}/_json_validation.pyi", "instrument_envelope_from_spec", "spec"): (
         "the bare spec of the instrument named by `type_tag`: its shape differs by instrument"
     ),
@@ -183,31 +177,6 @@ UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
         "AssetBackedFacilityBuilder.credit_model",
         "value",
     ): _CREDIT_MODEL,
-    (
-        f"{_INSTRUMENTS}/_typed_commodity_asian_option.pyi",
-        "CommodityAsianOptionBuilder.underlying",
-        "value",
-    ): _COMMODITY_UNDERLYING,
-    (
-        f"{_INSTRUMENTS}/_typed_commodity_forward.pyi",
-        "CommodityForwardBuilder.underlying",
-        "value",
-    ): _COMMODITY_UNDERLYING,
-    (
-        f"{_INSTRUMENTS}/_typed_commodity_spot_option.pyi",
-        "CommoditySpotOptionBuilder.underlying",
-        "value",
-    ): _COMMODITY_UNDERLYING,
-    (
-        f"{_INSTRUMENTS}/_typed_commodity_swap.pyi",
-        "CommoditySwapBuilder.underlying",
-        "value",
-    ): _COMMODITY_UNDERLYING,
-    (
-        f"{_INSTRUMENTS}/_typed_commodity_swaption.pyi",
-        "CommoditySwaptionBuilder.underlying",
-        "value",
-    ): _COMMODITY_UNDERLYING,
     (
         f"{_INSTRUMENTS}/_typed_structured_credit/structured_credit.pyi",
         "StructuredCreditBuilder.credit_model",

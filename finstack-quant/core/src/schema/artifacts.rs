@@ -1,6 +1,7 @@
 //! Core JSON-Schema artifact table and [`schema_artifact!`] macro.
 
 use super::{SchemaArtifact, example};
+use crate::config::FinstackConfig;
 use crate::dates::{PeriodPlan, Schedule, ScheduleSpec};
 use crate::market_data::context::MarketContextState;
 use crate::market_data::surfaces::VolCubeExpirySlice;
@@ -195,12 +196,32 @@ fn ols_result_examples() -> Result<Vec<Value>> {
     })
 }
 
+/// Bankers rounding with yen output at zero decimals; no extension section,
+/// because each one is validated by the crate that owns its key.
+fn finstack_config_examples() -> Result<Vec<Value>> {
+    let mut config = FinstackConfig::default();
+    config.rounding.mode = Some(crate::config::RoundingMode::Bankers);
+    config
+        .rounding
+        .output_scale
+        .set_scale(crate::currency::Currency::JPY, 0)?;
+    example(&config)
+}
+
 /// The core crate's schema registry.
 ///
 /// This lives beside the emitter rather than in the generator binary, so the
 /// generator, the contract tests and the bindings all render from one
 /// definition. Render an entry with [`SchemaArtifact::generate`].
 pub const ARTIFACTS: &[SchemaArtifact] = &[
+    schema_artifact!(
+        FinstackConfig,
+        "config",
+        "finstack_config",
+        Input,
+        "Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation."
+    )
+    .with_examples(finstack_config_examples),
     schema_artifact!(
         OlsResult,
         "math",

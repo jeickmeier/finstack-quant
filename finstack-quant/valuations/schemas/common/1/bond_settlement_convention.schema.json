@@ -1,0 +1,42 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/common/1/bond_settlement_convention.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.",
+  "examples": [
+    {
+      "ex_coupon_calendar_id": "sifma",
+      "ex_coupon_days": 0,
+      "settlement_days": 1
+    }
+  ],
+  "properties": {
+    "ex_coupon_calendar_id": {
+      "anyOf": [
+        {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Calendar identifier for ex-coupon day counting."
+    },
+    "ex_coupon_days": {
+      "default": 0,
+      "description": "Number of ex-coupon days before coupon date.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "settlement_days": {
+      "default": 0,
+      "description": "Number of settlement days after trade date (e.g., 2 for T+2).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "BondSettlementConvention",
+  "type": "object"
+}
