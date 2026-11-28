@@ -77,5 +77,17 @@ CASHFLOW_TENOR_LABEL: CashflowSpec = {
     }
 }
 
+# A number where the wire form is exact decimal text. Only a key a binding coerces takes a number, and
+# then the parameter is typed with the `...Input` variant of its type.
+CASHFLOW_NUMBER_FOR_DECIMAL: CashflowSpec = {
+    "fixed": {
+        "rate": 0.05,
+        "frequency": {"count": 6, "unit": "months"},
+        "day_count": "30_360",
+        "business_day_convention": "following",
+        "calendar_id": "weekends_only",
+    }
+}
+
 # A misspelt nested key.
 OVERRIDES_MISSPELT_KEY: InstrumentPricingOverrides = {"market_quotes": {"quoted_clean_prce_pct": 99.5}}

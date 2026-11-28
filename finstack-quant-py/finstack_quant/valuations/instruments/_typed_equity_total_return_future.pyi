@@ -10,6 +10,7 @@ from finstack_quant.valuations.instruments._pricing import MetricPricingOverride
 
 from finstack_quant.core.dates import DayCount
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class EquityTotalReturnFuture:
     """Exchange-listed future on the total return of an equity or index.
@@ -610,13 +611,13 @@ class EquityTotalReturnFutureBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> EquityTotalReturnFutureBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> EquityTotalReturnFutureBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -657,13 +658,13 @@ class EquityTotalReturnFutureBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> EquityTotalReturnFutureBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> EquityTotalReturnFutureBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

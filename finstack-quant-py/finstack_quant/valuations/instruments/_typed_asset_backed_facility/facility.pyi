@@ -18,6 +18,7 @@ from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool i
 from finstack_quant.valuations.instruments._typed_structured_credit.diagnostics import SimulationDiagnostics
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class AssetBackedFacility:
     """
@@ -1382,13 +1383,13 @@ class AssetBackedFacilityBuilder:
             consumed.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AssetBackedFacilityBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AssetBackedFacilityBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1425,13 +1426,13 @@ class AssetBackedFacilityBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AssetBackedFacilityBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AssetBackedFacilityBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -8,6 +8,7 @@ from typing import Any
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class CommoditySwap:
     """Fixed-for-floating commodity price swap.
@@ -818,13 +819,13 @@ class CommoditySwapBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CommoditySwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CommoditySwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -863,13 +864,13 @@ class CommoditySwapBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CommoditySwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CommoditySwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

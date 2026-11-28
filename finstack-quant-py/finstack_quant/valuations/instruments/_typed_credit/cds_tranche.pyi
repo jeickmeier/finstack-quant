@@ -9,6 +9,7 @@ from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind,
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class CdsTranche:
     """
@@ -1092,13 +1093,13 @@ class CdsTrancheBuilder:
             If ``value`` is not a ``(date, Money)`` pair.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CdsTrancheBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CdsTrancheBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1135,13 +1136,13 @@ class CdsTrancheBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CdsTrancheBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CdsTrancheBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

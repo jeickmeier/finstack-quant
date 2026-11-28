@@ -10,6 +10,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class FxTouchOption:
     """Currency option whose payout depends on whether a monitored exchange-rate barrier was reached.
@@ -877,13 +878,13 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> FxTouchOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FxTouchOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -922,13 +923,13 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> FxTouchOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> FxTouchOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

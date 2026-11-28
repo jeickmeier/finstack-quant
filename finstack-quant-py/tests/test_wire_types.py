@@ -20,7 +20,14 @@ from typing import Any
 import pytest
 
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import Bond, InterestRateSwap
+from finstack_quant.valuations.instruments import (
+    Bond,
+    CdsIndex,
+    CdsIndexParams,
+    FxForward,
+    FxOption,
+    InterestRateSwap,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).parent / "wire_types"
@@ -65,6 +72,18 @@ def _use(name: str, value: Any) -> None:
     """Pass one fixture value to the binding that takes its type."""
     if name.startswith("SWAP_"):
         InterestRateSwap.from_conventions(value)
+        return
+    if name.startswith("BOND_FLOATING_"):
+        Bond.floating(value)
+        return
+    if name.startswith("FX_FORWARD_"):
+        FxForward.from_trade_date(value)
+        return
+    if name.startswith("FX_OPTION_"):
+        FxOption.european(value)
+        return
+    if name.startswith("CDS_INDEX_"):
+        CdsIndex.from_preset(CdsIndexParams.cdx_na_ig(42, 1, 100.0), value)
         return
     builder = (
         Bond

@@ -8,6 +8,7 @@ from typing import Any
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class Equity:
     """Equity shareholding with an explicit quote currency and market spot identifier.
@@ -643,13 +644,13 @@ class EquityBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> EquityBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> EquityBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -688,13 +689,13 @@ class EquityBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> EquityBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> EquityBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

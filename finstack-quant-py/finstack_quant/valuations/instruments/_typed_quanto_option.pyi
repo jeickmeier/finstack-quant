@@ -10,6 +10,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class QuantoOption:
     """Option on a foreign underlier with a contractual payout conversion into the settlement currency.
@@ -1017,13 +1018,13 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> QuantoOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> QuantoOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1062,13 +1063,13 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> QuantoOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> QuantoOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

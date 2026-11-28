@@ -8,6 +8,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class Autocallable:
     """Structured note with observed call levels and contractual early redemption.
@@ -1048,13 +1049,13 @@ class AutocallableBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AutocallableBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AutocallableBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1093,13 +1094,13 @@ class AutocallableBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AutocallableBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AutocallableBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

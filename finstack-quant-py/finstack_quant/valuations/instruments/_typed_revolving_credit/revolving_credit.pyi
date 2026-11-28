@@ -12,6 +12,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_revolving_credit.results import EnhancedMonteCarloResult
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class RevolvingCredit:
     """
@@ -1406,13 +1407,13 @@ class RevolvingCreditBuilder:
             If the builder was already consumed.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> RevolvingCreditBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> RevolvingCreditBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1449,13 +1450,13 @@ class RevolvingCreditBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> RevolvingCreditBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> RevolvingCreditBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

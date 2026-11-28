@@ -10,6 +10,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
+from finstack_quant._wire.valuations import ConventionSwapParams, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class InterestRateSwap:
     """
@@ -65,7 +66,7 @@ class InterestRateSwap:
         """
         ...
     @staticmethod
-    def from_conventions(params: dict[str, Any]) -> InterestRateSwap:
+    def from_conventions(params: ConventionSwapParams) -> InterestRateSwap:
         """
         Create a vanilla swap from registered rate-index conventions.
 
@@ -76,7 +77,7 @@ class InterestRateSwap:
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : ConventionSwapParams
             ``ConventionSwapParams`` as a dict. Every key is
             required:
 
@@ -650,13 +651,13 @@ class InterestRateSwapBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``OtcMarginSpec``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> InterestRateSwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> InterestRateSwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -693,13 +694,13 @@ class InterestRateSwapBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> InterestRateSwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> InterestRateSwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

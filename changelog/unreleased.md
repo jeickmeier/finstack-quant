@@ -2,6 +2,29 @@
 
 ## Itemized changes
 
+### Python: dict parameters are typed from the Rust schemas
+
+The Python package now ships generated wire types (`finstack_quant/_wire/`,
+stubs only), one module per crate, built from the same JSON schemas as the
+TypeScript types. A parameter that takes the serde form of a Rust type is
+annotated with the type of the same name, so an editor completes its keys and
+a type checker reports a misspelt key, a missing required key or a label
+outside the vocabulary. Nothing changes at runtime: the same dicts are
+accepted and the same errors are raised.
+
+Typed so far: `InterestRateSwap.from_conventions`, `FxForward.from_trade_date`,
+`FxOption.european`, `CdsIndex.from_preset`, `Bond.floating`,
+`Bond.floating_with_convention`, and `instrument_pricing_overrides` and
+`scenario_pricing_overrides` on every instrument builder.
+
+A key may hold its wire value or the host object the bindings accept for it
+(a `Money`, a `Tenor`, a `DayCount`, a `datetime.date`, a `Decimal`), and the
+types say so. `Bond.floating` takes `FloatingBondParamsInput`, whose
+`spread_bp` also accepts `Bps`, `Rate` and plain numbers, as the binding does.
+
+The wire modules are private and have no runtime module. To annotate your own
+code with one of their types, import it under `typing.TYPE_CHECKING`.
+
 ### Statements: one LBO evaluator, `evaluate_lbo`, on the dated contract
 
 `evaluate_lbo` (WASM `evaluateLbo`) now takes an `LboRequest` and returns an
