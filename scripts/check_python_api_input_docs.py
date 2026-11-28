@@ -17,6 +17,11 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = REPO_ROOT / "finstack-quant-py" / "finstack_quant"
+# Generated from the Rust JSON schemas by scripts/generate_python_wire_types.py.
+# These are type shapes, not API classes: they have no behaviour to document or
+# to show in an example, and their text is the schema's Rustdoc, which
+# `mise run rust-doc` checks at its source.
+GENERATED_WIRE_TYPES = PACKAGE_ROOT / "_wire"
 GENERIC_DESCRIPTION_RE = re.compile(
     r"^(?:the )?(?:input|parameter|value)(?: (?:value|parameter|to use|for the operation))?[.!]?$",
     re.IGNORECASE,
@@ -496,7 +501,7 @@ def input_paths(requested: list[Path]) -> list[Path]:
             paths.append(path)
         else:
             raise ValueError(f"not a Python API file or directory: {root}")
-    return sorted(set(paths))
+    return sorted(path for path in set(paths) if GENERATED_WIRE_TYPES not in path.parents)
 
 
 def main() -> int:

@@ -513,6 +513,10 @@ run = [
   '"${CARGO_TARGET_DIR:-target}/debug/examples/generate_contracts" --write',
   "node finstack-quant-wasm/scripts/generate-contract-types.mjs",
   "uv run --no-sync python scripts/sync_generated_ts_index.py",
+  # The Python twin of the TypeScript contract types: `TypedDict` stubs from the
+  # same schemas. Its host-type table is derived from the built extension by
+  # scripts/prove_python_wire_host_types.py and is re-proved by the Python tests.
+  "uv run --no-sync python scripts/generate_python_wire_types.py",
   # The facade declarations, the facade surface and the UI read the built WASM
   # packages; `index.d.ts` is generated over wasm-bindgen's declarations.
   { task = "wasm-build" },
@@ -552,7 +556,7 @@ echo "Generated artifacts are idempotent: sha256:$after_digest"
 """
 
 [tasks.gen-check-contracts]
-description = "Verify the WASM contract registry and the TypeScript types generated from it"
+description = "Verify the WASM contract registry and the TypeScript and Python types generated from it"
 hide = true
 run = '''
 set -eu
@@ -562,6 +566,7 @@ node --test --test-timeout=60000 finstack-quant-wasm/tests/scripts/prepare_schem
 node finstack-quant-wasm/scripts/generate-contract-types.mjs --check
 uv run --no-sync python scripts/sync_generated_ts_index.py --check \
   || (echo 'Generated TypeScript index is out of date'; exit 1)
+uv run --no-sync python scripts/generate_python_wire_types.py --check
 '''
 
 [tasks.gen-check-sources]

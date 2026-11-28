@@ -351,7 +351,13 @@ def check(stub_root: Path) -> list[str]:
     list[str]
         One line per violation or stale exemption; empty when the tree is clean.
     """
-    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in sorted(stub_root.rglob("*.pyi"))}
+    # The generated wire types (scripts/generate_python_wire_types.py) are type shapes with the
+    # names of Rust types, not parameters of the public API; they are not inputs to this check.
+    trees = {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted(stub_root.rglob("*.pyi"))
+        if "_wire" not in path.relative_to(stub_root).parts
+    }
     used_labels: set[str] = set()
     used_text: set[tuple[str, str, str]] = set()
     diagnostics: list[str] = []
