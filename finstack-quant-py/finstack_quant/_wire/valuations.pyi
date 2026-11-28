@@ -12657,6 +12657,57 @@ class CoverageRulesDict(TypedDict):
     stay at par. Empty (the indenture par-value convention) by default.
     """
 
+class CreditModelConfig(TypedDict):
+    """
+    Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.
+    """
+
+    card: NotRequired[CardPortfolioSpec | None]
+    """
+    Optional credit-card master-trust portfolio model. Asset and rep-line
+    pools only: the pool is the investor interest in the receivables, the
+    spec's payment rate, portfolio yield and charge-off rate replace the
+    prepayment, coupon and default assumptions. See [`CardPortfolioSpec`].
+    """
+    correlation_structure: NotRequired[CorrelationStructure | None]
+    """
+    Optional correlation structure for stochastic modeling.
+    """
+    default_spec: NotRequired[DefaultModelSpec]
+    """
+    Default model specification.
+    """
+    delinquency: NotRequired[DelinquencyModel | None]
+    """
+    Optional roll-rate delinquency model with servicer advancing and loan
+    modification. Asset and rep-line pools only: the default model then
+    feeds the first delinquency bucket and only the roll out of the last
+    bucket charges off. See [`DelinquencyModel`].
+    """
+    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    """
+    Prepayment model specification.
+    """
+    recovery_spec: NotRequired[RecoveryModelSpec]
+    """
+    Recovery model specification.
+    """
+    stochastic_default_spec: NotRequired[StochasticDefaultSpec | None]
+    """
+    Optional stochastic default model specification.
+    """
+    stochastic_prepay_spec: NotRequired[StochasticPrepaySpec | None]
+    """
+    Optional stochastic prepayment model specification.
+    """
+    stochastic_recovery_spec: NotRequired[RecoverySpec | None]
+    """
+    Optional stochastic recovery model for `price_stochastic`:
+    `MarketCorrelated` recoveries move with the systematic factor (and
+    disperse per name), so a path with heavy defaults also recovers
+    less. `None` keeps recoveries constant at `recovery_spec.rate`.
+    """
+
 class CsaSpecDict(TypedDict):
     """
     Credit Support Annex specification (ISDA standard).
@@ -25055,6 +25106,7 @@ __all__ = [
     "CoverageTrigger",
     "CreditDefaultSwap",
     "CreditDerivativeValuationDetails",
+    "CreditModelConfig",
     "CreditParams",
     "CreditRating",
     "CreditSpreadProcessSpec",

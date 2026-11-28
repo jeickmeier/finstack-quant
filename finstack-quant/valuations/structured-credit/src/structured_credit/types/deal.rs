@@ -40,11 +40,18 @@ pub struct Metadata {
 
 /// Configuration for deterministic + optional stochastic credit behavior models.
 ///
-/// This groups the "credit model" knobs that were previously exposed as many
-/// top-level fields on [`StructuredCredit`]. The struct is intended to be
-/// embedded via `#[serde(flatten)]` to preserve the existing JSON shape.
+/// This groups the "credit model" knobs of [`StructuredCredit`] and of the
+/// asset-backed facility. Both embed it with `#[serde(flatten)]`, so on the
+/// wire its keys sit beside the instrument's own.
+///
+/// Every key is optional: an absent one takes the default documented on its
+/// field. An unknown key is refused wherever the model is read. Read on its
+/// own (a binding's `credit_model` setter) the refusal comes from
+/// `deny_unknown_fields` here; read as part of an instrument it comes from the
+/// instrument, which is closed too.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct CreditModelConfig {
     /// Prepayment model specification.
     #[serde(default = "CreditModelConfig::default_prepayment_spec")]

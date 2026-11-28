@@ -16,7 +16,14 @@ from finstack_quant.statements_analytics import (
     evaluate_scenario_set_with_market,
     render_check_report_text,
 )
-from finstack_quant.valuations.instruments import Bond, CommodityForward, FxSwap, Repo
+from finstack_quant.valuations.instruments import (
+    AssetBackedFacility,
+    Bond,
+    CommodityForward,
+    FxSwap,
+    Repo,
+    StructuredCredit,
+)
 
 
 def call_with_a_number_for_a_date() -> None:
@@ -75,6 +82,17 @@ def call_with_a_misspelt_commodity_underlying_key() -> None:
 
 def call_with_a_settlement_convention_key_that_does_not_exist() -> None:
     Bond.builder().settlement_convention({"settlement_days": 2, "ex_coupon_lag": 0})
+
+
+def call_with_a_misspelt_deal_credit_model_key() -> None:
+    StructuredCredit.builder().credit_model({"prepayment_spce": {"curve": "constant", "cpr": 0.12}})
+
+
+def call_with_a_facility_credit_model_key_that_does_not_exist() -> None:
+    AssetBackedFacility.builder().credit_model({
+        "recovery_spec": {"rate": 0.4, "recovery_lag": 12},
+        "loss_severity": 0.6,
+    })
 
 
 def call_with_a_config_that_lacks_its_rounding_policy() -> None:

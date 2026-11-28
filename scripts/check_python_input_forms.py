@@ -131,11 +131,6 @@ JSON_NAMED: dict[tuple[str, str], str] = {
 # The two names that carry JSON text for every type.
 _JSON_FORM_NAMES = frozenset({"to_json", "from_json"})
 
-_CREDIT_MODEL = (
-    "its Rust type `CreditModelConfig` ignores an unknown key when read on its own (it is flattened into the "
-    "instrument and has no `deny_unknown_fields`), so a generated type, which is closed, would refuse dicts "
-    "the setter accepts; it has no JSON schema definition until that is settled"
-)
 _FEATURE_PARAMS = (
     "the parameters of one feature operation: the Rust side reads the keys by hand from untyped JSON, "
     "so no Rust type or schema has this shape"
@@ -172,16 +167,6 @@ UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
     (f"{_INSTRUMENTS}/_json_validation.pyi", "instrument_envelope_from_spec", "spec"): (
         "the bare spec of the instrument named by `type_tag`: its shape differs by instrument"
     ),
-    (
-        f"{_INSTRUMENTS}/_typed_asset_backed_facility/facility.pyi",
-        "AssetBackedFacilityBuilder.credit_model",
-        "value",
-    ): _CREDIT_MODEL,
-    (
-        f"{_INSTRUMENTS}/_typed_structured_credit/structured_credit.pyi",
-        "StructuredCreditBuilder.credit_model",
-        "value",
-    ): _CREDIT_MODEL,
 }
 
 _RETURNED = (

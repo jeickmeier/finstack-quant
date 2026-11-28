@@ -24,6 +24,7 @@ from finstack_quant.valuations.instruments._typed_structured_credit.waterfall im
 from finstack_quant._wire.valuations import (
     CardPortfolioSpec,
     CorrelationStructure,
+    CreditModelConfig,
     DealFees,
     DelinquencyModel,
     InstrumentPricingOverrides,
@@ -1623,16 +1624,21 @@ class StructuredCreditBuilder:
         """
         ...
 
-    def credit_model(self, value: dict[str, Any]) -> StructuredCreditBuilder:
+    def credit_model(self, value: CreditModelConfig) -> StructuredCreditBuilder:
         """
         Replace the whole credit model (prepayment, default, recovery,
         stochastic and correlation specs, delinquency and card models).
 
         Parameters
         ----------
-        value : dict[str, Any]
-            ``CreditModelConfig`` serde object. Later per-field setters
-            (:meth:`prepayment_spec` ...) modify this model.
+        value : CreditModelConfig
+            Rust ``CreditModelConfig`` in serde form (a ``dict``). Every key is
+            optional and an absent one takes its default, so ``{}`` is the
+            default model; a key the model does not have is refused. A key
+            holds the typed spec or its serde form, e.g.
+            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12)}``.
+            Later per-field setters (:meth:`prepayment_spec` ...) modify this
+            model.
         Returns
         -------
         StructuredCreditBuilder
@@ -1641,8 +1647,9 @@ class StructuredCreditBuilder:
         Raises
         ------
         ValueError
-            If ``value`` does not match the expected shape or this builder
-            was already consumed by :meth:`StructuredCreditBuilder.build`.
+            If ``value`` has a key ``CreditModelConfig`` does not have, a
+            key's value does not match its shape, or this builder was already
+            consumed by :meth:`StructuredCreditBuilder.build`.
         """
         ...
 

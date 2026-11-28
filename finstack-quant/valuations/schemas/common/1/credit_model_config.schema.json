@@ -1,0 +1,1003 @@
+{
+  "$defs": {
+    "AdvancingPolicy": {
+      "description": "Servicer advancing policy for missed principal and interest.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The servicer advances nothing; delinquent balances simply stop paying.",
+          "properties": {
+            "policy": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The servicer advances the interest and scheduled principal that\ndelinquent balances miss, as long as the advances outstanding on the\nloan stay within `recoverability_cap_pct` percent of its delinquent\nbalance. Advances are reimbursed from the loan's own collections\nfirst: the arrears a curing balance repays, then the liquidation\nproceeds of a charge-off. What a charge-off's proceeds do not cover\nis non-recoverable.",
+          "properties": {
+            "policy": {
+              "const": "principal_and_interest",
+              "type": "string"
+            },
+            "recoverability_cap_pct": {
+              "description": "Cap on advances outstanding as a percent of the delinquent\nbalance (`100.0` = advance up to the full delinquent balance).",
+              "format": "double",
+              "type": "number"
+            },
+            "reimburse_from_collections": {
+              "default": false,
+              "description": "`true` reimburses non-recoverable advances from all pool\ncollections at the top of the waterfall (the trust bears the\nshortfall); `false` (default) leaves them with the servicer.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "policy",
+            "recoverability_cap_pct"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CardPortfolioSpec": {
+      "additionalProperties": false,
+      "description": "Portfolio assumptions for a credit-card master trust.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_structured_credit::structured_credit::CardPortfolioSpec;\n\n// 15% monthly payment rate, 18% portfolio yield, 5% annual charge-offs.\nlet spec = CardPortfolioSpec::new(0.15, 0.18, 0.05);\nassert!(spec.validate().is_ok());\n```",
+      "properties": {
+        "charge_off_rate": {
+          "description": "Annual charge-off rate as a decimal of the receivables balance;\nreplaces the default model unless an asset carries `mdr_override`.",
+          "format": "double",
+          "type": "number"
+        },
+        "fixed_allocation_decimal": {
+          "description": "Investor allocation of trust collections fixed at the end of the\nrevolving period, as a decimal in `(0, 1]`. `None` freezes the\nallocation at the investor's floating share\n`investor_interest / (investor_interest + seller_interest)`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "monthly_payment_rate": {
+          "description": "Share of the receivables balance paid down each month, as a decimal\n(`0.15` = 15% monthly payment rate). Drives principal collections in\nplace of the prepayment model.",
+          "format": "double",
+          "type": "number"
+        },
+        "portfolio_yield": {
+          "description": "Annual portfolio yield (finance charges, interchange and fees) as a\ndecimal of the receivables balance; replaces the assets' coupons.",
+          "format": "double",
+          "type": "number"
+        },
+        "seller_interest": {
+          "anyOf": [
+            {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seller's interest in the trust receivables at the deal's valuation\ndate, in the pool currency. The pool is the investor interest; the\ntrust receivables are the two together. `None` means no seller\ninterest."
+        }
+      },
+      "required": [
+        "monthly_payment_rate",
+        "portfolio_yield",
+        "charge_off_rate"
+      ],
+      "type": "object"
+    },
+    "ClosedUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the closed interval `[0, 1]`.",
+      "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "CopulaSpec": {
+      "description": "Copula model specification for configuration and serialization.\n\nAllows copula selection without constructing the full model,\nenabling deferred construction with market data.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One-factor Gaussian copula (market standard default).\n\nSimple and fast, but lacks tail dependence.",
+          "properties": {
+            "type": {
+              "const": "gaussian",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Student-t copula with specified degrees of freedom.\n\nCaptures tail dependence - joint extreme defaults are more likely\nthan Gaussian predicts. Lower df = more tail dependence.\n\nTypical calibration: df ∈ [4, 10] for CDX tranches.\n\n# Invariant\n\n`degrees_of_freedom` **must** be finite and `> 2`. Programmatic\nconstruction and [`CopulaSpec::build`] both reject invalid values.",
+          "properties": {
+            "degrees_of_freedom": {
+              "description": "Degrees of freedom (must be > 2 for finite variance)",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "student_t",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "degrees_of_freedom"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Random Factor Loading copula (stochastic correlation).\n\nModels correlation itself as random, capturing the empirical\nobservation that correlation increases during market stress.",
+          "properties": {
+            "loading_volatility": {
+              "description": "Volatility of the factor loading (correlation vol proxy)",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "random_factor_loading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "loading_volatility"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two-factor Gaussian copula with one global and one shared sector factor.",
+          "properties": {
+            "type": {
+              "const": "multi_factor",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CorrelationStructure": {
+      "description": "Correlation structure specification.\n\nCaptures the various correlation parameters needed for\nstochastic structured credit modeling.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "asset_correlation": {
+              "format": "double",
+              "type": "number"
+            },
+            "prepay_default_correlation": {
+              "format": "double",
+              "type": "number"
+            },
+            "structure": {
+              "const": "flat",
+              "type": "string"
+            }
+          },
+          "required": [
+            "structure",
+            "asset_correlation",
+            "prepay_default_correlation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "inter_sector": {
+              "format": "double",
+              "type": "number"
+            },
+            "intra_sector": {
+              "format": "double",
+              "type": "number"
+            },
+            "prepay_default": {
+              "format": "double",
+              "type": "number"
+            },
+            "structure": {
+              "const": "sectored",
+              "type": "string"
+            }
+          },
+          "required": [
+            "structure",
+            "intra_sector",
+            "inter_sector",
+            "prepay_default"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "correlations": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "labels": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "structure": {
+              "const": "matrix",
+              "type": "string"
+            }
+          },
+          "required": [
+            "structure",
+            "correlations",
+            "labels"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CorrelationWire": {
+      "description": "Finite correlation coefficient in the closed interval `[-1, 1]`.",
+      "format": "double",
+      "maximum": 1.0,
+      "minimum": -1.0,
+      "type": "number"
+    },
+    "DelinquencyModel": {
+      "additionalProperties": false,
+      "description": "Roll-rate delinquency model with optional servicer advancing and loan\nmodification.\n\n`roll_rates[b]` and `cure_rates[b]` are monthly transition probabilities\nfor the balance in bucket `b` (bucket 0 = 30 days past due). The balance\nthat neither rolls nor cures stays in its bucket. The roll out of the last\nbucket is the charge-off, so a 30/60/90 model with charge-off at 120 days\nhas three entries.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_structured_credit::structured_credit::{\n    AdvancingPolicy, DelinquencyModel,\n};\n\nlet model = DelinquencyModel {\n    advancing: AdvancingPolicy::PrincipalAndInterest {\n        recoverability_cap_pct: 100.0,\n        reimburse_from_collections: false,\n    },\n    ..DelinquencyModel::new(vec![0.6, 0.7, 0.9], vec![0.3, 0.2, 0.05])\n};\nassert_eq!(model.buckets(), 3);\n```",
+      "properties": {
+        "advancing": {
+          "$ref": "#/$defs/AdvancingPolicy",
+          "default": {
+            "policy": "none"
+          },
+          "description": "Servicer advancing of the interest and scheduled principal that\ndelinquent balances miss. Defaults to no advancing."
+        },
+        "cure_rates": {
+          "description": "Monthly probability, per bucket, that the bucket's balance returns to\ncurrent. Decimals in `[0, 1]`, same length as `roll_rates`, with\n`roll + cure ≤ 1` for every bucket.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "modification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModificationSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Loan modification program applied to delinquent balances every\nmonth; `None` for no modifications."
+        },
+        "roll_rates": {
+          "description": "Monthly probability, per bucket, that the bucket's balance rolls to\nthe next bucket; the last entry rolls to charge-off. Decimals in\n`[0, 1]`; the length is the number of buckets.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "roll_rates",
+        "cure_rates"
+      ],
+      "type": "object"
+    },
+    "ModificationSpec": {
+      "additionalProperties": false,
+      "description": "Loan modification program: every month a share of each delinquency\nbucket is modified back to current with a lower coupon and, for\nlevel-pay collateral, a recast payment over an extended term.\n\nOn a rep line the modified share blends into the line's coupon and level\npayment; the line's maturity is unchanged, so principal the extended term\npushes past it is paid as a balloon on that date.",
+      "properties": {
+        "rate_reduction_bp": {
+          "description": "Coupon reduction granted to modified balances, in basis points.",
+          "format": "double",
+          "type": "number"
+        },
+        "share_of_delinquent": {
+          "description": "Share of each bucket's balance modified per month, as a decimal in\n`[0, 1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "term_extension_months": {
+          "description": "Term extension granted to modified level-pay balances, in months.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rate_reduction_bp",
+        "term_extension_months",
+        "share_of_delinquent"
+      ],
+      "type": "object"
+    },
+    "RecoverySpec": {
+      "description": "Recovery model specification for configuration and serialization.\n\nAllows recovery model selection without constructing the full model.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "rate": {
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire"
+            },
+            "type": {
+              "const": "constant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "factor_correlation": {
+              "$ref": "#/$defs/CorrelationWire",
+              "description": "Systematic standard-normal loading in [-1, 1]; positive means low recovery in stress."
+            },
+            "mean_recovery": {
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Zero-total-shock recovery location in [0, 1], not the unconditional mean."
+            },
+            "recovery_volatility": {
+              "description": "Local shock scale in [0, 0.5], not realized recovery standard deviation.",
+              "format": "double",
+              "maximum": 0.5,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "type": {
+              "const": "market_correlated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "mean_recovery",
+            "recovery_volatility",
+            "factor_correlation"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StochasticDefaultSpec": {
+      "description": "Stochastic default model specification.\n\nAllows default model selection and configuration without\nconstructing the full model.",
+      "oneOf": [
+        {
+          "description": "Use deterministic default model (no stochastic component).",
+          "oneOf": [
+            {
+              "description": "Constant CDR (no seasoning effect)",
+              "properties": {
+                "cdr": {
+                  "description": "Annual decimal CDR in `[0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "curve": {
+                  "const": "constant",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "curve",
+                "cdr"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "SDA standard curve: ramps to peak then declines",
+              "properties": {
+                "curve": {
+                  "const": "sda",
+                  "type": "string"
+                },
+                "speed_multiplier": {
+                  "description": "Speed multiplier (1.0 = 100% SDA)",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "curve",
+                "speed_multiplier"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Explicit annual CDR for each month of seasoning; the last value is\nheld for later months.",
+              "properties": {
+                "curve": {
+                  "const": "vector",
+                  "type": "string"
+                },
+                "monthly_cdr": {
+                  "description": "Annual CDR per month of seasoning as decimals, month 1 first.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "curve",
+                "monthly_cdr"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Cumulative net loss curve (rating-agency ABS convention): losses as a\npercent of the original pool balance by month of seasoning, with a\nconstant loss severity. Defaults in month `t` are\n`Δloss_t / severity` of the original balance; see\n[`DefaultModelSpec::mdr_with_survival`] for the conversion to a\nmonthly rate on the surviving balance. Cumulative defaults may exceed\nthe original balance after replenishment or par build.",
+              "properties": {
+                "cumulative_net_loss_pct": {
+                  "description": "Cumulative net loss in percent of the original balance per month\nof seasoning (`1.5` = 1.5%), non-decreasing, month 1 first; the\nlast value is held.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "curve": {
+                  "const": "cumulative_loss",
+                  "type": "string"
+                },
+                "severity": {
+                  "description": "Loss severity as a decimal fraction of defaulted par in `(0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "curve",
+                "cumulative_net_loss_pct",
+                "severity"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Rating-agency default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month.",
+              "properties": {
+                "annual_pct": {
+                  "description": "Share of lifetime defaults occurring in each year of seasoning, in\npercent (e.g. `[15, 30, 30, 15, 10]`); must sum to 100.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "cumulative_default_rate": {
+                  "description": "Lifetime defaults as a decimal fraction of the original balance.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "curve": {
+                  "const": "timing",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "curve",
+                "cumulative_default_rate",
+                "annual_pct"
+              ],
+              "type": "object"
+            }
+          ],
+          "properties": {
+            "model": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Copula-based default correlation model.\n\nUses Li (2000) framework with specified copula.",
+          "properties": {
+            "base_cdr": {
+              "description": "Base annual CDR",
+              "format": "double",
+              "type": "number"
+            },
+            "copula_spec": {
+              "$ref": "#/$defs/CopulaSpec",
+              "description": "Copula specification"
+            },
+            "correlation": {
+              "description": "Asset correlation",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "const": "copula",
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "base_cdr",
+            "copula_spec",
+            "correlation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Intensity process (Cox model) for default.\n\nMean-reverting intensity with factor loading.",
+          "properties": {
+            "base_hazard": {
+              "description": "Base annual hazard rate",
+              "format": "double",
+              "type": "number"
+            },
+            "correlation": {
+              "default": 0.2,
+              "description": "Asset correlation",
+              "format": "double",
+              "type": "number"
+            },
+            "factor_loading": {
+              "description": "Loading (β) on the systematic factor, clamped to [-1, 1]",
+              "format": "double",
+              "type": "number"
+            },
+            "mean_reversion": {
+              "description": "Mean reversion speed",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "const": "intensity_process",
+              "type": "string"
+            },
+            "volatility": {
+              "description": "Intensity volatility",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "model",
+            "base_hazard",
+            "factor_loading",
+            "mean_reversion",
+            "volatility"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Factor-correlated CDR model.\n\nSimple model that shocks base CDR by systematic factor.",
+          "properties": {
+            "base_spec": {
+              "$ref": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json",
+              "description": "Base deterministic default specification"
+            },
+            "cdr_volatility": {
+              "description": "CDR volatility",
+              "format": "double",
+              "type": "number"
+            },
+            "factor_loading": {
+              "description": "Factor loading",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "const": "factor_correlated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "base_spec",
+            "factor_loading",
+            "cdr_volatility"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StochasticPrepaySpec": {
+      "description": "Stochastic prepayment model specification.\n\nAllows prepayment model selection and configuration without\nconstructing the full model, enabling serialization and deferred construction.",
+      "oneOf": [
+        {
+          "description": "Use deterministic prepayment model (no stochastic component).",
+          "oneOf": [
+            {
+              "description": "Constant CPR (no seasoning effect)",
+              "properties": {
+                "cpr": {
+                  "description": "Annual decimal CPR in `[0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "curve": {
+                  "const": "constant",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "curve",
+                "cpr"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "PSA standard curve: ramps to 6% CPR over 30 months",
+              "properties": {
+                "curve": {
+                  "const": "psa",
+                  "type": "string"
+                },
+                "speed_multiplier": {
+                  "description": "Speed multiplier (1.0 = 100% PSA)",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "curve",
+                "speed_multiplier"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "CMBS-style lockout: zero prepayment for an initial period, then constant CPR.\n\nCommercial mortgage-backed securities typically have prepayment lockout\nperiods (defeasance/yield maintenance) lasting 5-10 years, after which\nvoluntary prepayment resumes at the specified CPR.",
+              "properties": {
+                "curve": {
+                  "const": "cmbs_lockout",
+                  "type": "string"
+                },
+                "lockout_months": {
+                  "description": "Number of months with zero prepayment (e.g., 60 for 5-year lockout)",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "post_lockout_cpr": {
+                  "description": "Annual decimal CPR after lockout, in `[0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "curve",
+                "lockout_months",
+                "post_lockout_cpr"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "ABS speed: each month a constant share of the *original* balance\nprepays, so the single-month mortality rises with seasoning,\n`SMM_t = ABS / (1 − ABS·(t − 1))` (Fabozzi, *Handbook of Fixed Income\nSecurities*, auto-loan ABS convention).",
+              "properties": {
+                "curve": {
+                  "const": "abs",
+                  "type": "string"
+                },
+                "speed": {
+                  "description": "Monthly prepayment as a decimal fraction of the original balance\n(`0.015` = 1.5% ABS).",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "curve",
+                "speed"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "Explicit annual CPR for each month of seasoning; the last value is\nheld for later months.",
+              "properties": {
+                "curve": {
+                  "const": "vector",
+                  "type": "string"
+                },
+                "monthly_cpr": {
+                  "description": "Annual CPR per month of seasoning as decimals, month 1 first.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "curve",
+                "monthly_cpr"
+              ],
+              "type": "object"
+            }
+          ],
+          "properties": {
+            "model": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Factor-correlated prepayment model.\n\nSimple stochastic model that shocks base CPR by systematic factor.",
+          "properties": {
+            "base_spec": {
+              "$ref": "https://finstack_quant.dev/schemas/cashflow/1/prepayment_model_spec.schema.json",
+              "description": "Base deterministic prepayment specification"
+            },
+            "cpr_volatility": {
+              "description": "CPR volatility (typical: 0.15-0.30)",
+              "format": "double",
+              "type": "number"
+            },
+            "factor_loading": {
+              "description": "Factor loading (typical: 0.3-0.5)",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "const": "factor_correlated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "base_spec",
+            "factor_loading",
+            "cpr_volatility"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Richard-Roll prepayment model for RMBS.\n\nFull stochastic model with refinancing incentive, seasoning and\nburnout.",
+          "properties": {
+            "base_cpr": {
+              "description": "Base CPR at full seasoning",
+              "format": "double",
+              "type": "number"
+            },
+            "burnout_rate": {
+              "description": "Burnout decay rate",
+              "format": "double",
+              "type": "number"
+            },
+            "cpr_volatility": {
+              "default": 0.2,
+              "description": "CPR volatility",
+              "format": "double",
+              "type": "number"
+            },
+            "factor_loading": {
+              "default": 0.4,
+              "description": "Factor loading for correlation",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "const": "richard_roll",
+              "type": "string"
+            },
+            "pool_coupon": {
+              "description": "AssetPool weighted average coupon",
+              "format": "double",
+              "type": "number"
+            },
+            "refi_sensitivity": {
+              "description": "Refinancing sensitivity (gamma)",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "model",
+            "base_cpr",
+            "refi_sensitivity",
+            "pool_coupon",
+            "burnout_rate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Regime-switching prepayment model.\n\nTwo-state Markov model, initially in the low regime at origination.\nEvery simulated month transitions before computing its monthly rate.\nLatent transition draws are independent of the systematic CPR shock.",
+          "properties": {
+            "cpr_volatility": {
+              "default": 0.2,
+              "description": "CPR volatility for systematic prepayment shocks.",
+              "format": "double",
+              "type": "number"
+            },
+            "factor_loading": {
+              "default": 0.4,
+              "description": "Factor loading for systematic prepayment shocks.",
+              "format": "double",
+              "type": "number"
+            },
+            "high_cpr": {
+              "description": "CPR in high prepayment regime",
+              "format": "double",
+              "type": "number"
+            },
+            "low_cpr": {
+              "description": "CPR in low prepayment regime",
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "const": "regime_switching",
+              "type": "string"
+            },
+            "transition_down": {
+              "description": "Transition probability: high -> low (per month)",
+              "format": "double",
+              "type": "number"
+            },
+            "transition_up": {
+              "description": "Transition probability: low -> high (per month)",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "model",
+            "low_cpr",
+            "high_cpr",
+            "transition_up",
+            "transition_down"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/common/1/credit_model_config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.",
+  "examples": [
+    {
+      "default_spec": {
+        "cdr": 0.03,
+        "curve": "constant"
+      },
+      "prepayment_spec": {
+        "cpr": 0.12,
+        "curve": "constant"
+      },
+      "recovery_spec": {
+        "rate": 0.4,
+        "recovery_lag": 12
+      }
+    }
+  ],
+  "properties": {
+    "card": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CardPortfolioSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional credit-card master-trust portfolio model. Asset and rep-line\npools only: the pool is the investor interest in the receivables, the\nspec's payment rate, portfolio yield and charge-off rate replace the\nprepayment, coupon and default assumptions. See [`CardPortfolioSpec`]."
+    },
+    "correlation_structure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CorrelationStructure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional correlation structure for stochastic modeling."
+    },
+    "default_spec": {
+      "$ref": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json",
+      "default": {
+        "cdr": 0.02,
+        "curve": "constant"
+      },
+      "description": "Default model specification."
+    },
+    "delinquency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DelinquencyModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional roll-rate delinquency model with servicer advancing and loan\nmodification. Asset and rep-line pools only: the default model then\nfeeds the first delinquency bucket and only the roll out of the last\nbucket charges off. See [`DelinquencyModel`]."
+    },
+    "prepayment_spec": {
+      "$ref": "https://finstack_quant.dev/schemas/cashflow/1/prepayment_model_spec.schema.json",
+      "default": {
+        "cpr": 0.2,
+        "curve": "constant"
+      },
+      "description": "Prepayment model specification."
+    },
+    "recovery_spec": {
+      "$ref": "https://finstack_quant.dev/schemas/cashflow/1/recovery_model_spec.schema.json",
+      "default": {
+        "rate": 0.6,
+        "recovery_lag": 12
+      },
+      "description": "Recovery model specification."
+    },
+    "stochastic_default_spec": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StochasticDefaultSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional stochastic default model specification."
+    },
+    "stochastic_prepay_spec": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StochasticPrepaySpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional stochastic prepayment model specification."
+    },
+    "stochastic_recovery_spec": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RecoverySpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional stochastic recovery model for `price_stochastic`:\n`MarketCorrelated` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at `recovery_spec.rate`."
+    }
+  },
+  "title": "CreditModelConfig",
+  "type": "object"
+}

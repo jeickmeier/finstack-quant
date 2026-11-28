@@ -860,6 +860,20 @@ pub(super) fn commodity_underlying_params() -> Result<Vec<Value>> {
     )
 }
 
+/// 12% CPR, 3% CDR and a 40% recovery paid twelve months after default; the
+/// six optional models are absent.
+pub(super) fn credit_model_config() -> Result<Vec<Value>> {
+    use finstack_quant_cashflows::builder::{
+        DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec,
+    };
+    example(&structured_credit::CreditModelConfig {
+        prepayment_spec: PrepaymentModelSpec::constant_cpr(0.12),
+        default_spec: DefaultModelSpec::constant_cdr(0.03),
+        recovery_spec: RecoveryModelSpec::with_lag(0.4, 12),
+        ..structured_credit::CreditModelConfig::default()
+    })
+}
+
 /// Two daily scenarios shifting one rate and one equity factor.
 pub(super) fn market_history() -> Result<Vec<Value>> {
     use crate::metrics::risk::{MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType};

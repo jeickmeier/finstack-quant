@@ -215,6 +215,19 @@ test('typed builders set and read the three pricing-override bags', () => {
   quoted.free();
 });
 
+test('creditModel takes any subset of its keys and refuses a key the model does not have', () => {
+  for (const cls of [instruments.StructuredCredit, instruments.AssetBackedFacility]) {
+    const builder = cls.builder();
+    builder.creditModel({});
+    builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } });
+    assert.throws(
+      () => builder.creditModel({ prepayment_spce: { curve: 'constant', cpr: 0.05 } }),
+      (error) =>
+        error.kind === 'validation' && /unknown field `prepayment_spce`/.test(error.message)
+    );
+  }
+});
+
 test('builder setters check their argument types and report missing fields', () => {
   const builder = instruments.InterestRateSwap.builder();
   assert.throws(

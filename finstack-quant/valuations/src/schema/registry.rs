@@ -51,8 +51,8 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::fixed_income::convertible::{ConvertibleGreeks, ConvertibleSpotLadder};
     use crate::instruments::fixed_income::revolving_credit::EnhancedMonteCarloResult;
     use crate::instruments::fixed_income::structured_credit::{
-        BorrowingBaseReport, EquityMetrics, OasConfig, OasResult, PoolAccounts, PoolReport,
-        PoolStats, ScenarioGrid, ScenarioTable, SimulationDiagnostics, SimulationRun,
+        BorrowingBaseReport, CreditModelConfig, EquityMetrics, OasConfig, OasResult, PoolAccounts,
+        PoolReport, PoolStats, ScenarioGrid, ScenarioTable, SimulationDiagnostics, SimulationRun,
         StandardDealFamily, StandardDealParams, TrancheCashflows, TrancheMetrics,
     };
     use crate::instruments::fx::fx_forward::FxForwardTradeDateParams;
@@ -669,6 +669,15 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         )
         .with_packager(package_valuations_schema)
         .with_examples(examples::commodity_underlying_params),
+        finstack_quant_core::schema_artifact!(
+            CreditModelConfig,
+            "common",
+            "credit_model_config",
+            Component,
+            "Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own."
+        )
+        .with_packager(package_valuations_schema)
+        .with_examples(examples::credit_model_config),
         finstack_quant_core::schema_artifact!(
             FxForwardTradeDateParams,
             "common",

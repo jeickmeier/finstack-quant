@@ -113,6 +113,14 @@ def test_builder_exposes_every_field_and_rejects_an_overdrawn_line() -> None:
         builder.id("WH-3")
 
 
+def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key() -> None:
+    builder = AssetBackedFacility.builder()
+    assert builder.credit_model(AssetBackedFacility.example().credit_model) is builder
+    assert builder.credit_model({}) is builder
+    with pytest.raises(ValueError, match="unknown field `recovery_spce`"):
+        builder.credit_model({"recovery_spce": {"rate": 0.5, "recovery_lag": 6}})
+
+
 def test_amortization_events_pull_the_revolving_end_forward() -> None:
     facility = (
         AssetBackedFacility

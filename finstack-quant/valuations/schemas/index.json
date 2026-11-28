@@ -118,6 +118,15 @@
       "type_name": "ConventionSwapParams"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/common/1/credit_model_config.schema.json",
+      "bytes": 36333,
+      "kind": "component",
+      "path": "schemas/common/1/credit_model_config.schema.json",
+      "summary": "Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.",
+      "title": "CreditModelConfig",
+      "type_name": "CreditModelConfig"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
       "bytes": 16493,
       "kind": "component",

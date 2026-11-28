@@ -9,21 +9,24 @@ stubs only), one module per crate, built from the same JSON schemas as the
 TypeScript types. A parameter that takes the serde form of a Rust type is
 annotated with the type of the same name, so an editor completes its keys and
 a type checker reports a misspelt key, a missing required key or a label
-outside the vocabulary. Nothing changes at runtime: the same dicts are
-accepted and the same errors are raised.
+outside the vocabulary. Nothing changes at runtime, with one exception: the
+same dicts are accepted and the same errors are raised everywhere but in the
+two `credit_model` setters, which now refuse an unknown key (see the schemas
+entry below).
 
 Typed: the shortcut constructors (`InterestRateSwap.from_conventions`,
 `FxForward.from_trade_date`, `FxOption.european`, `CdsIndex.from_preset`,
 `Bond.floating`, `Bond.floating_with_convention`),
 `instrument_pricing_overrides` and `scenario_pricing_overrides` on every
-instrument builder, 95 builder setters that take a nested spec
+instrument builder, 97 builder setters that take a nested spec
 (`BondBuilder.cashflow_spec`, `BondBuilder.settlement_convention`,
 `FxOptionBuilder.delivery`, `XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params`,
-the `underlying` of the five commodity builders and so on), and 63
+the `underlying` of the five commodity builders, `credit_model` of the
+structured-credit and facility builders and so on), and 63
 parameters of module functions and constructors (`calculate_var(config=)`,
 `simulate_paths(spec)`, `option_calculation(request)`, `tranche_oas(config=)`,
 `attribute_portfolio_pnl(config=)`, `CoverageRules(ccc_bucket=)`,
-`GoalSeekSpec(driver=, target=, search=)` and so on). Fourteen parameters keep
+`GoalSeekSpec(driver=, target=, search=)` and so on). Twelve parameters keep
 an unnamed dict; each is listed with its reason in
 `scripts/check_python_input_forms.py`, which now fails
 `mise run python-lint` on a new one.
@@ -68,22 +71,26 @@ only. Left as `str`: compounding (it has the open form `periodic(n)`), pricing
 were `dict[str, Any]`, which accepts any dict. A `TypedDict` parameter accepts
 a dict literal written at the call, or a variable annotated with the type; a
 dict built in an un-annotated variable is inferred as `dict[str, ...]` and is
-flagged at the call, although it runs. Parameters annotated `Mapping[str, Any]`
+flagged at the call, although it runs. The same holds for a dict read from a
+getter: getters return `dict[str, Any]` or `dict[str, object]`, so
+`builder.credit_model(deal.credit_model)` is flagged, although it runs.
+Parameters annotated `Mapping[str, Any]`
 now say `dict`, which is what the bindings take. The wire modules are private
 and have no runtime module: to annotate a variable with one of their types,
 import it under `typing.TYPE_CHECKING`.
 
-### Schemas: `FinstackConfig`, `BondSettlementConvention`, `CommodityUnderlyingParams`
+### Schemas: `FinstackConfig`, `BondSettlementConvention`, `CommodityUnderlyingParams`, `CreditModelConfig`
 
-Three types that had no schema definition of their own now have one, so both
+Four types that had no schema definition of their own now have one, so both
 hosts can name them. `FinstackConfig` is new in core
 (`schemas/config/1/finstack_config.schema.json`, with `RoundingPolicy` and
 `ConfigExtensions`, whose keys carry the `{crate}.{domain}.v{N}` pattern). The
-other two are flattened into their instrument, which is why the instrument
+other three are flattened into their instrument, which is why the instrument
 schema never named them; they are now published beside the `*Params` types
 (`schemas/common/1/bond_settlement_convention.schema.json`,
-`schemas/common/1/commodity_underlying_params.schema.json`). No wire form
-changes: the same keys are read and written.
+`schemas/common/1/commodity_underlying_params.schema.json`,
+`schemas/common/1/credit_model_config.schema.json`). No wire form changes: the
+same keys are read and written.
 
 In Python, `attribute_portfolio_pnl(config=)` is annotated
 `FinstackConfig | None`, where the wire type covers both forms the binding has
@@ -92,9 +99,17 @@ always taken, the `FinstackConfig` object and its dict;
 setters take the generated types. In TypeScript,
 `attributePortfolioPnl(config)` is `generated.core.FinstackConfig | JsonInput`.
 
-Still an unnamed dict: `credit_model` on `StructuredCreditBuilder` and
-`AssetBackedFacilityBuilder`. `CreditModelConfig` read on its own ignores an
-unknown key, so a generated type would refuse dicts the setter accepts.
+**Behavior change: `credit_model` refuses an unknown key.** `CreditModelConfig`
+now denies unknown fields. Nothing changes where it is read as part of a
+`StructuredCredit` or `AssetBackedFacility` document: both instruments already
+refused an unknown key. Read on its own, which is what the `credit_model`
+setter of `StructuredCreditBuilder` and `AssetBackedFacilityBuilder` does
+(`creditModel` in WASM), a misspelt key such as `prepayment_spce` was dropped
+without notice and the default took its place; it now raises `ValueError` in
+Python and an error of kind `validation` in WASM. Every key stays optional and
+`{}` is still the default model. In Python both setters take the generated
+`CreditModelConfig`; in TypeScript the `CreditModelConfig` alias is the
+generated type, where it was a hand-written `Pick` of `StructuredCredit`.
 
 ### Python and WASM: six convention constructors
 

@@ -20,6 +20,7 @@ from finstack_quant.valuations.instruments._typed_structured_credit.structured_c
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
 from finstack_quant._wire.valuations import (
     BorrowingBaseRules,
+    CreditModelConfig,
     DealFees,
     InstrumentPricingOverrides,
     ScenarioPricingOverrides,
@@ -1303,15 +1304,19 @@ class AssetBackedFacilityBuilder:
             If the builder was already consumed.
         """
         ...
-    def credit_model(self, value: dict[str, Any]) -> AssetBackedFacilityBuilder:
+    def credit_model(self, value: CreditModelConfig) -> AssetBackedFacilityBuilder:
         """
         Replace the whole collateral behavior model.
 
         Parameters
         ----------
-        value : dict[str, Any]
-            ``CreditModelConfig`` serde object; the per-field setters
-            (:meth:`prepayment_spec` ...) then modify it.
+        value : CreditModelConfig
+            Rust ``CreditModelConfig`` in serde form (a ``dict``). Every key is
+            optional and an absent one takes its default, so ``{}`` is the
+            default model; a key the model does not have is refused. A key
+            holds the typed spec or its serde form, e.g.
+            ``{"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
+            The per-field setters (:meth:`prepayment_spec` ...) then modify it.
 
         Returns
         -------
@@ -1321,7 +1326,8 @@ class AssetBackedFacilityBuilder:
         Raises
         ------
         ValueError
-            If ``value`` does not match the shape or the builder was already
+            If ``value`` has a key ``CreditModelConfig`` does not have, a
+            key's value does not match its shape, or the builder was already
             consumed.
         """
         ...

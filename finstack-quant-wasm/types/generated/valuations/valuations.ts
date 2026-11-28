@@ -19523,6 +19523,56 @@ export interface CoverageTestDiagnostic {
   [k: string]: unknown;
 }
 /**
+ * Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.
+ */
+export interface CreditModelConfig {
+  /**
+   * Optional credit-card master-trust portfolio model. Asset and rep-line
+   * pools only: the pool is the investor interest in the receivables, the
+   * spec's payment rate, portfolio yield and charge-off rate replace the
+   * prepayment, coupon and default assumptions. See [`CardPortfolioSpec`].
+   */
+  card?: CardPortfolioSpec | null;
+  /**
+   * Optional correlation structure for stochastic modeling.
+   */
+  correlation_structure?: CorrelationStructure | null;
+  /**
+   * Default model specification.
+   */
+  default_spec?: cashflows.DefaultModelSpec;
+  /**
+   * Optional roll-rate delinquency model with servicer advancing and loan
+   * modification. Asset and rep-line pools only: the default model then
+   * feeds the first delinquency bucket and only the roll out of the last
+   * bucket charges off. See [`DelinquencyModel`].
+   */
+  delinquency?: DelinquencyModel | null;
+  /**
+   * Prepayment model specification.
+   */
+  prepayment_spec?: cashflows.PrepaymentModelSpec;
+  /**
+   * Recovery model specification.
+   */
+  recovery_spec?: cashflows.RecoveryModelSpec;
+  /**
+   * Optional stochastic default model specification.
+   */
+  stochastic_default_spec?: StochasticDefaultSpec | null;
+  /**
+   * Optional stochastic prepayment model specification.
+   */
+  stochastic_prepay_spec?: StochasticPrepaySpec | null;
+  /**
+   * Optional stochastic recovery model for `price_stochastic`:
+   * `MarketCorrelated` recoveries move with the systematic factor (and
+   * disperse per name), so a path with heavy defaults also recovers
+   * less. `None` keeps recoveries constant at `recovery_spec.rate`.
+   */
+  stochastic_recovery_spec?: RecoverySpec | null;
+}
+/**
  * One row currency's calendar-year non-principal, principal and native PV ladder.
  */
 export interface CurrencyLadder {

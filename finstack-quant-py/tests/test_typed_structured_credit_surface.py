@@ -371,6 +371,19 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
     assert deal.delinquency["roll_rates"] == [0.5, 0.6, 1.0]
 
 
+def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key() -> None:
+    stochastic = StructuredCredit.example().enable_stochastic().credit_model
+    assert {"prepayment_spec", "stochastic_prepay_spec", "correlation_structure"} <= stochastic.keys()
+    builder = StructuredCredit.builder()
+    assert builder.credit_model(stochastic) is builder
+    assert builder.credit_model({}) is builder
+    assert (
+        builder.credit_model({"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12), "card": None}) is builder
+    )
+    with pytest.raises(ValueError, match="unknown field `prepayment_spce`"):
+        builder.credit_model({"prepayment_spce": {"cpr": 0.05, "curve": "constant"}})
+
+
 def test_diagnostics_carry_the_period_record_and_coverage_tests() -> None:
     deal = _clo()
     diagnostics = deal.run_simulation(_market(), CLOSE).diagnostics

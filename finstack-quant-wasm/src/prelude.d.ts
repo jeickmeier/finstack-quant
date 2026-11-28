@@ -1365,20 +1365,9 @@ export type MonteCarloValuationDetails =
 export type ValuationDetails = import('../types/valuation-result.js').ValuationDetails;
 
 /**
- * The flattened credit-model fields of a structured-credit deal or asset-backed facility (Rust `CreditModelConfig`).
+ * The credit-model keys of a structured-credit deal or asset-backed facility (Rust `CreditModelConfig`); on an instrument they sit beside its own keys.
  */
-export type CreditModelConfig = Pick<
-  generated.valuations.StructuredCredit,
-  | 'prepayment_spec'
-  | 'default_spec'
-  | 'recovery_spec'
-  | 'stochastic_prepay_spec'
-  | 'stochastic_default_spec'
-  | 'stochastic_recovery_spec'
-  | 'correlation_structure'
-  | 'delinquency'
-  | 'card'
->;
+export type CreditModelConfig = generated.valuations.CreditModelConfig;
 
 /**
  * Chronological composite history rows returned by `valuations.composite.history` and `historyFromSpec`.

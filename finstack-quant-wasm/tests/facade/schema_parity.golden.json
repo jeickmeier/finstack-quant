@@ -3089,6 +3089,13 @@
             "bytes": 3200
           },
           {
+            "path": "schemas/common/1/credit_model_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/credit_model_config.schema.json",
+            "type_name": "CreditModelConfig",
+            "kind": "component",
+            "bytes": 36333
+          },
+          {
             "path": "schemas/common/1/currency.schema.json",
             "$id": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
             "type_name": "Currency",
@@ -5689,6 +5696,14 @@
             "type_name": "ConventionSwapParams",
             "kind": "input",
             "bytes": 3200
+          },
+          {
+            "domain": "valuations",
+            "path": "schemas/common/1/credit_model_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/credit_model_config.schema.json",
+            "type_name": "CreditModelConfig",
+            "kind": "component",
+            "bytes": 36333
           },
           {
             "domain": "valuations",
