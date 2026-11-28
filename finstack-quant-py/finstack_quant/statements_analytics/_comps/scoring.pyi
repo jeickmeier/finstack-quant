@@ -7,6 +7,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._comps.peers import CompanyMetrics, PeerSet
+from finstack_quant._wire.statements_analytics import PeerSet as PeerSetWire, ScoringDimension as ScoringDimensionWire
 
 class ScoringDimension:
     """
@@ -955,7 +956,7 @@ def regression_fair_value(
     3.0
     """
 
-def compute_multiple(company_metrics: Any, multiple: str) -> float | None:
+def compute_multiple(company_metrics: CompanyMetrics | dict[str, float | None], multiple: str) -> float | None:
     """Compute a canonical valuation multiple for one company.
 
     Parameters
@@ -988,7 +989,9 @@ def compute_multiple(company_metrics: Any, multiple: str) -> float | None:
     8.5
     """
 
-def score_relative_value(peer_set: Any, dimensions: Any) -> RelativeValueResult:
+def score_relative_value(
+    peer_set: PeerSet | PeerSetWire, dimensions: list[ScoringDimension | ScoringDimensionWire]
+) -> RelativeValueResult:
     """Score a subject against its peers across weighted dimensions.
 
     The composite is the weighted average of the direction-adjusted dimension

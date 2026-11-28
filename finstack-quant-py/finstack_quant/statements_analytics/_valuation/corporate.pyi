@@ -28,6 +28,7 @@ from finstack_quant._wire.statements_analytics import (
     CorporateAnalysisOptions,
     DcfInputs as DcfInputsWire,
     DcfOptions as DcfOptionsWire,
+    TerminalValueSpec as TerminalValueSpecWire,
 )
 
 class LboCheckMappings:
@@ -299,7 +300,7 @@ def evaluate_dcf(
     inputs: DcfInputs | DcfInputsWire,
     options: DcfOptions | DcfOptionsWire | None = None,
     market: MarketContext | None = None,
-    as_of: Any | None = None,
+    as_of: datetime.date | str | None = None,
 ) -> CorporateValuationResult:
     """Evaluate DCF valuation on a financial model.
 
@@ -392,7 +393,7 @@ def evaluate_dcf(
 def dcf_sensitivity(
     model: FinancialModelSpec,
     wacc: float,
-    terminal_value: Any,
+    terminal_value: TerminalValueSpec | TerminalValueSpecWire,
     ufcf_node: str = "ufcf",
     net_debt_override: float | None = None,
     options: DcfOptions | DcfOptionsWire | None = None,

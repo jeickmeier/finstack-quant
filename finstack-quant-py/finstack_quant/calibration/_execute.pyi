@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 from typing import Any
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.calibration._config import CalibrationConfig, RateBounds, SolverConfig, ValidationConfig
@@ -174,7 +175,7 @@ def calibrate(
 def calibrate_bermudan_lmm_base_vol(
     instrument: Any,
     market: MarketContext,
-    as_of: Any,
+    as_of: datetime.date | str,
 ) -> float:
     """Calibrate the explicit Bermudan LMM loading scale from the market surface.
 

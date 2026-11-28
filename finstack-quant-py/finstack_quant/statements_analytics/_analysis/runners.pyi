@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import date
 from typing import Any
 import pandas as pd
@@ -205,7 +204,7 @@ def evaluate_scenario_set(model: FinancialModelSpec, scenario_set: ScenarioSet) 
     """
 
 def evaluate_scenario_set_with_market(
-    model: FinancialModelSpec, scenario_set: ScenarioSet, market: MarketContext, as_of: Any
+    model: FinancialModelSpec, scenario_set: ScenarioSet, market: MarketContext, as_of: date | str
 ) -> ScenarioResults:
     """Evaluate all scenarios in a scenario set against a market as of a date.
 

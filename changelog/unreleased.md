@@ -26,6 +26,14 @@ on). Twenty-one parameters keep an unnamed dict; each is listed with its
 reason in `scripts/check_python_input_forms.py`, which now fails
 `mise run python-lint` on a new one.
 
+Twelve parameters of module functions that were `Any` now name what they
+take: the three `as_of` dates of `evaluate_dcf`,
+`evaluate_scenario_set_with_market` and `calibrate_bermudan_lmm_base_vol`
+(`datetime.date | str`), and the typed object or its dict for `run_checks`,
+`run_three_statement_checks`, `run_credit_underwriting_checks`,
+`render_check_report_text`, `render_check_report_html`, `compute_multiple`,
+`score_relative_value` and `dcf_sensitivity(terminal_value=)`.
+
 Four annotations were wrong and are corrected: `accrual_fractions` on
 `CmsSwapBuilder` and `CmsOptionBuilder` is a list of numbers,
 `LookbackOptionBuilder.strike` is a number or `None`, and

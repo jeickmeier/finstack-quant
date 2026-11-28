@@ -8,6 +8,9 @@ direction fails here.
 The builder setters typed from the schemas are checked against real values as well: for every instrument that
 has an `example()`, each field the example holds is type-checked under its setter's annotation and passed to
 the setter. The setters are read from the stubs, so one typed later is covered without a change here.
+
+Two more fixture modules hold whole calls, for a parameter that takes a typed object or its dict, or a date in
+more than one form: calls the bindings accept in every form named, and calls they reject.
 """
 
 from __future__ import annotations
@@ -39,6 +42,8 @@ STUBS = REPO / "finstack-quant-py" / "finstack_quant"
 CASES = Path(__file__).parent / "wire_types"
 ACCEPTED = CASES / "accepted_inputs.py"
 REJECTED = CASES / "rejected_inputs.py"
+ACCEPTED_CALLS = CASES / "accepted_calls.py"
+REJECTED_CALLS = CASES / "rejected_calls.py"
 
 
 def _load(path: Path) -> ModuleType:
@@ -221,3 +226,43 @@ def test_the_setter_accepts_its_example_field(builder: str, setter: str, value: 
     """Each example field is taken by the setter whose annotation it was checked under."""
     owner = getattr(instruments, builder.removesuffix("Builder"))
     getattr(owner.builder(), setter)(value)
+
+
+def _calls(path: Path) -> list[tuple[str, int, int]]:
+    """Each module-level ``call_*`` function: its name and the lines it spans."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [
+        (node.name, node.lineno, node.end_lineno or node.lineno)
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("call_")
+    ]
+
+
+def test_the_type_checker_accepts_every_accepted_call() -> None:
+    """A parameter annotated narrower than the forms its binding takes fails here."""
+    status, lines = _diagnostic_lines(ACCEPTED_CALLS)
+    assert (status, lines) == (0, [])
+
+
+@pytest.mark.parametrize("name", [name for name, _, _ in _calls(ACCEPTED_CALLS)])
+def test_the_bindings_accept_every_accepted_call(name: str) -> None:
+    """Each accepted call runs, in every form it names."""
+    getattr(_load(ACCEPTED_CALLS), name)()
+
+
+def test_the_type_checker_flags_every_rejected_call() -> None:
+    """A parameter annotated wider than what its binding takes fails here."""
+    status, lines = _diagnostic_lines(REJECTED_CALLS)
+    assert status != 0
+    calls = _calls(REJECTED_CALLS)
+    unflagged = [name for name, first, last in calls if not any(first <= line <= last for line in lines)]
+    assert unflagged == []
+    stray = [line for line in lines if not any(first <= line <= last for _, first, last in calls)]
+    assert stray == []
+
+
+@pytest.mark.parametrize("name", [name for name, _, _ in _calls(REJECTED_CALLS)])
+def test_the_bindings_reject_every_rejected_call(name: str) -> None:
+    """Each rejected call raises the bindings' argument error."""
+    with pytest.raises((TypeError, ValueError)):
+        getattr(_load(REJECTED_CALLS), name)()

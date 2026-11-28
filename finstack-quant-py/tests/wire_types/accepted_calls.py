@@ -1,0 +1,227 @@
+"""Calls the bindings accept, in each form the stubs name for a parameter.
+
+Each function makes the calls for one parameter that takes a typed object or its dict, or a date in more than
+one form. The module is type-checked and then every function is run by ``tests/test_wire_types.py``, so a
+parameter annotated narrower than its binding fails there.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime
+
+from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol
+from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.money import Money
+from finstack_quant.statements import FinancialModelSpec, ModelBuilder
+from finstack_quant.statements_analytics import (
+    CompanyMetrics,
+    CreditMapping,
+    PeerSet,
+    ScenarioSet,
+    ScoringDimension,
+    TerminalValueSpec,
+    ThreeStatementMapping,
+    compute_multiple,
+    dcf_sensitivity,
+    evaluate_dcf,
+    evaluate_scenario_set_with_market,
+    render_check_report_html,
+    render_check_report_text,
+    run_checks,
+    run_credit_underwriting_checks,
+    run_three_statement_checks,
+    score_relative_value,
+)
+from finstack_quant.valuations.instruments import BermudanSwaption
+
+
+def _dcf_model() -> FinancialModelSpec:
+    builder = ModelBuilder("dcf")
+    builder.periods("2025..2026")
+    builder.value_money("ufcf", [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))])
+    builder.with_meta("currency", "USD")
+    return builder.build()
+
+
+def _statement_model() -> FinancialModelSpec:
+    builder = ModelBuilder("statements")
+    builder.periods("2024Q1..Q2", None)
+    nodes = {
+        "revenue": (1.0, 2.0),
+        "total_debt": (100.0, 100.0),
+        "ebitda": (50.0, 50.0),
+        "interest_expense": (5.0, 5.0),
+        "cash": (10.0, 12.0),
+        "retained_earnings": (5.0, 7.0),
+        "net_income": (2.0, 2.0),
+        "assets": (20.0, 22.0),
+        "liabilities": (10.0, 10.0),
+        "equity": (10.0, 12.0),
+    }
+    for node, (first, second) in nodes.items():
+        builder.value(node, [("2024Q1", first), ("2024Q2", second)])
+    return builder.build()
+
+
+def call_run_checks_with_a_spec_dict() -> None:
+    report = run_checks(
+        _statement_model(),
+        {
+            "name": "suite",
+            "builtin_checks": [],
+            "formula_checks": [
+                {
+                    "id": "pos",
+                    "name": "positive",
+                    "category": "internal_consistency",
+                    "severity": "error",
+                    "mode": "predicate",
+                    "scope": "all_periods",
+                    "formula": "revenue > 0",
+                    "message_template": "bad {period}",
+                }
+            ],
+        },
+    )
+    assert report.passed
+
+
+def call_render_check_report_with_a_report_and_its_dict() -> None:
+    report = run_checks(_statement_model(), {"name": "suite", "builtin_checks": [], "formula_checks": []})
+    assert render_check_report_text(report).startswith("══")
+    assert render_check_report_html(report).startswith("<div")
+    as_text = render_check_report_text({
+        "outcome": "pass",
+        "results": [
+            {
+                "check_id": "pos",
+                "check_name": "positive",
+                "category": "internal_consistency",
+                "outcome": "pass",
+                "evaluated": 2,
+                "findings": [],
+            }
+        ],
+        "summary": {
+            "total_checks": 1,
+            "passed": 1,
+            "failed": 0,
+            "incomplete": 0,
+            "unevaluated": 0,
+            "errors": 0,
+            "warnings": 0,
+            "infos": 0,
+        },
+    })
+    as_html = render_check_report_html({
+        "outcome": "pass",
+        "results": [],
+        "summary": {
+            "total_checks": 0,
+            "passed": 0,
+            "failed": 0,
+            "incomplete": 0,
+            "unevaluated": 0,
+            "errors": 0,
+            "warnings": 0,
+            "infos": 0,
+        },
+    })
+    assert as_text.startswith("══")
+    assert as_html.startswith("<div")
+
+
+def call_credit_checks_with_a_mapping_and_its_dict() -> None:
+    mapping = CreditMapping(debt_node="total_debt", ebitda_node="ebitda", interest_expense_node="interest_expense")
+    typed = run_credit_underwriting_checks(_statement_model(), mapping)
+    from_dict = run_credit_underwriting_checks(
+        _statement_model(),
+        {"debt_node": "total_debt", "ebitda_node": "ebitda", "interest_expense_node": "interest_expense"},
+    )
+    assert typed.to_json() == from_dict.to_json()
+
+
+def call_three_statement_checks_with_a_mapping_and_its_dict() -> None:
+    mapping = ThreeStatementMapping(
+        cash_node="cash",
+        retained_earnings_node="retained_earnings",
+        net_income_node="net_income",
+        assets_nodes=["assets"],
+        liabilities_nodes=["liabilities"],
+        equity_nodes=["equity"],
+    )
+    typed = run_three_statement_checks(_statement_model(), mapping)
+    from_dict = run_three_statement_checks(
+        _statement_model(),
+        {
+            "cash_node": "cash",
+            "retained_earnings_node": "retained_earnings",
+            "net_income_node": "net_income",
+            "assets_nodes": ["assets"],
+            "liabilities_nodes": ["liabilities"],
+            "equity_nodes": ["equity"],
+        },
+    )
+    assert typed.to_json() == from_dict.to_json()
+
+
+def call_compute_multiple_with_metrics_and_a_flat_dict() -> None:
+    assert compute_multiple(CompanyMetrics("S", {"enterprise_value": 8500.0, "ebitda": 1000.0}), "ev_ebitda") == 8.5
+    assert compute_multiple({"enterprise_value": 8500.0, "ebitda": 1000.0}, "ev_ebitda") == 8.5
+    assert compute_multiple({"enterprise_value": 8500.0, "ebitda": None}, "ev_ebitda") is None
+
+
+def call_score_relative_value_with_objects_and_dicts() -> None:
+    peers = [CompanyMetrics(f"P{i}", {"pe": float(10 * i)}) for i in (1, 2, 3)]
+    typed = score_relative_value(
+        PeerSet(CompanyMetrics("SUBJ", {"pe": 30.0}), peers, "ltm"),
+        [ScoringDimension("pe", "pe", weight=1.0, direction="higher_is_rich")],
+    )
+    from_dicts = score_relative_value(
+        {
+            "subject": {"id": "SUBJ", "custom": {"pe": 30.0}},
+            "peers": [
+                {"id": "P1", "custom": {"pe": 10.0}},
+                {"id": "P2", "custom": {"pe": 20.0}},
+                {"id": "P3", "custom": {"pe": 30.0}},
+            ],
+            "period_basis": "ltm",
+        },
+        [{"label": "pe", "y_extractor": {"custom": "pe"}, "weight": 1.0, "direction": "higher_is_rich"}],
+    )
+    assert typed.composite_score == from_dicts.composite_score
+
+
+def call_dcf_sensitivity_with_a_terminal_value_and_its_dict() -> None:
+    typed = dcf_sensitivity(_dcf_model(), 0.10, TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0)
+    from_dict = dcf_sensitivity(
+        _dcf_model(), 0.10, {"type": "gordon_growth", "stable_growth_rate": 0.02}, net_debt_override=0.0
+    )
+    assert typed.to_json() == from_dict.to_json()
+
+
+def call_evaluate_dcf_with_each_date_form() -> None:
+    terminal_value = TerminalValueSpec.gordon_growth(0.02)
+    for as_of in ("2025-01-01", datetime.date(2025, 1, 1), datetime.datetime(2025, 1, 1, 12, 0), None):
+        evaluate_dcf(
+            _dcf_model(), {"wacc": 0.10, "terminal_value": terminal_value, "net_debt_override": 0.0}, as_of=as_of
+        )
+
+
+def call_evaluate_scenario_set_with_each_date_form() -> None:
+    builder = ModelBuilder("scenarios")
+    builder.periods("2025Q1..Q2", None)
+    builder.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
+    model = builder.build()
+    for as_of in ("2025-01-01", datetime.date(2025, 1, 1)):
+        results = evaluate_scenario_set_with_market(model, ScenarioSet({"base": {}}), MarketContext(), as_of)
+        assert results.names == ["base"]
+
+
+def call_bermudan_calibration_with_each_date_form() -> None:
+    swaption = BermudanSwaption.example()
+    for as_of in ("2025-01-01", datetime.date(2025, 1, 1)):
+        # The empty market has no curve, which is found out only after `as_of` has been read.
+        with contextlib.suppress(KeyError):
+            calibrate_bermudan_lmm_base_vol(swaption, MarketContext(), as_of)
