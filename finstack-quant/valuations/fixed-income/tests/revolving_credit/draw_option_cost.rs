@@ -3,6 +3,8 @@
 //! spread differs, one forward loan per simulated draw.
 
 use finstack_quant_cashflows::builder::RateSpec;
+use finstack_quant_core::cashflow::CashFlow;
+use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec;
@@ -11,6 +13,85 @@ use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPri
 use crate::support::revolver_draws::{
     AS_OF, HAZARD_ID, MARGIN_BP, market, revolver, widening_hazard_curve,
 };
+
+#[test]
+fn expected_cashflows_match_full_pricing_path_averages() {
+    let facility = revolver(
+        "RCF-EXPECTED",
+        0.25,
+        CreditSpreadProcessSpec::MarketAnchored {
+            credit_curve_id: HAZARD_ID.into(),
+            kappa: 0.5,
+            implied_vol: 0.4,
+            tenor_years: None,
+        },
+        8,
+    );
+    let market = market()
+        .try_insert(widening_hazard_curve())
+        .expect("insert market curve");
+    let result = RevolvingCreditPricer::price_with_paths(&facility, &market, AS_OF)
+        .expect("full path pricing");
+    let expected = RevolvingCreditPricer::expected_cashflows(&facility, &market, AS_OF)
+        .expect("expected schedule");
+    let key = |cf: &CashFlow| {
+        (
+            cf.get_date(),
+            cf.get_reset_date(),
+            cf.get_kind(),
+            cf.get_balance_date(),
+        )
+    };
+    let mut remaining: finstack_quant_core::FxHashSet<_> = result
+        .path_results
+        .iter()
+        .flat_map(|path| path.cashflows.get_flows().iter().map(key))
+        .collect();
+    for cf in expected.get_flows() {
+        assert!(remaining.remove(&key(cf)), "one expected row per flow key");
+        let mut amount = Money::zero(facility.commitment.currency());
+        let mut delta = Money::zero(facility.commitment.currency());
+        let mut rate_sum = 0.0;
+        let mut rate_count = 0;
+        for path in &result.path_results {
+            for flow in path
+                .cashflows
+                .get_flows()
+                .iter()
+                .filter(|flow| key(flow) == key(cf))
+            {
+                amount = amount
+                    .checked_add(flow.get_amount())
+                    .expect("same currency");
+                if let Some(change) = flow.get_principal_delta() {
+                    delta = delta.checked_add(change).expect("same currency");
+                }
+                if let Some(rate) = flow.get_rate() {
+                    rate_sum += rate;
+                    rate_count += 1;
+                }
+            }
+        }
+        let paths = result.path_results.len() as f64;
+        assert_eq!(
+            cf.get_amount(),
+            amount.checked_div_f64(paths).expect("path average")
+        );
+        if cf.get_principal_delta().is_some() {
+            assert_eq!(
+                cf.get_principal_delta(),
+                Some(delta.checked_div_f64(paths).expect("delta average"))
+            );
+        }
+        if rate_count > 0 {
+            assert_eq!(cf.get_rate(), Some(rate_sum / f64::from(rate_count)));
+        }
+    }
+    assert!(
+        remaining.is_empty(),
+        "all generated flow keys must be exported"
+    );
+}
 
 /// A constant spread process, at any level, prices every draw at fair value:
 /// the fair spread is anchored to the margin, so the option cost is exactly

@@ -3,7 +3,7 @@
 
 use super::analytic::seasoned_geometric_asian_control;
 use super::inputs::{
-    asian_drift_and_fixing_multipliers, expired_value, map_fixings_to_steps, resolve_spot,
+    asian_drift_and_fixing_multipliers, expired_value, map_fixings_to_exact_steps, resolve_spot,
 };
 use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
@@ -98,12 +98,11 @@ impl AsianOptionMcPricer {
                 &inst.instrument_pricing_overrides,
             )?;
 
-        // Exact event times prevent time-grid resolution from changing the
-        // average. Equal model times share a simulated state but retain weight.
-        let base_num_steps =
-            ((t * base_cfg.steps_per_year).round() as usize).max(base_cfg.min_steps);
-        let fixing_grid =
-            map_fixings_to_steps(&inst.fixing_dates, inst.day_count, as_of, t, base_num_steps)?;
+        // Exact GBM with a carry schedule knotted at the contractual fixing
+        // dates has exact transitions over arbitrary step lengths, so stepping
+        // directly across `[0, future_fixing_times..., expiry]` reproduces the
+        // exact joint fixing distribution without unobserved daily sub-steps.
+        let fixing_grid = map_fixings_to_exact_steps(&inst.fixing_dates, inst.day_count, as_of, t)?;
         let (drift, fixing_multipliers) =
             asian_drift_and_fixing_multipliers(inst, curves, as_of, q)?;
         let drift_schedule = std::sync::Arc::new(drift);

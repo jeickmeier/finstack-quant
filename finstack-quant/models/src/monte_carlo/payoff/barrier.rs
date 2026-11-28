@@ -213,6 +213,9 @@ pub struct BarrierOptionPayoff {
     /// Barrier state restored by [`Self::reset`] before each simulated path.
     initial_barrier_hit: bool,
     previous_spot: f64,
+    /// Cached `ln(previous_spot / barrier)` carried across steps for the
+    /// Brownian bridge, avoiding recomputing the previous step's log ratio.
+    previous_ln_ratio: Option<f64>,
     /// Year fraction at which the barrier was first hit (valid only when
     /// `barrier_hit` is true). The bridge detects intra-interval crossings,
     /// so τ is recorded at the end of the crossing interval — an O(Δt)
@@ -265,6 +268,7 @@ impl BarrierOptionPayoff {
             barrier_hit: false,
             initial_barrier_hit: false,
             previous_spot: 0.0,
+            previous_ln_ratio: None,
             hit_time: 0.0,
         }
     }
@@ -302,6 +306,43 @@ impl BarrierOptionPayoff {
         self
     }
 
+    /// Check whether a continuously monitored barrier was crossed in `[t, t+dt]`,
+    /// reusing `self.previous_ln_ratio` and returning `ln(current_spot / barrier)`
+    /// when computed so the next step can reuse it.
+    #[inline]
+    fn check_bridge_hit(
+        &self,
+        current_spot: f64,
+        sigma: f64,
+        dt: f64,
+        uniform_random: f64,
+    ) -> (bool, Option<f64>) {
+        let s_t = self.previous_spot;
+        let barrier = self.barrier;
+        let breached = match self.barrier_type.direction() {
+            BarrierDirection::Up => s_t >= barrier || current_spot >= barrier,
+            BarrierDirection::Down => s_t <= barrier || current_spot <= barrier,
+        };
+        if breached {
+            return (true, None);
+        }
+        if dt <= 0.0 || sigma <= 0.0 {
+            return (false, None);
+        }
+        let ln_ratio_t = self
+            .previous_ln_ratio
+            .unwrap_or_else(|| (s_t / barrier).ln());
+        let ln_ratio_t_dt = (current_spot / barrier).ln();
+        let numerator = -2.0 * ln_ratio_t * ln_ratio_t_dt;
+        let denominator = sigma * sigma * dt;
+        let ratio = numerator / denominator;
+        if ratio < -20.0 {
+            return (false, Some(ln_ratio_t_dt));
+        }
+        let p_hit = ratio.exp().min(1.0);
+        (uniform_random < p_hit, Some(ln_ratio_t_dt))
+    }
+
     /// Check if option is active based on barrier status.
     fn is_active(&self) -> bool {
         if self.barrier_type.is_knock_out() {
@@ -336,6 +377,7 @@ impl Payoff for BarrierOptionPayoff {
 
         if state.step == 0 {
             self.previous_spot = current_spot;
+            self.previous_ln_ratio = None;
             let observe_initial = match &self.monitoring {
                 BarrierMonitoring::Continuous { start_step } => *start_step == 0,
                 BarrierMonitoring::Discrete { observation_steps } => {
@@ -352,6 +394,7 @@ impl Payoff for BarrierOptionPayoff {
             return Ok(());
         }
 
+        let mut next_ln_ratio = None;
         if !self.barrier_hit {
             let hit = match &self.monitoring {
                 BarrierMonitoring::Continuous { start_step } if state.step >= *start_step => {
@@ -372,15 +415,14 @@ impl Payoff for BarrierOptionPayoff {
                             }
                             None => self.sigma,
                         };
-                        check_barrier_hit(
-                            self.previous_spot,
+                        let (hit, cur_ln) = self.check_bridge_hit(
                             current_spot,
-                            self.barrier,
-                            self.barrier_type.direction(),
                             local_sigma,
                             dt,
                             state.uniform_random(),
-                        )
+                        );
+                        next_ln_ratio = cur_ln;
+                        hit
                     }
                 }
                 BarrierMonitoring::Continuous { .. } => false,
@@ -395,6 +437,7 @@ impl Payoff for BarrierOptionPayoff {
         }
 
         self.previous_spot = current_spot;
+        self.previous_ln_ratio = next_ln_ratio;
         if state.step == self.maturity_step {
             self.terminal_spot = current_spot;
         }
@@ -424,6 +467,7 @@ impl Payoff for BarrierOptionPayoff {
         self.terminal_spot = 0.0;
         self.barrier_hit = self.initial_barrier_hit;
         self.previous_spot = 0.0;
+        self.previous_ln_ratio = None;
         self.hit_time = 0.0;
     }
 
@@ -464,6 +508,7 @@ impl Payoff for BarrierOptionPayoff {
 ///
 /// when both `S_t` and `S_{t+Δt}` are on the same side of `B`; otherwise a
 /// crossing is guaranteed.
+#[cfg(test)]
 #[must_use]
 fn bridge_hit_probability(s_t: f64, s_t_dt: f64, barrier: f64, sigma: f64, dt: f64) -> f64 {
     // A barrier between the two observations is a guaranteed crossing
@@ -502,23 +547,7 @@ fn bridge_hit_probability(s_t: f64, s_t_dt: f64, barrier: f64, sigma: f64, dt: f
     }
 }
 
-/// Check if a barrier was hit using bridge correction.
-///
-/// # Arguments
-///
-/// * `s_t` - Underlying spot at the start of the monitoring interval, in the
-///   same price units as `barrier`.
-/// * `s_t_dt` - Spot at time t+Δt
-/// * `barrier` - Up or down barrier level in the same price units as the spot
-///   observations.
-/// * `barrier_type` - Type of barrier (up or down)
-/// * `sigma` - Constant annualized volatility assumed over the interval.
-/// * `dt` - Monitoring-interval length in years used by the bridge correction.
-/// * `uniform_random` - Uniform random number in [0, 1)
-///
-/// # Returns
-///
-/// true if barrier was hit, false otherwise
+#[cfg(test)]
 fn check_barrier_hit(
     s_t: f64,
     s_t_dt: f64,
@@ -534,8 +563,6 @@ fn check_barrier_hit(
                 return true;
             }
             let p_hit = bridge_hit_probability(s_t, s_t_dt, barrier, sigma, dt);
-            // Textbook inverse-CDF test: hit iff u < p. `fill_u01`
-            // guarantees u ∈ (0, 1), so no boundary guard is needed.
             uniform_random < p_hit
         }
         BarrierDirection::Down => {
@@ -543,8 +570,6 @@ fn check_barrier_hit(
                 return true;
             }
             let p_hit = bridge_hit_probability(s_t, s_t_dt, barrier, sigma, dt);
-            // Textbook inverse-CDF test: hit iff u < p. `fill_u01`
-            // guarantees u ∈ (0, 1), so no boundary guard is needed.
             uniform_random < p_hit
         }
     }

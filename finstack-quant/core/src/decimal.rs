@@ -205,11 +205,23 @@ pub fn parse_decimal(amount: &str) -> Result<Decimal> {
 /// ```
 pub fn f64_to_decimal(value: f64) -> Result<Decimal> {
     let (negative, coefficient, power) = shortest_parts(value)?;
-    parse_decimal(&format!(
-        "{}{coefficient}e{power}",
-        if negative { "-" } else { "" }
-    ))
-    .map_err(|_| Error::from(InputError::ConversionOverflow))
+    decimal_from_parts(negative, coefficient, power)
+}
+
+/// Construct the already-scanned shortest spelling without formatting and
+/// parsing its coefficient a second time.
+fn decimal_from_parts(negative: bool, coefficient: u128, power: i64) -> Result<Decimal> {
+    let overflow = || Error::from(InputError::ConversionOverflow);
+    let (coefficient, scale) = if power >= 0 {
+        let shift = u32::try_from(power).map_err(|_| overflow())?;
+        let multiplier = 10_u128.checked_pow(shift).ok_or_else(overflow)?;
+        (coefficient.checked_mul(multiplier).ok_or_else(overflow)?, 0)
+    } else {
+        (coefficient, u32::try_from(-power).map_err(|_| overflow())?)
+    };
+    let signed = i128::try_from(coefficient).map_err(|_| overflow())?;
+    Decimal::try_from_i128_with_scale(if negative { -signed } else { signed }, scale)
+        .map_err(|_| overflow())
 }
 
 /// Round an exact Decimal once to the nearest binary64 (ties to even).
@@ -225,16 +237,18 @@ pub fn f64_to_decimal(value: f64) -> Result<Decimal> {
 pub(crate) fn decimal_to_f64_nearest(value: Decimal) -> f64 {
     use std::io::Write;
 
+    if value.is_zero() {
+        return if value.is_sign_negative() { -0.0 } else { 0.0 };
+    }
     if value.scale() == 0 && value.mantissa().unsigned_abs() <= (1_u128 << 53) {
-        if value.is_zero() {
-            return if value.is_sign_negative() { -0.0 } else { 0.0 };
-        }
         return value.mantissa() as f64;
     }
 
     let mut buf = [0_u8; 64];
     let mut cursor = std::io::Cursor::new(&mut buf[..]);
-    if write!(cursor, "{value}").is_ok() {
+    // Integer formatting avoids Decimal's digit-by-digit display machinery;
+    // this scientific spelling denotes exactly the same rational value.
+    if write!(cursor, "{}e-{}", value.mantissa(), value.scale()).is_ok() {
         let len = cursor.position() as usize;
         if let Ok(text) = std::str::from_utf8(&buf[..len])
             && let Ok(parsed) = text.parse::<f64>()
@@ -282,11 +296,7 @@ pub fn f64_to_decimal_model_value(value: f64) -> Result<Decimal> {
     let overflow = || Error::from(InputError::ConversionOverflow);
     let max_scale = i64::from(Decimal::MAX_SCALE);
     if power >= -max_scale {
-        return parse_decimal(&format!(
-            "{}{coefficient}e{power}",
-            if negative { "-" } else { "" }
-        ))
-        .map_err(|_| overflow());
+        return decimal_from_parts(negative, coefficient, power);
     }
     // Drop `drop` digits, rounding half-even to scale 28. A shortest
     // binary64 coefficient has at most 17 digits, so beyond 38 dropped
@@ -312,6 +322,8 @@ pub fn f64_to_decimal_model_value(value: f64) -> Result<Decimal> {
 /// Sign, coefficient and power of ten of the shortest round-trip text of a
 /// finite `f64` (`value = ±coefficient * 10^power`); signed zero is zero.
 fn shortest_parts(value: f64) -> Result<(bool, u128, i64)> {
+    use std::io::Write;
+
     if !value.is_finite() {
         return Err(InputError::NonFiniteValue {
             kind: NonFiniteKind::classify(value),
@@ -323,13 +335,20 @@ fn shortest_parts(value: f64) -> Result<(bool, u128, i64)> {
     }
     let overflow = || Error::from(InputError::ConversionOverflow);
     // `{:e}` is Rust's shortest round-trip text in scientific form: d[.ddd]eN.
-    let text = format!("{:e}", value.abs());
+    let mut buf = [0_u8; 32];
+    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+    write!(cursor, "{:e}", value.abs()).map_err(|_| overflow())?;
+    let len = cursor.position() as usize;
+    let text = std::str::from_utf8(&buf[..len]).map_err(|_| overflow())?;
     let (mantissa, exponent) = text.split_once('e').ok_or_else(overflow)?;
     let exponent: i64 = exponent.parse().map_err(|_| overflow())?;
     let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let coefficient: u128 = format!("{int_part}{frac_part}")
-        .parse()
-        .map_err(|_| overflow())?;
+    let coefficient = int_part
+        .bytes()
+        .chain(frac_part.bytes())
+        .fold(0_u128, |coefficient, digit| {
+            coefficient * 10 + u128::from(digit - b'0')
+        });
     let frac_len = i64::try_from(frac_part.len()).map_err(|_| overflow())?;
     Ok((value < 0.0, coefficient, exponent - frac_len))
 }
@@ -509,6 +528,55 @@ mod tests {
                 decimal_to_f64_nearest(dec).to_bits(),
                 expected.to_bits(),
                 "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn allocation_free_conversions_match_text_reference() {
+        let mut bits = 0x1234_5678_9abc_def0_u64;
+        for _ in 0..20_000 {
+            bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let value = f64::from_bits(bits);
+            if !value.is_finite() {
+                continue;
+            }
+            let expected = parse_decimal(&format!("{value:e}"));
+            let actual = f64_to_decimal(value);
+            match (actual, expected) {
+                (Ok(actual), Ok(expected)) => {
+                    assert_eq!(actual.serialize(), expected.serialize(), "{value:e}");
+                    assert_eq!(
+                        f64_to_decimal_model_value(value).expect("model value"),
+                        expected,
+                        "{value:e}"
+                    );
+                }
+                (Err(_), Err(_)) => {}
+                (actual, expected) => {
+                    panic!("{value:e}: {actual:?} differs from text reference {expected:?}")
+                }
+            }
+            let decimal = Decimal::from_parts(
+                bits as u32,
+                (bits >> 32) as u32,
+                bits.rotate_left(17) as u32,
+                bits & 1 != 0,
+                (bits % 29) as u32,
+            );
+            let expected: f64 = decimal.to_string().parse().expect("finite decimal");
+            assert_eq!(
+                decimal_to_f64_nearest(decimal).to_bits(),
+                expected.to_bits(),
+                "{decimal}"
+            );
+        }
+        for scale in 0..=28 {
+            let mut negative_zero = Decimal::from_parts(0, 0, 0, false, scale);
+            negative_zero.set_sign_negative(true);
+            assert_eq!(
+                decimal_to_f64_nearest(negative_zero).to_bits(),
+                (-0.0_f64).to_bits()
             );
         }
     }

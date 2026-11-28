@@ -2,7 +2,6 @@
 
 use super::hw_cashflows::{HwExerciseTerms, HwSwaptionCashflows, value_with_exercise_today};
 use super::monte_carlo_lsmc::SwaptionLsmcPricer;
-use super::swap_rate_utils::hw_bond_price;
 use super::tree_valuator::BermudanSwaptionTreeValuator;
 use crate::swaption::{BermudanSwaption, CashSettlementMethod};
 use finstack_quant_core::dates::Date;
@@ -606,28 +605,37 @@ impl BermudanSwaptionPricer {
             }
         };
 
+        // Precompute affine bond reconstruction coefficients (ln A(t, T), B(t, T))
+        // and delayed-coupon adjustments once per exercise date instead of on
+        // every simulated path.
+        let mut prepared_exercises = Vec::with_capacity(exercise_indices.len());
+        let mut step_to_slot = vec![None; time_grid.num_steps() + 1];
+        for (slot, (&step, cashflows)) in
+            exercise_indices.iter().zip(&exercise_cashflows).enumerate()
+        {
+            let t = time_grid.time(step);
+            let sigma = hw_params.sigma_at_time(t)?;
+            let prepared =
+                cashflows.prepare_affine(t, hw_params.model.kappa, sigma, |u| discount_fn.eval(u));
+            if let Some(curve_err) = discount_fn.take_error() {
+                return Err(PricingError::from_core(
+                    curve_err,
+                    PricingErrorContext::default(),
+                ));
+            }
+            prepared_exercises.push(prepared?);
+            step_to_slot[step] = Some(slot);
+        }
+
         let exercise_value = |step: usize, short_rate: f64| {
-            let slot = exercise_indices.binary_search(&step).map_err(|_| {
+            let slot = step_to_slot.get(step).copied().flatten().ok_or_else(|| {
                 finstack_quant_core::Error::Validation(
                     "LSMC exercise is absent from the prepared schedule".into(),
                 )
             })?;
-            let t = time_grid.time(step);
-            let evaluated = exercise_cashflows[slot].evaluate(
-                t,
-                hw_params.model.kappa,
-                hw_params.sigma_at_time(t)?,
-                |maturity| {
-                    hw_bond_price(&hw_params, short_rate, t, maturity, |u| discount_fn.eval(u))
-                },
-                terms,
-            );
-            if let Some(curve_err) = discount_fn.take_error() {
-                return Err(curve_err);
-            }
-            evaluated
+            prepared_exercises[slot].evaluate_rate(short_rate, terms)
         };
-        let hw_process = HullWhite1FProcess::new(hw_params.clone());
+        let hw_process = HullWhite1FProcess::new(hw_params);
 
         let mc_paths = self.effective_mc_paths(swaption);
         let lsmc_config = Hw1fMcConfig {

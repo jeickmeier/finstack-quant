@@ -741,11 +741,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "7694.045978050126",
+          "amount": "7706.507158895969",
           "currency": "USD"
         },
         "edited": {
-          "amount": "8463.450575855139",
+          "amount": "8477.157874785567",
           "currency": "USD"
         }
       }

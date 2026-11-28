@@ -28,6 +28,9 @@ pub struct CorrelatedRecovery {
     recovery_volatility: f64,
     factor_correlation: f64,
     unconditional_expected_recovery: f64,
+    center: f64,
+    logit_scale: f64,
+    residual_loading: f64,
 }
 
 impl CorrelatedRecovery {
@@ -63,6 +66,9 @@ impl CorrelatedRecovery {
             recovery_volatility: vol,
             factor_correlation: corr,
             unconditional_expected_recovery: mean,
+            center: mean.ln() - (-mean).ln_1p(),
+            logit_scale: vol / (mean * (1.0 - mean)),
+            residual_loading: (1.0 - corr * corr).sqrt(),
         };
         if model.is_stochastic() {
             model.unconditional_expected_recovery = model.gaussian_expectation(0.0, 1.0)?;
@@ -70,19 +76,11 @@ impl CorrelatedRecovery {
         Ok(model)
     }
 
-    fn center(&self) -> f64 {
-        self.mean_recovery.ln() - (-self.mean_recovery).ln_1p()
-    }
-
-    fn logit_scale(&self) -> f64 {
-        self.recovery_volatility / (self.mean_recovery * (1.0 - self.mean_recovery))
-    }
-
     fn sample_unchecked(&self, shock: f64) -> f64 {
         if !self.is_stochastic() || shock == 0.0 {
             return self.mean_recovery;
         }
-        let scale = self.logit_scale();
+        let scale = self.logit_scale;
         let displacement = if scale.is_finite() {
             scale * shock
         } else {
@@ -90,7 +88,7 @@ impl CorrelatedRecovery {
             // the physical shock represents a finite logit displacement.
             (shock / (self.mean_recovery * (1.0 - self.mean_recovery))) * self.recovery_volatility
         };
-        sigmoid(self.center() + displacement)
+        sigmoid(self.center + displacement)
     }
 
     /// Integrate an affine Gaussian shock with a supplied mean and deviation.
@@ -98,7 +96,7 @@ impl CorrelatedRecovery {
         if !self.is_stochastic() || shock_std == 0.0 {
             return Ok(self.sample_unchecked(shock_mean));
         }
-        let scale = self.logit_scale();
+        let scale = self.logit_scale;
         let deviation = scale * shock_std;
         let baseline = self.sample_unchecked(shock_mean);
         if deviation <= 1.0 {
@@ -123,7 +121,7 @@ impl CorrelatedRecovery {
         // Integration by parts: E[S(C+d*e)] = integral S'(x) Phi((C-x)/d) dx.
         // Pair around Phi(C/d); the logistic tail beyond 36 is below 5e-16.
         // This coordinate remains resolved for arbitrarily steep logits.
-        let a = shock_mean / shock_std + self.center() / deviation;
+        let a = shock_mean / shock_std + self.center / deviation;
         let base = norm_cdf(a)?;
         // The checked CDF excludes NaN in `a`. Integrating over [0,36] with
         // deviation > 1 keeps both offsets finite even with an infinite limit.
@@ -167,16 +165,15 @@ impl RecoveryModel for CorrelatedRecovery {
         }
         self.gaussian_expectation(
             self.factor_correlation * market_factor,
-            (1.0 - self.factor_correlation * self.factor_correlation).sqrt(),
+            self.residual_loading,
         )
     }
 
     fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
         validate_finite_recovery_input("market_factor", market_factor)?;
         validate_finite_recovery_input("idiosyncratic_normal", idiosyncratic_normal)?;
-        let residual = (1.0 - self.factor_correlation * self.factor_correlation).sqrt();
         Ok(self.sample_unchecked(
-            self.factor_correlation * market_factor + residual * idiosyncratic_normal,
+            self.factor_correlation * market_factor + self.residual_loading * idiosyncratic_normal,
         ))
     }
 

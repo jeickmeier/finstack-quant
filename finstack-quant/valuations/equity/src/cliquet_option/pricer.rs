@@ -207,9 +207,21 @@ impl CliquetOptionMcPricer {
                 &inst.instrument_pricing_overrides,
             )?;
 
-        // Uniform grid plus the reset times as required knots, so the
-        // simulation visits each exact period boundary.
-        let time_grid = merged_cfg.build_time_grid(t, &reset_times)?;
+        // PiecewiseExactGbm is exact across each constant-parameter checkpoint
+        // interval and CliquetCallPayoff observes only at reset_times, so
+        // stepping directly across `[0, check_points...]` reproduces the exact
+        // joint reset distribution without unobserved daily sub-steps.
+        let mut grid_times = Vec::with_capacity(check_points.len() + 1);
+        grid_times.push(0.0);
+        grid_times.extend(check_points.iter().map(|&(cp_t, _)| cp_t));
+        for &rt in &reset_times {
+            if !grid_times.iter().any(|&gt| gt.to_bits() == rt.to_bits()) {
+                grid_times.push(rt);
+            }
+        }
+        grid_times.sort_by(f64::total_cmp);
+        grid_times.dedup_by(|a, b| a.to_bits() == b.to_bits());
+        let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(grid_times)?;
 
         // Build payoff (consumes reset_times via move). The first simulated
         // period anchors to the last observed level (`sim_anchor`), and the

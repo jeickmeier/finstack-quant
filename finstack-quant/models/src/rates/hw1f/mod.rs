@@ -36,7 +36,7 @@
 
 /// Pathwise money-market account (bank-account numeraire) helpers.
 mod bank_account;
-pub use bank_account::accumulate_bank_factors;
+pub use bank_account::{accumulate_bank_factors, accumulate_bank_factors_into};
 
 /// Runtime Monte Carlo configuration shared by the HW1F engines.
 mod config;

@@ -7,7 +7,7 @@
 //!
 
 use super::super::process::heston::HestonProcess;
-use super::super::traits::Discretization;
+use super::super::traits::{Discretization, StepInterval};
 #[cfg(test)]
 use super::qe_common::qe_step_variance;
 use super::qe_common::{KAPPA_DT_EXPANSION_EPS, qe_regime, qe_regime_with_exp};
@@ -92,6 +92,11 @@ pub struct QeHeston {
     /// `None` until prepared (e.g. stepped directly without the engine), in
     /// which case the variance step computes the transcendental inline.
     prepared: Option<QeHestonConstants>,
+    /// Per-step constants for arbitrary (including non-uniform) grids and
+    /// time-varying drift schedules, indexed via [`Discretization::step_at`].
+    prepared_steps: Vec<QeHestonStepConstants>,
+    /// Path-independent run constants (`sqrt(1 - rho^2)`, `rho / vol_of_vol`).
+    prepared_run: Option<QeHestonRunConstants>,
 }
 
 /// Path-independent QE-Heston variance-step constant for a fixed step size.
@@ -104,6 +109,28 @@ struct QeHestonConstants {
     exp_kappa_dt: f64,
 }
 
+/// Per-step precomputed QE-Heston constants for one grid interval.
+#[derive(Debug, Clone, Copy)]
+struct QeHestonStepConstants {
+    t: f64,
+    dt: f64,
+    exp_kappa_dt: f64,
+    log_drift_increment: f64,
+    c0: f64,
+    c1: f64,
+    c2: f64,
+}
+
+/// Run-wide precomputed QE-Heston correlation constants.
+#[derive(Debug, Clone, Copy)]
+struct QeHestonRunConstants {
+    rho_bits: u64,
+    vol_of_vol_bits: u64,
+    one_minus_rho2: f64,
+    sqrt_one_minus_rho2: f64,
+    rho_over_sigma: f64,
+}
+
 impl QeHeston {
     /// Create a new QE Heston discretization with default settings.
     pub fn new() -> Self {
@@ -111,6 +138,8 @@ impl QeHeston {
             psi_c: 1.5,
             int_var_method: IntegratedVarianceMethod::default(),
             prepared: None,
+            prepared_steps: Vec::new(),
+            prepared_run: None,
         }
     }
 
@@ -135,6 +164,8 @@ impl QeHeston {
             psi_c,
             int_var_method: IntegratedVarianceMethod::default(),
             prepared: None,
+            prepared_steps: Vec::new(),
+            prepared_run: None,
         })
     }
 
@@ -164,6 +195,8 @@ impl QeHeston {
             psi_c: 1.5,
             int_var_method: IntegratedVarianceMethod::MeanReversionAdjusted,
             prepared: None,
+            prepared_steps: Vec::new(),
+            prepared_run: None,
         }
     }
 
@@ -379,19 +412,112 @@ impl Discretization<HestonProcess> for QeHeston {
         Ok(())
     }
 
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &HestonProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        let params = process.params();
+        if let (Some(c), Some(run)) = (self.prepared_steps.get(interval.index), self.prepared_run)
+            && c.t.to_bits() == interval.t.to_bits()
+            && c.dt.to_bits() == interval.dt.to_bits()
+            && run.rho_bits == params.model.rho.to_bits()
+            && run.vol_of_vol_bits == params.model.vol_of_vol.to_bits()
+        {
+            let dt = interval.dt;
+            let s_t = x[0];
+            let v_t = x[1].max(0.0);
+            let regime = qe_regime_with_exp(
+                v_t,
+                params.model.kappa,
+                params.model.theta,
+                params.model.vol_of_vol,
+                dt,
+                self.psi_c,
+                c.exp_kappa_dt,
+            );
+            let v_next = regime.sample(z[1])?;
+            let int_var = (c.c0 + c.c1 * v_t + c.c2 * v_next).max(0.0);
+            let orthogonal_diffusion = run.sqrt_one_minus_rho2 * int_var.sqrt() * z[0];
+            let log_increment = if params.model.vol_of_vol.abs() > 1e-10 {
+                let a_pre = -0.5 * c.c2 + run.rho_over_sigma * (params.model.kappa * c.c2 + 1.0);
+                let a_coeff = a_pre + 0.5 * run.one_minus_rho2 * c.c2;
+                match regime.exp_moment(a_coeff) {
+                    Some(mgf) if mgf > 0.0 => {
+                        let k0_star = -mgf.ln() - 0.5 * run.one_minus_rho2 * (c.c0 + c.c1 * v_t);
+                        c.log_drift_increment + k0_star + a_pre * v_next + orthogonal_diffusion
+                    }
+                    _ => {
+                        let drift = c.log_drift_increment - 0.5 * int_var;
+                        let variance_correction = run.rho_over_sigma
+                            * (v_next - v_t - params.model.kappa * params.model.theta * dt
+                                + params.model.kappa * int_var);
+                        drift + variance_correction + orthogonal_diffusion
+                    }
+                }
+            } else {
+                c.log_drift_increment - 0.5 * int_var + int_var.sqrt() * z[0]
+            };
+            x[0] = s_t * log_increment.exp();
+            x[1] = v_next;
+            return Ok(());
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn prepare(
         &mut self,
         process: &HestonProcess,
         time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
         if time_grid.num_steps() == 0 {
+            self.prepared = None;
+            self.prepared_steps.clear();
+            self.prepared_run = None;
             return;
         }
-        let dt = time_grid.dt(0);
+        let params = process.params();
+        let kappa = params.model.kappa;
+        let theta = params.model.theta;
+        let rho = params.model.rho.clamp(-1.0, 1.0);
+        let one_minus_rho2 = (1.0 - rho * rho).max(0.0);
+        let dt0 = time_grid.dt(0);
         self.prepared = Some(QeHestonConstants {
-            dt,
-            exp_kappa_dt: (-process.params().model.kappa * dt).exp(),
+            dt: dt0,
+            exp_kappa_dt: (-kappa * dt0).exp(),
         });
+        self.prepared_run = Some(QeHestonRunConstants {
+            rho_bits: params.model.rho.to_bits(),
+            vol_of_vol_bits: params.model.vol_of_vol.to_bits(),
+            one_minus_rho2,
+            sqrt_one_minus_rho2: one_minus_rho2.sqrt(),
+            rho_over_sigma: if params.model.vol_of_vol.abs() > 1e-10 {
+                rho / params.model.vol_of_vol
+            } else {
+                0.0
+            },
+        });
+        self.prepared_steps = (0..time_grid.num_steps())
+            .map(|step| {
+                let t = time_grid.time(step);
+                let dt = time_grid.dt(step);
+                let exp_kappa_dt = (-kappa * dt).exp();
+                let (c0, c1, c2) = self.int_var_coeffs(dt, kappa, theta);
+                QeHestonStepConstants {
+                    t,
+                    dt,
+                    exp_kappa_dt,
+                    log_drift_increment: process.log_drift_increment(t, t + dt),
+                    c0,
+                    c1,
+                    c2,
+                }
+            })
+            .collect();
     }
 
     fn work_size(&self, _process: &HestonProcess) -> usize {

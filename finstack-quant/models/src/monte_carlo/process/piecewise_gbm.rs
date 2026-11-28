@@ -10,7 +10,7 @@
 
 use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::traits::ProcessMetadata;
-use crate::monte_carlo::traits::{Discretization, StochasticProcess};
+use crate::monte_carlo::traits::{Discretization, StepInterval, StochasticProcess};
 use finstack_quant_core::Result;
 
 /// Piecewise-constant GBM process.
@@ -83,22 +83,77 @@ impl ProcessMetadata for PiecewiseGbmProcess {
     }
 }
 
+/// Precomputed exact-step constants for one piecewise-GBM grid interval.
+#[derive(Debug, Clone, Copy)]
+struct PreparedPiecewiseGbmStep {
+    t: f64,
+    dt: f64,
+    drift: f64,
+    vol_sqrt_dt: f64,
+}
+
 /// Exact (log-Euler) discretization for [`PiecewiseGbmProcess`].
 ///
 /// Within an interval the GBM step is exact:
 /// `S(t+dt) = S(t)·exp((r − q − ½σ²)·dt + σ·√dt·Z)`.
 #[derive(Debug, Clone, Default)]
-pub struct PiecewiseExactGbm;
+pub struct PiecewiseExactGbm {
+    prepared: Vec<PreparedPiecewiseGbmStep>,
+}
 
 impl PiecewiseExactGbm {
-    /// Create the exact per-interval log-Euler stepper; it carries no state.
+    /// Create the exact per-interval log-Euler stepper.
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self {
+            prepared: Vec::new(),
+        }
     }
 }
 
 impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
+    fn prepare(
+        &mut self,
+        process: &PiecewiseGbmProcess,
+        time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) {
+        self.prepared = (0..time_grid.num_steps())
+            .map(|step| {
+                let t = time_grid.time(step);
+                let dt = time_grid.dt(step);
+                let idx = process.interval(t);
+                let r = process.rs[idx];
+                let q = process.qs[idx];
+                let sigma = process.sigmas[idx];
+                PreparedPiecewiseGbmStep {
+                    t,
+                    dt,
+                    drift: (r - q - 0.5 * sigma * sigma) * dt,
+                    vol_sqrt_dt: sigma * dt.sqrt(),
+                }
+            })
+            .collect();
+    }
+
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &PiecewiseGbmProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(c) = self.prepared.get(interval.index)
+            && c.t.to_bits() == interval.t.to_bits()
+            && c.dt.to_bits() == interval.dt.to_bits()
+        {
+            x[0] *= (c.drift + c.vol_sqrt_dt * z[0]).exp();
+            return Ok(());
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn step(
         &self,
         process: &PiecewiseGbmProcess,

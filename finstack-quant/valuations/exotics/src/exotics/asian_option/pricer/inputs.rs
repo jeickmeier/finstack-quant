@@ -30,6 +30,46 @@ impl FixingGrid {
     }
 }
 
+/// Build a fixing-only simulation grid for exact-transition processes (GBM).
+///
+/// Contains `[0.0]`, every distinct future fixing time, and `t` (expiry). Under
+/// exact GBM with a carry schedule knotted on those same dates, intermediate
+/// unobserved steps change neither the joint fixing distribution nor the carry
+/// integral, so stepping directly between fixing dates is exact and avoids
+/// O(252 / num_fixings) redundant transitions.
+pub(in crate::exotics::asian_option) fn map_fixings_to_exact_steps(
+    fixing_dates: &[Date],
+    day_count: finstack_quant_core::dates::DayCount,
+    as_of: Date,
+    t: f64,
+) -> finstack_quant_core::Result<FixingGrid> {
+    let fixing_times = fixing_dates
+        .iter()
+        .filter(|&&date| date > as_of)
+        .map(|&date| day_count.year_fraction(as_of, date, DayCountContext::default()))
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    let mut times = Vec::with_capacity(fixing_times.len() + 2);
+    times.push(0.0);
+    times.extend(
+        fixing_times
+            .iter()
+            .copied()
+            .filter(|&time| time > 0.0 && time <= t),
+    );
+    times.push(t);
+    times.sort_by(f64::total_cmp);
+    times.dedup_by(|a, b| a.to_bits() == b.to_bits());
+    let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(times)?;
+    let fixing_steps = fixing_times
+        .iter()
+        .map(|&time| time_grid.get_index(time))
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    Ok(FixingGrid {
+        time_grid,
+        fixing_steps,
+    })
+}
+
 /// Insert contractual fixing times into the simulation grid, retaining their
 /// multiplicity when the instrument's day count maps dates to the same time.
 pub(in crate::exotics::asian_option) fn map_fixings_to_steps(

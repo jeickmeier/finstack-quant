@@ -131,7 +131,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             require_domain(spec, &process, f64::MIN_POSITIVE)?;
             match spec.scheme {
                 SchemeSpec::Default => {
-                    simulate_with_noise(&process, &ExactGbm, spec, x0, parallel, None)
+                    simulate_with_noise(&process, &ExactGbm::new(), spec, x0, parallel, None)
                 }
                 SchemeSpec::Euler => {
                     simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)

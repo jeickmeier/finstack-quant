@@ -5,7 +5,9 @@
 //! benchmark callback or a peak-memory measurement.
 
 use super::analytic::seasoned_geometric_asian_control;
-use super::inputs::{asian_drift_and_fixing_multipliers, paired_moments};
+use super::inputs::{
+    asian_drift_and_fixing_multipliers, map_fixings_to_exact_steps, paired_moments,
+};
 use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -53,8 +55,7 @@ struct Case {
     paths: usize,
     fixings: usize,
     seasoned: bool,
-    base_steps: usize,
-    merged_steps: usize,
+    exact_steps: usize,
 }
 
 const CASES: [Case; 7] = [
@@ -63,56 +64,49 @@ const CASES: [Case; 7] = [
         paths: 2_500,
         fixings: 2,
         seasoned: false,
-        base_steps: 252,
-        merged_steps: 253,
+        exact_steps: 2,
     },
     Case {
         id: "asian_option_mc/paths_2500_fixings_12",
         paths: 2_500,
         fixings: 12,
         seasoned: false,
-        base_steps: 252,
-        merged_steps: 263,
+        exact_steps: 12,
     },
     Case {
         id: "asian_option_mc/paths_10000_fixings_12",
         paths: 10_000,
         fixings: 12,
         seasoned: false,
-        base_steps: 252,
-        merged_steps: 263,
+        exact_steps: 12,
     },
     Case {
         id: "asian_option_mc/paths_50000_fixings_12",
         paths: 50_000,
         fixings: 12,
         seasoned: false,
-        base_steps: 252,
-        merged_steps: 263,
+        exact_steps: 12,
     },
     Case {
         id: "asian_option_mc/paths_10000_fixings_2",
         paths: 10_000,
         fixings: 2,
         seasoned: false,
-        base_steps: 252,
-        merged_steps: 253,
+        exact_steps: 2,
     },
     Case {
         id: "asian_option_mc/paths_10000_fixings_52",
         paths: 10_000,
         fixings: 52,
         seasoned: false,
-        base_steps: 252,
-        merged_steps: 303,
+        exact_steps: 52,
     },
     Case {
         id: "asian_option_mc/seasoned_paths_10000_fixings_12_past_6",
         paths: 10_000,
         fixings: 12,
         seasoned: true,
-        base_steps: 127,
-        merged_steps: 132,
+        exact_steps: 6,
     },
 ];
 
@@ -366,12 +360,9 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     assert_eq!(config.steps_per_year, 252.0);
     assert_eq!(config.min_steps, 8);
     assert!(!config.antithetic && !config.use_sobol && !config.use_brownian_bridge);
-    let base_steps = ((t * config.steps_per_year).round() as usize).max(config.min_steps);
-    assert_eq!(base_steps, case.base_steps);
-    let fixing_grid =
-        map_fixings_to_steps(&option.fixing_dates, option.day_count, as_of, t, base_steps)
-            .expect("actual pricing grid");
-    assert_eq!(fixing_grid.time_grid.num_steps(), case.merged_steps);
+    let fixing_grid = map_fixings_to_exact_steps(&option.fixing_dates, option.day_count, as_of, t)
+        .expect("actual pricing grid");
+    assert_eq!(fixing_grid.time_grid.num_steps(), case.exact_steps);
     let grid_bits: Vec<_> = fixing_grid
         .time_grid
         .times()
@@ -425,13 +416,13 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
             df,
         )
         .expect("geometric capture");
-    require_capture(&arithmetic, case.paths, case.merged_steps);
-    require_capture(&geometric, case.paths, case.merged_steps);
+    require_capture(&arithmetic, case.paths, case.exact_steps);
+    require_capture(&geometric, case.paths, case.exact_steps);
     let arithmetic_run = arithmetic.run.as_ref().expect("arithmetic run metadata");
     let geometric_run = geometric.run.as_ref().expect("geometric run metadata");
     for run in [arithmetic_run, geometric_run] {
         assert_eq!(run.seed, Some(config.seed));
-        assert_eq!(run.num_steps, case.merged_steps);
+        assert_eq!(run.num_steps, case.exact_steps);
         assert_eq!(run.chunk_size, 1_000);
         assert_eq!(run.use_parallel, use_parallel);
         assert!(!run.antithetic);
@@ -687,7 +678,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         "config": { "seed": config.seed, "num_paths": config.num_paths, "use_parallel": config.use_parallel,
             "chunk_size": config.chunk_size, "steps_per_year": config.steps_per_year, "min_steps": config.min_steps,
             "antithetic": false, "use_sobol": false, "use_brownian_bridge": false },
-        "grid": { "base_steps": base_steps, "actual_steps": case.merged_steps, "times_f64_bits": grid_bits,
+        "grid": { "base_steps": case.exact_steps, "actual_steps": case.exact_steps, "times_f64_bits": grid_bits,
             "fixing_steps": fixing_steps, "future_fixing_times": times, "fixing_multipliers": multipliers },
         "counts": { "independent_estimators": case.paths, "distinct_physical_paths": case.paths,
             "physical_paths_per_payoff_pass": case.paths, "reference_simulated_path_traversals": 2 * case.paths,

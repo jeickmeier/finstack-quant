@@ -487,7 +487,10 @@ fn single_factor_correlated_and_internally_correlated_arms_match_the_engine() {
         .map(GbmProcess::new)
         .unwrap();
     let out = simulate_paths(&s).unwrap();
-    assert_eq!(out.values, engine_states(&process, &ExactGbm, &[100.0], 8));
+    assert_eq!(
+        out.values,
+        engine_states(&process, &ExactGbm::new(), &[100.0], 8)
+    );
     assert_eq!(out.num_simulated_paths, 8);
 
     let mut s = spec(multi_gbm(), &[100.0, 50.0], 6);

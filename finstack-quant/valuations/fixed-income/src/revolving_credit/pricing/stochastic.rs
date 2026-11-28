@@ -5,7 +5,7 @@ use super::results::EnhancedMonteCarloResult;
 use super::unified::{
     DEFAULT_CREDIT_SPREAD_IMPLIED_VOL, DEFAULT_UTIL_CREDIT_CORR, RevolvingCreditPricer,
 };
-use crate::revolving_credit::cashflow_engine::CashflowEngine;
+use crate::revolving_credit::cashflow_engine::{CashflowEngine, PathAwareCashflowSchedule};
 use crate::revolving_credit::schedule_projection::resolve_fixings;
 use crate::revolving_credit::types::{DrawRepaySpec, RevolvingCredit, RevolvingCreditMcRun};
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
@@ -45,12 +45,13 @@ fn path_estimate(values: &[f64], antithetic: bool) -> Result<Estimate> {
 impl RevolvingCreditPricer {
     /// Expected cashflow schedule of a stochastic facility.
     ///
-    /// Runs the Monte Carlo valuation and averages the per-path schedules flow
-    /// by flow. Every path books its flows on the same dates (the adjusted
+    /// Generates Monte Carlo cashflows and averages the per-path schedules flow
+    /// by flow, without computing unused path PVs or risk statistics.
+    /// Every path books its flows on the same dates (the adjusted
     /// payment dates of the accrual periods and the midpoint funding dates of
     /// the observation grid), so averaging amounts and coupon rates per
-    /// `(date, reset date, kind)` is a well-defined expectation. A flow absent
-    /// on some paths (a commitment fee on a fully drawn path, for example)
+    /// `(date, reset date, kind, balance date)` is a well-defined expectation.
+    /// A flow absent on some paths (a commitment fee on a fully drawn path, for example)
     /// contributes zero on those paths. This backs `CashflowScheduleSource`
     /// for stochastic facilities, i.e. theta carry and the JSON cashflow
     /// exporters, and is deterministic under the fixed simulation seed.
@@ -71,8 +72,13 @@ impl RevolvingCreditPricer {
         as_of: Date,
     ) -> Result<CashFlowSchedule> {
         facility.validate()?;
-        let enhanced = Self::price_monte_carlo(facility, market, as_of)?;
-        let num_paths = enhanced.path_results.len() as f64;
+        let run = RevolvingCreditMcRun::resolve(
+            &facility.id,
+            &facility.instrument_pricing_overrides.model_config,
+        )?;
+        let schedules =
+            Self::map_monte_carlo_paths(facility, market, as_of, &run, |path| Ok(path.schedule))?;
+        let num_paths = schedules.len() as f64;
         let ccy = facility.commitment.currency();
 
         // Insertion order of the first appearance keeps the schedule stable
@@ -82,8 +88,8 @@ impl RevolvingCreditPricer {
         type Key = (Date, Option<Date>, CFKind, Option<Date>);
         let mut order: Vec<Key> = Vec::new();
         let mut buckets: FxHashMap<Key, ExpectedFlow> = FxHashMap::default();
-        for path in &enhanced.path_results {
-            for cf in path.cashflows.get_flows() {
+        for schedule in &schedules {
+            for cf in schedule.get_flows() {
                 let key = (
                     cf.get_date(),
                     cf.get_reset_date(),
@@ -203,7 +209,7 @@ impl RevolvingCreditPricer {
         Self::price_monte_carlo_with_run(facility, market, as_of, &run)
     }
 
-    /// Monte Carlo pricing with explicit sampling settings.
+    /// Generate the same ordered cashflow paths for valuation and export.
     ///
     /// # Arguments
     ///
@@ -212,12 +218,15 @@ impl RevolvingCreditPricer {
     /// * `as_of` - Valuation date for the simulation.
     /// * `run` - At least two independent estimators, a deterministic seed and
     ///   the antithetic flag; each complete pair counts as one estimator.
-    pub(crate) fn price_monte_carlo_with_run(
+    /// * `map_schedule` - Converts each generated schedule into its retained
+    ///   output, without changing the simulation's draw or collection order.
+    fn map_monte_carlo_paths<T: Send>(
         facility: &RevolvingCredit,
         market: &MarketContext,
         as_of: Date,
         run: &RevolvingCreditMcRun,
-    ) -> Result<EnhancedMonteCarloResult> {
+        map_schedule: impl Fn(PathAwareCashflowSchedule) -> Result<T> + Send + Sync,
+    ) -> Result<Vec<T>> {
         let stoch_spec = match &facility.draw_repay_spec {
             DrawRepaySpec::Stochastic(spec) => spec.as_ref(),
             DrawRepaySpec::Deterministic(_) => {
@@ -307,20 +316,31 @@ impl RevolvingCreditPricer {
             as_of,
         )?;
 
-        // Price each path. Paths carry their own pre-generated randomness and
-        // `generate_stochastic_path` / `price_single_path` are pure functions of
-        // `path_data` plus the shared (immutable) engine/facility/market, so the
-        // valuation is parallelised. `try_map_ordered` preserves path order,
-        // keeping the antithetic pairing and the PV statistics identical to the
-        // serial implementation.
-        let price_path = |path_data| {
+        // Keep path order stable for antithetic pairing and exact accumulation.
+        finstack_quant_core::parallel::try_map_ordered(paths, |path_data| {
             let schedule = engine.generate_stochastic_path(path_data)?;
+            map_schedule(schedule)
+        })
+    }
+
+    /// Monte Carlo pricing with explicit sampling settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `facility` - Revolving credit facility with a stochastic draw/repay spec.
+    /// * `market` - Curves used to generate and discount each path.
+    /// * `as_of` - Valuation date for the simulation.
+    /// * `run` - At least two independent estimators, a deterministic seed and
+    ///   the antithetic flag; each complete pair counts as one estimator.
+    pub(crate) fn price_monte_carlo_with_run(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+        run: &RevolvingCreditMcRun,
+    ) -> Result<EnhancedMonteCarloResult> {
+        let path_results = Self::map_monte_carlo_paths(facility, market, as_of, run, |schedule| {
             Self::price_single_path(facility, market, as_of, schedule)
-        };
-
-        // A failure reports the first failing path in path order.
-        let path_results = finstack_quant_core::parallel::try_map_ordered(paths, price_path)?;
-
+        })?;
         // Compute MC statistics using Bessel-corrected variance (N-1 denominator)
         // for unbiased standard error estimation.
         //

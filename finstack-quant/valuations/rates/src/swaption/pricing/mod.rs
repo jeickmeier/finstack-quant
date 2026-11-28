@@ -19,6 +19,7 @@ pub(crate) mod hw_cashflows;
 pub(crate) mod lmm;
 mod lmm_bermudan;
 mod monte_carlo_lsmc;
+#[cfg(test)]
 mod swap_rate_utils;
 pub(crate) mod tree_valuator;
 

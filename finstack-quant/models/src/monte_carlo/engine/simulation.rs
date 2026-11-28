@@ -8,7 +8,7 @@
 use super::pricing::{McEngine, PathInputs, PathScratch};
 use crate::monte_carlo::paths::{PathPoint, SimulatedPath};
 use crate::monte_carlo::traits::{
-    Discretization, PathState, Payoff, RandomStream, StochasticProcess,
+    Discretization, PathState, Payoff, RandomStream, StepInterval, StochasticProcess,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -194,7 +194,13 @@ where
         let dt = time_grid.dt(step);
 
         fill_shocks(rng, z, z_raw, step, hook)?;
-        disc.step(*process, t, dt, state, z, work)?;
+        disc.step_at(
+            StepInterval { index: step, t, dt },
+            *process,
+            state,
+            z,
+            work,
+        )?;
 
         path_state.set_step_time(step + 1, time_grid.time(step + 1));
         process.populate_path_state(state, &mut path_state);
@@ -272,7 +278,7 @@ impl McEngine {
             let dt = self.config.time_grid.dt(step);
 
             fill_shocks(rng, z, z_raw, step, &hook)?;
-            disc.step(process, t, dt, state, z, work)?;
+            disc.step_at(StepInterval { index: step, t, dt }, process, state, z, work)?;
 
             path_state.set_step_time(step + 1, self.config.time_grid.time(step + 1));
             process.populate_path_state(state, &mut path_state);
@@ -393,8 +399,9 @@ impl McEngine {
                 z_anti[i] = -z[i];
             }
 
-            disc.step(process, t, dt, state_p, z, work)?;
-            disc.step(process, t, dt, state_a, z_anti, work_anti)?;
+            let interval = StepInterval { index: step, t, dt };
+            disc.step_at(interval, process, state_p, z, work)?;
+            disc.step_at(interval, process, state_a, z_anti, work_anti)?;
 
             let u_step = if payoff_p.needs_uniform_random() {
                 Some(rng.next_u01())
