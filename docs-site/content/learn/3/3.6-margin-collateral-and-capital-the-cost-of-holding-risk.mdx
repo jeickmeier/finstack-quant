@@ -147,7 +147,7 @@ from finstack_quant.valuations import calculate_simm
 from finstack_quant.valuations.instruments import InterestRateSwap
 
 # One contractual swap in the SIMM netting set; the native mapping uses its own risk conventions.
-native_simm = calculate_simm([InterestRateSwap.from_json(json.dumps(swap))], market, AS_OF, version="v2_6")
+native_simm = calculate_simm([swap], market, AS_OF, version="v2_6")
 assert native_simm.amount > 0 and native_simm.approximation
 print("Instrument-derived SIMM estimate (USD):", native_simm.amount)
 assert simm_result.amount > 0

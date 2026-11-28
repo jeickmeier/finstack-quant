@@ -95,9 +95,8 @@ AS_OF = date(2025, 1, 15)
 
 market = build_market('foundations')
 base = instruments('foundations')['USD-CORP']
-typed = Bond.from_json(json.dumps(base))
 metrics = ['clean_price', 'dirty_price', 'accrued', 'ytm']
-priced = price_instrument(typed, market, AS_OF, metrics=metrics)
+priced = price_instrument(base, market, AS_OF, metrics=metrics)
 yield_quote = copy.deepcopy(base)
 yield_quote['instrument']['spec']['instrument_pricing_overrides'] = {'market_quotes': {'quoted_ytm': priced.get_metric('ytm')}}
 roundtrip = price_instrument(yield_quote, market, AS_OF, metrics=metrics)
@@ -227,9 +226,8 @@ AS_OF = date(2025, 1, 15)
 
 market = build_market('foundations')
 base = instruments('foundations')['USD-CORP']
-typed = Bond.from_json(json.dumps(base))
 metrics = ['clean_price', 'dirty_price', 'accrued', 'ytm']
-priced = price_instrument(typed, market, AS_OF, metrics=metrics)
+priced = price_instrument(base, market, AS_OF, metrics=metrics)
 yield_quote = copy.deepcopy(base)
 yield_quote['instrument']['spec']['instrument_pricing_overrides'] = {'market_quotes': {'quoted_ytm': priced.get_metric('ytm')}}
 roundtrip = price_instrument(yield_quote, market, AS_OF, metrics=metrics)
