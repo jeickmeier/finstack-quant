@@ -44,7 +44,9 @@ class FixedLegSpec:
         day_count: DayCount | str,
         start: datetime.date | str,
         end: datetime.date | str,
-        business_day_convention: str = "modified_following",
+        business_day_convention: Literal[
+            "unadjusted", "following", "modified_following", "preceding", "modified_preceding", "nearest"
+        ] = "modified_following",
         calendar_id: str | None = None,
         stub: StubKind | Literal["none", "short_front", "long_front", "short_back", "long_back"] = "short_front",
         payment_lag_days: int = 0,
@@ -414,7 +416,9 @@ class FloatLegSpec:
         day_count: DayCount | str,
         start: datetime.date | str,
         end: datetime.date | str,
-        business_day_convention: str = "modified_following",
+        business_day_convention: Literal[
+            "unadjusted", "following", "modified_following", "preceding", "modified_preceding", "nearest"
+        ] = "modified_following",
         calendar_id: str | None = None,
         stub: StubKind | Literal["none", "short_front", "long_front", "short_back", "long_back"] = "short_front",
         reset_lag_days: int = 0,
@@ -880,7 +884,9 @@ class PremiumLegSpec:
         discount_curve_id: str,
         date_regime: Literal["standard", "bespoke"],
         stub: StubKind | Literal["none", "short_front", "long_front", "short_back", "long_back"] = "short_front",
-        business_day_convention: str = "modified_following",
+        business_day_convention: Literal[
+            "unadjusted", "following", "modified_following", "preceding", "modified_preceding", "nearest"
+        ] = "modified_following",
         calendar_id: str | None = None,
     ) -> None:
         """

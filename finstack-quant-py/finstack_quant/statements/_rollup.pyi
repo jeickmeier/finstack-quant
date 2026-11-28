@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from finstack_quant.statements._types.model import FinancialModelSpec
 
@@ -32,7 +32,11 @@ class RollupSpec:
     ('annual', {'cash': 'period_end', 'margin': 'formula'})
 
     """
-    def __init__(self, frequency: str, methods: dict[str, str] | None = ...) -> None:
+    def __init__(
+        self,
+        frequency: Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"],
+        methods: dict[str, str] | None = ...,
+    ) -> None:
         """
         Build a rollup specification.
 
@@ -54,7 +58,10 @@ class RollupSpec:
         ...
 
     @staticmethod
-    def declared_methods(model: FinancialModelSpec, frequency: str) -> RollupSpec:
+    def declared_methods(
+        model: FinancialModelSpec,
+        frequency: Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"],
+    ) -> RollupSpec:
         """
         List the rollup methods a model's lines declare.
 

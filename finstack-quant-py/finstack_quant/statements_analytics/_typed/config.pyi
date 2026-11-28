@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
@@ -185,7 +185,12 @@ class SensitivityConfig:
     >>> cfg.parameters[0].perturbations
     [90.0, 110.00000000000001]
     """
-    def __init__(self, mode: str, parameters: list[Any] = ..., target_metrics: list[str] = ...) -> None: ...
+    def __init__(
+        self,
+        mode: Literal["diagonal", "full_grid", "tornado"],
+        parameters: list[Any] = ...,
+        target_metrics: list[str] = ...,
+    ) -> None: ...
     def add_parameter(
         self,
         node_id: str,

@@ -21,7 +21,7 @@ Examples
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -326,7 +326,7 @@ def realized_variance_ohlc(
     high: SeriesInput,
     low: SeriesInput,
     close: SeriesInput,
-    method: str | None = None,
+    method: Literal["close_to_close", "parkinson", "garman_klass", "rogers_satchell", "yang_zhang"] | None = None,
     annualization_factor: float | None = None,
     previous_close: float | None = None,
 ) -> float | None:

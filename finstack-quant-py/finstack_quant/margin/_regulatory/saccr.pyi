@@ -97,8 +97,22 @@ class SaCcrTrade:
         supervisory_delta: float,
         mtm: float,
         is_option: bool,
-        option_type: str | None = None,
-        supervisory_category: str | None = None,
+        option_type: Literal["call_long", "call_short", "put_long", "put_short"] | None = None,
+        supervisory_category: Literal[
+            "credit_aa",
+            "credit_a",
+            "credit_bbb",
+            "credit_bb",
+            "credit_b",
+            "credit_ccc",
+            "credit_index_ig",
+            "credit_index_hy",
+            "equity_single_name",
+            "equity_index",
+            "commodity_electricity",
+            "commodity_other",
+        ]
+        | None = None,
         option_maturity_date: datetime.date | str | None = None,
     ) -> None:
         """

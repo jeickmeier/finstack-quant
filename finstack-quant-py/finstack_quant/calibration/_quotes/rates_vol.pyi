@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from finstack_quant.core.currency import Currency
 
 class RateQuote:
@@ -544,7 +544,7 @@ class VolQuote:
         expiry: str,
         strike: float,
         vol: float,
-        option_type: str | None = None,
+        option_type: Literal["call", "put"] | None = None,
     ) -> VolQuote:
         """Build a listed-option implied-volatility quote.
 
@@ -590,7 +590,7 @@ class VolQuote:
         maturity: str,
         strike: float,
         vol: float,
-        quote_type: str,
+        quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
         convention: str | None = None,
     ) -> VolQuote:
         """Build a swaption volatility quote.
@@ -642,7 +642,7 @@ class VolQuote:
         expiry: str,
         strike: float,
         vol: float,
-        quote_type: str,
+        quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
         is_cap: bool | None = None,
     ) -> VolQuote:
         """Build a cap or floor volatility quote.

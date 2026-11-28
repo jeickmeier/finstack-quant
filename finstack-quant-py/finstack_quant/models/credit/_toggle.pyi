@@ -11,7 +11,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
-from typing import Any
+from typing import Any, Literal
 
 class CreditState:
     """
@@ -310,7 +310,7 @@ class ToggleExerciseModel:
     def threshold(
         variable: str,
         threshold: float,
-        direction: str,
+        direction: Literal["above", "below"],
     ) -> ToggleExerciseModel:
         """
         Create a threshold exercise rule on a credit-state variable.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 from finstack_quant.core.dates import FiscalConfig
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 import numpy as np
@@ -60,7 +60,7 @@ class Performance:
         self,
         prices: pd.DataFrame | pd.Series | pl.DataFrame | ArrowTable | Any,
         benchmark_ticker: str | None = None,
-        frequency: str | None = None,
+        frequency: Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"] | None = None,
         date_col: str | None = None,
     ) -> None:
         """
@@ -99,7 +99,7 @@ class Performance:
         returns: pd.DataFrame | pd.Series | pl.DataFrame | ArrowTable | Any,
         initial_date: datetime.date | str,
         benchmark_ticker: str | None = None,
-        frequency: str | None = None,
+        frequency: Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"] | None = None,
         date_col: str | None = None,
     ) -> Performance:
         """
@@ -2019,7 +2019,7 @@ def multi_factor_greeks(
     returns: Sequence[float] | npt.NDArray[np.float64] | pd.Series | pl.Series,
     factor_returns: Sequence[Sequence[float] | npt.NDArray[np.float64] | pd.Series | pl.Series],
     periods_per_year: float,
-    return_kind: str,
+    return_kind: Literal["excess", "total"],
     risk_free_rate: float | None = None,
 ) -> MultiFactorResult:
     """

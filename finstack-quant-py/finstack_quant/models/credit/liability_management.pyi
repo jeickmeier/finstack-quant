@@ -16,7 +16,7 @@ Examples
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pandas
 import polars as pl
@@ -61,7 +61,7 @@ class ExchangeOffer:
         new_pv: float,
         consent_fee: float,
         equity_sweetener_value: float,
-        exchange_type: str,
+        exchange_type: Literal["par_for_par", "discount", "uptier", "downtier"],
     ) -> None:
         """
         Build the offer terms by keyword.
@@ -265,7 +265,7 @@ class LmeTerms:
     def __init__(
         self,
         *,
-        lme_type: str,
+        lme_type: Literal["open_market_repurchase", "tender_offer", "amend_and_extend", "dropdown"],
         notional: float,
         repurchase_price_pct: float,
         opt_acceptance_pct: float,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
@@ -30,7 +30,7 @@ class VolCubeExpirySlice:
         strikes: list[float],
         vols: list[float],
         *,
-        quote_type: str,
+        quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
         displacements: list[float] | None = None,
     ) -> None:
         """Construct a validated tenor-major grid at one fixed expiry.

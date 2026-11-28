@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
@@ -44,7 +44,13 @@ class ScoringDimension:
     'higher_is_cheap'
     """
     def __init__(
-        self, label: str, y: str, x: str | None = None, *, weight: float, direction: str | None = None
+        self,
+        label: str,
+        y: str,
+        x: str | None = None,
+        *,
+        weight: float,
+        direction: Literal["higher_is_cheap", "higher_is_rich"] | None = None,
     ) -> None: ...
     @property
     def label(self) -> str:

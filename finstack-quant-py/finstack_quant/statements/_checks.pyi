@@ -446,7 +446,7 @@ class CheckReport:
         """
         ...
 
-    def findings_by_severity(self, severity: str) -> list[CheckFinding]:
+    def findings_by_severity(self, severity: Literal["info", "warning", "error"]) -> list[CheckFinding]:
         """
         Return all retained findings of one severity as CheckFinding objects.
 
@@ -740,7 +740,7 @@ class CheckConfig:
         default_tolerance: float | None = None,
         default_relative_tolerance: float | None = None,
         materiality_threshold: float | None = None,
-        min_severity: str | None = None,
+        min_severity: Literal["info", "warning", "error"] | None = None,
     ) -> None:
         """Configure check tolerances.
 

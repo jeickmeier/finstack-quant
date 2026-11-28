@@ -10,7 +10,7 @@ Examples:
 0.0085
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from finstack_quant.calibration import CalibrationReport
 from finstack_quant.core.market_data import DiscountCurve
@@ -435,7 +435,7 @@ class CapFloorCalibrationConfig:
     def __init__(
         self,
         fit_tolerance: float,
-        frequency: str = "semi_annual",
+        frequency: Literal["annual", "semi_annual", "quarterly"] = "semi_annual",
         fixed_kappa: float | None = None,
         initial_guess: HullWhiteCalibrationParams | None = None,
     ) -> None:
@@ -578,7 +578,7 @@ class PiecewiseSigmaCalibrationConfig:
         sigma_min: float,
         sigma_max: float,
         fit_tolerance: float,
-        frequency: str = "semi_annual",
+        frequency: Literal["annual", "semi_annual", "quarterly"] = "semi_annual",
     ) -> None:
         """Build a piecewise-sigma bootstrap configuration.
 
@@ -722,7 +722,7 @@ def calibrate_hull_white_to_swaptions(
     discount: DiscountCurve,
     quotes: list[SwaptionQuote],
     fit_tolerance: float,
-    frequency: str | None = None,
+    frequency: Literal["annual", "semi_annual", "quarterly"] | None = None,
     initial_guess: HullWhiteCalibrationParams | None = None,
 ) -> tuple[HullWhiteCalibrationParams, CalibrationReport]:
     """Fit scalar Hull-White parameters to at-the-money swaption quotes.

@@ -1423,7 +1423,7 @@ def instrument_cashflows(
     instrument: _InstrumentInput,
     market: MarketContext,
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
-    model: str,
+    model: Literal["discounting", "hazard_rate"],
 ) -> InstrumentCashflowEnvelope:
     """
     Per-flow cashflow envelope (DF / survival / PV) for a discountable instrument.

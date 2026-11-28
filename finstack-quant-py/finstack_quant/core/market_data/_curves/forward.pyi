@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, NotRequired, Optional, Sequence, TypedDict, Union
+from typing import Any, Literal, NotRequired, Optional, Sequence, TypedDict, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount, Tenor
@@ -177,8 +177,8 @@ class ForwardCurve:
         points: Sequence[tuple[float, float]],
         compounding: str,
         day_count: Union[DayCount, str],
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
     ) -> ForwardCurve:
         """
         Construct a forward curve from zero-rate pillars.
@@ -239,8 +239,8 @@ class ForwardCurve:
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
         day_count: Union[DayCount, str],
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
     ) -> ForwardCurve:
         """
         Construct a forward curve from dated projection-factor pillars.

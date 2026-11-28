@@ -811,7 +811,9 @@ class ForecastSpec:
         ...
 
     @staticmethod
-    def seasonal(historical: list[float], season_length: int, mode: str) -> ForecastSpec:
+    def seasonal(
+        historical: list[float], season_length: int, mode: Literal["additive", "multiplicative"]
+    ) -> ForecastSpec:
         """Forecast an external history using seasonal decomposition.
 
         Parameters

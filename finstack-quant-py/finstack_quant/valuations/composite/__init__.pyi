@@ -52,7 +52,7 @@ Examples
 from __future__ import annotations
 
 import datetime
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 import polars as pl
@@ -589,7 +589,9 @@ class RebalanceRule:
         start: DateLike,
         frequency: Tenor | str,
         calendar_id: str,
-        business_day_convention: str,
+        business_day_convention: Literal[
+            "unadjusted", "following", "modified_following", "preceding", "modified_preceding", "nearest"
+        ],
         end: DateLike | None = None,
     ) -> RebalanceRule:
         """

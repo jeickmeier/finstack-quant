@@ -15,7 +15,7 @@ Examples
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 
 import pandas as pd
 import polars as pl
@@ -110,7 +110,7 @@ class LiquidityProfile:
         avg_daily_volume: float,
         avg_trade_size: float,
         spread_volatility: float,
-        spread_volatility_kind: str = "relative",
+        spread_volatility_kind: Literal["relative", "absolute"] = "relative",
         observation_days: int = 20,
     ) -> None: ...
     @property

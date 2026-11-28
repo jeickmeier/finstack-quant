@@ -28,7 +28,7 @@ class ReplayConfig:
         self,
         mode: Literal["pv_only", "pv_and_pnl", "full_attribution"],
         *,
-        attribution_method: str = "parallel",
+        attribution_method: Literal["parallel", "waterfall", "metrics_based", "taylor"] = "parallel",
         valuation_options: PortfolioValuationOptions | None = None,
         on_error: Literal["strict", "best_effort"] = "strict",
     ) -> None:

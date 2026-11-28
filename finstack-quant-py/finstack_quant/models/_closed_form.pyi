@@ -1919,8 +1919,8 @@ def heston_price(
 def barrier_option_price(
     market: OptionMarketParams | dict[str, Any],
     barrier: float,
-    direction: str,
-    knock: str,
+    direction: Literal["up", "down"],
+    knock: Literal["in", "out"],
 ) -> float:
     """
     Reiner-Rubinstein continuous-monitoring barrier option price.
@@ -2040,7 +2040,7 @@ def asian_option_price(
 def lookback_option_price(
     market: OptionMarketParams | dict[str, Any],
     extremum: float,
-    strike_type: str = "fixed",
+    strike_type: Literal["fixed", "floating"] = "fixed",
 ) -> float:
     """
     Conze-Viswanathan lookback option price.

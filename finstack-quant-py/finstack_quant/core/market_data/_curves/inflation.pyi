@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount
@@ -42,8 +42,8 @@ class InflationCurve:
         points: Sequence[tuple[DateLike, float]],
         *,
         day_count: DayCount | str,
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
         calendar_id: str | None = None,
     ) -> InflationCurve:
         """Construct an inflation curve from dated projected CPI levels.
@@ -101,8 +101,8 @@ class InflationCurve:
         knots: Sequence[tuple[float, float]],
         *,
         day_count: Union[DayCount, str],
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
         calendar_id: Optional[str] = None,
     ) -> None:
         """

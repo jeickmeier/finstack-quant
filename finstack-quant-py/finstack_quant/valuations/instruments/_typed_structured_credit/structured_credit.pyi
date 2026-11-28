@@ -82,7 +82,9 @@ class StructuredCredit:
         ...
 
     @staticmethod
-    def new_standard(deal_type: str, params: StandardDealParams) -> StructuredCredit:
+    def new_standard(
+        deal_type: Literal["clo", "cbo", "abs", "rmbs", "cmbs", "auto", "card"], params: StandardDealParams
+    ) -> StructuredCredit:
         """Construct a validated deal using a standard registry profile.
 
         Parameters

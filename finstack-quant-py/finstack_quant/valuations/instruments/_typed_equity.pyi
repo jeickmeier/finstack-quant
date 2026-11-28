@@ -282,7 +282,7 @@ class EquityOption:
         expiry: datetime.date | datetime.datetime | pd.Timestamp | str,
         quantity: float,
         currency: Currency | str,
-        option_type: str,
+        option_type: Literal["call", "put"],
     ) -> EquityOption:
         """
         Build a cash-settled European call or put (mirrors Rust

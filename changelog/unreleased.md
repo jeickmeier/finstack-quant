@@ -48,6 +48,20 @@ output of `to_dict()` passes as it is. `Bond.floating` takes
 `FloatingBondParamsInput`, whose `spread_bp` also accepts `Bps`, `Rate` and
 plain numbers, as the binding does.
 
+Label parameters show their labels. Sixty-three parameters that were plain
+`str` and take a closed vocabulary are now `Literal[...]`: curve `interp` and
+`extrapolation`, volatility `quote_type`, `frequency` of `Performance`,
+`RollupSpec` and the Hull-White calibration, `business_day_convention` of the
+leg specs, `option_type`, check `severity`, and others. The lists are the ones
+the runtime accepts, and a test (`tests/test_literal_vocabularies.py`) feeds
+every listed label of all 141 `Literal` parameters to the runtime and compares
+the list with what the runtime's own refusal offers. One spelling per label:
+`"ACT/365F"`-style market spellings stay refused. Two parsers also take the
+upper-cased label (`RebalanceRule.calendar(business_day_convention=)` and
+`CdsTrancheBuilder.date_regime`); the annotation lists the lower-case spelling
+only. Left as `str`: compounding (it has the open form `periodic(n)`), pricing
+`model` keys, credit ratings and instrument type names.
+
 **What a type checker now reports that it did not before.** These parameters
 were `dict[str, Any]`, which accepts any dict. A `TypedDict` parameter accepts
 a dict literal written at the call, or a variable annotated with the type; a

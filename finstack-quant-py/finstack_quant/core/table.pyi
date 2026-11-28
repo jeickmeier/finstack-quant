@@ -19,7 +19,7 @@ Examples
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -413,7 +413,7 @@ class LabeledSeries:
         *,
         name: str = "value",
         index_name: str = "label",
-        dtype: str | None = None,
+        dtype: Literal["float64", "int64"] | None = None,
     ) -> None: ...
     @property
     def name(self) -> str:

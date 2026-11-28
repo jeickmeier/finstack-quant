@@ -14,7 +14,7 @@ Examples
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pandas
 import polars as pl
@@ -370,7 +370,21 @@ class CollateralPiece:
 
     """
 
-    def __init__(self, collateral_type: str, book_value: float, haircut: float) -> None:
+    def __init__(
+        self,
+        collateral_type: Literal[
+            "cash",
+            "securities",
+            "receivables",
+            "inventory",
+            "equipment",
+            "real_estate",
+            "intellectual_property",
+            "other",
+        ],
+        book_value: float,
+        haircut: float,
+    ) -> None:
         """
         Build a collateral piece.
 
@@ -1882,7 +1896,14 @@ def seniority_calibration_ids() -> list[str]:
     ...
 
 def seniority_recovery_stats(
-    seniority: str,
+    seniority: Literal[
+        "1st_lien_secured",
+        "2nd_lien_secured",
+        "senior_secured",
+        "senior_unsecured",
+        "subordinated",
+        "junior_subordinated",
+    ],
     calibration_id: str,
 ) -> BetaRecovery:
     """
