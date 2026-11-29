@@ -424,7 +424,7 @@ macro_rules! define_instrument_json {
 
         /// Return the tags accepted in the canonical `instrument.type` field, in registry order.
         #[must_use]
-        pub fn instrument_types() -> &'static [&'static str] {
+        pub(crate) fn instrument_types() -> &'static [&'static str] {
             INSTRUMENT_TYPES
         }
 
