@@ -69,7 +69,7 @@
    applicability. Preserve true zero and propagate a missing, failed or
    nonfinite eligible result. Explicit unsupported metric requests error.
    Use the same Rust presentation and results from Python and WASM.
-   [Observed presentation](../../../../finstack-quant/valuations/src/pricer/json.rs),
+   [Observed presentation](../../../../finstack-quant/valuations/src/pricer/json/dispatch.rs),
    [accepted option risk basis](../valuations-framework/option-sensitivities.md).
 
 6. **Generate schema and example artifacts from the Rust contract.** Keep
@@ -115,7 +115,7 @@ A registered alternative is selectable but not automatically calibrated or domai
 
 ### Evidence
 
-The inline tests in [json.rs](../../../../finstack-quant/valuations/src/pricer/json.rs) cover override merging, typed/envelope errors, defaults and metric units; [mod.rs](../../../../finstack-quant/valuations/src/pricer/mod.rs) checks registry disjointness, collisions and family/umbrella agreement. [schema.rs](../../../../finstack-quant/valuations/src/schema.rs) contains schema/example contract checks. These are structural/dispatch evidence, not model accuracy. No host-wrapper parity or runtime gate was executed in this audit. No separate financial canonical reference is needed for serialization; model rationale is in the linked mathematical records.
+The tests in [json/tests.rs](../../../../finstack-quant/valuations/src/pricer/json/tests.rs) cover override merging, typed/envelope errors, defaults and metric units; [mod.rs](../../../../finstack-quant/valuations/src/pricer/mod.rs) checks registry disjointness, collisions and family/umbrella agreement. [schema.rs](../../../../finstack-quant/valuations/src/schema.rs) contains schema/example contract checks. These are structural/dispatch evidence, not model accuracy. No host-wrapper parity or runtime gate was executed in this audit. No separate financial canonical reference is needed for serialization; model rationale is in the linked mathematical records.
 
 ## Independent checks and qualification
 
@@ -137,7 +137,10 @@ the [equity and composition follow-ups](../FOLLOW_UPS.md#equity-and-composition)
 
 - [family.rs](../../../../finstack-quant/valuations/equity/src/family.rs)
 - [lib.rs](../../../../finstack-quant/valuations/equity/src/lib.rs)
-- [json.rs](../../../../finstack-quant/valuations/src/pricer/json.rs)
+- [json/dispatch.rs](../../../../finstack-quant/valuations/src/pricer/json/dispatch.rs)
+- [json/overrides.rs](../../../../finstack-quant/valuations/src/pricer/json/overrides.rs)
+- [json/mod.rs](../../../../finstack-quant/valuations/src/pricer/json/mod.rs)
+- [json/tests.rs](../../../../finstack-quant/valuations/src/pricer/json/tests.rs)
 - [mod.rs](../../../../finstack-quant/valuations/src/pricer/mod.rs)
 - [json_loader.rs](../../../../finstack-quant/valuations/src/instruments/json_loader.rs)
 - [bond_json.rs](../../../../finstack-quant/valuations/src/instruments/fixed_income/bond_json.rs)

@@ -986,13 +986,36 @@
       "sha256": "e841d28f2822cfb7795cff4cec24aedb940f63301d41f0df8d447aeb37b07b03"
     },
     {
-      "path": "finstack-quant/valuations/src/pricer/json.rs",
+      "path": "finstack-quant/valuations/src/pricer/json/dispatch.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-EQUITY-AND-COMPOSITION-01"
       ],
-      "reason": "Typed JSON pricing/model selection, metric-override merging, metadata units and validation/error routing.",
-      "sha256": "d9cb005b4d8528807f2c283d629a30df7729ba25c15f9379c1bcd8a087e8b8a3"
+      "reason": "Split from pricer/json.rs: tagged-instrument JSON parsing and validation, model-key resolution, pricing dispatch and the standard option Greek list."
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/json/mod.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
+      ],
+      "reason": "Module declarations for the JSON pricing helpers split from pricer/json.rs; no calculation."
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/json/overrides.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
+      ],
+      "reason": "Split from pricer/json.rs: pricing-override patch validation, metric-override merging and envelope decoding with overrides."
+    },
+    {
+      "path": "finstack-quant/valuations/src/pricer/json/tests.rs",
+      "classification": "test",
+      "records": [
+        "VALUATIONS-EQUITY-AND-COMPOSITION-01"
+      ],
+      "reason": "Tests split from pricer/json.rs: default-model resolution, override merging, envelope and typed-input errors, domain-invariant validation and JSON pricing routes."
     },
     {
       "path": "finstack-quant/valuations/src/pricer/mod.rs",

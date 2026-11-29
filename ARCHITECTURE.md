@@ -83,6 +83,20 @@ Rules the manifests keep:
   features are `json-schema` and `jsonschema-validate` (see
   [`.agents/rules/rust/code-standards.md`](.agents/rules/rust/code-standards.md)).
 
+One rule the manifests cannot keep, because the dependency is inverted through
+a trait:
+
+- Calibration prices instruments to fit curves, and the quote-bump risk
+  metrics in the valuations crates re-fit curves through
+  `RecalibrationProvider`. The trait is declared in
+  `valuations/core/src/recalibration.rs` and implemented only by
+  `CachedRecalibrationProvider` in `calibration/src/recalibration/provider.rs`.
+  The order is plain price → calibration → quote-bump risk. A metric that
+  needs a provider fails with `recalibration_provider_missing` when none is
+  attached, and inside `calibration` only `recalibration/provider.rs` and its
+  re-export name the provider, so a fit cannot attach one;
+  `scripts/check_recalibration_boundary.py` enforces that.
+
 ## Cross-cutting invariants
 
 - **Determinism**: Decimal mode; stable ordering; parallel ≡ serial.
@@ -108,7 +122,7 @@ seven families. Pricing returns a `ValuationResult` carrying the value, the
 requested metrics and policy metadata (rounding context, FX policy).
 
 The JSON path the bindings use, parse → validate → price, is in
-`valuations/src/pricer/json.rs`; the closed list of instrument types with their
+`valuations/src/pricer/json/`; the closed list of instrument types with their
 wire tags and examples is `with_instrument_json_registry!` in
 `valuations/src/instruments/json_loader.rs`.
 

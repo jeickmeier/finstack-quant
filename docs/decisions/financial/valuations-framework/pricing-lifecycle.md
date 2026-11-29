@@ -238,7 +238,7 @@ A complete replay artifact would additionally need market/model/calibration stat
   A pair-preserving parse detects the duplicate before merge.
   Current standalone export can declare validation complete
   after a decomposition eligibility check.
-  [Envelope and overlay](../../../../finstack-quant/valuations/src/pricer/json.rs)
+  [Envelope and overlay](../../../../finstack-quant/valuations/src/pricer/json/overrides.rs)
   and [cashflow export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs).
 - With forward and strike `100`, unit discount, one year and
   scalar volatility `.31`, a Black call is about `12.317868`

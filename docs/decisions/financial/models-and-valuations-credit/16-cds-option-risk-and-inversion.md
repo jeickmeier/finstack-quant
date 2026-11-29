@@ -248,7 +248,7 @@ Full PV bump Greeks, analytic differentiation through the mean calibration, and 
 Owners: [option metric implementations](../../../../finstack-quant/valuations/credit/src/cds_option/metrics), [pricer.rs](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs), [bloomberg_quadrature.rs](../../../../finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs). pricer.rs lifecycle tests and the metric implementation formulas provide behavioral evidence; [Bloomberg CDSO](../../../REFERENCES.md#bloomberg-cdso) and [Black 1976](../../../REFERENCES.md#black-1976) provide convention/background pointers, not proof of this implementation’s parity.
 
 [Direct option methods](../../../../finstack-quant/valuations/credit/src/cds_option/types.rs),
-[generic scalar pricing](../../../../finstack-quant/valuations/src/pricer/json.rs)
+[generic scalar pricing](../../../../finstack-quant/valuations/src/pricer/json/dispatch.rs)
 and [metric registry](../../../../finstack-quant/valuations/core/src/pricer/registry.rs)
 locate the differing replay and prior PV requirements.
 

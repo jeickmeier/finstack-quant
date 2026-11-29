@@ -56,7 +56,7 @@ in a different crate, reached by the MC instrument pricers.
 
 The umbrella crate's `src/pricer/` adds what needs every family:
 `FAMILIES`, the `STANDARD` family and `STANDARD.pricers()` (`mod.rs`), the
-JSON entry points below (`json.rs`) and the registry catalog (`catalog.rs`:
+JSON entry points below (`json/`) and the registry catalog (`catalog.rs`:
 `list_models*`, `list_standard_metrics*`, `metrics_for_instrument`,
 `metric_metadata`). Both are private modules whose items are lifted flat into
 `finstack_quant_valuations::pricer`. The result field-unit tables
@@ -269,7 +269,7 @@ Both conversions are documented with a mapping table in [`errors.rs`](errors.rs)
 
 ## JSON entry points
 
-The umbrella's `src/pricer/json.rs` (with the discovery functions in
+The umbrella's `src/pricer/json/` (with the discovery functions in
 `catalog.rs`) is the shared pipeline behind both host bindings: parse a canonical
 `InstrumentEnvelope`, optionally merge metric pricing overrides, parse the
 as-of date and model key, dispatch through the standard registry.
