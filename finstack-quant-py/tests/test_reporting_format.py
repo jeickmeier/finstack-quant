@@ -23,8 +23,11 @@ def test_missing_detects_missing_scalar_values() -> None:
 
     assert fmt._missing(None)
     assert fmt._missing(float("nan"))
-    assert not fmt._missing(float("inf"))
+    assert fmt._missing(float("inf"))
+    assert fmt._missing(float("-inf"))
     assert fmt._missing(Decimal("NaN"))
+    assert fmt._missing(Decimal("Infinity"))
+    assert fmt._missing(Decimal("-Infinity"))
     assert fmt._missing(pd.NA)
     assert fmt._missing(pd.NaT)
     assert not fmt._missing("nan")

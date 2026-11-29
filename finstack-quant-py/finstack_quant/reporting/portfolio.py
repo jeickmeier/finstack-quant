@@ -17,13 +17,12 @@ from __future__ import annotations
 
 import datetime as dt
 from html import escape
-import json
 import math
 from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
-from .statements_common import _is_native_result, _native_as_of, json_or_dict
+from .statements_common import _ensure_typed, _native_as_of, _normalize_record
 from .theme import INSTITUTIONAL, Theme
 
 if TYPE_CHECKING:
@@ -40,7 +39,7 @@ _HEADLINE_METRICS = ["dv01", "cs01", "theta", "delta", "gamma", "vega", "rho", "
 
 
 def _abs_key(value: float | None) -> float:
-    return abs(value) if value is not None and math.isfinite(value) else 0.0
+    return 0.0 if value is None or fmt._missing(value) else abs(value)
 
 
 def _section_holdings(val: dict[str, Any]) -> Section | None:
@@ -226,37 +225,17 @@ def portfolio_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    val: dict[str, Any]
-    if _is_native_result(valuation, "finstack_quant.portfolio", "PortfolioValuation"):
-        val = {
-            "total_base_currency": valuation.total_base_currency,
-            "position_values": {
-                position_id: {
-                    "value_base": position.value_base,
-                    "value_native": position.value_native,
-                    "entity_id": position.entity_id,
-                }
-                for position_id, position in valuation.position_values.items()
-            },
-            "degraded_positions": valuation.degraded_positions,
-            "by_entity": valuation.by_entity,
-            "as_of": _native_as_of(valuation),
-            "fx_collapse_policy": valuation.fx_collapse_policy,
-        }
-    else:
-        val = json_or_dict(valuation, noun="valuation")
-    if metrics is not None or cashflows is not None:
-        from finstack_quant.portfolio import PortfolioCashflows, PortfolioMetrics
-
-        if isinstance(metrics, dict):
-            metrics = PortfolioMetrics.from_json(json.dumps(metrics))
-        elif metrics is not None and not isinstance(metrics, PortfolioMetrics):
-            raise TypeError("metrics must be PortfolioMetrics or its parsed dictionary")
-
-        if isinstance(cashflows, dict):
-            cashflows = PortfolioCashflows.from_json(json.dumps(cashflows))
-        elif cashflows is not None and not isinstance(cashflows, PortfolioCashflows):
-            raise TypeError("cashflows must be PortfolioCashflows or its parsed dictionary")
+    val = _normalize_record(
+        valuation,
+        module="finstack_quant.portfolio",
+        cls_name="PortfolioValuation",
+        noun="valuation",
+        fields=("total_base_currency", "degraded_positions", "by_entity", "fx_collapse_policy"),
+        nested={"position_values": ("value_base", "value_native", "entity_id")},
+        computed=lambda v: {"as_of": _native_as_of(v)},
+    )
+    metrics = _ensure_typed(metrics, "finstack_quant.portfolio", "PortfolioMetrics", noun="metrics")
+    cashflows = _ensure_typed(cashflows, "finstack_quant.portfolio", "PortfolioCashflows", noun="cashflows")
 
     base_amt, base_currency = fmt._money_parts(val.get("total_base_currency"))
     builders = {

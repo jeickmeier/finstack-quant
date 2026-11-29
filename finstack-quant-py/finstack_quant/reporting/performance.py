@@ -28,7 +28,7 @@ import datetime as dt
 from typing import Any
 
 from . import charts, format as fmt, tables
-from .document import KPI, Section, TearSheet, _resolve_sections
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -246,32 +246,30 @@ def performance_tearsheet(
     )
     years = sorted(by_year)
 
-    secs: list[Section] = []
-    for section in dict.fromkeys(wanted):
-        match section:
-            case "cumulative":
-                secs.append(_section_cumulative(cum_dates, cum_series, theme))
-            case "stats":
-                secs.append(_section_stats(row, total_return, confidence))
-            case "drawdown":
-                secs.append(_section_drawdown(perf, ticker, theme))
-            case "rolling":
-                secs.append(_section_rolling(perf, ticker, window, risk_free_rate, theme))
-            case "monthly":
-                rows = [(y, by_year[y], annual_by_year.get(y)) for y in years]
-                secs.append(
-                    Section(
-                        "Monthly & Annual Returns",
-                        tables.heatmap(rows, theme=theme),
-                        subtitle="Green = positive, red = negative; shade scales with magnitude. Final column is the compounded year.",
-                    )
-                )
-            case "annual":
-                labels = [str(y) for y in years]
-                values = [annual_by_year.get(y, float("nan")) for y in years]
-                secs.append(Section("Annual Returns", charts.bar_chart(labels, values, theme=theme, y_pct=True)))
-            case "drawdowns":
-                secs.append(_section_drawdowns(perf, ticker))
+    secs = _render_sections(
+        wanted,
+        {
+            "cumulative": lambda: _section_cumulative(cum_dates, cum_series, theme),
+            "stats": lambda: _section_stats(row, total_return, confidence),
+            "drawdown": lambda: _section_drawdown(perf, ticker, theme),
+            "rolling": lambda: _section_rolling(perf, ticker, window, risk_free_rate, theme),
+            "monthly": lambda: Section(
+                "Monthly & Annual Returns",
+                tables.heatmap([(y, by_year[y], annual_by_year.get(y)) for y in years], theme=theme),
+                subtitle="Green = positive, red = negative; shade scales with magnitude. Final column is the compounded year.",
+            ),
+            "annual": lambda: Section(
+                "Annual Returns",
+                charts.bar_chart(
+                    [str(y) for y in years],
+                    [annual_by_year.get(y, float("nan")) for y in years],
+                    theme=theme,
+                    y_pct=True,
+                ),
+            ),
+            "drawdowns": lambda: _section_drawdowns(perf, ticker),
+        },
+    )
 
     # Header / KPIs
     start_d, end_d = (cum_dates[0], cum_dates[-1]) if cum_dates else (None, None)

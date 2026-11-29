@@ -14,20 +14,19 @@ Examples:
 from __future__ import annotations
 
 from collections.abc import Callable
+import importlib
 import json
 import sys
 from typing import Any
 
-from . import charts, format as fmt, tables
+from . import format as fmt, tables
 from .document import Section
-from .theme import Theme
 
 __all__ = [
     "StatementView",
     "json_or_dict",
     "parse_statement",
     "pl_matrix_table",
-    "tornado_entries",
     "variance_table",
 ]
 
@@ -197,51 +196,47 @@ def json_or_dict(obj: Any, *, noun: str = "value") -> dict[str, Any]:
     return data
 
 
-def tornado_entries(tornado: Any, *, noun: str = "tornado") -> list[tuple[Any, Any, Any]]:
-    """Read ``(parameter_id, downside, upside)`` rows from tornado entries.
+def _attrs_dict(obj: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    """Read a fixed set of attributes from a native wrapper into a dict."""
+    return {field: getattr(obj, field) for field in fields}
 
-    Each entry is a typed ``TornadoEntry`` (``generate_tornado_entries``
-    output) or a dict, normalised through
-    :func:`json_or_dict`. Rows keep the input order, which for Rust output is
-    the swing ranking.
 
-    Parameters
-    ----------
-    tornado : Any
-        A DCF sensitivity result or a list or tuple of tornado entries,
-        each carrying ``parameter_id``,
-        ``downside`` and ``upside``.
-    noun : str
-        Reader-facing noun used in error messages.
+def _normalize_record(
+    obj: Any,
+    *,
+    module: str,
+    cls_name: str,
+    noun: str,
+    fields: tuple[str, ...],
+    nested: dict[str, tuple[str, ...]] | None = None,
+    computed: Callable[[Any], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Read a native wrapper via attributes without JSON, or fall back to ``json_or_dict``."""
+    if _is_native_result(obj, module, cls_name):
+        out = _attrs_dict(obj, fields)
+        if nested:
+            for key, subfields in nested.items():
+                raw = getattr(obj, key)
+                if isinstance(raw, dict):
+                    out[key] = {k: _attrs_dict(v, subfields) for k, v in raw.items()}
+                else:
+                    out[key] = [_attrs_dict(item, subfields) for item in raw]
+        if computed is not None:
+            out.update(computed(obj))
+        return out
+    return json_or_dict(obj, noun=noun)
 
-    Returns:
-    -------
-    list[tuple[Any, Any, Any]]
-        ``(parameter_id, downside, upside)`` rows in input order.
 
-    Raises:
-    ------
-    TypeError
-        If ``tornado`` is not a list or tuple, or an entry is neither a typed
-        entry nor a dict.
-
-    Examples:
-    --------
-    >>> from finstack_quant.reporting.statements_common import tornado_entries
-    >>> tornado_entries([{"parameter_id": "wacc", "downside": -1.0, "upside": 2.0}])
-    [('wacc', -1.0, 2.0)]
-    """
-    tornado = getattr(tornado, "entries", tornado)
-    if not isinstance(tornado, (list, tuple)):
-        raise TypeError(f"{noun} must be a list of tornado entries; got {type(tornado).__name__}")
-    rows = []
-    for entry in tornado:
-        if _is_native_result(entry, "finstack_quant.statements_analytics", "TornadoEntry"):
-            rows.append((entry.parameter_id, entry.downside, entry.upside))
-        else:
-            data = json_or_dict(entry, noun=f"{noun} entry")
-            rows.append((data.get("parameter_id"), data.get("downside"), data.get("upside")))
-    return rows
+def _ensure_typed(obj: Any, module: str, cls_name: str, *, noun: str) -> Any:
+    """Return a native instance directly, or deserialize a canonical dict into it."""
+    if obj is None:
+        return None
+    if _is_native_result(obj, module, cls_name):
+        return obj
+    if isinstance(obj, dict):
+        cls = getattr(importlib.import_module(module), cls_name)
+        return cls.from_json(json.dumps(obj))
+    raise TypeError(f"{noun} must be {cls_name} or its parsed dictionary")
 
 
 def parse_statement(results: Any) -> StatementView:
@@ -378,11 +373,17 @@ def variance_table(variance: Any) -> str | None:
     """
     if variance is None:
         return None
-    if _is_native_result(variance, "finstack_quant.statements_analytics", "VarianceReport"):
-        fields = ("period", "metric", "baseline", "comparison", "abs_var", "pct_var")
-        rows = [{field: getattr(row, field) for field in fields} for row in variance.rows]
-    else:
-        rows = json_or_dict(variance, noun="variance").get("rows") or []
+    rows = (
+        _normalize_record(
+            variance,
+            module="finstack_quant.statements_analytics",
+            cls_name="VarianceReport",
+            noun="variance",
+            fields=(),
+            nested={"rows": ("period", "metric", "baseline", "comparison", "abs_var", "pct_var")},
+        ).get("rows")
+        or []
+    )
 
     def _pct_disp(v: Any) -> Any:
         return v * 100.0 if isinstance(v, (int, float)) else None
@@ -422,12 +423,6 @@ def _section_pl(view: StatementView | None, rows: list[tuple[str, str, Any]], ti
     if not present:
         return None
     return Section(title, pl_matrix_table(view, present, view.periods()))
-
-
-def _section_tornado(values: Any, theme: Theme, *, noun: str, title: str, subtitle: str) -> Section | None:
-    if not values:
-        return None
-    return Section(title, charts.tornado_chart(tornado_entries(values, noun=noun), theme=theme), subtitle=subtitle)
 
 
 def _section_variance(variance: Any) -> Section | None:

@@ -75,7 +75,6 @@ def _fake_bond_result() -> _FakeResult:
         },
         "meta": {"numeric_mode": "Decimal", "fx_policy_applied": None, "version": "0.1.0"},
         "details": None,
-        "covenants": None,
     })
 
 
@@ -268,7 +267,7 @@ def test_instrument_tearsheet_unknown_section_raises_before_the_definition_is_re
 
     assert str(exc_info.value) == (
         "unknown section(s): ['aaa', 'zzz']; valid: "
-        "['definition', 'valuation', 'survival', 'keyrate', 'payoff', 'cashflows', 'schedule', 'covenants']"
+        "['definition', 'valuation', 'survival', 'keyrate', 'payoff', 'cashflows', 'schedule']"
     )
 
 
@@ -316,7 +315,7 @@ def test_non_mapping_definitions_preserve_attribute_error_matrix(definition: obj
     from finstack_quant.reporting import instrument_tearsheet
 
     generated = dt.date(2026, 6, 19)
-    nondependent = ["valuation", "keyrate", "cashflows", "schedule", "survival", "covenants"]
+    nondependent = ["valuation", "keyrate", "cashflows", "schedule", "survival"]
     for sections in ([], ["valuation"], nondependent):
         expected = instrument_tearsheet(
             _fake_bond_result(), definition=None, sections=sections, generated=generated
@@ -363,7 +362,6 @@ def test_generic_kpis_skip_composite_keys() -> None:
         },
         "meta": {"numeric_mode": "Decimal"},
         "details": None,
-        "covenants": None,
     })
     kpis = ins._kpis(r, "")
     labels = [k.label for k in kpis]
@@ -577,7 +575,6 @@ def test_instrument_cds_renders_credit_blocks() -> None:
         },
         "meta": {"numeric_mode": "Decimal"},
         "details": None,
-        "covenants": None,
     })
     defn = {
         "type": "credit_default_swap",
@@ -620,7 +617,6 @@ def test_instrument_option_renders_payoff() -> None:
         },
         "meta": {"numeric_mode": "Decimal"},
         "details": None,
-        "covenants": None,
     })
     defn = {
         "type": "equity_option",

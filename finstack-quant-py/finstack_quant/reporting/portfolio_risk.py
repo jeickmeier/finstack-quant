@@ -16,12 +16,11 @@ Examples:
 from __future__ import annotations
 
 import datetime as dt
-import math
 from typing import Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
-from .statements_common import _is_native_result, json_or_dict
+from .statements_common import _normalize_record
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -159,49 +158,45 @@ def portfolio_risk_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    if _is_native_result(decomposition, "finstack_quant.models.factor.risk", "PositionRiskDecomposition"):
-        var_fields = ("position_id", "component_var", "relative_var", "marginal_var", "incremental_var")
-        es_fields = ("position_id", "component_es", "relative_es")
-        decomp = {
-            "portfolio_var": decomposition.portfolio_var,
-            "portfolio_es": decomposition.portfolio_es,
-            "confidence": decomposition.confidence,
-            "method": decomposition.method,
-            "n_positions": decomposition.n_positions,
-            "var_contributions": [
-                {field: getattr(row, field) for field in var_fields} for row in decomposition.var_contributions
-            ],
-            "es_contributions": [
-                {field: getattr(row, field) for field in es_fields} for row in decomposition.es_contributions
-            ],
-        }
-    else:
-        decomp = json_or_dict(decomposition, noun="decomposition")
-    if _is_native_result(budget, "finstack_quant.models.factor.risk", "RiskBudgetResult"):
-        budget = {
-            "positions": [
-                {
-                    "position_id": row.position_id,
-                    "actual_component_var": row.actual_component_var,
-                    "target_component_var": row.target_component_var,
-                    "utilization": row.utilization if math.isfinite(row.utilization) else None,
-                    "excess": row.excess,
-                    "breach": row.breach,
-                }
-                for row in budget.positions
-            ],
-            "has_breach": budget.has_breach,
-            "total_overbudget": budget.total_overbudget,
-        }
-    elif budget is not None and not isinstance(budget, dict):
-        raise TypeError("budget must be a RiskBudgetResult or a dict")
+    decomp = _normalize_record(
+        decomposition,
+        module="finstack_quant.models.factor.risk",
+        cls_name="PositionRiskDecomposition",
+        noun="decomposition",
+        fields=("portfolio_var", "portfolio_es", "confidence", "method", "n_positions"),
+        nested={
+            "var_contributions": ("position_id", "component_var", "relative_var", "marginal_var", "incremental_var"),
+            "es_contributions": ("position_id", "component_es", "relative_es"),
+        },
+    )
+    budget_doc = (
+        _normalize_record(
+            budget,
+            module="finstack_quant.models.factor.risk",
+            cls_name="RiskBudgetResult",
+            noun="budget",
+            fields=("has_breach", "total_overbudget"),
+            nested={
+                "positions": (
+                    "position_id",
+                    "actual_component_var",
+                    "target_component_var",
+                    "utilization",
+                    "excess",
+                    "breach",
+                )
+            },
+        )
+        if budget is not None
+        else None
+    )
 
     secs = _render_sections(
         wanted,
         {
             "contributions": lambda: _section_contributions(decomp, theme),
             "es": lambda: _section_es(decomp),
-            "budget": lambda: _section_budget(budget),
+            "budget": lambda: _section_budget(budget_doc),
         },
     )
 

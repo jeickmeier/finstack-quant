@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
-from .statements_common import _is_native_result, _section_pl, json_or_dict, parse_statement
+from .statements_common import _normalize_record, _section_pl, parse_statement
 from .theme import INSTITUTIONAL, Theme
 
 if TYPE_CHECKING:
@@ -213,24 +213,14 @@ def credit_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    asmt: dict[str, Any]
-    if _is_native_result(assessment, "finstack_quant.statements_analytics", "CreditAssessment"):
-        asmt = {
-            "period": assessment.period,
-            "leverage_ratio": assessment.leverage_ratio,
-            "interest_coverage": assessment.interest_coverage,
-            "free_cash_flow": assessment.free_cash_flow,
-            "series": [
-                {
-                    "period": point.period,
-                    "leverage_ratio": point.leverage_ratio,
-                    "interest_coverage": point.interest_coverage,
-                }
-                for point in assessment.series
-            ],
-        }
-    else:
-        asmt = json_or_dict(assessment, noun="assessment")
+    asmt = _normalize_record(
+        assessment,
+        module="finstack_quant.statements_analytics",
+        cls_name="CreditAssessment",
+        noun="assessment",
+        fields=("period", "leverage_ratio", "interest_coverage", "free_cash_flow"),
+        nested={"series": ("period", "leverage_ratio", "interest_coverage")},
+    )
     as_of = asmt.get("period")
     view = parse_statement(results) if results is not None else None
 

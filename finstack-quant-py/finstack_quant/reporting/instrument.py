@@ -1,7 +1,7 @@
 """Instrument tear sheet: render a priced valuations.ValuationResult as HTML.
 
 Pure formatter — reads the already-priced ``result`` (scalar metrics incl.
-``bucketed_*::curve::tenor`` composite keys, covenants), reads native metadata,
+``bucketed_*::curve::tenor`` composite keys), reads native metadata,
 and renders the optional ``cashflows`` DataFrame and
 ``definition`` dict. It never prices.
 
@@ -36,7 +36,7 @@ __all__ = [
 
 
 def _parse_result(result: Any) -> dict[str, Any]:
-    """Read native provenance or a provider's wire metadata and covenant rows."""
+    """Read native provenance or a provider's wire metadata."""
     doc: dict[str, Any]
     if _is_native_result(result, "finstack_quant.valuations", "ValuationResult"):
         doc = {"as_of": _native_as_of(result), "meta": result.meta}
@@ -47,7 +47,6 @@ def _parse_result(result: Any) -> dict[str, Any]:
         "as_of": doc.get("as_of"),
         "numeric_mode": meta.get("numeric_mode"),
         "fx_policy": meta.get("fx_policy_applied"),
-        "covenants": doc.get("covenants"),
     }
 
 
@@ -342,7 +341,7 @@ def _cashflow_blocks(
 
 # Task 6: Assembly — instrument_tearsheet public API
 
-ALL_SECTIONS = ["definition", "valuation", "survival", "keyrate", "payoff", "cashflows", "schedule", "covenants"]
+ALL_SECTIONS = ["definition", "valuation", "survival", "keyrate", "payoff", "cashflows", "schedule"]
 
 # Headline KPI metric ids per type (label comes from _metric_cell).
 # Reconciliation: "default_probability" replaced with "default01" for CDS.
@@ -526,30 +525,11 @@ def _survival_section(df: Any, theme: Theme) -> Section | None:
     )
 
 
-def _covenants_section(parsed: dict[str, Any]) -> Section | None:
-    cov = parsed.get("covenants")
-    if not cov:
-        return None
-    rows = []
-    for cid, c in cov.items():
-        rows.append({
-            "Covenant": cid,
-            "Type": c.get("covenant_type", ""),
-            "Actual": fmt.ratio(c.get("actual_value"), dp=2) if c.get("actual_value") is not None else "·",
-            "Threshold": fmt.ratio(c.get("threshold"), dp=2) if c.get("threshold") is not None else "·",
-            "Headroom": fmt.ratio(c.get("headroom"), dp=2) if c.get("headroom") is not None else "·",
-            "Status": "PASS" if c.get("passed") else "BREACH",
-        })
-    cols = ["Covenant", "Type", "Actual", "Threshold", "Headroom", "Status"]
-    return Section("Covenants", tables.data_table(rows, columns=cols))
-
-
 def _build_sections(
     result: Any,
     cashflow_frame: Any,
     cashflow_envelope: InstrumentCashflowEnvelope | None,
     definition: Any,
-    parsed: dict[str, Any],
     itype: str,
     wanted: list[str],
     theme: Theme,
@@ -561,7 +541,6 @@ def _build_sections(
         "survival": lambda: _survival_section(cashflow_frame, theme),
         "keyrate": lambda: _keyrate_section(result, itype, theme),
         "payoff": lambda: _payoff_section(definition, theme),
-        "covenants": lambda: _covenants_section(parsed),
     }
     cashflow_sections: dict[str, list[Section]] | None = None
     sections: list[Section] = []
@@ -683,7 +662,7 @@ def instrument_tearsheet(
     if frame is not None and not hasattr(frame, "iterrows"):
         raise TypeError("cashflows must supply a DataFrame")
 
-    secs = _build_sections(result, frame, envelope, definition, parsed, itype, wanted, theme)
+    secs = _build_sections(result, frame, envelope, definition, itype, wanted, theme)
 
     as_of = parsed.get("as_of") or ""
     type_label = itype.replace("_", " ").title() if itype else "Instrument"

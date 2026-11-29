@@ -49,9 +49,9 @@ def _missing(x: Any) -> bool:
     if x is None:
         return True
     if isinstance(x, Decimal):
-        return x.is_nan()
+        return not x.is_finite()
     if isinstance(x, Real) and not isinstance(x, Integral):
-        return math.isnan(x)
+        return not math.isfinite(x)
     pandas = sys.modules.get("pandas")
     return pandas is not None and (x is pandas.NA or x is pandas.NaT)
 
@@ -66,7 +66,7 @@ def _money_parts(value: Any) -> tuple[float | None, str | None]:
             amount = getattr(value, "amount", None)
         currency = getattr(value, "currency", None)
     parsed = None if amount is None or _missing(amount) else float(amount)
-    if parsed is not None and not math.isfinite(parsed):
+    if _missing(parsed):
         parsed = None
     return parsed, str(currency) if currency else None
 

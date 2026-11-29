@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .statements_common import _normalize_record
 from .theme import INSTITUTIONAL, Theme
 
 if TYPE_CHECKING:
@@ -41,11 +42,6 @@ __all__ = [
 ]
 
 ALL_SECTIONS = ["summary", "relative", "rolling", "multifactor"]
-
-
-def _mf_get(mf: Any, key: str) -> Any:
-    """Read a field from a ``MultiFactorResult`` object or a dict."""
-    return mf.get(key) if isinstance(mf, dict) else getattr(mf, key, None)
 
 
 def _section_summary(
@@ -137,8 +133,15 @@ def _section_rolling(perf: Any, t: int, window: int, risk_free_rate: float, them
 def _section_multifactor(mf: Any, factor_names: list[str] | None) -> Section | None:
     if mf is None:
         return None
-    alpha = _mf_get(mf, "alpha")
-    betas = _mf_get(mf, "betas")
+    data = _normalize_record(
+        mf,
+        module="finstack_quant.analytics",
+        cls_name="MultiFactorResult",
+        noun="multi_factor",
+        fields=("alpha", "betas", "r_squared", "adjusted_r_squared", "residual_vol"),
+    )
+    alpha = data.get("alpha")
+    betas = data.get("betas")
     if betas is None:
         betas = []
     rows = [
@@ -152,9 +155,9 @@ def _section_multifactor(mf: Any, factor_names: list[str] | None) -> Section | N
     for i, beta in enumerate(betas):
         label = names[i] if i < len(names) else f"Factor {i + 1}"
         rows.append((f"{label} Beta", fmt.ratio(float(beta)), ""))
-    rows.append(("R-Squared", fmt.ratio(_mf_get(mf, "r_squared")), ""))
-    rows.append(("Adjusted R-Squared", fmt.ratio(_mf_get(mf, "adjusted_r_squared")), ""))
-    rv = _mf_get(mf, "residual_vol")
+    rows.append(("R-Squared", fmt.ratio(data.get("r_squared")), ""))
+    rows.append(("Adjusted R-Squared", fmt.ratio(data.get("adjusted_r_squared")), ""))
+    rv = data.get("residual_vol")
     rows.append(("Residual Vol", fmt._decimal_pct(rv), ""))
     return Section("Multi-Factor Attribution", tables.kv_table(rows))
 

@@ -15,12 +15,12 @@ ValueError: attribution_tearsheet requires a precomputed PnlAttribution
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Any
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .statements_common import _ensure_typed, _is_native_result
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -221,14 +221,15 @@ def attribution_tearsheet(
             "load JSON text with PnlAttribution.from_json"
         )
     if isinstance(attribution, dict):
-        from finstack_quant.attribution import PnlAttribution
-
-        attribution = PnlAttribution.from_json(json.dumps(attribution))
+        if "by_position" in attribution and "instrument_id" not in attribution:
+            attribution = _ensure_typed(
+                attribution, "finstack_quant.portfolio", "PortfolioAttribution", noun="attribution"
+            )
+        else:
+            attribution = _ensure_typed(attribution, "finstack_quant.attribution", "PnlAttribution", noun="attribution")
 
     wanted = _resolve_sections(sections, ALL_SECTIONS, valid_label="valid")
-    from finstack_quant.portfolio import PortfolioAttribution
-
-    if isinstance(attribution, PortfolioAttribution):
+    if _is_native_result(attribution, "finstack_quant.portfolio", "PortfolioAttribution"):
         cur = str(attribution.total_pnl.currency)
         positions = attribution.by_position
         totals = (

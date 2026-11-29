@@ -23,7 +23,7 @@ from typing import Any
 
 from . import charts, format as fmt
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
-from .statements_common import _section_tornado, _section_variance
+from .statements_common import _normalize_record, _section_variance
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -32,6 +32,29 @@ __all__ = [
 ]
 
 ALL_SECTIONS = ["tornado", "scenarios", "montecarlo", "variance"]
+
+
+def _section_tornado(tornado: Any, theme: Theme) -> Section | None:
+    if not tornado:
+        return None
+    entries = getattr(tornado, "entries", tornado)
+    if not isinstance(entries, (list, tuple)):
+        raise TypeError(f"tornado must be a list of tornado entries; got {type(entries).__name__}")
+    rows: list[tuple[str, Any, Any]] = []
+    for entry in entries:
+        data = _normalize_record(
+            entry,
+            module="finstack_quant.statements_analytics",
+            cls_name="TornadoEntry",
+            noun="tornado entry",
+            fields=("parameter_id", "downside", "upside"),
+        )
+        rows.append((str(data.get("parameter_id")), data.get("downside"), data.get("upside")))
+    return Section(
+        "Driver Sensitivity",
+        charts.tornado_chart(rows, theme=theme),
+        subtitle="Impact of low/high driver shifts on the target metric.",
+    )
 
 
 def _section_scenarios(scenarios: Any, theme: Theme) -> Section | None:
@@ -180,13 +203,7 @@ def scenario_tearsheet(
     secs = _render_sections(
         wanted,
         {
-            "tornado": lambda: _section_tornado(
-                tornado,
-                theme,
-                noun="tornado",
-                title="Driver Sensitivity",
-                subtitle="Impact of low/high driver shifts on the target metric.",
-            ),
+            "tornado": lambda: _section_tornado(tornado, theme),
             "scenarios": lambda: _section_scenarios(scenarios, theme),
             "montecarlo": lambda: _section_montecarlo(monte_carlo, breach_probability, theme),
             "variance": lambda: _section_variance(variance),

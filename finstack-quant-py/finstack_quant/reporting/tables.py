@@ -125,13 +125,24 @@ def data_table(
         cells = []
         for c in columns:
             raw = row.get(c)
-            if raw is None:
+            is_missing = fmt._missing(raw)
+            if is_missing:
                 text = fmt._PLACEHOLDER
             elif c in formats:
                 text = formats[c](raw)
             else:
                 text = fmt._escape_html(raw)
-            cls = "neg" if (c in neg_columns and isinstance(raw, (int, float)) and raw < 0) else ""
+            cls = (
+                "neg"
+                if (
+                    c in neg_columns
+                    and not is_missing
+                    and isinstance(raw, (int, float))
+                    and not isinstance(raw, bool)
+                    and raw < 0
+                )
+                else ""
+            )
             cells.append(f'<td class="{cls}">{text}</td>')
         body_rows.append(f"<tr>{''.join(cells)}</tr>")
     return f'<table class="dd"><thead><tr>{head}</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'

@@ -15,6 +15,8 @@ Examples:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+import html
 import math
 from typing import Any
 
@@ -38,12 +40,90 @@ _MINUS = chr(0x2212)  # U+2212 MINUS SIGN (used in value labels)
 
 
 def _xml_attr(s: str) -> str:
-    """Escape a string for use as an XML attribute value or element text.
+    """Escape a string for double-quoted XML attributes and ``<title>`` text."""
+    return html.escape(s, quote=False).replace('"', "&quot;")
 
-    Escapes ``&`` first, then ``<``/``>``/``"`` so the result is safe both as a
-    double-quoted attribute value and as ``<title>`` text content.
-    """
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+def _coord(value: int | float) -> str:
+    return f"{value:.1f}" if isinstance(value, float) else str(value)
+
+
+@dataclass(frozen=True)
+class _PlotFrame:
+    """Shared SVG plot-area geometry and coordinate helpers."""
+
+    ml: int
+    mr: int
+    mt: int
+    mb: int
+    height: int
+
+    @property
+    def pw(self) -> int:
+        return _W - self.ml - self.mr
+
+    @property
+    def ph(self) -> int:
+        return self.height - self.mt - self.mb
+
+    @property
+    def right(self) -> int:
+        return _W - self.mr
+
+    @property
+    def bottom(self) -> int:
+        return self.height - self.mb
+
+    @property
+    def bounds(self) -> tuple[int, int]:
+        return (self.mt, self.mt + self.ph)
+
+    def x_index(self, i: int, n: int) -> float:
+        return self.ml + (i / (n - 1) if n > 1 else 0) * self.pw
+
+    def y_scale(self, lo: float, hi: float) -> Callable[[float], float]:
+        mt, ph, span = self.mt, self.ph, hi - lo
+        return lambda v: mt + (1 - (v - lo) / span) * ph
+
+
+def _svg_text(
+    x: int | float,
+    y: int | float,
+    text: str,
+    *,
+    anchor: str,
+    size: float,
+    fill: str,
+    font: str,
+) -> str:
+    return (
+        f'<text x="{_coord(x)}" y="{_coord(y)}" text-anchor="{anchor}" font-size="{size:g}" '
+        f'fill="{fill}" font-family="{_xml_attr(font)}">{text}</text>'
+    )
+
+
+def _hover_rect(
+    *,
+    x: int | float,
+    y: int | float,
+    width: int | float,
+    height: int | float,
+    cx: float,
+    cy: float,
+    label: str,
+    val: str,
+    title: str | None = None,
+    fill: str | None = None,
+    fill_opacity: str | None = None,
+) -> str:
+    escaped_label = _xml_attr(label)
+    escaped_title = _xml_attr(title) if title is not None else f"{escaped_label} · {val}"
+    style = f' fill="{fill}" fill-opacity="{fill_opacity}"' if fill is not None else ""
+    return (
+        f'<rect class="fq-hb" x="{_coord(x)}" y="{_coord(y)}" width="{_coord(width)}" height="{_coord(height)}"'
+        f'{style} data-cx="{cx:.1f}" data-cy="{cy:.1f}" data-label="{escaped_label}" data-val="{val}">'
+        f"<title>{escaped_title}</title></rect>"
+    )
 
 
 def rgba(hex_color: str, alpha: float) -> str:
@@ -130,24 +210,29 @@ def _axis_domain(lo: float, hi: float) -> tuple[float, float, list[float]]:
 
 
 def _y_gridlines(
+    frame: _PlotFrame,
     ticks: list[float],
     y: Callable[[float], float],
-    left: int,
-    right: int,
     theme: Theme,
     label: Callable[[float], str],
     *,
     font_size: float = 10,
 ) -> list[str]:
     parts: list[str] = []
-    font = _xml_attr(theme.font_num)
     for tick in ticks:
         yy = y(tick)
         stroke = theme.grid if abs(tick) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{left}" y1="{yy:.1f}" x2="{right}" y2="{yy:.1f}" stroke="{stroke}"/>')
+        parts.append(f'<line x1="{frame.ml}" y1="{yy:.1f}" x2="{frame.right}" y2="{yy:.1f}" stroke="{stroke}"/>')
         parts.append(
-            f'<text x="{left - 6}" y="{yy + 3:.1f}" text-anchor="end" font-size="{font_size:g}" '
-            f'fill="{theme.muted}" font-family="{font}">{label(tick)}</text>'
+            _svg_text(
+                frame.ml - 6,
+                yy + 3.0,
+                label(tick),
+                anchor="end",
+                size=font_size,
+                fill=theme.muted,
+                font=theme.font_num,
+            )
         )
     return parts
 
@@ -221,7 +306,14 @@ def _x_label_numeric(v: float) -> str:
     return f"{v:.0f}" if abs(v - round(v)) < 1e-9 else f"{v:.1f}"
 
 
-def _x_ticks_numeric(dates: list[Any], n: int, height: int, mb: int, theme: Theme, x: Any) -> list[str]:
+def _x_tick(xx: float, bottom: int, label: str, theme: Theme) -> list[str]:
+    return [
+        f'<line x1="{xx:.1f}" y1="{bottom}" x2="{xx:.1f}" y2="{bottom + 4}" stroke="{theme.muted}"/>',
+        _svg_text(xx, bottom + 15, label, anchor="middle", size=10, fill=theme.muted, font=theme.font_num),
+    ]
+
+
+def _x_ticks_numeric(dates: list[Any], n: int, bottom: int, theme: Theme, x: Callable[[int], float]) -> list[str]:
     """Return SVG tick + label elements for a numeric x-axis (5 evenly-spaced ticks)."""
     parts: list[str] = []
     n_ticks = 5
@@ -231,33 +323,18 @@ def _x_ticks_numeric(dates: list[Any], n: int, height: int, mb: int, theme: Them
         if i in seen:
             continue
         seen.add(i)
-        xx = x(i)
-        lab = _x_label_numeric(float(dates[i]))
-        parts.append(
-            f'<line x1="{xx:.1f}" y1="{height - mb}" x2="{xx:.1f}" y2="{height - mb + 4}" stroke="{theme.muted}"/>'
-        )
-        parts.append(
-            f'<text x="{xx:.1f}" y="{height - mb + 15}" text-anchor="middle" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{lab}</text>'
-        )
+        parts.extend(_x_tick(x(i), bottom, _x_label_numeric(float(dates[i])), theme))
     return parts
 
 
-def _x_ticks_date(dates: list[Any], height: int, mb: int, theme: Theme, x: Any) -> list[str]:
+def _x_ticks_date(dates: list[Any], bottom: int, theme: Theme, x: Callable[[int], float]) -> list[str]:
     """Return SVG tick + label elements for a date x-axis (one tick per year change)."""
     parts: list[str] = []
     prev_year = None
     for i, d in enumerate(dates):
         yr = _year(d)
         if yr != prev_year:
-            xx = x(i)
-            parts.append(
-                f'<line x1="{xx:.1f}" y1="{height - mb}" x2="{xx:.1f}" y2="{height - mb + 4}" stroke="{theme.muted}"/>'
-            )
-            parts.append(
-                f'<text x="{xx:.1f}" y="{height - mb + 15}" text-anchor="middle" font-size="10" '
-                f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{yr}</text>'
-            )
+            parts.extend(_x_tick(x(i), bottom, str(yr), theme))
             prev_year = yr
     return parts
 
@@ -324,8 +401,7 @@ def line_chart(
     True
     """
     color = color or theme.ink
-    ml, mr, mt, mb = 48, 14, 12, 24
-    pw, ph = _W - ml - mr, height - mt - mb
+    frame = _PlotFrame(48, 14, 12, 24, height)
     n = len(values)
     valid = [(i, float(v)) for i, v in enumerate(values) if not fmt._missing(v)]
     if not valid:
@@ -338,17 +414,15 @@ def line_chart(
     lo, hi, ticks = _axis_domain(lo, hi)
 
     def x(i: int) -> float:
-        return ml + (i / (n - 1) if n > 1 else 0) * pw
+        return frame.x_index(i, n)
 
-    def y(v: float) -> float:
-        return mt + (1 - (v - lo) / (hi - lo)) * ph
-
-    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, lambda tick: _tick_label(tick, y_pct))
+    y = frame.y_scale(lo, hi)
+    parts = _y_gridlines(frame, ticks, y, theme, lambda tick: _tick_label(tick, y_pct))
     # x ticks
     if x_numeric:
-        parts.extend(_x_ticks_numeric(dates, n, height, mb, theme, x))
+        parts.extend(_x_ticks_numeric(dates, n, frame.bottom, theme, x))
     else:
-        parts.extend(_x_ticks_date(dates, height, mb, theme, x))
+        parts.extend(_x_ticks_date(dates, frame.bottom, theme, x))
     pts = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in valid)
     if area:
         base = y(0.0 if zero else lo)
@@ -358,7 +432,7 @@ def line_chart(
         )
     parts.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.6" stroke-linejoin="round"/>')
     # interactive overlay: transparent hover bands (native <title> + JS hook)
-    band_w = pw / (len(valid) - 1) if len(valid) > 1 else pw
+    band_w = frame.pw / (len(valid) - 1) if len(valid) > 1 else float(frame.pw)
     max_bands = 500
     valid_for_bands = valid
     if len(valid) > max_bands:
@@ -366,16 +440,21 @@ def line_chart(
         valid_for_bands = valid[::stride]
     for i, v in valid_for_bands:
         cx, cy = x(i), y(v)
-        bx = max(ml, cx - band_w / 2)
+        bx = float(max(frame.ml, cx - band_w / 2))
         label = _x_label_numeric(float(dates[i])) if x_numeric else fmt.fmt_date(dates[i])
-        label = _xml_attr(label)
-        val = _tip_val(v, y_pct)
         parts.append(
-            f'<rect class="fq-hb" x="{bx:.1f}" y="{mt}" width="{band_w:.1f}" height="{ph}" '
-            f'data-cx="{cx:.1f}" data-cy="{cy:.1f}" data-label="{label}" data-val="{val}">'
-            f"<title>{label} · {val}</title></rect>"
+            _hover_rect(
+                x=bx,
+                y=frame.mt,
+                width=band_w,
+                height=frame.ph,
+                cx=cx,
+                cy=cy,
+                label=label,
+                val=_tip_val(v, y_pct),
+            )
         )
-    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
+    return _svg_wrap(height, parts, plot_bounds=frame.bounds)
 
 
 def cashflow_ladder(
@@ -423,21 +502,18 @@ def cashflow_ladder(
     >>> cashflow_ladder(["Q1"], [1.0], [10.0], theme=INSTITUTIONAL).startswith("<svg")
     True
     """
-    ml, mr, mt, mb = 52, 14, 12, 24
-    pw, ph = _W - ml - mr, height - mt - mb
+    frame = _PlotFrame(52, 14, 12, 24, height)
     totals = [coupon[i] + principal[i] for i in range(len(periods))]
     hi = max([*totals, *(pv or [0.0]), 0.0])
     ticks = nice_ticks(0.0, hi, 4)
     hi = ticks[-1] if ticks[-1] > 0 else 1.0
+    y = frame.y_scale(0.0, hi)
 
-    def y(v: float) -> float:
-        return mt + (1 - v / hi) * ph
-
-    gap = pw / max(len(periods), 1)
+    gap = frame.pw / max(len(periods), 1)
     bw = gap * 0.55
-    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, "{:,.0f}".format, font_size=9.5)
+    parts = _y_gridlines(frame, ticks, y, theme, "{:,.0f}".format, font_size=9.5)
     for i, lab in enumerate(periods):
-        cx = ml + i * gap + gap / 2
+        cx = frame.ml + i * gap + gap / 2
         yc0, yc1 = y(0.0), y(coupon[i])
         parts.append(
             f'<rect x="{cx - bw / 2:.1f}" y="{yc1:.1f}" width="{bw:.1f}" height="{yc0 - yc1:.1f}" '
@@ -450,22 +526,31 @@ def cashflow_ladder(
                 f'fill="{theme.accent}" fill-opacity="0.85"/>'
             )
         parts.append(
-            f'<text x="{cx:.1f}" y="{height - mb + 15}" text-anchor="middle" font-size="9.5" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{_xml_attr(lab)}</text>'
+            _svg_text(
+                cx, frame.bottom + 15, _xml_attr(lab), anchor="middle", size=9.5, fill=theme.muted, font=theme.font_num
+            )
         )
         pvtxt = f" · pv {pv[i]:,.2f}" if pv is not None else ""
         title = f"{lab} · coupon {coupon[i]:,.2f} · principal {principal[i]:,.2f}{pvtxt}"
         parts.append(
-            f'<rect class="fq-hb" x="{cx - gap / 2:.1f}" y="{mt}" width="{gap:.1f}" height="{ph}" '
-            f'data-cx="{cx:.1f}" data-cy="{y(totals[i]):.1f}" data-label="{_xml_attr(lab)}" '
-            f'data-val="{coupon[i] + principal[i]:,.2f}"><title>{_xml_attr(title)}</title></rect>'
+            _hover_rect(
+                x=cx - gap / 2,
+                y=frame.mt,
+                width=gap,
+                height=frame.ph,
+                cx=cx,
+                cy=y(totals[i]),
+                label=lab,
+                val=f"{coupon[i] + principal[i]:,.2f}",
+                title=title,
+            )
         )
     if pv is not None:
-        pts = " ".join(f"{ml + i * gap + gap / 2:.1f},{y(pv[i]):.1f}" for i in range(len(periods)))
+        pts = " ".join(f"{frame.ml + i * gap + gap / 2:.1f},{y(pv[i]):.1f}" for i in range(len(periods)))
         parts.append(
             f'<polyline points="{pts}" fill="none" stroke="{theme.pos}" stroke-width="1.6" stroke-dasharray="4 3"/>'
         )
-    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
+    return _svg_wrap(height, parts, plot_bounds=frame.bounds)
 
 
 def waterfall_chart(
@@ -519,8 +604,7 @@ def waterfall_chart(
     >>> waterfall_chart(["Carry"], [2.0], theme=INSTITUTIONAL).startswith("<svg")
     True
     """
-    ml, mr, mt, mb = 56, 14, 12, 40
-    pw, ph = _W - ml - mr, height - mt - mb
+    frame = _PlotFrame(56, 14, 12, 40, height)
     ds = [0.0 if fmt._missing(v) else float(v) for v in deltas]
     n = len(ds)
 
@@ -532,44 +616,46 @@ def waterfall_chart(
     levels = [*cum, 0.0, total]
     lo, hi = min(0.0, *levels), max(0.0, *levels)
     lo, hi, ticks = _axis_domain(lo, hi)
-
-    def y(v: float) -> float:
-        return mt + (1 - (v - lo) / (hi - lo)) * ph
-
-    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, "{:,.0f}".format)
+    y = frame.y_scale(lo, hi)
+    parts = _y_gridlines(frame, ticks, y, theme, "{:,.0f}".format)
 
     nbars = n + 1
-    gap = pw / max(nbars, 1)
+    gap = frame.pw / max(nbars, 1)
     bw = gap * 0.62
 
     def _bar(i: int, level_top: float, level_bot: float, value: float, lab: str, col: str, anchored: bool) -> None:
-        cx = ml + i * gap + gap / 2
+        cx = frame.ml + i * gap + gap / 2
         y_top, y_bot = y(level_top), y(level_bot)
         sign = "+" if value >= 0 else _MINUS
         valstr = f"{sign}{abs(value):,.0f}"
         parts.append(
-            f'<rect class="fq-hb" x="{cx - bw / 2:.1f}" y="{min(y_top, y_bot):.1f}" width="{bw:.1f}" '
-            f'height="{max(abs(y_bot - y_top), 1.0):.1f}" fill="{col}" '
-            f'fill-opacity="{0.9 if anchored else 0.82}" '
-            f'data-cx="{cx:.1f}" data-cy="{min(y_top, y_bot):.1f}" data-label="{_xml_attr(lab)}" data-val="{valstr}">'
-            f"<title>{_xml_attr(lab)} · {valstr}</title></rect>"
+            _hover_rect(
+                x=cx - bw / 2,
+                y=min(y_top, y_bot),
+                width=bw,
+                height=max(abs(y_bot - y_top), 1.0),
+                cx=cx,
+                cy=min(y_top, y_bot),
+                label=lab,
+                val=valstr,
+                fill=col,
+                fill_opacity="0.9" if anchored else "0.82",
+            )
         )
         parts.append(
-            f'<text x="{cx:.1f}" y="{height - mb + 14}" text-anchor="middle" font-size="9.5" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_sans)}">{_xml_attr(lab)}</text>'
+            _svg_text(
+                cx, frame.bottom + 14, _xml_attr(lab), anchor="middle", size=9.5, fill=theme.muted, font=theme.font_sans
+            )
         )
         vy = min(y_top, y_bot) - 4 if value >= 0 else max(y_top, y_bot) + 12
-        parts.append(
-            f'<text x="{cx:.1f}" y="{vy:.1f}" text-anchor="middle" font-size="9.5" '
-            f'fill="#23303f" font-family="{_xml_attr(theme.font_num)}">{valstr}</text>'
-        )
+        parts.append(_svg_text(cx, vy, valstr, anchor="middle", size=9.5, fill="#23303f", font=theme.font_num))
 
     for i, d in enumerate(ds):
         col = theme.pos if d >= 0 else theme.neg
         _bar(i, cum[i + 1], cum[i], d, labels[i], col, anchored=False)
-        cx = ml + i * gap + gap / 2
+        cx = frame.ml + i * gap + gap / 2
         x_from = cx + bw / 2
-        x_to = ml + (i + 1) * gap + gap / 2 - bw / 2
+        x_to = frame.ml + (i + 1) * gap + gap / 2 - bw / 2
         yy = y(cum[i + 1])
         parts.append(
             f'<line x1="{x_from:.1f}" y1="{yy:.1f}" x2="{x_to:.1f}" y2="{yy:.1f}" '
@@ -578,7 +664,7 @@ def waterfall_chart(
 
     _bar(n, total, 0.0, total, total_label, theme.ink, anchored=True)
 
-    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
+    return _svg_wrap(height, parts, plot_bounds=frame.bounds)
 
 
 def bar_chart(labels: list[str], values: list[Any], *, theme: Theme, y_pct: bool = False, height: int = 190) -> str:
@@ -613,42 +699,43 @@ def bar_chart(labels: list[str], values: list[Any], *, theme: Theme, y_pct: bool
     >>> bar_chart(["A"], [1.0], theme=INSTITUTIONAL).startswith("<svg")
     True
     """
-    ml, mr, mt, mb = 48, 14, 12, 24
-    pw, ph = _W - ml - mr, height - mt - mb
+    frame = _PlotFrame(48, 14, 12, 24, height)
     nums = [0.0 if fmt._missing(v) else float(v) for v in values]
     lo, hi = min(0.0, *nums), max(0.0, *nums)
     lo, hi, ticks = _axis_domain(lo, hi)
+    y = frame.y_scale(lo, hi)
 
-    def y(v: float) -> float:
-        return mt + (1 - (v - lo) / (hi - lo)) * ph
-
-    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, "{:.0f}%".format if y_pct else "{:.0f}".format)
-    gap = pw / max(len(labels), 1)
+    parts = _y_gridlines(frame, ticks, y, theme, "{:.0f}%".format if y_pct else "{:.0f}".format)
+    gap = frame.pw / max(len(labels), 1)
     bw = gap * 0.62
     for i, lab in enumerate(labels):
-        cx = ml + i * gap + gap / 2
+        cx = frame.ml + i * gap + gap / 2
         v = nums[i]
         y0, y1 = y(0.0), y(v)
         col = theme.pos if v >= 0 else theme.neg
-        label = _xml_attr(lab)
-        valstr = _tip_val(v, y_pct)
         parts.append(
-            f'<rect class="fq-hb" x="{cx - bw / 2:.1f}" y="{min(y0, y1):.1f}" width="{bw:.1f}" '
-            f'height="{abs(y1 - y0):.1f}" fill="{col}" fill-opacity="0.82" '
-            f'data-cx="{cx:.1f}" data-cy="{min(y0, y1):.1f}" data-label="{label}" data-val="{valstr}">'
-            f"<title>{label} · {valstr}</title></rect>"
+            _hover_rect(
+                x=cx - bw / 2,
+                y=min(y0, y1),
+                width=bw,
+                height=abs(y1 - y0),
+                cx=cx,
+                cy=min(y0, y1),
+                label=lab,
+                val=_tip_val(v, y_pct),
+                fill=col,
+                fill_opacity="0.82",
+            )
         )
         parts.append(
-            f'<text x="{cx:.1f}" y="{height - mb + 15}" text-anchor="middle" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{_xml_attr(lab)}</text>'
+            _svg_text(
+                cx, frame.bottom + 15, _xml_attr(lab), anchor="middle", size=10, fill=theme.muted, font=theme.font_num
+            )
         )
         vy = y1 - 4 if v >= 0 else y1 + 12
         vlabel = f"{'+' if v >= 0 else ''}{v:.0f}%" if y_pct else f"{v:,.0f}"
-        parts.append(
-            f'<text x="{cx:.1f}" y="{vy:.1f}" text-anchor="middle" font-size="9.5" '
-            f'fill="#23303f" font-family="{_xml_attr(theme.font_num)}">{vlabel}</text>'
-        )
-    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
+        parts.append(_svg_text(cx, vy, vlabel, anchor="middle", size=9.5, fill="#23303f", font=theme.font_num))
+    return _svg_wrap(height, parts, plot_bounds=frame.bounds)
 
 
 def tornado_chart(
@@ -695,7 +782,7 @@ def tornado_chart(
     row_h = 26
     ml, mr, mt, mb = 132, 16, 14, 26  # wide left margin for category labels
     height = height if height is not None else mt + mb + max(n, 1) * row_h
-    pw, ph = _W - ml - mr, height - mt - mb
+    frame = _PlotFrame(ml, mr, mt, mb, height)
 
     downs = [0.0 if fmt._missing(d) else float(d) for _, d, _ in entries]
     ups = [0.0 if fmt._missing(u) else float(u) for _, _, u in entries]
@@ -704,25 +791,34 @@ def tornado_chart(
     lo, hi, ticks = _axis_domain(lo, hi)
 
     def x(v: float) -> float:
-        return ml + (v - lo) / (hi - lo) * pw
+        return frame.ml + (v - lo) / (hi - lo) * frame.pw
 
     x0 = x(0.0)
     parts: list[str] = []
     for t in ticks:
         xx = x(t)
         stroke = theme.grid if abs(t) < 1e-9 else theme.faint
-        parts.append(f'<line x1="{xx:.1f}" y1="{mt}" x2="{xx:.1f}" y2="{mt + ph}" stroke="{stroke}"/>')
+        parts.append(f'<line x1="{xx:.1f}" y1="{frame.mt}" x2="{xx:.1f}" y2="{frame.bottom}" stroke="{stroke}"/>')
         parts.append(
-            f'<text x="{xx:.1f}" y="{mt + ph + 16}" text-anchor="middle" font-size="10" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{t:,.0f}</text>'
+            _svg_text(
+                xx, frame.bottom + 16, f"{t:,.0f}", anchor="middle", size=10, fill=theme.muted, font=theme.font_num
+            )
         )
 
     bh = row_h * 0.6
     for i, (label, _, _) in enumerate(entries):
-        cy = mt + i * row_h + row_h / 2
+        cy = frame.mt + i * row_h + row_h / 2
+        text_label = str(label)
         parts.append(
-            f'<text x="{ml - 8}" y="{cy + 3:.1f}" text-anchor="end" font-size="10.5" '
-            f'fill="{theme.ink}" font-family="{_xml_attr(theme.font_sans)}">{_xml_attr(str(label))}</text>'
+            _svg_text(
+                frame.ml - 8,
+                cy + 3.0,
+                _xml_attr(text_label),
+                anchor="end",
+                size=10.5,
+                fill=theme.ink,
+                font=theme.font_sans,
+            )
         )
         for value, col in ((downs[i], theme.neg), (ups[i], theme.pos)):
             xv = x(value)
@@ -730,14 +826,22 @@ def tornado_chart(
             sign = "+" if value >= 0 else _MINUS
             valstr = f"{sign}{abs(value):,.0f}"
             parts.append(
-                f'<rect class="fq-hb" x="{xa:.1f}" y="{cy - bh / 2:.1f}" width="{max(xb - xa, 0.5):.1f}" '
-                f'height="{bh:.1f}" fill="{col}" fill-opacity="0.82" '
-                f'data-cx="{xv:.1f}" data-cy="{cy:.1f}" data-label="{_xml_attr(str(label))}" data-val="{valstr}">'
-                f"<title>{_xml_attr(str(label))} · {valstr}</title></rect>"
+                _hover_rect(
+                    x=xa,
+                    y=cy - bh / 2,
+                    width=max(xb - xa, 0.5),
+                    height=bh,
+                    cx=xv,
+                    cy=cy,
+                    label=text_label,
+                    val=valstr,
+                    fill=col,
+                    fill_opacity="0.82",
+                )
             )
 
-    parts.append(f'<line x1="{x0:.1f}" y1="{mt}" x2="{x0:.1f}" y2="{mt + ph}" stroke="{theme.ink}"/>')
-    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
+    parts.append(f'<line x1="{x0:.1f}" y1="{frame.mt}" x2="{x0:.1f}" y2="{frame.bottom}" stroke="{theme.ink}"/>')
+    return _svg_wrap(height, parts, plot_bounds=frame.bounds)
 
 
 def fan_chart(
@@ -795,8 +899,7 @@ def fan_chart(
     >>> fan_chart(["Q1", "Q2"], [1, 2], [2, 3], [3, 4], theme=INSTITUTIONAL).startswith("<svg")
     True
     """
-    ml, mr, mt, mb = 48, 14, 12, 26
-    pw, ph = _W - ml - mr, height - mt - mb
+    frame = _PlotFrame(48, 14, 12, 26, height)
     n = len(periods)
     vals = [float(v) for v in (*p_low, *p_mid, *p_high) if not fmt._missing(v)]
     if not vals or n == 0:
@@ -806,16 +909,21 @@ def fan_chart(
     lo, hi, ticks = _axis_domain(lo, hi)
 
     def x(i: int) -> float:
-        return ml + (i / (n - 1) if n > 1 else 0) * pw
+        return frame.x_index(i, n)
 
-    def y(v: float) -> float:
-        return mt + (1 - (v - lo) / (hi - lo)) * ph
-
-    parts = _y_gridlines(ticks, y, ml, _W - mr, theme, lambda tick: _tick_label(tick, y_pct))
+    y = frame.y_scale(lo, hi)
+    parts = _y_gridlines(frame, ticks, y, theme, lambda tick: _tick_label(tick, y_pct))
     for i, lab in enumerate(periods):
         parts.append(
-            f'<text x="{x(i):.1f}" y="{height - mb + 15}" text-anchor="middle" font-size="9.5" '
-            f'fill="{theme.muted}" font-family="{_xml_attr(theme.font_num)}">{_xml_attr(str(lab))}</text>'
+            _svg_text(
+                x(i),
+                frame.bottom + 15,
+                _xml_attr(str(lab)),
+                anchor="middle",
+                size=9.5,
+                fill=theme.muted,
+                font=theme.font_num,
+            )
         )
 
     band_idx = [i for i in range(n) if not fmt._missing(p_low[i]) and not fmt._missing(p_high[i])]
@@ -831,19 +939,27 @@ def fan_chart(
             f'<polyline points="{pts}" fill="none" stroke="{theme.ink}" stroke-width="1.6" stroke-linejoin="round"/>'
         )
 
-    band_w = pw / (n - 1) if n > 1 else pw
+    band_w = frame.pw / (n - 1) if n > 1 else float(frame.pw)
     for i, lab in enumerate(periods):
         cx = x(i)
-        bx = max(ml, cx - band_w / 2)
+        bx = float(max(frame.ml, cx - band_w / 2))
         lo_v = _tip_val(float(p_low[i]), y_pct) if not fmt._missing(p_low[i]) else "·"
         mid_v = _tip_val(float(p_mid[i]), y_pct) if not fmt._missing(p_mid[i]) else "·"
         hi_v = _tip_val(float(p_high[i]), y_pct) if not fmt._missing(p_high[i]) else "·"
-        cy = y(float(p_mid[i])) if not fmt._missing(p_mid[i]) else mt
+        cy = y(float(p_mid[i])) if not fmt._missing(p_mid[i]) else float(frame.mt)
         title = f"{lab} · p50 {mid_v} · [{lo_v}, {hi_v}]"
         parts.append(
-            f'<rect class="fq-hb" x="{bx:.1f}" y="{mt}" width="{band_w:.1f}" height="{ph}" '
-            f'data-cx="{cx:.1f}" data-cy="{cy:.1f}" data-label="{_xml_attr(str(lab))}" data-val="{_xml_attr(mid_v)}">'
-            f"<title>{_xml_attr(title)}</title></rect>"
+            _hover_rect(
+                x=bx,
+                y=frame.mt,
+                width=band_w,
+                height=frame.ph,
+                cx=cx,
+                cy=cy,
+                label=str(lab),
+                val=_xml_attr(mid_v),
+                title=title,
+            )
         )
 
-    return _svg_wrap(height, parts, plot_bounds=(mt, mt + ph))
+    return _svg_wrap(height, parts, plot_bounds=frame.bounds)

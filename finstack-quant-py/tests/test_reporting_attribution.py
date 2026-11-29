@@ -272,14 +272,15 @@ def test_attribution_tearsheet_uses_native_portfolio_bucket_shares() -> None:
         "market_scalars_pnl": "0",
         "residual": "0",
     }
-    portfolio = PortfolioAttribution.from_json(
-        json.dumps({
-            **{field: {"amount": amount, "currency": "USD"} for field, amount in amounts.items()},
-            "by_position": {},
-            "result_invalid": False,
-        })
-    )
+    payload = {
+        **{field: {"amount": amount, "currency": "USD"} for field, amount in amounts.items()},
+        "by_position": {},
+        "result_invalid": False,
+    }
+    portfolio = PortfolioAttribution.from_json(json.dumps(payload))
     sheet = attribution_tearsheet(portfolio, sections=["factors", "waterfall"])
+    from_dict = attribution_tearsheet(payload, sections=["factors", "waterfall"])
+    assert sheet.to_html() == from_dict.to_html()
     assert [section.title for section in sheet.sections] == ["Factor Contributions", "P&L Attribution"]
     assert "Portfolio Attribution" in sheet.to_html()
     assert "+55.0%" in sheet.to_html()

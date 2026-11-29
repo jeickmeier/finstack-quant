@@ -215,3 +215,16 @@ def test_nice_ticks_expands_a_large_constant() -> None:
     assert 2 <= len(ticks) <= 8
     assert ticks[0] <= value <= ticks[-1]
     assert ticks[0] < ticks[-1]
+
+
+def test_charts_skip_infinite_values_without_overflow() -> None:
+    svgs = [
+        charts.line_chart(_dates(4), [1.0, float("inf"), float("-inf"), 2.0], theme=INSTITUTIONAL),
+        charts.bar_chart(["A", "B", "C"], [1.0, float("inf"), float("-inf")], theme=INSTITUTIONAL),
+        charts.waterfall_chart(["A", "B"], [2.0, float("inf")], theme=INSTITUTIONAL),
+        charts.tornado_chart([("Driver", float("-inf"), 5.0)], theme=INSTITUTIONAL),
+        charts.fan_chart(["Q1", "Q2"], [1.0, float("-inf")], [2.0, 3.0], [3.0, float("inf")], theme=INSTITUTIONAL),
+    ]
+    for svg in svgs:
+        minidom.parseString(svg)  # noqa: S318
+        assert "inf" not in svg.lower()

@@ -27,7 +27,7 @@ and in `parity_contract.toml` under `[crates.reporting]` (`rust_crate = ""`).
 | `performance.py` | `performance_tearsheet` — cumulative, stats, drawdown, rolling, monthly heatmap, drawdown episodes |
 | `benchmark.py` | `benchmark_tearsheet` — alpha/beta, capture, rolling greeks, relative series, optional multi-factor block |
 | `attribution.py` | `attribution_tearsheet` — single-instrument T0→T1 P&L waterfall plus factor / carry / credit detail |
-| `instrument.py` | `instrument_tearsheet` — a priced `ValuationResult`: definition terms, analytics, key-rate buckets, cashflows, schedule, payoff, survival, covenants |
+| `instrument.py` | `instrument_tearsheet` — a priced `ValuationResult`: definition terms, analytics, key-rate buckets, cashflows, schedule, payoff, survival |
 | `portfolio.py` | `portfolio_tearsheet` — holdings, exposure, sensitivities, tenor buckets, cashflow ladder |
 | `portfolio_risk.py` | `portfolio_risk_tearsheet` — Euler VaR/ES contributions and risk budget |
 | `statement.py` | `statement_tearsheet` — P&L summary, trend, margins, variance |
@@ -118,12 +118,12 @@ or `dict` rather than re-parsing a `ValuationResult`.
   points* — `13.2` renders `13.2%`. Engine metrics that arrive as decimals are scaled
   by the caller at the call site, not inside `pct`. `charts.line_chart(..., y_pct=True)`
   only appends `%` to tick labels; it does not scale.
-- **Missing renders as `·`.** `format._missing` catches `None` and float `NaN`, and
-  every formatter returns the `·` placeholder rather than `nan`. Charts skip missing
-  points instead of plotting zero.
+- **Missing renders as `·`.** `format._missing` catches `None`, non-finite
+  floats/`Decimal`s (`NaN`, `±inf`), and pandas `NA`/`NaT`, and every formatter
+  and table cell returns the `·` placeholder rather than `nan` or `inf`. Charts
+  skip missing points instead of plotting zero.
 - **Escape everything.** Text into HTML goes through `format._escape_html`; text into
-  SVG attributes or `<title>` goes through `charts._xml_attr` (which escapes `&`
-  first, then `<`, `>`, `"`).
+  SVG attributes or `<title>` goes through `charts._xml_attr` (built on `html.escape`).
 - **Determinism.** No wall clock, no RNG, no locale-dependent formatting anywhere in
   this directory — `generated` is the only date and the caller supplies it. The CSS
   scope class is the fixed constant `fq-ts`. Three tear sheets are pinned

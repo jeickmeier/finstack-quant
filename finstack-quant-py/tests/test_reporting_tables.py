@@ -49,3 +49,21 @@ def test_heatmap_renders_nan_as_missing() -> None:
     html = tables.heatmap([(2025, [float("nan")] * 12, float("nan"))], theme=INSTITUTIONAL)
     assert "nan" not in html
     assert html.count(">·</td>") == 13
+
+
+def test_data_table_renders_missing_and_non_finite_as_placeholder() -> None:
+    import pandas as pd
+
+    rows = [
+        {"Label": "nan", "Val": float("nan")},
+        {"Label": "pos_inf", "Val": float("inf")},
+        {"Label": "neg_inf", "Val": float("-inf")},
+        {"Label": "na", "Val": pd.NA},
+        {"Label": "nat", "Val": pd.NaT},
+    ]
+    html = tables.data_table(rows, columns=["Label", "Val"], neg_columns={"Val"})
+    minidom.parseString(html)  # noqa: S318
+    assert html.count('<td class="">·</td>') == 5
+    assert 'class="neg"' not in html
+    assert "<NA>" not in html
+    assert "NaT" not in html

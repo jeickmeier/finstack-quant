@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt
 from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
-from .statements_common import StatementView, _is_native_result, _section_pl, json_or_dict, parse_statement
+from .statements_common import StatementView, _normalize_record, _section_pl, parse_statement
 from .theme import INSTITUTIONAL, Theme
 
 if TYPE_CHECKING:
@@ -171,17 +171,20 @@ def dcf_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    if _is_native_result(valuation, "finstack_quant.statements_analytics", "CorporateValuationResult"):
-        val = {
-            "enterprise_value": valuation.enterprise_value,
-            "equity_value": valuation.equity_value,
-            "net_debt": valuation.net_debt,
-            "equity_value_per_share": valuation.equity_value_per_share,
-            "other_equity_claims": valuation.other_equity_claims,
-            "valuation_discount": valuation.valuation_discount,
-        }
-    else:
-        val = json_or_dict(valuation, noun="valuation")
+    val = _normalize_record(
+        valuation,
+        module="finstack_quant.statements_analytics",
+        cls_name="CorporateValuationResult",
+        noun="valuation",
+        fields=(
+            "enterprise_value",
+            "equity_value",
+            "net_debt",
+            "equity_value_per_share",
+            "other_equity_claims",
+            "valuation_discount",
+        ),
+    )
     view = parse_statement(results) if results is not None else None
 
     secs = _render_sections(
