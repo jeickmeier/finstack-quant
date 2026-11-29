@@ -4,7 +4,7 @@
 //! `credit_assessment` returns the typed `CreditAssessment` (with a
 //! per-period `series`); `pl_summary_report` returns a `PLSummaryReport`
 //! that renders to text, a table envelope, or a pandas frame from one Rust
-//! implementation. The `*_text` twins remain for WASM parity.
+//! implementation.
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{tabular_methods, wire_methods};

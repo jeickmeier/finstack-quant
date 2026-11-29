@@ -17,7 +17,7 @@ use crate::bindings::macros::typed_or_label;
 
 use super::kinds::{PyCompounding, PyCurveKind, PyTenorMatchMode, PyTimeRollMode};
 
-pub(super) fn parse_instrument_type(name: &str) -> PyResult<InstrumentType> {
+fn parse_instrument_type(name: &str) -> PyResult<InstrumentType> {
     InstrumentType::from_str(name)
         .map_err(|e| crate::errors::value_error(format!("Invalid instrument type {name:?}: {e}")))
 }
@@ -33,13 +33,13 @@ typed_or_label!(
     |label| crate::bindings::extract::parse_label(label, "curve_kind")
 );
 typed_or_label!(
-    pub(crate) fn extract_tenor_match_mode -> TenorMatchMode,
+    pub(super) fn extract_tenor_match_mode -> TenorMatchMode,
     PyTenorMatchMode,
     "TenorMatchMode or canonical string",
     |label| crate::bindings::extract::parse_label(label, "tenor_match_mode")
 );
 typed_or_label!(
-    pub(crate) fn extract_time_roll_mode -> TimeRollMode,
+    pub(super) fn extract_time_roll_mode -> TimeRollMode,
     PyTimeRollMode,
     "TimeRollMode or canonical string",
     |label| crate::bindings::extract::parse_label(label, "time_roll_mode")

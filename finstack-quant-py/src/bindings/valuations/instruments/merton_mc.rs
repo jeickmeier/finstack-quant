@@ -14,7 +14,6 @@ use finstack_quant_valuations::instruments::fixed_income::{
     BarrierCrossing, MertonMcCalibrationSpec, MertonMcConfig, PikMode, PikSchedule,
 };
 use pyo3::prelude::*;
-use pyo3::types::PyList;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikMode")]
 #[pyclass(
@@ -115,16 +114,12 @@ impl PyPikSchedule {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikSchedule.stepped")]
     #[staticmethod]
-    fn stepped(steps: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let list = steps.cast::<PyList>()?;
-        let mut out = Vec::with_capacity(list.len());
-        for item in list.iter() {
-            let (t, mode): (f64, PyRef<'_, PyPikMode>) = item.extract()?;
-            out.push((t, mode.inner));
+    fn stepped(steps: Vec<(f64, PyRef<'_, PyPikMode>)>) -> Self {
+        Self {
+            inner: PikSchedule::Stepped(
+                steps.into_iter().map(|(t, mode)| (t, mode.inner)).collect(),
+            ),
         }
-        Ok(Self {
-            inner: PikSchedule::Stepped(out),
-        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PikSchedule.mode_at")]

@@ -8,7 +8,6 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (

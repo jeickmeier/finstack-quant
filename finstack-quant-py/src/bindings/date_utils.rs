@@ -119,11 +119,7 @@ pub(crate) fn month_from_u8(value: u8) -> PyResult<time::Month> {
 }
 
 /// Build a [`finstack_quant_core::dates::Date`] from calendar parts, mapping both failures to `ValueError`.
-pub(crate) fn date_from_ymd(
-    year: i32,
-    month: u8,
-    day: u8,
-) -> PyResult<finstack_quant_core::dates::Date> {
+fn date_from_ymd(year: i32, month: u8, day: u8) -> PyResult<finstack_quant_core::dates::Date> {
     finstack_quant_core::dates::create_date(year, month_from_u8(month)?, day)
         .map_err(crate::errors::core_to_py)
 }

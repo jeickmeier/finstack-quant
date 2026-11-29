@@ -187,7 +187,7 @@ fn optional_json_field<T: serde::de::DeserializeOwned + Send>(
 /// ``date, amount, currency, kind, accrual_factor`` and optional ``reset_date, rate``.
 ///
 /// Each row is built as a validated `CashFlow`; an invalid row raises here.
-pub(crate) fn extract_flows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlow>> {
+fn extract_flows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlow>> {
     if let Ok(flows) = obj.extract::<Vec<PyRef<'_, PyCashFlow>>>() {
         return Ok(flows.iter().map(|f| f.inner.clone()).collect());
     }

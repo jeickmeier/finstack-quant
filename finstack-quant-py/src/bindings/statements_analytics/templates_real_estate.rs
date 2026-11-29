@@ -4,9 +4,8 @@
 //! rent rolls, NOI / NCF buildups, and the full operating-statement template.
 //!
 //! Period-id arguments on lease specs are accepted as strings (e.g.
-//! ``"2025Q1"``) and parsed via `PeriodId::FromStr`. Each binding reconstructs
-//! the canonical Rust builder, applies the template, and returns a typed model
-//! while preserving metadata and capital structure.
+//! ``"2025Q1"``) and parsed via `PeriodId::FromStr`. Each template function
+//! mutates a `ModelBuilder` in place via the canonical Rust helper.
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};

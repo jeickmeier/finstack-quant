@@ -14,7 +14,7 @@ use pyo3::types::{PyList, PyModule};
 use pyo3::wrap_pyfunction;
 mod rates;
 
-pub(crate) use rates::{abs_to_smm, annual_to_monthly, monthly_to_annual};
+use rates::{abs_to_smm, annual_to_monthly, monthly_to_annual};
 
 /// Register the `finstack_quant.cashflows.builder` submodule.
 pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {

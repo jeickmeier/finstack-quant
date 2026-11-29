@@ -173,7 +173,6 @@ fn extract_calibration_config(
 ) -> PyResult<CreditCalibrationConfig> {
     match config {
         None => Ok(CreditCalibrationConfig::default()),
-        Some(obj) if obj.is_none() => Ok(CreditCalibrationConfig::default()),
         Some(obj) => deserialize_factor_input(py, obj, "CreditCalibrationConfig"),
     }
 }
@@ -313,12 +312,10 @@ fn inputs_from_dataframe(
     let values = extract_f64_vec(generic, "generic")?;
     let spec: GenericFactorSpec = deserialize_factor_input(py, generic_spec, "GenericFactorSpec")?;
 
-    let spread_durations: BTreeMap<IssuerId, f64> = match spread_durations {
-        Some(obj) if !obj.is_none() => {
-            extract_issuer_f64_map(py, obj, "spread_durations", "duration")?
-        }
-        _ => BTreeMap::new(),
-    };
+    let spread_durations: BTreeMap<IssuerId, f64> = spread_durations
+        .map(|obj| extract_issuer_f64_map(py, obj, "spread_durations", "duration"))
+        .transpose()?
+        .unwrap_or_default();
 
     CreditCalibrationInputs::from_panel(
         HistoryPanel {
@@ -638,10 +635,9 @@ fn decompose_levels(
     let observed_spreads =
         extract_issuer_f64_map(py, observed_spreads, "observed_spreads", "spread")?;
     let date = py_to_date(as_of)?;
-    let runtime_tags: Option<BTreeMap<IssuerId, IssuerTags>> = match runtime_tags {
-        Some(obj) if !obj.is_none() => Some(extract_issuer_tags_map(py, obj, "runtime_tags")?),
-        _ => None,
-    };
+    let runtime_tags: Option<BTreeMap<IssuerId, IssuerTags>> = runtime_tags
+        .map(|obj| extract_issuer_tags_map(py, obj, "runtime_tags"))
+        .transpose()?;
     let result = py
         .detach(|| {
             finstack_quant_factor::credit::decomposition::decompose_levels(
@@ -671,7 +667,7 @@ fn decompose_period(
 }
 
 typed_or_label!(
-    pub(crate) fn extract_vol_horizon -> VolHorizon,
+    fn extract_vol_horizon -> VolHorizon,
     PyVolHorizon,
     "VolHorizon or the label \"one_step\" or \"unconditional\"",
     |label| match label.trim() {

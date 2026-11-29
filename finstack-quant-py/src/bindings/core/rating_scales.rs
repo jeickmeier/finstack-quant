@@ -166,11 +166,10 @@ impl PyScorecardScale {
         levels.into_any().try_iter()
     }
 
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(rhs) = other.extract::<PyRef<'_, PyScorecardScale>>() else {
-            return Ok(false);
-        };
-        Ok(self.inner == rhs.inner)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<PyRef<'_, PyScorecardScale>>()
+            .is_ok_and(|rhs| self.inner == rhs.inner)
     }
 
     fn __repr__(&self) -> String {
@@ -348,11 +347,10 @@ impl PyRatingScaleRegistry {
         )
     }
 
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(rhs) = other.extract::<PyRef<'_, PyRatingScaleRegistry>>() else {
-            return Ok(false);
-        };
-        Ok(self.inner == rhs.inner)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<PyRef<'_, PyRatingScaleRegistry>>()
+            .is_ok_and(|rhs| self.inner == rhs.inner)
     }
 }
 

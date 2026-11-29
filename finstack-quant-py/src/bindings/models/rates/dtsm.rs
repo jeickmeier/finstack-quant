@@ -33,15 +33,13 @@ fn vector_values(vector: &DVector<f64>) -> Vec<f64> {
 fn extract_dates(
     dates: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Option<Vec<finstack_quant_core::dates::Date>>> {
-    match dates {
-        None => Ok(None),
-        Some(obj) if obj.is_none() => Ok(None),
-        Some(obj) => obj
-            .try_iter()?
-            .map(|item| py_to_date(&item?))
-            .collect::<PyResult<Vec<_>>>()
-            .map(Some),
-    }
+    dates
+        .map(|obj| {
+            obj.try_iter()?
+                .map(|item| py_to_date(&item?))
+                .collect::<PyResult<Vec<_>>>()
+        })
+        .transpose()
 }
 
 fn dates_to_py<'py>(

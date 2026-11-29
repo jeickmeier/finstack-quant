@@ -264,11 +264,10 @@ impl PyFinstackConfig {
             .transpose()
     }
 
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(rhs) = other.extract::<PyRef<'_, PyFinstackConfig>>() else {
-            return Ok(false);
-        };
-        Ok(self.inner == rhs.inner)
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .extract::<PyRef<'_, PyFinstackConfig>>()
+            .is_ok_and(|rhs| self.inner == rhs.inner)
     }
 
     fn __repr__(&self) -> String {

@@ -325,7 +325,7 @@ fn compute_pnl_profiles(
     .map_err(core_to_py)
 }
 
-/// Register factor-model functions on the valuations submodule.
+/// Register factor-model functions on the portfolio submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySensitivityMatrix>()?;
     m.add_class::<PyFactorPnlProfile>()?;

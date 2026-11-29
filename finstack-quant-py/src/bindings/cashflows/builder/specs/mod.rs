@@ -32,9 +32,10 @@ mod convert;
 
 use pyo3::prelude::*;
 
+pub(super) use convert::{DateMoneyRows, decimal_opt_to_py};
 pub(crate) use convert::{
-    DateMoneyRows, date_decimal_pairs, date_money_to_py, decimal_bps_from_any, decimal_from_any,
-    decimal_opt_to_py, decimal_rate_from_any, fields_with_decimal_from_py,
+    date_decimal_pairs, date_money_to_py, decimal_bps_from_any, decimal_from_any,
+    decimal_rate_from_any, fields_with_decimal_from_py,
 };
 
 pub(crate) fn add_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {

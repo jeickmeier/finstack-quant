@@ -338,7 +338,7 @@ wire_methods!(
     module = "finstack_quant.statements_analytics._ecl.staging"
 );
 
-pub(super) fn staging_config(config: Option<&PyStagingConfig>) -> rust_ecl::StagingConfig {
+fn staging_config(config: Option<&PyStagingConfig>) -> rust_ecl::StagingConfig {
     config.map_or_else(rust_ecl::StagingConfig::default, |c| c.inner.clone())
 }
 

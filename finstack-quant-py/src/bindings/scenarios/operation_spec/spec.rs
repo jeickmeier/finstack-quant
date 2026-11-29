@@ -152,13 +152,11 @@ impl PyOperationSpec {
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
         pct: f64,
-    ) -> PyResult<Self> {
-        Ok(Self::from_inner(
-            OperationSpec::HierarchyCommodityCurveParallelPct {
-                target: target.inner.clone(),
-                pct,
-            },
-        ))
+    ) -> Self {
+        Self::from_inner(OperationSpec::HierarchyCommodityCurveParallelPct {
+            target: target.inner.clone(),
+            pct,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.vol_index_parallel_pts")]
@@ -357,13 +355,11 @@ impl PyOperationSpec {
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
         pct: f64,
-    ) -> PyResult<Self> {
-        Ok(Self::from_inner(
-            OperationSpec::HierarchyVolSurfaceParallelPct {
-                target: target.inner.clone(),
-                pct,
-            },
-        ))
+    ) -> Self {
+        Self::from_inner(OperationSpec::HierarchyVolSurfaceParallelPct {
+            target: target.inner.clone(),
+            pct,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.hierarchy_equity_price_pct")]
@@ -373,11 +369,11 @@ impl PyOperationSpec {
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
         pct: f64,
-    ) -> PyResult<Self> {
-        Ok(Self::from_inner(OperationSpec::HierarchyEquityPricePct {
+    ) -> Self {
+        Self::from_inner(OperationSpec::HierarchyEquityPricePct {
             target: target.inner.clone(),
             pct,
-        }))
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.hierarchy_base_corr_parallel_pts")]
@@ -387,13 +383,11 @@ impl PyOperationSpec {
         _cls: &Bound<'_, PyType>,
         target: PyRef<'_, PyHierarchyTarget>,
         points: f64,
-    ) -> PyResult<Self> {
-        Ok(Self::from_inner(
-            OperationSpec::HierarchyBaseCorrParallelPts {
-                target: target.inner.clone(),
-                points,
-            },
-        ))
+    ) -> Self {
+        Self::from_inner(OperationSpec::HierarchyBaseCorrParallelPts {
+            target: target.inner.clone(),
+            points,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.time_roll_forward")]

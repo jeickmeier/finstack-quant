@@ -14,10 +14,10 @@ use crate::bindings::extract::parse_label;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
-pub(super) use crate::bindings::dataframe_utils::NumericSequence as VolInput;
+use crate::bindings::dataframe_utils::NumericSequence as VolInput;
 
 /// Preserve nested rows until the canonical Rust constructor validates their shape.
-pub(super) fn extract_vol_grid(obj: &Bound<'_, PyAny>) -> PyResult<VolInput> {
+fn extract_vol_grid(obj: &Bound<'_, PyAny>) -> PyResult<VolInput> {
     use crate::bindings::dataframe_utils::{extract_2d_f64, extract_numeric_sequence};
     use numpy::PyUntypedArrayMethods;
 

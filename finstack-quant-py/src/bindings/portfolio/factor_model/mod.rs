@@ -8,7 +8,7 @@
 //!
 //! ``FactorModel`` is a stateful handle built once from a ``FactorModelConfig``
 //! (Rust ``FactorModel::from_config``) and reused for assignment,
-//! sensitivities, risk decomposition, position what-if and factor stress. The
+//! sensitivities, risk decomposition, position what-if and factor stress.
 
 mod assignment;
 mod credit_vol_report;

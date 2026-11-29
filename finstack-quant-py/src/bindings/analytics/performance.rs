@@ -31,7 +31,7 @@ const FRAME_TYPE_ERROR: &str =
     "Expected a pandas DataFrame, pandas Series, Polars DataFrame, or Arrow table";
 
 fn parse_cagr_day_count(day_count: Option<&Bound<'_, PyAny>>) -> PyResult<CagrDayCount> {
-    let Some(value) = day_count.filter(|value| !value.is_none()) else {
+    let Some(value) = day_count else {
         return Ok(CagrDayCount::default());
     };
     if let Ok(day_count) = value.extract::<PyRef<'_, PyDayCount>>() {

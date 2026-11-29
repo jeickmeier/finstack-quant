@@ -1,8 +1,8 @@
 //! Python wrappers for statement analysis functions.
 //!
 //! Covers: sensitivity, variance, scenario sets, backtesting, goal seek, and
-//! introspection (dependency tracing, formula explanation). DCF/LBO live in
-//! `valuation.rs`, check suites in `checks.rs`, reports in `reports.rs`.
+//! introspection (dependency tracing, formula explanation). DCF lives in
+//! `valuation/`, LBO in `lbo.rs`, check suites in `checks.rs`, reports in `reports.rs`.
 //!
 //! All functions that accept a financial model or statement result take the
 //! typed Python object (`FinancialModelSpec`, `StatementResult`); JSON text

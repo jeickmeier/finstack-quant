@@ -1,8 +1,7 @@
 //! Python bindings for Factor-Brinson unified attribution (Jeet & Partani 2023).
 //!
-//! Binds `finstack_quant_portfolio::factor_brinson::factor_brinson_attribution`. The typed
-//! entry point returns a `Py*` wrapper; the paired `*_json` function keeps
-//! the exact JSON wire string. `factor_returns` is a plain numeric list
+//! Binds `finstack_quant_portfolio::factor_brinson::factor_brinson_attribution`. The
+//! entry point returns a typed `FactorBrinsonResult` wrapper. `factor_returns` is a plain numeric list
 //! rather than embedded in the JSON payload because it is typically produced
 //! by `finstack_quant.analytics.constrained_least_squares`.
 

@@ -5,8 +5,8 @@
 //! `EquityMetrics`, `PoolReport`, `PoolStats`, `SimulationDiagnostics`,
 //! `StochasticPricingResult`).
 //!
-//! Mirrors the `PyBond` pattern in `instruments.rs` for `StructuredCredit`
-//! (the `Instrument`) and the `PyFixedLegSpec` pattern in `typed_legs.rs` for
+//! Mirrors the `PyBond` pattern in `bond.rs` for `StructuredCredit`
+//! (the `Instrument`) and the `PyFixedLegSpec` pattern in `legs/` for
 //! the flat sub-models. Deep sub-configs (`WaterfallRules`,
 //! `CreditModelConfig`'s stochastic specs, `DealFees`,
 //! `MarketConditions`, `DelinquencyModel`,

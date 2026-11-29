@@ -18,7 +18,7 @@ use pyo3::types::PyDict;
 
 /// Extract a ``dict[str, float]`` or ``pandas.Series`` (mapping metric ids)
 /// of metric values.
-pub(crate) fn extract_metrics(obj: &Bound<'_, PyAny>) -> PyResult<HashMapMetricSource> {
+fn extract_metrics(obj: &Bound<'_, PyAny>) -> PyResult<HashMapMetricSource> {
     if crate::bindings::dataframe_utils::is_pandas_series(obj)? {
         let dict = obj.call_method0("to_dict")?;
         return extract_metric_dict(&dict).map(HashMapMetricSource::from_pairs);
@@ -27,7 +27,7 @@ pub(crate) fn extract_metrics(obj: &Bound<'_, PyAny>) -> PyResult<HashMapMetricS
 }
 
 /// Convert a ``dict[str, float]`` of metric values into pairs.
-pub(crate) fn extract_metric_dict(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
+fn extract_metric_dict(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
     let dict = obj.cast::<PyDict>().map_err(|_| {
         crate::errors::type_error(format!(
             "metrics must be a dict[str, float], got {}",
@@ -56,7 +56,7 @@ pub(crate) fn extract_metric_dict(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(Strin
 
 /// Build an insertion-ordered ``dict[str, CovenantReport]`` from the engine's
 /// ``IndexMap`` so the Python dict follows spec order.
-pub(crate) fn reports_to_pydict<'py>(
+fn reports_to_pydict<'py>(
     py: Python<'py>,
     reports: IndexMap<String, finstack_quant_covenants::CovenantReport>,
 ) -> PyResult<Bound<'py, PyDict>> {

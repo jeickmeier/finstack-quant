@@ -10,7 +10,7 @@ from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSp
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._structured_credit.asset_pool import AssetPool
 from finstack_quant.valuations.instruments._structured_credit.call_assumption import CallAssumption
 from finstack_quant.valuations.instruments._structured_credit.coverage_rules import CoverageRules

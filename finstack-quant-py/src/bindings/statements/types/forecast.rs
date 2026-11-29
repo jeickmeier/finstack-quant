@@ -241,8 +241,7 @@ fn python_params(
     params
 }
 
-/// Parse the ``params`` argument of ``ForecastSpec`` from a dict, a JSON
-/// object string, or ``None``.
+/// Parse the ``params`` argument of ``ForecastSpec`` from a dict or ``None``.
 fn parse_params(
     py: Python<'_>,
     params: Option<&Bound<'_, PyAny>>,

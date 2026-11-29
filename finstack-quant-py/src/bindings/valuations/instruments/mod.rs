@@ -87,11 +87,11 @@ use json_validation::{instrument_envelope_from_spec, validate_instrument_json};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-pub use bond::PyBond;
+pub(crate) use bond::PyBond;
 pub(crate) use registry::extract_typed_instrument;
 use registry::register_typed_instruments;
 pub(super) use registry::{COMPOSITE_INSTRUMENT_NAME, register_composite_instrument};
-pub use term_loan::PyTermLoan;
+pub(crate) use term_loan::PyTermLoan;
 
 pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "instruments")?;

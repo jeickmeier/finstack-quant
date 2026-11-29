@@ -18,9 +18,6 @@ pub(crate) fn extract_config(
     let Some(obj) = obj else {
         return Ok(CalibrationConfig::default());
     };
-    if obj.is_none() {
-        return Ok(CalibrationConfig::default());
-    }
     if let Ok(config) = obj.cast::<PyCalibrationConfig>() {
         return Ok(config.borrow().inner.clone());
     }

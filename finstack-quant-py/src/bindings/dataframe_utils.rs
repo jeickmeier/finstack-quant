@@ -34,7 +34,7 @@ fn sys_module_get<'py>(py: Python<'py>, name: &str) -> PyResult<Option<Bound<'py
 }
 
 /// Look up `polars` in `sys.modules` without importing it.
-pub(crate) fn polars_module<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn polars_module<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
     sys_module_get(py, "polars")
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn require_polars_module<'py>(py: Python<'py>) -> PyResult<Bound<'py,
 }
 
 /// Look up `pandas` in `sys.modules` without importing it.
-pub(crate) fn pandas_module<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn pandas_module<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
     sys_module_get(py, "pandas")
 }
 
@@ -297,7 +297,7 @@ pub(crate) fn extract_labeled_square_dataframe(
 }
 
 /// Check for a mapping without classifying ordinary sequences as mappings.
-pub(crate) fn is_mapping(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn is_mapping(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
     static MAPPING: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
     let py = obj.py();
     let mapping = MAPPING.get_or_try_init(py, || -> PyResult<_> {
@@ -356,10 +356,7 @@ pub(crate) fn observation_iter<'py>(
 }
 
 /// Pull a numeric pandas Series into a float vector, preserving missing values.
-pub(crate) fn extract_float64_column(
-    series: &Bound<'_, PyAny>,
-    col_label: &str,
-) -> PyResult<Vec<f64>> {
+fn extract_float64_column(series: &Bound<'_, PyAny>, col_label: &str) -> PyResult<Vec<f64>> {
     let dtype = series.getattr("dtype")?;
     let kind: String = dtype.getattr("kind")?.extract()?;
     if kind == "O"
@@ -650,7 +647,7 @@ pub(crate) fn extract_opt_f64_vec(
     .collect()
 }
 
-pub(crate) fn transpose_cols_to_row_major(cols: &[Vec<f64>]) -> (Vec<f64>, usize, usize) {
+fn transpose_cols_to_row_major(cols: &[Vec<f64>]) -> (Vec<f64>, usize, usize) {
     let ncols = cols.len();
     let nrows = cols.first().map_or(0, Vec::len);
     let mut out = Vec::with_capacity(nrows * ncols);

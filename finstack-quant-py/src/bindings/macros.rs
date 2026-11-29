@@ -23,10 +23,6 @@
 /// - Append `json_only` for a [`label_enum!`] wrapper: it emits `to_json` /
 ///   `from_json` without `__reduce__`, because label enums pickle through
 ///   their class constant.
-/// - Append `from_inner` with `module = "finstack_quant.domain"` when the
-///   wrapper defines `fn from_inner(RustType) -> Self` to attach extra
-///   wrapper-only state (e.g. cached metadata that defaults to `None` on JSON
-///   deserialization).
 /// - Use `encode = method, decode = method` for a wrapper with a custom
 ///   canonical wire representation. The encoder receives `&self` and the
 ///   attached Python token, and the decoder receives the token and JSON text.
@@ -44,15 +40,6 @@ macro_rules! wire_methods {
         $crate::bindings::macros::wire_methods!(@documented_json $py_type, $rust_type, $name, [], |inner| inner,
             $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_json")),
             $crate::bindings::pydoc::pydoc!($module, concat!($name, ".from_json")));
-        $crate::bindings::macros::wire_methods!(@reduce $py_type, $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__")));
-    };
-
-    ($py_type:ident, $rust_type:ty, $name:literal, module = $module:literal, from_inner) => {
-        $crate::bindings::macros::wire_methods!(
-            @documented_json_ctor $py_type, $rust_type, $name, [], |inner| Self::from_inner(inner),
-            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_json")),
-            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".from_json"))
-        );
         $crate::bindings::macros::wire_methods!(@reduce $py_type, $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__")));
     };
 
@@ -201,12 +188,6 @@ macro_rules! wire_methods {
         }
     };
     (@documented_json $py_type:ident, $rust_type:ty, $name:literal, [$($deref:tt)?], |$inner:ident| $checked:expr_2021, $to_doc:expr_2021, $from_doc:expr_2021) => {
-        $crate::bindings::macros::wire_methods!(
-            @documented_json_ctor $py_type, $rust_type, $name, [$($deref)?],
-            |$inner| Self { inner: $checked }, $to_doc, $from_doc
-        );
-    };
-    (@documented_json_ctor $py_type:ident, $rust_type:ty, $name:literal, [$($deref:tt)?], |$inner:ident| $ctor:expr_2021, $to_doc:expr_2021, $from_doc:expr_2021) => {
         #[::pyo3::pymethods]
         impl $py_type {
             #[doc = $to_doc]
@@ -228,7 +209,7 @@ macro_rules! wire_methods {
                         json,
                         concat!("invalid ", $name, " JSON"),
                     )?;
-                Ok($ctor)
+                Ok(Self { inner: $checked })
             }
         }
     };

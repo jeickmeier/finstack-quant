@@ -3,9 +3,8 @@
 //! Binds `finstack_quant_portfolio::excess_return`: duration-cell base-return
 //! tables built either from a reference universe (Dynkin, Hyman & Vankudre
 //! 1998, Appendix B) or from discount-curve snapshots, plus position-level
-//! duration-matched excess returns measured against either table. The typed
-//! entry points return `Py*` wrappers; the paired `*_json` functions keep the
-//! exact JSON wire strings. The curve-snapshot path takes typed
+//! duration-matched excess returns measured against either table. The entry
+//! points return typed `Py*` wrappers. The curve-snapshot path takes typed
 //! `DiscountCurve` objects directly (same pattern as the XVA bindings in
 //! `crate::bindings::margin::xva`).
 

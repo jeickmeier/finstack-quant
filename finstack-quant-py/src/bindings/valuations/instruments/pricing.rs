@@ -376,7 +376,25 @@ fn price_instrument(
 ) -> PyResult<PyValuationResult> {
     let extras = price_extras_from_py(py, extras)?;
     let instrument = prepare_instrument(py, instrument, &extras)?;
-    price_prepared(py, instrument, market, as_of, model, metrics, extras)
+    let market = market.inner.clone();
+    let as_of = crate::bindings::date_utils::extract_date_iso(as_of)?;
+    let model = model.to_owned();
+    let metrics = metrics.unwrap_or_default();
+    let inner = py
+        .detach(move || {
+            finstack_quant_valuations::pricer::price_instrument(
+                &instrument,
+                &market,
+                &as_of,
+                &model,
+                &metrics,
+                extras.into_pricing_options(
+                    finstack_quant_calibration::recalibration::pricing_options(),
+                ),
+            )
+        })
+        .map_err(core_to_py)?;
+    Ok(PyValuationResult { inner })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "standard_option_greeks")]
@@ -655,37 +673,3 @@ pub(crate) const EXPORTS: &[&str] = &[
     "standard_deal_families",
     "standard_option_greeks",
 ];
-
-/// Price a prepared instrument after host market/date conversion.
-///
-/// `extras` supplies the market history and the `explain` flag; its
-/// metric-pricing override patch was already merged into `instrument`.
-pub(crate) fn price_prepared(
-    py: Python<'_>,
-    instrument: ParsedInstrument,
-    market: PyRef<'_, PyMarketContext>,
-    as_of: &Bound<'_, PyAny>,
-    model: &str,
-    metrics: Option<Vec<String>>,
-    extras: PriceExtras,
-) -> PyResult<PyValuationResult> {
-    let market = market.inner.clone();
-    let as_of = crate::bindings::date_utils::extract_date_iso(as_of)?;
-    let model = model.to_owned();
-    let metrics = metrics.unwrap_or_default();
-    let inner = py
-        .detach(move || {
-            finstack_quant_valuations::pricer::price_instrument(
-                &instrument,
-                &market,
-                &as_of,
-                &model,
-                &metrics,
-                extras.into_pricing_options(
-                    finstack_quant_calibration::recalibration::pricing_options(),
-                ),
-            )
-        })
-        .map_err(core_to_py)?;
-    Ok(PyValuationResult { inner })
-}

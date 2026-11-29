@@ -25,10 +25,7 @@ pub(super) fn parse_envelope(py: Python<'_>, json: &str) -> PyResult<Calibration
 ///
 /// Dicts use the bounded Rust mapping loader and the canonical request shape.
 /// Envelope text loads through `CalibrationEnvelope.from_json`.
-pub(crate) fn extract_envelope(
-    py: Python<'_>,
-    obj: &Bound<'_, PyAny>,
-) -> PyResult<CalibrationEnvelope> {
+fn extract_envelope(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<CalibrationEnvelope> {
     if let Ok(envelope) = obj.cast::<PyCalibrationEnvelope>() {
         return Ok(envelope.borrow().inner.clone());
     }

@@ -1,7 +1,7 @@
 //! Typed credit instruments: `CreditDefaultSwap`, `CdsIndex`, `CdsTranche`
 //! and `CdsOption`, plus their small typed helper classes (`CdsIndexParams`,
 //! `CdsIndexConstituent`, `CdsTrancheParams`).
-//! Mirrors the `PyBond` pattern in `instruments.rs`.
+//! Mirrors the `PyBond` pattern in `bond.rs`.
 
 mod cds;
 mod cds_index;

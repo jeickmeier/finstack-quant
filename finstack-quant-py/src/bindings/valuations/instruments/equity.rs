@@ -1,5 +1,5 @@
 //! Typed equity instruments: `EquityOption`.
-//! Mirrors the `PyInterestRateSwap` pattern in `typed_rates.rs`.
+//! Mirrors the `PyInterestRateSwap` pattern in `rates/swap.rs`.
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};

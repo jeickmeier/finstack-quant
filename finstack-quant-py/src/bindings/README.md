@@ -1,6 +1,6 @@
 # Python binding tree
 
-The PyO3 layer, ~65k lines across 13 domain directories plus a handful of shared
+The PyO3 layer, ~87k lines across 14 domain directories plus a handful of shared
 helpers. Every file here converts arguments, calls a workspace crate, and converts
 the result back. Nothing computes: no pricing, no aggregation, no currency
 arithmetic, no defaulting of financial parameters. When a Python caller gets a
@@ -23,7 +23,7 @@ for this crate.
 
 | Path | Visibility | Role |
 |------|-----------|------|
-| `mod.rs` | private (`mod bindings;` in `../lib.rs`) | Declares every submodule; `register_root` sets `__package__`, `__version__` (from `CARGO_PKG_VERSION`), calls the 13 domain `register` functions plus `schema::register` in a fixed order, and sets the root `__all__` |
+| `mod.rs` | private (`mod bindings;` in `../lib.rs`) | Declares every submodule; `register_root` sets `__package__`, `__version__` (from `CARGO_PKG_VERSION`), calls the 14 domain `register` functions plus `schema::register` in a fixed order, and sets the root `__all__` |
 | `analytics/` | `pub` | `Performance`, the scalar `sharpe` / `sortino` / `volatility` / `max_drawdown`, and `constrained_least_squares` — `performance.rs`, `regression.rs`, `types.rs` |
 | `attribution/` | `pub` | `entry.rs` (spec pipeline), `pnl_attribution.rs`, `return_contribution.rs`, `schema.rs` |
 | `cashflows/` | `pub` | `builder/` (`orchestrator.rs`, `schedule.rs`, `specs.rs`), `accrual.rs`, `aggregation.rs`, `primitives.rs`, `schema.rs` |
@@ -40,11 +40,13 @@ for this crate.
 | `valuations/` | `pub` | Instrument wrappers and pricing in `instruments/`, with shared conversion helpers in `convert.rs`, field metadata in `metadata.rs`, market catalogs and conventions in `market.rs`, and schema access in `schema.rs` |
 | `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all eleven per-domain registries and labels each row with its owning domain |
 | `schema_registry.rs` | `pub(crate)` | `schema_registry_functions!` macro that generates the identical `index` / `get` / `validate` trio for each `finstack_quant.<domain>.schema` |
-| `module_utils.rs` | `pub(crate)` | Submodule registration and shared conversions via `py_to_json_value`, `py_to_serde`, `parse_currency`, and `parse_date` |
-| `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records_json` (list / dict / DataFrame records), `parse_label` and the rate / basis-point coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` and needs no helper |
+| `module_utils.rs` | `pub(crate)` | Submodule registration and shared conversions via `py_to_json_value`, `py_to_serde`, `extract_typed_or_serde`, `fields_from_py`, `opt_py_to_serde`, and `parse_currency` |
+| `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records` (list / dict / DataFrame records), `parse_label` and the rate / basis-point coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` and needs no helper |
 | `date_utils.rs` | `pub(crate)` | `py_to_date`, `date_to_py`, `extract_date_iso`, `dates_to_pylist` — accept ISO strings or date-like Python objects and convert Rust dates cleanly |
 | `dataframe_utils.rs` | `pub(crate)` | Polymorphic DataFrame/Series/Arrow PyCapsule extraction (`is_dataframe_like`, `extract_dataframe_panel`, Polars/pandas/Arrow helpers without eager optional imports) |
 | `json_bridge.rs` | `pub(crate)` | GIL-releasing JSON helpers (`deserialize_json_with_context`, `serialize_json_with_context`) and `serde_to_py` |
+| `macros.rs` | `pub(crate)` | Declarative macros for wire methods (`wire_methods!`), tabular exits (`tabular_methods!`), serde reprs (`serde_repr!`), getter blocks (`py_getters!`), and label enums (`label_enum!`) |
+| `matrix_input.rs` | `pub(crate)` | Shared matrix/vector input extraction for linear-algebra and correlation bindings |
 | `table_builders.rs` | `pub(crate)` | `TableBuilder` for binding-specific Arrow columns and shared pandas, Polars, PyArrow, and HTML conversions |
 | `pickle_support.rs` | `pub(crate)` | `reduce_via_json`: the shared `__reduce__` over `to_json`/`from_json`, with a guard that refuses payloads whose JSON does not round-trip |
 | `pydoc.rs` | `pub(crate)` | `pydoc!(module, qualname)`: the stub docstring `build.rs` extracted, as `&str`, for `#[doc = ...]` and module `__doc__`; a missing key is a compile error |
@@ -52,7 +54,7 @@ for this crate.
 
 The `pub` on the domain directories is documentation, not a boundary: the crate is
 `crate-type = ["cdylib"]`, so nothing outside it can `use` anything. The distinction
-that matters is `pub(crate)` on the seven shared helper modules — those are
+that matters is `pub(crate)` on the twelve shared helper modules — those are
 plumbing, and a domain module should reach for them rather than re-implementing the
 same conversion.
 

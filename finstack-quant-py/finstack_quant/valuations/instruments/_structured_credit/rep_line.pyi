@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
-import pandas as pd
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, Rate

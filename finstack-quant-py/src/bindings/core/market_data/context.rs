@@ -488,7 +488,7 @@ wire_methods!(
 /// Raises `ContractValidationError` (with a diagnostics `report`) for
 /// malformed or invalid state and `ContractLimitExceededError` when the input
 /// exceeds the size or nesting limits.
-pub(crate) fn load_market_json(py: Python<'_>, json: &str) -> PyResult<MarketContext> {
+fn load_market_json(py: Python<'_>, json: &str) -> PyResult<MarketContext> {
     py.detach(|| MarketContext::from_state_slice(json.as_bytes(), &LoadLimits::default()))
         .map(|(inner, _report)| inner)
         .map_err(|e| crate::errors::contract_to_py(py, e))

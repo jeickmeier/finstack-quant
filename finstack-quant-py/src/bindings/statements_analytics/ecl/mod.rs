@@ -2,8 +2,8 @@
 //!
 //! Exposes the simplified staging-and-measurement workflow:
 //!
-//! - `Exposure` — a wrapper of the Rust `Exposure` plus the two lifetime PDs
-//!   the simplified SICR test compares.
+//! - `Exposure` — a wrapper around the Rust `Exposure` (EAD, LGD, EIR,
+//!   maturity, rating, and staging metadata).
 //! - `Stage`, `StagingConfig`, `QualitativeFlags`, `StageResult` — typed
 //!   staging inputs and output.
 //! - `classify_stage` — IFRS 9 three-stage classification with audit trail.

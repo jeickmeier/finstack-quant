@@ -17,7 +17,7 @@ and in `parity_contract.toml` under `[crates.reporting]` (`rust_crate = ""`).
 
 | File | Role |
 |------|------|
-| `__init__.py` | Public surface: re-exports the ten `*_tearsheet` functions plus `Theme` and `INSTITUTIONAL`. Its `__all__` is contract-pinned |
+| `__init__.py` | Public surface: re-exports the ten `*_tearsheet` functions plus `Theme`, `INSTITUTIONAL`, `TearSheet`, `Section`, `KPI`, and `data_table`. Its `__all__` is contract-pinned |
 | `theme.py` | `Theme` (frozen dataclass of design tokens) and `Theme.to_css(scope)`; the `INSTITUTIONAL` house style instance |
 | `document.py` | Composition layer: `TearSheet`, `Section`, `KPI`, the scope constant `_SCOPE = "fq-ts"`, the tooltip `<script>`, and `_resolve_sections` |
 | `format.py` | Display formatters: `pct`, `ratio`, `money`, `sign_class`, `fmt_date`; the internal `_escape_html`, `_missing`, `_dates_of` |
@@ -41,10 +41,10 @@ they are held to the same docstring bar as the stubs elsewhere in the package (s
 
 ## Public API vs internal
 
-Public — the twelve names in `__init__.__all__`, and only those:
+Public — the sixteen names in `__init__.__all__`, and only those:
 
 ```
-INSTITUTIONAL  Theme
+INSTITUTIONAL  KPI  Section  TearSheet  Theme  data_table
 attribution_tearsheet  benchmark_tearsheet  credit_tearsheet  dcf_tearsheet
 instrument_tearsheet   performance_tearsheet  portfolio_risk_tearsheet
 portfolio_tearsheet    scenario_tearsheet     statement_tearsheet
@@ -58,7 +58,8 @@ without updating the contract fails the suite, and so does the reverse.
 
 Everything else is a shared primitive for building tear sheets. `charts`, `tables`,
 `format`, `document`, and `statements_common` each declare a module `__all__` and
-are importable by their full path, but they are not re-exported from the package
+are importable by their full path, but aside from `TearSheet`, `Section`, `KPI`,
+and `data_table` they are not re-exported from the package
 and are not covered by the parity contract — treat them as internal to this
 directory. Names prefixed with `_` (`_escape_html`, `_resolve_sections`,
 `_section_variance`, every `_section_*` builder) are private even within it.

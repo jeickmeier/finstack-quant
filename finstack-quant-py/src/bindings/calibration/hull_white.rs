@@ -378,10 +378,9 @@ fn calibrate_hull_white_to_cap_floors(
     forward: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(PyHullWhiteCalibrationParams, PyCalibrationReport)> {
     let discount = curve_of(discount, "discount")?;
-    let forward = match forward {
-        Some(curve) if !curve.is_none() => Some(curve_of(curve, "forward")?),
-        _ => None,
-    };
+    let forward = forward
+        .map(|curve| curve_of(curve, "forward"))
+        .transpose()?;
     let quotes: Vec<CapFloorQuote> = quotes.into_iter().map(|q| q.inner).collect();
     let config = config.inner;
     let (params, report) = py
@@ -412,10 +411,9 @@ fn bootstrap_hull_white_sigma_schedule_to_cap_floors(
     forward: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(PyHullWhiteParams, PyCalibrationReport)> {
     let discount = curve_of(discount, "discount")?;
-    let forward = match forward {
-        Some(curve) if !curve.is_none() => Some(curve_of(curve, "forward")?),
-        _ => None,
-    };
+    let forward = forward
+        .map(|curve| curve_of(curve, "forward"))
+        .transpose()?;
     let quotes: Vec<CapFloorQuote> = quotes.into_iter().map(|q| q.inner).collect();
     let config = config.inner;
     let (params, report) = py

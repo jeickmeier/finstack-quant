@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::errors::{display_to_py, value_error};
 
 /// Parse a period basis: ``"ltm"``, ``"ntm"`` or any other label as ``custom``.
-pub(super) fn parse_period_basis(label: &str) -> PeriodBasis {
+fn parse_period_basis(label: &str) -> PeriodBasis {
     crate::bindings::extract::parse_label::<PeriodBasis>(label, "period basis")
         .unwrap_or_else(|_| PeriodBasis::Custom(label.to_string()))
 }

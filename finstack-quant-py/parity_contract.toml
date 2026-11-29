@@ -841,12 +841,11 @@ public = [
 # would serialize and re-parse the instrument under the 16 MiB JSON cap. That
 # member is WASM-only by rule (`js_rule_members`). Both hosts take
 # `model` and `metrics` as Rust `pricer::price_instrument` does, and the rarer
-# inputs as one optional `extras` argument: the serde form of the Rust
-# `pricer::PriceExtras` (`metric_pricing_overrides`, `market_history`,
-# `explain`; a dict in Python, the schema-generated object / JSON
-# text in WASM, last argument of `priceInstrument` and the typed `price`),
-# so that type has no host class. `ParsedInstrument` accepts override patches
-# when preparing the handle. The instrument
+# inputs as one optional `extras` argument: the typed `PriceExtras` wrapper or
+# its serde dict form in Python (`metric_pricing_overrides`, `market_history`,
+# `explain`, `config`), and the schema-generated object / JSON text in WASM
+# (last argument of `priceInstrument` and the typed `price`). `ParsedInstrument`
+# accepts override patches when preparing the handle. The instrument
 # convenience constructors take the serde form of their Rust params struct the
 # same way (dict in Python, schema-generated object / JSON text in
 # WASM), so these types have no host class either:
