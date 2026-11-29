@@ -896,14 +896,22 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
     full_cross_attribution: false,
   };
   const single = attribution.attributePnl(CONVERTIBLE.instrument, params);
-  const many = attribution.attributePnlMany(params, [
-    CONVERTIBLE.instrument,
-    JSON.stringify(CONVERTIBLE.instrument),
-  ]);
+  const instruments = [CONVERTIBLE.instrument, JSON.stringify(CONVERTIBLE.instrument)];
+  const many = attribution.attributePnlMany(params, instruments);
   assert.equal(many.length, 2);
   assert.deepEqual(many[1].total_pnl, single.total_pnl);
   assert.deepEqual(attribution.attributePnlMany(params, []), []);
   assert.deepEqual(many[0].total_pnl, single.total_pnl);
+  assert.deepEqual(
+    attribution.attributePnlManyWithReport(params, instruments),
+    many.map((pnl) => ({
+      attribution: pnl,
+      explain: attribution.pnlAttributionExplainText(pnl),
+      residualWithinTolerance: attribution.pnlAttributionResidualWithinTolerance(pnl),
+      buckets: attribution.pnlAttributionPctOfTotalByBucket(pnl),
+    }))
+  );
+  assert.deepEqual(attribution.attributePnlManyWithReport(params, []), []);
 
   assert.match(attribution.pnlAttributionExplainText(single), /Total P&L/);
   assert.ok(

@@ -26,9 +26,11 @@
 //! `tests::price_instrument_mc_is_deterministic_without_explicit_seed`.
 
 mod engine;
+mod prepared;
 #[cfg(test)]
 pub(super) mod tests;
 
 pub(crate) use engine::PriceRequest;
 
 pub use engine::*;
+pub use prepared::JsParsedInstrument;

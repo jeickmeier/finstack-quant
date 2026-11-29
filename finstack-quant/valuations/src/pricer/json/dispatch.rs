@@ -623,16 +623,9 @@ pub fn price_instrument(
     let instrument = instrument.as_instrument();
     let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
     let model = resolve_model_key(instrument, model)?;
-    let registry = pricing_options
-        .registry
-        .as_ref()
-        .map_or_else(|| STANDARD.shared_pricers(), Arc::clone);
-    let shared_metric_registry = pricing_options
-        .metric_registry
-        .clone()
-        .unwrap_or_else(|| STANDARD.shared_metrics());
-    let metric_ids = shared_metric_registry.resolve_metric_ids(metrics)?;
-    let pricing_options = pricing_options.with_metric_registry(shared_metric_registry);
+    let (registry, metric_registry) = pricing_registries(&pricing_options);
+    let metric_ids = metric_registry.resolve_metric_ids(metrics)?;
+    let pricing_options = pricing_options.with_metric_registry(metric_registry);
     let pricing_options = match market_history {
         Some(history) => pricing_options.with_market_history(Arc::new(history.clone())),
         None => pricing_options,
@@ -647,6 +640,58 @@ pub fn price_instrument(
             pricing_options,
         )
         .map_err(Into::into)
+}
+
+/// Price metrics independently in input order using one base valuation.
+///
+/// A bad identifier or failing metric returns its own error without affecting
+/// the remaining rows. Repeated identifiers retain their positions.
+///
+/// # Arguments
+///
+/// * `instrument` - Prepared instrument selected for pricing.
+/// * `market` - Market context supplying curves, quotes, fixings, and FX data.
+/// * `as_of` - ISO-8601 valuation date resolved by the instrument's lifecycle.
+/// * `model` - Registered model key or `"default"` to use the instrument's default.
+/// * `metrics` - Requested native metric identifiers. A row with no exact
+///   matching measure returns `None`.
+/// * `pricing_options` - Per-request config, registries and optional market history.
+///
+/// # Errors
+///
+/// Returns an outer error for an invalid date or model. Errors for individual
+/// metric identifiers, pricing or metric calculation appear in their rows.
+pub fn price_metric_values(
+    instrument: &ParsedInstrument,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+    metrics: &[String],
+    pricing_options: crate::instruments::PricingOptions,
+) -> finstack_quant_core::Result<Vec<finstack_quant_core::Result<Option<f64>>>> {
+    let instrument = instrument.as_instrument();
+    let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
+    let model = resolve_model_key(instrument, model)?;
+    let (registry, metric_registry) = pricing_registries(&pricing_options);
+    let pricing_options = pricing_options.with_metric_registry(metric_registry);
+    Ok(registry.price_metric_values(instrument, model, market, as_of, metrics, pricing_options))
+}
+
+fn pricing_registries(
+    pricing_options: &crate::instruments::PricingOptions,
+) -> (
+    Arc<crate::pricer::PricerRegistry>,
+    Arc<crate::metrics::MetricRegistry>,
+) {
+    let registry = pricing_options
+        .registry
+        .as_ref()
+        .map_or_else(|| STANDARD.shared_pricers(), Arc::clone);
+    let shared_metric_registry = pricing_options
+        .metric_registry
+        .clone()
+        .unwrap_or_else(|| STANDARD.shared_metrics());
+    (registry, shared_metric_registry)
 }
 
 /// Price a parsed option instrument and return the standard sparse option

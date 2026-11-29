@@ -7,11 +7,7 @@ import type { ServiceContext } from "./context";
 export type AttributionNative = {
   attribution: Pick<
     typeof attribution,
-    | "attributePnlMany"
-    | "defaultWaterfallOrder"
-    | "pnlAttributionExplainText"
-    | "pnlAttributionPctOfTotalByBucket"
-    | "pnlAttributionResidualWithinTolerance"
+    "attributePnlManyWithReport" | "defaultWaterfallOrder"
   >;
 };
 
@@ -36,16 +32,9 @@ export function createAttributionService(
           market_t0: marketState(context.market(request.marketT0Json).json),
           market_t1: marketState(context.market(request.marketT1Json).json),
         };
-        // finstack-compose: Rust's own text, check and shares per returned attribution
-        return api
-          .attributePnlMany(inputs, [...request.instrumentJsons])
-          .map((attribution) => ({
-            attribution,
-            explain: api.pnlAttributionExplainText(attribution),
-            residualWithinTolerance:
-              api.pnlAttributionResidualWithinTolerance(attribution),
-            buckets: api.pnlAttributionPctOfTotalByBucket(attribution),
-          }));
+        return api.attributePnlManyWithReport(inputs, [
+          ...request.instrumentJsons,
+        ]);
       });
     },
     defaultWaterfallOrder() {

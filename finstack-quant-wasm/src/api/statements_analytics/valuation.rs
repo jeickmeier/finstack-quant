@@ -1,8 +1,9 @@
 //! DCF, WACC, goal-seek, formula explanation, and report WASM entry points.
 
 use crate::api::core::market_context::load_optional_market;
-use crate::utils::input::{from_js_json, js_string, js_string_seq, json_text};
+use crate::utils::input::{from_js_json, js_string, js_string_seq, json_text, json_text_exact};
 use crate::utils::{to_js_err, to_js_value};
+use finstack_quant_statements_analytics::analysis::{Explanation, ExplanationStep};
 use wasm_bindgen::prelude::*;
 
 /// Compute weighted-average cost of capital (WACC) using exact capital weights.
@@ -77,7 +78,7 @@ pub fn goal_seek(
 /// Rejects malformed model or result JSON, an invalid `period` identifier, a
 /// missing model node or node-period result, an invalid formula used to build
 /// the breakdown, or failure to serialize the explanation to JavaScript.
-/// @param modelJson - Financial-model specification JSON.
+/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param nodeId - Stable node identifier used to select the required domain object.
 /// @param period - Model period label for the requested statement value or calculation.
@@ -90,23 +91,10 @@ pub fn explain_formula(
     #[wasm_bindgen(js_name = "nodeId", unchecked_param_type = "string")] node_id: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let model_json: &str = &json_text(&model_json, "modelJson")?;
-    let results_json: &str = &json_text(&results_json, "resultsJson")?;
-    let node_id: &str = &js_string(&node_id, "nodeId")?;
-    let period: &str = &js_string(&period, "period")?;
-    let model = crate::api::statements::load_model_text(model_json)?;
-    let results: finstack_quant_statements::evaluator::StatementResult =
-        serde_json::from_str(results_json).map_err(to_js_err)?;
-    let pid: finstack_quant_core::dates::PeriodId = period.parse().map_err(to_js_err)?;
-    let explanation = finstack_quant_statements_analytics::analysis::explain_formula(
-        &model, &results, node_id, &pid,
-    )
-    .map_err(to_js_err)?;
+    let explanation = explain_formula_from_js(&model_json, &results_json, &node_id, &period)?;
     let js = crate::utils::to_js_value_numeric(&explanation)?;
     let breakdown = js_sys::Reflect::get(&js, &JsValue::from("breakdown"))?;
-    crate::utils::restore_non_finite_rows::<
-        finstack_quant_statements_analytics::analysis::ExplanationStep,
-    >(&breakdown)?;
+    crate::utils::restore_non_finite_rows::<ExplanationStep>(&breakdown)?;
     Ok(js)
 }
 
@@ -117,7 +105,7 @@ pub fn explain_formula(
 /// Rejects malformed model or result JSON, an invalid `period` identifier, a
 /// missing model node or node-period result, or an invalid formula used to
 /// build the explanation breakdown.
-/// @param modelJson - Financial-model specification JSON.
+/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param nodeId - Stable node identifier used to select the required domain object.
 /// @param period - Model period label for the requested statement value or calculation.
@@ -130,19 +118,25 @@ pub fn explain_formula_text(
     #[wasm_bindgen(js_name = "nodeId", unchecked_param_type = "string")] node_id: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
 ) -> Result<String, JsValue> {
-    let model_json: &str = &json_text(&model_json, "modelJson")?;
-    let results_json: &str = &json_text(&results_json, "resultsJson")?;
-    let node_id: &str = &js_string(&node_id, "nodeId")?;
-    let period: &str = &js_string(&period, "period")?;
+    Ok(explain_formula_from_js(&model_json, &results_json, &node_id, &period)?.to_text())
+}
+
+fn explain_formula_from_js(
+    model_json: &JsValue,
+    results_json: &JsValue,
+    node_id: &JsValue,
+    period: &JsValue,
+) -> Result<Explanation, JsValue> {
+    let model_json: &str = &json_text_exact(model_json, "modelJson")?;
+    let results_json: &str = &json_text(results_json, "resultsJson")?;
+    let node_id: &str = &js_string(node_id, "nodeId")?;
+    let period: &str = &js_string(period, "period")?;
     let model = crate::api::statements::load_model_text(model_json)?;
     let results: finstack_quant_statements::evaluator::StatementResult =
         serde_json::from_str(results_json).map_err(to_js_err)?;
     let pid: finstack_quant_core::dates::PeriodId = period.parse().map_err(to_js_err)?;
-    let explanation = finstack_quant_statements_analytics::analysis::explain_formula(
-        &model, &results, node_id, &pid,
-    )
-    .map_err(to_js_err)?;
-    Ok(explanation.to_text())
+    finstack_quant_statements_analytics::analysis::explain_formula(&model, &results, node_id, &pid)
+        .map_err(to_js_err)
 }
 
 /// Generate a P&L summary report as formatted text.

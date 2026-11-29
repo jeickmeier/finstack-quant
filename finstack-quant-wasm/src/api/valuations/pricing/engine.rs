@@ -24,6 +24,23 @@ pub(crate) fn parse_pricing_instrument_json(
     .map_err(to_js_err)
 }
 
+pub(super) fn metric_pricing_patch(
+    overrides: Option<JsValue>,
+) -> Result<Option<serde_json::Map<String, serde_json::Value>>, JsValue> {
+    overrides
+        .filter(|value| !value.is_null() && !value.is_undefined())
+        .map(
+            |value| match js_json_value(&value, "metricPricingOverrides")? {
+                serde_json::Value::Object(patch) => Ok(patch),
+                _ => Err(invalid_type(
+                    "metricPricingOverrides",
+                    "expected a plain object",
+                )),
+            },
+        )
+        .transpose()
+}
+
 pub(crate) fn price_result_with_context(
     instrument: &finstack_quant_valuations::pricer::ParsedInstrument,
     market: &MarketContext,
@@ -78,18 +95,7 @@ pub fn validate_instrument_json(
 ) -> Result<String, JsValue> {
     let json: &str = &json_text(&json, "json")?;
     let type_tag = js_opt_string(type_tag.as_ref(), "typeTag")?;
-    let metric_pricing_overrides = metric_pricing_overrides
-        .filter(|value| !value.is_null() && !value.is_undefined())
-        .map(
-            |value| match js_json_value(&value, "metricPricingOverrides")? {
-                serde_json::Value::Object(patch) => Ok(patch),
-                _ => Err(invalid_type(
-                    "metricPricingOverrides",
-                    "expected a plain object",
-                )),
-            },
-        )
-        .transpose()?;
+    let metric_pricing_overrides = metric_pricing_patch(metric_pricing_overrides)?;
     finstack_quant_valuations::pricer::validate_instrument_json(
         json,
         metric_pricing_overrides.as_ref(),
@@ -344,15 +350,7 @@ pub fn instrument_cashflows(
     // Parse the instrument before the market so instrument errors surface first.
     let instrument = parse_pricing_instrument_json(instrument_json, None)?;
     let market = load_market(&market_json, "marketJson")?;
-    to_js_value(
-        &finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
-            instrument.as_instrument(),
-            &market,
-            as_of,
-            model,
-        )
-        .map_err(to_js_err)?,
-    )
+    cashflows_prepared(&instrument, &market, as_of, model)
 }
 
 /// List all metric IDs in the standard metric registry.
@@ -736,10 +734,19 @@ pub fn instrument_cashflows_with_market(
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let model: &str = &js_string(&model, "model")?;
     let instrument = parse_pricing_instrument_json(instrument_json, None)?;
+    cashflows_prepared(&instrument, market.inner(), as_of, model)
+}
+
+pub(super) fn cashflows_prepared(
+    instrument: &finstack_quant_valuations::pricer::ParsedInstrument,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+) -> Result<JsValue, JsValue> {
     to_js_value(
         &finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
             instrument.as_instrument(),
-            market.inner(),
+            market,
             as_of,
             model,
         )

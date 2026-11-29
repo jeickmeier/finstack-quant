@@ -1,13 +1,13 @@
 //! Sensitivity, variance, scenario-set, backtest, and tornado WASM entry points.
 
 use crate::api::core::market_context::load_optional_market;
-use crate::utils::input::{js_f64_seq, js_string, js_string_seq, json_text};
+use crate::utils::input::{js_f64_seq, js_string, js_string_seq, json_text, json_text_exact};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
 /// Run a sensitivity analysis on a financial model.
 ///
-/// Accepts JSON strings for the model spec and sensitivity configuration,
+/// Accepts objects or JSON text for the model spec and sensitivity configuration,
 /// evaluates all perturbation scenarios, and returns the `SensitivityResult`
 /// as a structured JavaScript object. `generateTornadoEntries` still takes the
 /// result as JSON, so pass `JSON.stringify(result)` when chaining the two.
@@ -26,7 +26,7 @@ use wasm_bindgen::prelude::*;
 /// over 128 parameters, 10,000 scenarios or 10 million model node-period
 /// evaluation cells, missing model nodes or periods, model-evaluation failures,
 /// or failure to serialize the sensitivity result to JavaScript.
-/// @param modelJson - Financial-model specification JSON.
+/// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
 /// @param configJson - `SensitivityConfig` object or JSON text: `mode` (`diagonal`, `full_grid` or `tornado`), `parameters` (each `node_id`, `period_id`, `base_value` and exactly one of absolute `perturbations` or `pct_range` percentage moves of `base_value`, `10` meaning +10%) and `target_metrics`.
 /// @returns Sensitivity results for each perturbation scenario.
 #[wasm_bindgen(js_name = runSensitivity, unchecked_return_type = "SensitivityResult")]
@@ -35,7 +35,7 @@ pub fn run_sensitivity(
     #[wasm_bindgen(js_name = "configJson", unchecked_param_type = "JsonInput")]
     config_json: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let model_json: &str = &json_text(&model_json, "modelJson")?;
+    let model_json: &str = &json_text_exact(&model_json, "modelJson")?;
     let config_json: &str = &json_text(&config_json, "configJson")?;
     let model = crate::api::statements::load_model_text(model_json)?;
 

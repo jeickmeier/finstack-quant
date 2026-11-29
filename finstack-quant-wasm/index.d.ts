@@ -2022,6 +2022,30 @@ export interface AttributionNamespace {
    */
   readonly attributePnlMany: typeof wasm.attributePnlMany;
   /**
+   * Attribute a batch and return the native report fields for each result.
+   *
+   * The explanation hides zero-valued factors and the residual verdict uses the
+   * run's own tolerances. Bucket shares are signed percentages of total P&L.
+   *
+   * # Arguments
+   *
+   * * `inputs` - Shared opening and closing market states, ISO dates, method
+   *   and optional execution controls.
+   * * `instruments` - Ordered array of versioned instrument envelopes, each
+   *   an object or a JSON string.
+   *
+   * # Errors
+   *
+   * Returns a classified error if input decoding, serialization or an
+   * instrument's attribution fails.
+   *
+   * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
+   * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
+   * @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.
+   * @throws FinstackError if input decoding, serialization or an instrument's attribution fails.
+   */
+  readonly attributePnlManyWithReport: typeof wasm.attributePnlManyWithReport;
+  /**
    * Compute return-contribution attribution from a specification.
    *
    * Mirrors Python `attribute_return_contribution` (Rust
@@ -7390,6 +7414,7 @@ export interface ValuationsInstrumentsNamespace {
   readonly TermLoan: typeof wasm.TermLoan;
   readonly RevolvingCredit: typeof wasm.RevolvingCredit;
   readonly AssetBackedFacility: typeof wasm.AssetBackedFacility;
+  readonly ParsedInstrument: typeof wasm.ParsedInstrument;
   /**
    * Validate a canonical v1 instrument envelope after optional metric-pricing
    * overrides are merged by the canonical pricing path.
@@ -9670,7 +9695,7 @@ export interface StatementsAnalyticsNamespace {
   /**
    * Run a sensitivity analysis on a financial model.
    *
-   * Accepts JSON strings for the model spec and sensitivity configuration,
+   * Accepts objects or JSON text for the model spec and sensitivity configuration,
    * evaluates all perturbation scenarios, and returns the `SensitivityResult`
    * as a structured JavaScript object. `generateTornadoEntries` still takes the
    * result as JSON, so pass `JSON.stringify(result)` when chaining the two.
@@ -9689,7 +9714,7 @@ export interface StatementsAnalyticsNamespace {
    * over 128 parameters, 10,000 scenarios or 10 million model node-period
    * evaluation cells, missing model nodes or periods, model-evaluation failures,
    * or failure to serialize the sensitivity result to JavaScript.
-   * @param modelJson - Financial-model specification JSON.
+   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
    * @param configJson - `SensitivityConfig` object or JSON text: `mode` (`diagonal`, `full_grid` or `tornado`), `parameters` (each `node_id`, `period_id`, `base_value` and exactly one of absolute `perturbations` or `pct_range` percentage moves of `base_value`, `10` meaning +10%) and `target_metrics`.
    * @returns Sensitivity results for each perturbation scenario.
    */
@@ -9845,7 +9870,7 @@ export interface StatementsAnalyticsNamespace {
    * Rejects malformed model or result JSON, an invalid `period` identifier, a
    * missing model node or node-period result, an invalid formula used to build
    * the breakdown, or failure to serialize the explanation to JavaScript.
-   * @param modelJson - Financial-model specification JSON.
+   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param nodeId - Stable node identifier used to select the required domain object.
    * @param period - Model period label for the requested statement value or calculation.
@@ -9860,7 +9885,7 @@ export interface StatementsAnalyticsNamespace {
    * Rejects malformed model or result JSON, an invalid `period` identifier, a
    * missing model node or node-period result, or an invalid formula used to
    * build the explanation breakdown.
-   * @param modelJson - Financial-model specification JSON.
+   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text.
    * @param resultsJson - Evaluated statement-result JSON.
    * @param nodeId - Stable node identifier used to select the required domain object.
    * @param period - Model period label for the requested statement value or calculation.
@@ -12129,13 +12154,35 @@ export interface ScenariosNamespace {
    * JavaScript.
    * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-   * @param modelJson - Optional FinancialModelSpec JSON; omit for market-only scenarios.
+   * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
    * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
    * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
    */
   readonly applyScenario: typeof wasm.applyScenario;
+  /**
+   * Apply a scenario and return the shocked pricing inputs for one instrument.
+   *
+   * # Arguments
+   * * `scenario_json` - Scenario operations to validate and apply in Rust.
+   * * `market_json` - Opening v1 market state with curves, quotes and FX data.
+   * * `as_of` - ISO-8601 opening valuation date used for pricing and time rolls.
+   * * `instrument_json` - Canonical v1 instrument envelope. Rust reads it only
+   *   when the scenario needs an inventory for time roll or instrument shocks.
+   *
+   * # Errors
+   * Returns a structured error when the scenario, market, or date is invalid,
+   * a required instrument cannot be loaded, scenario application fails, or the
+   * shocked contexts cannot be serialized.
+   * @param scenarioJson - ScenarioSpec object or JSON text to validate and apply.
+   * @param marketJson - Opening v1 market state as an object or canonical JSON text.
+   * @param asOf - ISO-8601 opening valuation date used for pricing and time rolls.
+   * @param instrumentJson - Canonical v1 instrument JSON. Rust loads it only when the scenario needs instruments.
+   * @returns The application report, canonical shocked market JSON, effective date and instrument JSON. Market and time-roll-only applications preserve the supplied instrument text.
+   * @throws Error when the scenario, market, date or required instrument is invalid, an operation fails or shocked contexts cannot be serialized.
+   */
+  readonly applyMarketScenario: typeof wasm.applyMarketScenario;
   /**
    * Compute horizon total return under a scenario.
    *

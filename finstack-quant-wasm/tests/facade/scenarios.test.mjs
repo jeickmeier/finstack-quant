@@ -343,6 +343,10 @@ test('scenario facade returns reusable shocked instrument copies', () => {
   const shock =
     result.instruments[0].instrument.spec.scenario_pricing_overrides.scenario_price_shock_decimal;
   assert.ok(Math.abs(100 * (1 + shock) - 16) < 1e-12);
+  const priced = scenarios.applyMarketScenario(spec, market, '2025-01-15', original);
+  assert.deepEqual(priced.report, result.report);
+  assert.equal(priced.asOf, '2025-01-15');
+  assert.equal(priced.instrumentJson, JSON.stringify(result.instruments[0]));
   const restored = valuations.instruments.Bond.fromJson(JSON.stringify(result.instruments[0]));
   assert.equal(restored.id, 'BOND');
   const half = JSON.stringify(
@@ -416,6 +420,52 @@ const HOLD_1M_UP_25 = scenarios.parseScenarioSpec({
     { kind: 'time_roll_forward', period: '1M', apply_shocks: true, roll_mode: 'calendar_days' },
     UP_25,
   ],
+});
+
+test('applyMarketScenario routes the instrument only as needed and returns canonical market text', () => {
+  const marketOnly = { id: 'up25', operations: [UP_25] };
+  const marketOnlyResult = scenarios.applyMarketScenario(marketOnly, OIS_MARKET, AS_OF, 'unread');
+  assert.equal(marketOnlyResult.instrumentJson, 'unread');
+  assert.equal(marketOnlyResult.asOf, AS_OF);
+
+  const supplied = `\n${JSON.stringify(DEPOSIT, null, 2)}\n`;
+  const rolled = scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, supplied);
+  const prior = scenarios.applyScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, undefined, [DEPOSIT]);
+  assert.deepEqual(rolled.report, prior.report);
+  assert.equal(rolled.asOf, prior.report.time_roll.new_date);
+  assert.equal(rolled.instrumentJson, supplied);
+  const market = core.MarketContext.fromJson(prior.market);
+  try {
+    assert.equal(rolled.marketJson, market.toJson());
+  } finally {
+    market.free();
+  }
+});
+
+test('applyMarketScenario checks the scenario, strict market and date before a required instrument', () => {
+  const market = '{"schema_version":1,"prices":{"DUP":{"unitless":1},"DUP":{"unitless":2}}}';
+  const invalid = { id: '', operations: [] };
+  assert.throws(
+    () => scenarios.applyMarketScenario(invalid, market, 'invalid', '{'),
+    /Scenario ID cannot be empty/
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, market, 'invalid', '{'),
+    (error) =>
+      error.name === 'ContractValidationError' && /duplicate JSON object key/.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, 'invalid', '{'),
+    (error) => error.kind === 'validation' && /date/i.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, '{'),
+    /invalid instrument envelope JSON/
+  );
+  assert.throws(
+    () => scenarios.applyMarketScenario(HOLD_1M_UP_25, OIS_MARKET, AS_OF, undefined),
+    (error) => error.kind === 'invalid_type' && /instrumentJson/.test(error.message)
+  );
 });
 
 function withRounding(mode) {

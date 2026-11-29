@@ -9,25 +9,47 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, extract_date_iso, py_to_date};
+use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{serde_repr, wire_methods};
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
 use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
-use finstack_quant_attribution::{AttributionEnvelope, AttributionInputs, AttributionSpec};
-use finstack_quant_core::market_data::context::MarketContext;
+use crate::errors::{core_to_py, value_error};
+use finstack_quant_attribution::{
+    AttributionEnvelope, AttributionInputs, AttributionMethod, AttributionSpec,
+};
+use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_valuations::pricer::ParsedInstrument;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBool, PyDict};
 
 /// Prepare a typed instrument or canonical envelope dict for attribution.
 fn prepare_instrument(obj: &Bound<'_, PyAny>) -> PyResult<ParsedInstrument> {
     extract_instrument(obj)?
         .into_parsed(None, None)
         .map_err(core_to_py)
+}
+
+/// Read canonical selector strings directly and decode structured wire methods.
+///
+/// # Arguments
+/// * `method` - A canonical method string or a tagged object with method options.
+/// * `label` - The argument name to include in any decoding error.
+pub(in crate::bindings) fn extract_attribution_method(
+    method: &Bound<'_, PyAny>,
+    label: &str,
+) -> PyResult<AttributionMethod> {
+    if let Ok(text) = method.extract::<std::borrow::Cow<'_, str>>() {
+        return finstack_quant_core::wire::serde_parse_with_context(
+            &format!("invalid {label}"),
+            &text,
+            &text,
+        )
+        .map_err(core_to_py);
+    }
+    py_to_serde(method.py(), method, label)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "AttributionInputs")]
@@ -67,22 +89,66 @@ impl PyAttributionInputs {
         options: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Self> {
         let py = method.py();
-        let fields = match options {
-            Some(options) => options.copy()?,
-            None => PyDict::new(py),
+        let as_of_t0 = py_to_date(as_of_t0)?;
+        let as_of_t1 = py_to_date(as_of_t1)?;
+        let market_t0 = &market_t0.try_borrow()?.inner;
+        let market_t1 = &market_t1.try_borrow()?.inner;
+        let (market_t0, market_t1) = py
+            .detach(|| {
+                Ok::<_, finstack_quant_core::Error>((
+                    MarketContextState::try_from(market_t0)?,
+                    MarketContextState::try_from(market_t1)?,
+                ))
+            })
+            .map_err(|error| {
+                value_error(format!(
+                    "invalid AttributionInputs market snapshot: {error}"
+                ))
+            })?;
+        let mut inner = AttributionInputs {
+            market_t0,
+            market_t1,
+            as_of_t0,
+            as_of_t1,
+            method: extract_attribution_method(method, "AttributionInputs.method")?,
+            config: None,
+            model_params_t0: None,
+            credit_factor_model: None,
+            credit_factor_detail_options: Default::default(),
+            full_cross_attribution: false,
         };
-        if fields
-            .get_item("credit_factor_detail_options")?
-            .is_some_and(|value| value.is_none())
-        {
-            fields.del_item("credit_factor_detail_options")?;
+        for (key, value) in options.into_iter().flat_map(PyDictMethods::iter) {
+            let key = key.extract::<String>()?;
+            let label = format!("AttributionInputs.{key}");
+            let supplied = Some(&value);
+            match key.as_str() {
+                "config" => inner.config = opt_py_to_serde(py, supplied, &label)?,
+                "model_params_t0" => inner.model_params_t0 = opt_py_to_serde(py, supplied, &label)?,
+                "credit_factor_model" if value.is_none() => {}
+                "credit_factor_model" => {
+                    let model =
+                        extract_typed_or_serde(&value, &label, |model: &PyCreditFactorModel| {
+                            model.inner.clone()
+                        })?;
+                    inner.credit_factor_model = Some(Box::new(model));
+                }
+                "credit_factor_detail_options" => {
+                    inner.credit_factor_detail_options =
+                        opt_py_to_serde(py, supplied, &label)?.unwrap_or_default();
+                }
+                "full_cross_attribution" => {
+                    inner.full_cross_attribution = match value.cast::<PyBool>() {
+                        Ok(flag) => flag.is_true(),
+                        Err(_) => py_to_serde(py, &value, &label)?,
+                    };
+                }
+                _ => {
+                    return Err(value_error(format!(
+                        "invalid AttributionInputs: unknown field `{key}`"
+                    )));
+                }
+            }
         }
-        fields.set_item("market_t0", market_t0)?;
-        fields.set_item("market_t1", market_t1)?;
-        fields.set_item("as_of_t0", extract_date_iso(as_of_t0)?)?;
-        fields.set_item("as_of_t1", extract_date_iso(as_of_t1)?)?;
-        fields.set_item("method", method)?;
-        let inner = py_to_serde(py, fields.as_any(), "AttributionInputs")?;
         Ok(Self { inner })
     }
 

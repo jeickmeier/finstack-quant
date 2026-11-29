@@ -18,6 +18,7 @@ export const scenarios = {
   buildFromTemplate: wasm.buildFromTemplate,
   buildTemplateComponent: wasm.buildTemplateComponent,
   applyScenario: wasm.applyScenario,
+  applyMarketScenario: wasm.applyMarketScenario,
   computeHorizonReturn: wasm.computeHorizonReturn,
   parallelBpMany: wasm.parallelBpMany,
   operationSpecTimeRollForward: wasm.operationSpecTimeRollForward,

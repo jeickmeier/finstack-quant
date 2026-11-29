@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext
 from finstack_quant.core.money import Money
@@ -160,6 +161,26 @@ def test_attribute_portfolio_pnl_accepts_loaded_inputs_and_tracks_fx_translation
         attribute_portfolio_pnl(portfolio, market_t0.to_json(), market_t1, AS_OF_T0, AS_OF_T1, "parallel")
     with pytest.raises(TypeError, match="MarketContext"):
         attribute_portfolio_pnl(portfolio, market_t0, market_t1.to_json(), AS_OF_T0, AS_OF_T1, "parallel")
+
+
+def test_portfolio_attribution_uses_native_config_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    portfolio = Portfolio.from_json(_portfolio_json())
+    opening = _market("USD", AS_OF_T0)
+    closing = _market("USD", AS_OF_T1, shift=0.002)
+    config = FinstackConfig(rounding_mode="floor")
+    wire_result = attribute_portfolio_pnl(
+        portfolio, opening, closing, AS_OF_T0, AS_OF_T1, "parallel", json.loads(config.to_json())
+    )
+
+    def unexpected_json(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Using a native FinstackConfig should not use Python JSON")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", unexpected_json)
+        patch.setattr(json, "dumps", unexpected_json)
+        native_result = attribute_portfolio_pnl(portfolio, opening, closing, AS_OF_T0, AS_OF_T1, "parallel", config)
+
+    assert native_result.to_json() == wire_result.to_json()
 
 
 def test_position_dataframe_is_position_id_plus_the_rust_wide_row() -> None:

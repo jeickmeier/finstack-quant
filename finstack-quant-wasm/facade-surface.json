@@ -134,6 +134,7 @@
       "attributePnlEnvelopeJson",
       "attributePnlJson",
       "attributePnlMany",
+      "attributePnlManyWithReport",
       "attributeReturnContribution",
       "attributeReturnContributionJson",
       "defaultAttributionMetrics",
@@ -175,6 +176,9 @@
     "kind": "function"
   },
   "attribution.attributePnlMany": {
+    "kind": "function"
+  },
+  "attribution.attributePnlManyWithReport": {
     "kind": "function"
   },
   "attribution.attributeReturnContribution": {
@@ -3799,6 +3803,7 @@
     "keys": [
       "applicationReportEffectiveAsOf",
       "applicationReportWarningCount",
+      "applyMarketScenario",
       "applyScenario",
       "buildFromTemplate",
       "buildTemplateComponent",
@@ -3841,6 +3846,9 @@
     "kind": "function"
   },
   "scenarios.applyScenario": {
+    "kind": "function"
+  },
+  "scenarios.applyMarketScenario": {
     "kind": "function"
   },
   "scenarios.computeHorizonReturn": {
@@ -4841,6 +4849,7 @@
       "MertonMcConfig",
       "Ndf",
       "NdfBuilder",
+      "ParsedInstrument",
       "PrivateMarketsFund",
       "PrivateMarketsFundBuilder",
       "QuantoOption",
@@ -5151,6 +5160,13 @@
       "termOut",
       "undrawn"
     ]
+  },
+  "valuations.instruments.ParsedInstrument": {
+    "kind": "class",
+    "constructor": true,
+    "statics": [],
+    "methods": ["cashflows", "free", "metricValues", "price"],
+    "getters": []
   },
   "valuations.instruments.validateInstrumentJson": {
     "kind": "function"

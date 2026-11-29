@@ -24,7 +24,7 @@ export function attributePnlManyOptions(
     queryFn: (ready) => ready.call("attributePnlMany", snapshot!),
   });
 }
-/** Native attribution.attributePnlMany results (one per instrument, in order) with Rust's explain text, residual check and share of total, or the actual native error; supply a Finstack/Query provider. */
+/** Native attribution.attributePnlManyWithReport results (one per instrument, in order), or the actual native error. Supply a Finstack/Query provider. */
 export function useAttributePnlMany(request: AttributePnlManyRequest | null) {
   return useWorkerQuery((worker) =>
     attributePnlManyOptions(worker.client, worker.session, request),

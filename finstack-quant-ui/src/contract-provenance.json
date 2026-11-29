@@ -1458,8 +1458,8 @@
           }
         ],
         "returns": "ApplicationEnvelope",
-        "declaration": "/**\n * Apply a scenario to copied market data and an optional financial model.\n *\n * Returns a JavaScript object with `market` and `model` (the mutated\n * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,\n * `user_operations`, `expanded_operations`, `changes` (a\n * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp\n * carrying the numeric mode, rounding context, and FX policy; omitted when\n * absent), and `time_roll` (a `RollForwardReport`, only present when the\n * scenario contained a `time_roll_forward` operation).\n *\n * Optional instrument envelopes are copied and returned in `instruments`, in\n * input order. The Rust engine rejects instrument-scoped operations without\n * an inventory. No holiday calendar is supplied; business-day rolls adjust\n * without holiday information.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario (checked before the market is\n * parsed), malformed market, model, instrument, or configuration JSON,\n * instrument-scoped operations without `instruments_json`, a model that fails\n * semantic validation (the same `FinancialModelSpec::from_json` check the\n * statements exports and Python `apply_scenario` apply), an invalid ISO\n * `as_of` date, an invalid scenario operation, missing market objects or\n * hierarchy context, statement-model execution failures, failure to encode\n * the mutated contexts, or failure to serialize the application envelope to\n * JavaScript.\n * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.\n * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.\n * @param modelJson - Optional FinancialModelSpec JSON; omit for market-only scenarios.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.\n * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.\n * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.\n */\nexport function applyScenario(scenarioJson: JsonInput, marketJson: JsonInput, asOf: string, modelJson?: JsonInput, instrumentsJson?: JsonInput, configJson?: JsonInput): ApplicationEnvelope;",
-        "sha256": "f9c50c7c0087c07d33ad19b58a6f2edc907117da2ab7357958f10f3a100d7e56"
+        "declaration": "/**\n * Apply a scenario to copied market data and an optional financial model.\n *\n * Returns a JavaScript object with `market` and `model` (the mutated\n * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,\n * `user_operations`, `expanded_operations`, `changes` (a\n * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp\n * carrying the numeric mode, rounding context, and FX policy; omitted when\n * absent), and `time_roll` (a `RollForwardReport`, only present when the\n * scenario contained a `time_roll_forward` operation).\n *\n * Optional instrument envelopes are copied and returned in `instruments`, in\n * input order. The Rust engine rejects instrument-scoped operations without\n * an inventory. No holiday calendar is supplied; business-day rolls adjust\n * without holiday information.\n *\n * # Errors\n *\n * Rejects a malformed or invalid scenario (checked before the market is\n * parsed), malformed market, model, instrument, or configuration JSON,\n * instrument-scoped operations without `instruments_json`, a model that fails\n * semantic validation (the same `FinancialModelSpec::from_json` check the\n * statements exports and Python `apply_scenario` apply), an invalid ISO\n * `as_of` date, an invalid scenario operation, missing market objects or\n * hierarchy context, statement-model execution failures, failure to encode\n * the mutated contexts, or failure to serialize the application envelope to\n * JavaScript.\n * @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.\n * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.\n * @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.\n * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.\n * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.\n */\nexport function applyScenario(scenarioJson: JsonInput, marketJson: JsonInput, asOf: string, modelJson?: JsonInput, instrumentsJson?: JsonInput, configJson?: JsonInput): ApplicationEnvelope;",
+        "sha256": "59b5f2cf627f0d8450bb447e5150d01784444d6303d3b56ee11cbe20c5c26949"
       }
     },
     {
@@ -1516,12 +1516,12 @@
     {
       "id": "pnl-attribution-report",
       "route": "returned-report",
-      "convention": "Returned PnlAttribution: total, mark-to-market and endpoint values and every factor bucket as exact money; the waterfall only from waterfall_steps pv_before/pv_after; the residual with the returned residual_pct and tolerances, with a verdict only from pnlAttributionResidualWithinTolerance; shares only from pnlAttributionPctOfTotal; explain only from pnlAttributionExplainText. Nothing is summed, differenced or converted.",
+      "convention": "Returned PnlAttribution includes total, mark-to-market and endpoint values and every factor bucket as exact money. The waterfall uses waterfall_steps pv_before and pv_after, while the residual shows the returned residual_pct and tolerances. Rust provides the verdict, signed bucket shares and explanation in the same report.",
       "api": {
-        "name": "attribution.attributePnlMany",
+        "name": "attribution.attributePnlManyWithReport",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
         "owner": "AttributionNamespace",
-        "member": "attributePnlMany",
+        "member": "attributePnlManyWithReport",
         "inputs": [
           {
             "name": "inputs",
@@ -1534,9 +1534,9 @@
             "optional": false
           }
         ],
-        "returns": "PnlAttribution[]",
-        "declaration": "/**\n * Attribute a batch using canonical shared inputs and instrument envelopes.\n *\n * # Arguments\n *\n * * `inputs` - Shared market states, dates, method and execution options.\n * * `instruments` - Ordered array of versioned instrument envelopes, each\n *   an object or JSON string.\n *\n * # Returns\n *\n * One `PnlAttribution` object per instrument, in input order.\n *\n * # Errors\n *\n * Throws a classified `FinstackError` for malformed inputs or envelopes,\n * or the first instrument's pricing, market-data, currency or validation error.\n * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.\n * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.\n * @returns One `PnlAttribution` object per instrument, in input order.\n */\nexport function attributePnlMany(inputs: AttributionInputs, instruments: JsonInput[]): PnlAttribution[];",
-        "sha256": "1c53085681a2cfc2ccd6185ccb17f1bb98de92b3f87de26f5cd0425ad4221eac"
+        "returns": "{ attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[]",
+        "declaration": "/**\n * Attribute a batch and return the native report fields for each result.\n *\n * The explanation hides zero-valued factors and the residual verdict uses the\n * run's own tolerances. Bucket shares are signed percentages of total P&L.\n *\n * # Arguments\n *\n * * `inputs` - Shared opening and closing market states, ISO dates, method\n *   and optional execution controls.\n * * `instruments` - Ordered array of versioned instrument envelopes, each\n *   an object or a JSON string.\n *\n * # Errors\n *\n * Returns a classified error if input decoding, serialization or an\n * instrument's attribution fails.\n *\n * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.\n * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.\n * @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.\n * @throws FinstackError if input decoding, serialization or an instrument's attribution fails.\n */\nexport function attributePnlManyWithReport(inputs: AttributionInputs, instruments: JsonInput[]): { attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[];",
+        "sha256": "2222ac341dc35c70f5ccd9e07f19949d36f891bb978a9ead58d37c9d29c71df1"
       }
     },
     {
@@ -2401,18 +2401,13 @@
     {
       "id": "bond-credit-card",
       "route": "returned-model",
-      "convention": "Returned measures of one bond, each metric id priced on its own valuations.instruments.priceInstrumentWithMarket call because one failing id fails a whole native request; an id's native error stays in its row, so no script decides whether a bond has a government curve or is hazard-priced. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown, as for breakeven, whose unit follows its target); values are never rescaled, classified, summed or derived. theta_period and breakeven_config come from the MetricPricingOverrides schema's form and reach Rust as the request's metricPricingOverrides; no horizon, target or mode is assumed.",
+      "convention": "Returned measures from one base valuation of the prepared bond. Rust prices metrics independently and keeps any error in its row. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown, as for breakeven, whose unit follows its target); values are never rescaled, classified, summed or derived. theta_period and breakeven_config come from the MetricPricingOverrides schema's form and reach Rust as the request's metricPricingOverrides; no horizon, target or mode is assumed.",
       "api": {
-        "name": "valuations.instruments.priceInstrumentWithMarket",
+        "name": "valuations.instruments.ParsedInstrument#metricValues",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-        "owner": "ValuationsInstrumentsNamespace",
-        "member": "priceInstrumentWithMarket",
+        "owner": "ParsedInstrument",
+        "member": "metricValues",
         "inputs": [
-          {
-            "name": "instrumentJson",
-            "type": "JsonInput",
-            "optional": false
-          },
           {
             "name": "market",
             "type": "MarketContext",
@@ -2424,30 +2419,30 @@
             "optional": false
           },
           {
+            "name": "metrics",
+            "type": "string[]",
+            "optional": false
+          },
+          {
             "name": "model",
             "type": "string | null",
             "optional": true
           },
           {
-            "name": "metrics",
-            "type": "string[] | null",
-            "optional": true
-          },
-          {
             "name": "extras",
-            "type": "generated.valuations.PriceExtras | string | null",
+            "type": "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | null",
             "optional": true
           }
         ],
-        "returns": "ValuationResult",
-        "declaration": "/**\n * Price an instrument using a pre-parsed `MarketContext` handle.\n *\n * Avoids the per-call market-parse overhead of `priceInstrument`. Returns the\n * same plain JavaScript ValuationResult object. For bonds, `\"discounting\"`\n * is non-callable rates-only PV, `\"hazard_rate\"` is non-callable fractional\n * recovery of par, `\"tree\"` values rates-only exercise rights, and\n * `\"rates_credit\"` values joint rates-credit bonds including call, put, and\n * return floors. Stochastic `\"rates_credit\"` runs add tagged Monte Carlo diagnostics to\n * `result.details`. Their `seed` is a lossless JavaScript `BigInt`; serialize\n * such results with `valuationResultToJson`.\n * @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.\n * @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data for this call.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param model - Optional pricing-model identifier; omit, `null`, or `\"default\"` for the instrument-native model.\n * @param metrics - Optional canonical metric IDs such as `\"ytm\"`, `\"dv01\"`,\n * `\"hvar\"`, or `\"expected_shortfall\"`. Omit, `null`, or `undefined` for a\n * valuation-only result.\n * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,\n * `null`, or `undefined` for none. Keys, each optional:\n * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object\n * applied before validation; only supplied fields replace stored overrides\n * (`{}` preserves them), supplied `bump_config` fields merge into the stored\n * object, and an explicit `null` clears a nullable field to its Rust fallback.\n * Omitted keeps the envelope configuration.\n * `instrument_pricing_overrides` - a patch for instrument-owned market quotes\n * and model parameters. Omitted fields keep their stored values, and an\n * explicit `null` clears a nullable parameter for this pricing request.\n * `market_history` - a `MarketHistory` object (base date, window and daily\n * risk-factor shifts) required by historical risk metrics such as `\"hvar\"` and\n * `\"expected_shortfall\"`. Omitted prices without history.\n * `explain` - boolean, default `false`; `true` attaches a step trace as\n * `result.explanation`. Under `\"discounting\"` and `\"hazard_rate\"` it holds one\n * `cashflow_pv` entry per projected cashflow (date, amount, discount factor,\n * curve, survival probability, present value) summing to the price, capped at\n * 1000 entries; other models get one `computation_step` entry stating that no\n * per-flow decomposition exists.\n * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,\n * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the\n * model, requested date, declared market dependencies, scenario adjustment and,\n * when metrics are requested, the finite-difference bump sizes.\n *\n * # Errors\n *\n * Throws a JavaScript exception if an instrument or `extras` payload is invalid\n * (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`,\n * or a metric identifier is invalid; required market data is missing; pricing\n * or a metric calculation fails; or the valuation cannot be converted to a\n * JavaScript value.\n */\nexport function priceInstrumentWithMarket(instrumentJson: JsonInput, market: MarketContext, asOf: string, model?: string | null, metrics?: string[] | null, extras?: generated.valuations.PriceExtras | string | null): ValuationResult;",
-        "sha256": "6250476272edd57f5b5af42768ef365a65f98d3125148ffe9463fec853a9680e"
+        "returns": "{ metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[]",
+        "declaration": "/**\n     * Price each requested metric independently using one common base valuation.\n     *\n     * @param market - Validated market handle supplying curves, quotes, fixings, and FX.\n     * @param asOf - ISO-8601 valuation date.\n     * @param metrics - Exact native metric IDs in output order, including duplicates.\n     * @param model - Registered model key. Omit to use the instrument's default.\n     * @param extras - Optional pricing configuration, history and explanation request. Apply instrument overrides when preparing the handle.\n     * @returns One value in native units, or its own native error, for each input ID. A missing exact measure is undefined.\n     * @throws Error - Invalid request arguments, including the valuation date, model, or history shape.\n     */\n    metricValues(market: MarketContext, asOf: string, metrics: string[], model?: string | null, extras?: Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | null): { metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[];",
+        "sha256": "4c962410330c3e68ecf24dd9a92e7355d0ce8fe6d9f0d633a7625972261c81b6"
       }
     },
     {
       "id": "convertible-card",
       "route": "returned-report",
-      "convention": "Returned ConvertibleSpotLadder of one convertible on the tree model: one row per share price in Rust's ascending order, the share prices the ones entered or Rust's default ladder. Each row's price, delta, parity, conversion value, premium and floor are the metrics of those names at that share price, with volatility, rates and credit as supplied. The regime and the market row are what Rust returned; nothing is classified or compared here. Regime is one market convention, delta over the conversion ratio on the 40 and 80 delta bands. A null hedge ratio, regime or premium shows as undefined, never zero. Metric rows are each priced on their own valuations.instruments.priceInstrumentWithMarket call, so an id's native error stays in its row; column units are what metricMetadata declares.",
+      "convention": "Returned ConvertibleSpotLadder of one convertible on the tree model: one row per share price in Rust's ascending order, the share prices the ones entered or Rust's default ladder. Each row's price, delta, parity, conversion value, premium and floor are the metrics of those names at that share price, with volatility, rates and credit as supplied. The regime and the market row are what Rust returned; nothing is classified or compared here. Regime is one market convention, delta over the conversion ratio on the 40 and 80 delta bands. A null hedge ratio, regime or premium shows as undefined, never zero. The metric panel uses ParsedInstrument#metricValues, which keeps any native error in its row; column units are what metricMetadata declares.",
       "api": {
         "name": "valuations.instruments.convertibleSpotLadder",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
@@ -2488,18 +2483,13 @@
     {
       "id": "loan-yield-card",
       "route": "returned-model",
-      "convention": "Returned measures of one loan, each metric id priced on its own valuations.instruments.priceInstrumentWithMarket call because one failing id fails a whole native request; an id's native error stays in its row. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown); values are never rescaled, classified, summed or derived. Yields and discount margin solve to a quoted clean price when the instrument carries one, otherwise to the model price; embedded_option_value is callable less straight at one spread under the tree model; recovery01 and jump_to_default price on a credit curve under the tree model.",
+      "convention": "Returned measures from one base valuation of the prepared loan. Rust prices metrics independently and keeps any error in its row. The card chooses which ids to show and keeps those metricsForInstrument lists for the type. Units and groups are what metricMetadata declares (not declared when it says unknown); values are never rescaled, classified, summed or derived. Yields and discount margin solve to a quoted clean price when the instrument carries one, otherwise to the model price; embedded_option_value is callable less straight at one spread under the tree model; recovery01 and jump_to_default price on a credit curve under the tree model.",
       "api": {
-        "name": "valuations.instruments.priceInstrumentWithMarket",
+        "name": "valuations.instruments.ParsedInstrument#metricValues",
         "source": "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts",
-        "owner": "ValuationsInstrumentsNamespace",
-        "member": "priceInstrumentWithMarket",
+        "owner": "ParsedInstrument",
+        "member": "metricValues",
         "inputs": [
-          {
-            "name": "instrumentJson",
-            "type": "JsonInput",
-            "optional": false
-          },
           {
             "name": "market",
             "type": "MarketContext",
@@ -2511,24 +2501,24 @@
             "optional": false
           },
           {
+            "name": "metrics",
+            "type": "string[]",
+            "optional": false
+          },
+          {
             "name": "model",
             "type": "string | null",
             "optional": true
           },
           {
-            "name": "metrics",
-            "type": "string[] | null",
-            "optional": true
-          },
-          {
             "name": "extras",
-            "type": "generated.valuations.PriceExtras | string | null",
+            "type": "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | null",
             "optional": true
           }
         ],
-        "returns": "ValuationResult",
-        "declaration": "/**\n * Price an instrument using a pre-parsed `MarketContext` handle.\n *\n * Avoids the per-call market-parse overhead of `priceInstrument`. Returns the\n * same plain JavaScript ValuationResult object. For bonds, `\"discounting\"`\n * is non-callable rates-only PV, `\"hazard_rate\"` is non-callable fractional\n * recovery of par, `\"tree\"` values rates-only exercise rights, and\n * `\"rates_credit\"` values joint rates-credit bonds including call, put, and\n * return floors. Stochastic `\"rates_credit\"` runs add tagged Monte Carlo diagnostics to\n * `result.details`. Their `seed` is a lossless JavaScript `BigInt`; serialize\n * such results with `valuationResultToJson`.\n * @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.\n * @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data for this call.\n * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.\n * @param model - Optional pricing-model identifier; omit, `null`, or `\"default\"` for the instrument-native model.\n * @param metrics - Optional canonical metric IDs such as `\"ytm\"`, `\"dv01\"`,\n * `\"hvar\"`, or `\"expected_shortfall\"`. Omit, `null`, or `undefined` for a\n * valuation-only result.\n * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,\n * `null`, or `undefined` for none. Keys, each optional:\n * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object\n * applied before validation; only supplied fields replace stored overrides\n * (`{}` preserves them), supplied `bump_config` fields merge into the stored\n * object, and an explicit `null` clears a nullable field to its Rust fallback.\n * Omitted keeps the envelope configuration.\n * `instrument_pricing_overrides` - a patch for instrument-owned market quotes\n * and model parameters. Omitted fields keep their stored values, and an\n * explicit `null` clears a nullable parameter for this pricing request.\n * `market_history` - a `MarketHistory` object (base date, window and daily\n * risk-factor shifts) required by historical risk metrics such as `\"hvar\"` and\n * `\"expected_shortfall\"`. Omitted prices without history.\n * `explain` - boolean, default `false`; `true` attaches a step trace as\n * `result.explanation`. Under `\"discounting\"` and `\"hazard_rate\"` it holds one\n * `cashflow_pv` entry per projected cashflow (date, amount, discount factor,\n * curve, survival probability, present value) summing to the price, capped at\n * 1000 entries; other models get one `computation_step` entry stating that no\n * per-flow decomposition exists.\n * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,\n * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the\n * model, requested date, declared market dependencies, scenario adjustment and,\n * when metrics are requested, the finite-difference bump sizes.\n *\n * # Errors\n *\n * Throws a JavaScript exception if an instrument or `extras` payload is invalid\n * (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`,\n * or a metric identifier is invalid; required market data is missing; pricing\n * or a metric calculation fails; or the valuation cannot be converted to a\n * JavaScript value.\n */\nexport function priceInstrumentWithMarket(instrumentJson: JsonInput, market: MarketContext, asOf: string, model?: string | null, metrics?: string[] | null, extras?: generated.valuations.PriceExtras | string | null): ValuationResult;",
-        "sha256": "6250476272edd57f5b5af42768ef365a65f98d3125148ffe9463fec853a9680e"
+        "returns": "{ metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[]",
+        "declaration": "/**\n     * Price each requested metric independently using one common base valuation.\n     *\n     * @param market - Validated market handle supplying curves, quotes, fixings, and FX.\n     * @param asOf - ISO-8601 valuation date.\n     * @param metrics - Exact native metric IDs in output order, including duplicates.\n     * @param model - Registered model key. Omit to use the instrument's default.\n     * @param extras - Optional pricing configuration, history and explanation request. Apply instrument overrides when preparing the handle.\n     * @returns One value in native units, or its own native error, for each input ID. A missing exact measure is undefined.\n     * @throws Error - Invalid request arguments, including the valuation date, model, or history shape.\n     */\n    metricValues(market: MarketContext, asOf: string, metrics: string[], model?: string | null, extras?: Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | null): { metric: string; value: { ok: true; value: number | undefined } | { ok: false; error: unknown } }[];",
+        "sha256": "4c962410330c3e68ecf24dd9a92e7355d0ce8fe6d9f0d633a7625972261c81b6"
       }
     },
     {

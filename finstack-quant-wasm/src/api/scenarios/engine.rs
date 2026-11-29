@@ -2,8 +2,10 @@
 
 use super::spec::{parse_config, scenario_spec};
 use crate::api::core::market_context::load_market_text;
-use crate::utils::input::{js_opt_string, js_string, json_text, opt_json_text};
+use crate::utils::input::{js_opt_string, js_string, json_text, json_text_exact, opt_json_text};
 use crate::utils::{parse_iso_date, to_js_err};
+use finstack_quant_core::Error;
+use finstack_quant_scenarios::{ApplicationReport, instrument_envelopes};
 use wasm_bindgen::prelude::*;
 
 fn extract_instruments(
@@ -43,7 +45,7 @@ fn extract_instruments(
 /// JavaScript.
 /// @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-/// @param modelJson - Optional FinancialModelSpec JSON; omit for market-only scenarios.
+/// @param modelJson - Optional FinancialModelSpec object or JSON text. A BigInt forecast seed in an object is read exactly as decimal text. Omit for market-only scenarios.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
 /// @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
@@ -66,16 +68,19 @@ pub fn apply_scenario(
 ) -> Result<JsValue, JsValue> {
     let spec = scenario_spec(&scenario_json, "scenarioJson")?;
     let market_json: &str = &json_text(&market_json, "marketJson")?;
-    let model_json = opt_json_text(model_json.as_ref(), "modelJson")?;
+    let model_json = model_json
+        .as_ref()
+        .filter(|model| !model.is_null() && !model.is_undefined())
+        .map(|model| json_text_exact(model, "modelJson"))
+        .transpose()?;
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let instruments_json = opt_json_text(instruments_json.as_ref(), "instrumentsJson")?;
     let config = parse_config(config_json.as_ref())?;
     let market = load_market_text(market_json)?;
     let model = model_json
         .as_deref()
-        .map(finstack_quant_statements::types::FinancialModelSpec::from_json)
-        .transpose()
-        .map_err(crate::utils::contract_to_js_err)?;
+        .map(crate::api::statements::load_model_text)
+        .transpose()?;
     let date = parse_iso_date(as_of)?;
     let instruments = extract_instruments(instruments_json)?;
     let result =
@@ -89,6 +94,90 @@ pub fn apply_scenario(
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&out)
+}
+
+/// Apply a scenario and return the shocked pricing inputs for one instrument.
+///
+/// # Arguments
+/// * `scenario_json` - Scenario operations to validate and apply in Rust.
+/// * `market_json` - Opening v1 market state with curves, quotes and FX data.
+/// * `as_of` - ISO-8601 opening valuation date used for pricing and time rolls.
+/// * `instrument_json` - Canonical v1 instrument envelope. Rust reads it only
+///   when the scenario needs an inventory for time roll or instrument shocks.
+///
+/// # Errors
+/// Returns a structured error when the scenario, market, or date is invalid,
+/// a required instrument cannot be loaded, scenario application fails, or the
+/// shocked contexts cannot be serialized.
+/// @param scenarioJson - ScenarioSpec object or JSON text to validate and apply.
+/// @param marketJson - Opening v1 market state as an object or canonical JSON text.
+/// @param asOf - ISO-8601 opening valuation date used for pricing and time rolls.
+/// @param instrumentJson - Canonical v1 instrument JSON. Rust loads it only when the scenario needs instruments.
+/// @returns The application report, canonical shocked market JSON, effective date and instrument JSON. Market and time-roll-only applications preserve the supplied instrument text.
+/// @throws Error when the scenario, market, date or required instrument is invalid, an operation fails or shocked contexts cannot be serialized.
+#[wasm_bindgen(
+    js_name = applyMarketScenario,
+    unchecked_return_type = "{ report: ApplicationReport; marketJson: string; asOf: string; instrumentJson: string }"
+)]
+pub fn apply_market_scenario(
+    #[wasm_bindgen(js_name = "scenarioJson", unchecked_param_type = "JsonInput")]
+    scenario_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "string")]
+    instrument_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PricingInputs {
+        report: ApplicationReport,
+        market_json: String,
+        as_of: String,
+        instrument_json: String,
+    }
+
+    let spec = scenario_spec(&scenario_json, "spec")?;
+    let market_json = json_text(&market_json, "marketJson")?;
+    let as_of = js_string(&as_of, "asOf")?;
+    let market = load_market_text(&market_json)?;
+    let date = parse_iso_date(&as_of)?;
+    let instrument_json = js_string(&instrument_json, "instrumentJson")?;
+    let instruments = spec
+        .requires_instruments()
+        .then(|| {
+            finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
+                &instrument_json,
+                None,
+                None,
+            )
+            .map(|instrument| vec![instrument.into_boxed()])
+        })
+        .transpose()
+        .map_err(to_js_err)?;
+    let result =
+        finstack_quant_scenarios::apply_scenario(&spec, market, date, None, instruments, None)
+            .map_err(to_js_err)?;
+
+    let market_json = serde_json::to_string(&result.market).map_err(to_js_err)?;
+    let instrument_json = if spec.mutates_instruments() {
+        let inventory = result.instruments.as_deref().unwrap_or_default();
+        let envelopes = instrument_envelopes(inventory).map_err(to_js_err)?;
+        let envelope = envelopes.first().ok_or_else(|| {
+            to_js_err(Error::Internal(
+                "scenario did not return its instrument".into(),
+            ))
+        })?;
+        serde_json::to_string(envelope).map_err(to_js_err)?
+    } else {
+        instrument_json
+    };
+    crate::utils::to_js_value(&PricingInputs {
+        as_of: result.report.effective_as_of(date).to_string(),
+        report: result.report,
+        market_json,
+        instrument_json,
+    })
 }
 
 /// Compute horizon total return under a scenario.

@@ -13,6 +13,7 @@ use pnl_attribution::PyPnlAttribution;
 use result_envelope::PyAttributionResultEnvelope;
 use return_contribution::PyReturnContributionResult;
 
+pub(super) use entry::extract_attribution_method;
 use entry::{
     PyAttributionEnvelope, PyAttributionInputs, attribute_pnl, attribute_pnl_envelope,
     attribute_pnl_many, attribute_return_contribution, default_attribution_metrics,

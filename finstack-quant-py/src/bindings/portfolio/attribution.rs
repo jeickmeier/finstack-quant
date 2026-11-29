@@ -1,11 +1,12 @@
 //! Portfolio-level P&L attribution bindings.
 
-use crate::bindings::attribution::pnl_attribution::PyPnlAttribution;
+use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::PyPnlAttribution};
+use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
@@ -278,8 +279,16 @@ fn attribute_portfolio_pnl(
     let as_of_t0 = crate::bindings::date_utils::py_to_date(as_of_t0)?;
     let as_of_t1 = crate::bindings::date_utils::py_to_date(as_of_t1)?;
 
-    let method = py_to_serde(py, method, "attribution method")?;
-    let config = opt_py_to_serde(py, config, "finstack config")?.unwrap_or_default();
+    let method = extract_attribution_method(method, "attribution method")?;
+    let config = config
+        .filter(|config| !config.is_none())
+        .map(|config| {
+            extract_typed_or_serde(config, "finstack config", |config: &PyFinstackConfig| {
+                config.inner.clone()
+            })
+        })
+        .transpose()?
+        .unwrap_or_default();
 
     let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
     let market_t0_ref: &finstack_quant_core::market_data::context::MarketContext = market_t0;

@@ -15,6 +15,7 @@ export const instruments = {
   TermLoan: wasm.TermLoan,
   RevolvingCredit: wasm.RevolvingCredit,
   AssetBackedFacility: wasm.AssetBackedFacility,
+  ParsedInstrument: wasm.ParsedInstrument,
   validateInstrumentJson: wasm.validateInstrumentJson,
   priceInstrument: wasm.priceInstrument,
   priceInstrumentWithMarket: wasm.priceInstrumentWithMarket,

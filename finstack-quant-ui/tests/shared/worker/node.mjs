@@ -10,7 +10,10 @@ const { default: init, ...facade } = await import(
 );
 let constructed = 0,
   freed = 0,
-  calls = 0;
+  calls = 0,
+  instrumentPreparations = 0,
+  instrumentReleases = 0,
+  metricBatches = 0;
 class MarketContext extends facade.core.MarketContext {
   static fromJson(json) {
     const handle = super.fromJson(json);
@@ -27,6 +30,30 @@ class MarketContext extends facade.core.MarketContext {
       freed++;
     };
     return handle;
+  }
+}
+class ParsedInstrument {
+  constructor(...args) {
+    const instrument = new facade.valuations.instruments.ParsedInstrument(
+      ...args,
+    );
+    instrumentPreparations++;
+    const price = instrument.price.bind(instrument);
+    instrument.price = (...options) => {
+      calls++;
+      return price(...options);
+    };
+    const metricValues = instrument.metricValues.bind(instrument);
+    instrument.metricValues = (...options) => {
+      metricBatches++;
+      return metricValues(...options);
+    };
+    const free = instrument.free.bind(instrument);
+    instrument.free = () => {
+      free();
+      instrumentReleases++;
+    };
+    return instrument;
   }
 }
 let cubeConstructed = 0,
@@ -360,10 +387,7 @@ const service = createService({
     ...facade.valuations,
     instruments: {
       ...facade.valuations.instruments,
-      priceInstrumentWithMarket(...args) {
-        calls++;
-        return facade.valuations.instruments.priceInstrumentWithMarket(...args);
-      },
+      ParsedInstrument,
     },
   },
 });
@@ -375,6 +399,9 @@ expose(
       constructed,
       freed,
       calls,
+      instrumentPreparations,
+      instrumentReleases,
+      metricBatches,
       fxConstructed,
       fxFreed,
       gridConstructed,

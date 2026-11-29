@@ -26,14 +26,11 @@ function apply(name, spec) {
     native.parseScenarioSpec(JSON.stringify(spec)),
   );
   try {
-    const applied = native.applyScenario(
+    const applied = native.applyMarketScenario(
       scenarioJson,
       base.marketJson,
       base.asOf,
-      undefined,
-      native.scenarioSpecRequiresInstruments(scenarioJson)
-        ? `[${base.instrumentJson}]`
-        : undefined,
+      base.instrumentJson,
     );
     return { name, scenarioJson, report: applied.report };
   } catch (error) {

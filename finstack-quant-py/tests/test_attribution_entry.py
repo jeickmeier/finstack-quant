@@ -690,3 +690,30 @@ def test_attribution_inputs_json_and_pickle_preserve_snapshots() -> None:
     )
     with pytest.raises(ValueError, match="unknown field"):
         AttributionInputs.from_json(json.dumps(dict(json.loads(wire), unexpected=True)))
+
+
+def test_attribution_inputs_capture_native_markets_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    opening = _market(AS_OF_T0)
+    closing = _market(AS_OF_T1, shift=0.002)
+
+    def unexpected_json(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Capturing native market snapshots should not use Python JSON")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", unexpected_json)
+        patch.setattr(json, "dumps", unexpected_json)
+        inputs = AttributionInputs(
+            opening,
+            closing,
+            AS_OF_T0,
+            AS_OF_T1,
+            "parallel",
+            credit_factor_detail_options=None,
+            full_cross_attribution=True,
+        )
+        with pytest.raises(ValueError, match=r"unknown field.*unexpected"):
+            AttributionInputs(opening, closing, AS_OF_T0, AS_OF_T1, "parallel", unexpected=True)
+
+    assert inputs.market_t0.to_json() == opening.to_json()
+    assert inputs.market_t1.to_json() == closing.to_json()
+    assert inputs.full_cross_attribution

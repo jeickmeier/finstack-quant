@@ -89,7 +89,7 @@ export interface PriceRequest {
   readonly metricPricingOverrides?: string | null;
   readonly marketHistory?: string | null;
 }
-/** A pricing request whose metric ids are each priced on their own call. */
+/** Pricing request sharing one native preparation across independently priced metrics. */
 export interface MetricValuesRequest extends Omit<PriceRequest, "metrics"> {
   readonly metrics: readonly string[];
 }
@@ -518,7 +518,7 @@ export interface MarketScenarioApplicationRequest {
   readonly scenarioJson: string;
   readonly marketJson: string;
   readonly asOf: string;
-  /** Instrument envelope JSON; supplied to Rust only when the scenario requires instruments. */
+  /** Instrument envelope JSON; Rust loads it only when the scenario requires instruments. */
   readonly instrumentJson: string;
 }
 /** The native application report and the shocked pricing inputs it implies. */
@@ -526,7 +526,7 @@ export interface MarketScenarioApplication {
   readonly report: ApplicationReport;
   /** Canonical JSON of the shocked market. */
   readonly marketJson: string;
-  /** scenarios.applicationReportEffectiveAsOf: the rolled valuation date, else the request's. */
+  /** The rolled valuation date, else the request's. */
   readonly asOf: string;
   /** The shocked instrument when the scenario mutates instruments, else the request's. */
   readonly instrumentJson: string;
@@ -571,7 +571,7 @@ export interface AttributePnlManyRequest {
 }
 /** One native attribution with the Rust helpers a report shows beside it. */
 export interface AttributedPnl {
-  /** attribution.attributePnlMany's entry for the instrument, as returned. */
+  /** The native attribution for the instrument. */
   readonly attribution: PnlAttribution;
   /** attribution.pnlAttributionExplainText (zero factors hidden, Rust's default). */
   readonly explain: string;
@@ -1173,13 +1173,13 @@ export interface CoreApi {
 }
 /** valuations: instrument validation, pricing, cashflows, scenarios, registries and export. */
 export interface ValuationsApi {
-  /** valuations.instruments.validateInstrumentJson + priceInstrumentWithMarket over the cached market handle. */
+  /** valuations.instruments.ParsedInstrument.price over the cached market handle. */
   price(request: PriceRequest): Promise<Envelope<ValuationResult>>;
-  /** valuations.instruments.priceInstrumentWithMarket once per supplied metric id: one failing id fails a whole native request, so each id keeps its own value or native error. */
+  /** valuations.instruments.ParsedInstrument.metricValues. One base valuation, with each id keeping its own native value or error. */
   metricValues(request: MetricValuesRequest): Promise<Envelope<MetricValue[]>>;
   /** valuations.instruments.validateInstrumentJson: validate and canonicalize instrument JSON. */
   validate(instrumentJson: string): Promise<Envelope<string>>;
-  /** valuations.instruments.validateInstrumentJson + instrumentCashflowsWithMarket over the cached market handle; the native envelope object. */
+  /** valuations.instruments.ParsedInstrument.cashflows over the cached market handle. */
   cashflows(request: CashflowRequest): Promise<Envelope<CashflowEnvelope>>;
   /** valuations.instruments.standardDealFamilies: the families newStandard accepts, each with its registry profile id and example inputs. */
   standardDealFamilies(): Promise<Envelope<StandardDealFamily[]>>;
@@ -1286,7 +1286,7 @@ export interface CovenantsApi {
 }
 /** scenarios: market scenario construction, application and horizon total return. */
 export interface ScenariosApi {
-  /** scenarios.scenarioSpecRequiresInstruments + applyScenario (the instrument only when required) + scenarioSpecMutatesInstruments; the shocked market is canonicalized through the market cache. */
+  /** scenarios.applyMarketScenario: apply the scenario once and return the native report and shocked pricing inputs. */
   applyMarketScenario(
     request: MarketScenarioApplicationRequest,
   ): Promise<Envelope<MarketScenarioApplication>>;
@@ -1311,7 +1311,7 @@ export interface ScenariosApi {
 }
 /** attribution: single-instrument T0 -> T1 P&L attribution and its Rust helpers. */
 export interface AttributionApi {
-  /** attribution.attributePnlMany with the two canonical market states, then pnlAttributionExplainText, pnlAttributionResidualWithinTolerance and pnlAttributionPctOfTotalByBucket; one entry per instrument in input order. */
+  /** attribution.attributePnlManyWithReport over the two canonical market states, returning one report entry per instrument in input order. */
   attributePnlMany(
     request: AttributePnlManyRequest,
   ): Promise<Envelope<AttributedPnl[]>>;

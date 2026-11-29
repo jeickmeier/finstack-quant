@@ -6,7 +6,10 @@ import {
   type AttributePnlManyRequest,
 } from "@/workers/finstack-contract";
 import { createContext } from "@/workers/services/context";
-import { createAttributionService } from "@/workers/services/attribution";
+import {
+  createAttributionService,
+  type AttributionNative,
+} from "@/workers/services/attribution";
 import { startWorker } from "../shared/worker/harness.mjs";
 import { budget } from "../shared/budget";
 import fixture from "./cases.json";
@@ -149,17 +152,15 @@ it("returns the native error if any instrument in the batch cannot be attributed
     },
   });
 });
-it("decodes canonical market states into AttributionInputs and leaves optional fields unset", async () => {
-  const attributePnlMany = vi.fn(native.attributePnlMany);
-  const residual = vi.fn(native.pnlAttributionResidualWithinTolerance);
-  const explain = vi.fn(native.pnlAttributionExplainText);
+it("requests a native report batch with canonical market states and leaves optional fields unset", async () => {
+  const attributePnlManyWithReport = vi.fn<
+    AttributionNative["attribution"]["attributePnlManyWithReport"]
+  >(native.attributePnlManyWithReport);
   const service = createAttributionService(
     {
       attribution: {
-        ...native,
-        attributePnlMany,
-        pnlAttributionResidualWithinTolerance: residual,
-        pnlAttributionExplainText: explain,
+        attributePnlManyWithReport,
+        defaultWaterfallOrder: native.defaultWaterfallOrder,
       },
     },
     createContext({
@@ -174,7 +175,8 @@ it("decodes canonical market states into AttributionInputs and leaves optional f
   unwrap(
     await service.attributePnlMany({ ...supplied, marketT0Json: reformatted }),
   );
-  const [inputs, instruments] = attributePnlMany.mock.calls[0]!;
+  expect(attributePnlManyWithReport).toHaveBeenCalledTimes(1);
+  const [inputs, instruments] = attributePnlManyWithReport.mock.calls[0]!;
   expect(instruments).toEqual([base.instrumentJson]);
   const market = native.MarketContext.fromJson(base.marketJson);
   let canonical: string;
@@ -190,9 +192,6 @@ it("decodes canonical market states into AttributionInputs and leaves optional f
     as_of_t1: supplied.inputs.as_of_t1,
     method: "parallel",
   });
-  // Rust's own tolerances and its default zero-factor hiding.
-  expect(residual.mock.calls[0]!.slice(1)).toEqual([]);
-  expect(explain.mock.calls[0]!.slice(1)).toEqual([]);
 });
 it("keys the attribution on the worker session and the complete snapshotted request", async () => {
   const supplied = await request("roll-1m-25bp", "waterfall");

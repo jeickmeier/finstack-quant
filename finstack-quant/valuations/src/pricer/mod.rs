@@ -29,7 +29,7 @@ pub use json::dispatch::{
     InstrumentEnvelopeInput, ParsedInstrument, PriceExtras, STANDARD_OPTION_GREEKS,
     instrument_envelope_from_spec, instrument_from_spec, parse_boxed_instrument_from_json,
     parse_boxed_instruments_from_json, parse_instrument_from_json, parse_typed_instrument_json,
-    price_instrument, standard_option_greeks, validate_instrument_json,
+    price_instrument, price_metric_values, standard_option_greeks, validate_instrument_json,
 };
 pub use standard::{FAMILIES, STANDARD};
 pub use var::calculate_var;

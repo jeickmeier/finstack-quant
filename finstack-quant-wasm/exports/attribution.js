@@ -20,6 +20,7 @@ export const attribution = {
   defaultAttributionMetrics: wasm.defaultAttributionMetrics,
   pnlBridge: wasm.pnlBridge,
   attributePnlMany: wasm.attributePnlMany,
+  attributePnlManyWithReport: wasm.attributePnlManyWithReport,
   attributeReturnContribution: wasm.attributeReturnContribution,
   attributeReturnContributionJson: wasm.attributeReturnContributionJson,
   validateReturnContributionJson: wasm.validateReturnContributionJson,

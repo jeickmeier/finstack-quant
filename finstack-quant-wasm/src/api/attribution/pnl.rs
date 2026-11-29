@@ -8,6 +8,7 @@ use crate::utils::input::{from_js_json, invalid_type, is_plain_object, js_string
 use crate::utils::to_js_err;
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionInputs, AttributionResult, AttributionResultEnvelope,
+    PnlAttribution, PnlBucketShare,
 };
 use finstack_quant_valuations::pricer::{ParsedInstrument, parse_boxed_instrument_from_json};
 use wasm_bindgen::prelude::*;
@@ -232,7 +233,14 @@ pub fn attribute_pnl_many(
     #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let inputs = attribution_inputs(&inputs)?;
+    crate::utils::to_js_value(&run_attribute_pnl_many(&inputs, instruments)?)
+}
+
+fn run_attribute_pnl_many(
+    inputs: &JsValue,
+    instruments: JsValue,
+) -> Result<Vec<PnlAttribution>, JsValue> {
+    let inputs = attribution_inputs(inputs)?;
     let instruments = instruments
         .dyn_into::<js_sys::Array>()
         .map_err(|_| invalid_type("instruments", "expected an array of instrument envelopes"))?;
@@ -240,9 +248,57 @@ pub fn attribute_pnl_many(
         .iter()
         .map(|instrument| attribution_instrument(&instrument))
         .collect::<Result<Vec<_>, JsValue>>()?;
-    let attributions =
-        finstack_quant_attribution::attribute_pnl_many(&inputs, instruments).map_err(to_js_err)?;
-    crate::utils::to_js_value(&attributions)
+    finstack_quant_attribution::attribute_pnl_many(&inputs, instruments).map_err(to_js_err)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PnlReportRow {
+    attribution: PnlAttribution,
+    explain: String,
+    residual_within_tolerance: bool,
+    buckets: Vec<PnlBucketShare>,
+}
+
+/// Attribute a batch and return the native report fields for each result.
+///
+/// The explanation hides zero-valued factors and the residual verdict uses the
+/// run's own tolerances. Bucket shares are signed percentages of total P&L.
+///
+/// # Arguments
+///
+/// * `inputs` - Shared opening and closing market states, ISO dates, method
+///   and optional execution controls.
+/// * `instruments` - Ordered array of versioned instrument envelopes, each
+///   an object or a JSON string.
+///
+/// # Errors
+///
+/// Returns a classified error if input decoding, serialization or an
+/// instrument's attribution fails.
+///
+/// @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
+/// @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
+/// @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.
+/// @throws FinstackError if input decoding, serialization or an instrument's attribution fails.
+#[wasm_bindgen(
+    js_name = attributePnlManyWithReport,
+    unchecked_return_type = "{ attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[]"
+)]
+pub fn attribute_pnl_many_with_report(
+    #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
+) -> Result<JsValue, JsValue> {
+    let report: Vec<_> = run_attribute_pnl_many(&inputs, instruments)?
+        .into_iter()
+        .map(|attribution| PnlReportRow {
+            explain: attribution.explain(false),
+            residual_within_tolerance: attribution.residual_within_tolerance(None, None),
+            buckets: attribution.pct_of_total_by_bucket(),
+            attribution,
+        })
+        .collect();
+    crate::utils::to_js_value(&report)
 }
 
 /// Compute return-contribution attribution from a specification.

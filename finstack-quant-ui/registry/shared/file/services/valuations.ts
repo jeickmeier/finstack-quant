@@ -1,7 +1,11 @@
 import type { valuations } from "finstack-quant-wasm";
 import type { valuations as wire } from "finstack-quant-wasm/types";
 import { exportValuation } from "@/lib/finstack/host";
-import { resolveModel, type ValuationsApi } from "../finstack-contract";
+import {
+  errorValue,
+  resolveModel,
+  type ValuationsApi,
+} from "../finstack-contract";
 import { attempt, type ServiceContext } from "./context";
 /** valuations facade members this slice reads. */
 export type ValuationsNative = {
@@ -9,8 +13,7 @@ export type ValuationsNative = {
     instruments: Pick<
       typeof valuations.instruments,
       | "validateInstrumentJson"
-      | "priceInstrumentWithMarket"
-      | "instrumentCashflowsWithMarket"
+      | "ParsedInstrument"
       | "trancheCashflowsTable"
       | "trancheScenarioTable"
       | "trancheMetrics"
@@ -40,9 +43,7 @@ export type ValuationsNative = {
   };
 };
 /**
- * The `extras` of a native price call: the request's market-history JSON
- * text, parsed (its metric-pricing overrides already went to
- * `validateInstrumentJson`).
+ * The native pricing extras from the request's market-history JSON text.
  */
 function historyExtras(marketHistory: string | null | undefined) {
   return {
@@ -51,7 +52,7 @@ function historyExtras(marketHistory: string | null | undefined) {
   };
 }
 
-/** Decode the patch text from the pricing editor before calling native validation. */
+/** Decode the patch text from the pricing editor before native preparation. */
 function metricPricingPatch(
   text: string | null | undefined,
 ): wire.MetricPricingOverridesPatch | undefined {
@@ -63,6 +64,22 @@ export function createValuationsService(
   context: ServiceContext,
 ): ValuationsApi {
   const instruments = native.valuations.instruments;
+  type Prepared = InstanceType<typeof instruments.ParsedInstrument>;
+  function withPrepared<T>(
+    instrumentJson: string,
+    overrides: string | null | undefined,
+    call: (instrument: Prepared) => T,
+  ): T {
+    const instrument = new instruments.ParsedInstrument(
+      instrumentJson,
+      metricPricingPatch(overrides),
+    );
+    try {
+      return call(instrument);
+    } finally {
+      instrument.free();
+    }
+  }
   type Deal = ReturnType<typeof instruments.StructuredCredit.fromJson>;
   /** Load the deal once per call and free its handle whatever the native call does. */
   function withDeal<T>(instrumentJson: string, call: (deal: Deal) => T): T {
@@ -75,44 +92,52 @@ export function createValuationsService(
   }
   return {
     price(request) {
-      return context.result(() => {
-        const instrument = instruments.validateInstrumentJson(
+      return context.result(() =>
+        withPrepared(
           request.instrumentJson,
-          metricPricingPatch(request.metricPricingOverrides),
-        );
-        return instruments.priceInstrumentWithMarket(
-          instrument,
-          context.market(request.marketJson).handle,
-          request.asOf,
-          // Omitted models resolve centrally; pricing.rs price_instrument uses "default".
-          resolveModel(request.model),
-          request.metrics == null ? request.metrics : [...request.metrics],
-          historyExtras(request.marketHistory),
-        );
-      });
+          request.metricPricingOverrides,
+          (instrument) =>
+            instrument.price(
+              context.market(request.marketJson).handle,
+              request.asOf,
+              resolveModel(request.model),
+              request.metrics == null ? request.metrics : [...request.metrics],
+              historyExtras(request.marketHistory),
+            ),
+        ),
+      );
     },
     metricValues(request) {
-      return context.result(() => {
-        const instrument = instruments.validateInstrumentJson(
+      return context.result(() =>
+        withPrepared(
           request.instrumentJson,
-          metricPricingPatch(request.metricPricingOverrides),
-        );
-        const market = context.market(request.marketJson).handle;
-        return request.metrics.map((metric) => ({
-          metric,
-          value: attempt(
-            () =>
-              instruments.priceInstrumentWithMarket(
-                instrument,
+          request.metricPricingOverrides,
+          (instrument) => {
+            const market = context.market(request.marketJson).handle;
+            if (request.metrics.length === 0) return [];
+            const values = attempt(() =>
+              instrument.metricValues(
                 market,
                 request.asOf,
+                [...request.metrics],
                 resolveModel(request.model),
-                [metric],
                 historyExtras(request.marketHistory),
-              ).measures[metric],
-          ),
-        }));
-      });
+              ),
+            );
+            if (!values.ok)
+              return request.metrics.map((metric) => ({
+                metric,
+                value: values,
+              }));
+            return values.value.map(({ metric, value }) => ({
+              metric,
+              value: value.ok
+                ? value
+                : { ok: false, error: errorValue(value.error) },
+            }));
+          },
+        ),
+      );
     },
     validate(instrumentJson) {
       return context.result(() =>
@@ -120,17 +145,15 @@ export function createValuationsService(
       );
     },
     cashflows(request) {
-      return context.result(() => {
-        const instrument = instruments.validateInstrumentJson(
-          request.instrumentJson,
-        );
-        return instruments.instrumentCashflowsWithMarket(
-          instrument,
-          context.market(request.marketJson).handle,
-          request.asOf,
-          resolveModel(request.model),
-        );
-      });
+      return context.result(() =>
+        withPrepared(request.instrumentJson, undefined, (instrument) =>
+          instrument.cashflows(
+            context.market(request.marketJson).handle,
+            request.asOf,
+            resolveModel(request.model),
+          ),
+        ),
+      );
     },
     standardDealFamilies: () =>
       context.result(() => instruments.standardDealFamilies()),

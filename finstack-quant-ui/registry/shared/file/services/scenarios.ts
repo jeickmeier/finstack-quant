@@ -6,10 +6,7 @@ export type ScenariosNative = {
   scenarios: Pick<
     typeof scenarios,
     | "parseScenarioSpec"
-    | "scenarioSpecRequiresInstruments"
-    | "scenarioSpecMutatesInstruments"
-    | "applyScenario"
-    | "applicationReportEffectiveAsOf"
+    | "applyMarketScenario"
     | "computeHorizonReturn"
     | "horizonResultExplainText"
     | "listBuiltinTemplateMetadata"
@@ -19,7 +16,7 @@ export type ScenariosNative = {
   >;
   attribution: Pick<typeof attribution, "pnlAttributionPctOfTotalByBucket">;
 };
-/** ScenariosApi over the scenarios facade namespace and the shared market cache. */
+/** ScenariosApi over the scenarios facade namespace. */
 export function createScenariosService(
   native: ScenariosNative,
   context: ServiceContext,
@@ -27,33 +24,14 @@ export function createScenariosService(
   const api = native.scenarios;
   return {
     applyMarketScenario(request) {
-      return context.result(() => {
-        const spec = request.scenarioJson;
-        // finstack-compose: Rust's predicate decides; only the request's instrument is routed
-        const inventory = api.scenarioSpecRequiresInstruments(spec)
-          ? `[${request.instrumentJson}]`
-          : undefined;
-        const applied = api.applyScenario(
-          spec,
+      return context.result(() =>
+        api.applyMarketScenario(
+          request.scenarioJson,
           request.marketJson,
           request.asOf,
-          undefined,
-          inventory,
-        );
-        let instrumentJson = request.instrumentJson;
-        // finstack-compose: Rust's predicate decides; a mutating scenario requires instruments, so Rust returned the copy
-        if (api.scenarioSpecMutatesInstruments(spec))
-          instrumentJson = JSON.stringify(applied.instruments![0]);
-        return {
-          report: applied.report,
-          marketJson: context.market(JSON.stringify(applied.market)).json,
-          asOf: api.applicationReportEffectiveAsOf(
-            applied.report,
-            request.asOf,
-          ),
-          instrumentJson,
-        };
-      });
+          request.instrumentJson,
+        ),
+      );
     },
     horizonReturn(request) {
       return context.result(() => {

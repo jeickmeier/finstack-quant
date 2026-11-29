@@ -2359,6 +2359,7 @@ js = "valuations.schema"
 [parity.js."attribution".wasm_only]
 attributePnlEnvelopeJson = "Canonical Rust JSON wire twin of attribute_pnl_envelope; Python serializes the typed AttributionResultEnvelope with to_json()"
 attributePnlJson = "JSON wire twin of attribute_pnl (Python returns the typed PnlAttribution)"
+attributePnlManyWithReport = "WASM batching entry point for the browser worker. Computes explanation, residual verdict and bucket shares on the native attribution. Python calls the same methods on its typed PnlAttribution results."
 attributeReturnContributionJson = "JSON wire twin of attribute_return_contribution (Rust attribute_return_contribution_json; Python returns the typed ReturnContributionResult)"
 
 [parity.js."cashflows".wasm_only]
@@ -2387,6 +2388,9 @@ haircut01 = "constructor twin of Python Haircut01(...) (Rust Haircut01::calculat
 marginFundingCost = "constructor twin of Python MarginFundingCost(...) (Rust MarginFundingCost::calculate)"
 marginUtilization = "constructor twin of Python MarginUtilization(...) (Rust MarginUtilization::new)"
 
+[parity.js."scenarios".wasm_only]
+applyMarketScenario = "WASM worker transport for a one-instrument scenario. Reuses Rust scenario application and returns canonical shocked pricing inputs in one call. Python uses its typed apply_scenario result."
+
 [parity.js."statements".wasm_only]
 validateFinancialModelJson = "JSON wire validation twin of Python FinancialModelSpec.from_json (both call Rust FinancialModelSpec::from_json)"
 validateCheckSuiteSpecJson = "JSON wire validation twin of the Python typed spec class from_json"
@@ -2401,6 +2405,7 @@ valuationResultToJson = "twin of Python ValuationResult.to_json (WASM results ar
 compositeHistoryResultRowJson = "Rust CompositeHistoryRow JSON serializer; WASM history results are plain row arrays, so it is a free function taking the rows. Python reads the same row with CompositeHistoryResult.row(index)"
 
 [parity.js."valuations.instruments".wasm_only]
+ParsedInstrument = "WASM pricing worker handle shares one native instrument preparation across cached-market pricing, metric rows and cashflow export"
 futureOptionTerms = "Validated constructor twin of Python FutureOptionTerms; WASM options take native terms documents"
 listedFutureTerms = "Validated constructor twin of Python ListedFutureTerms; the native terms are plain objects in WASM"
 trancheCashflowsTable = "twin of Python TrancheCashflows.to_arrow / to_pandas (WASM cashflows are a plain object, so Rust TrancheCashflows::to_table is a function taking it)"
