@@ -70,7 +70,12 @@ pub(crate) fn extract_period_pairs<'py>(
 pub(crate) fn extract_scalar_series(values: &Bound<'_, PyAny>) -> PyResult<Vec<(PeriodId, f64)>> {
     extract_period_pairs(values)?
         .into_iter()
-        .map(|(period, value)| Ok((parse_period_id(&period)?, value.extract::<f64>()?)))
+        .map(|(period, value)| {
+            Ok((
+                parse_period_id(&period)?,
+                crate::bindings::dataframe_utils::extract_real_f64(&value, "value")?,
+            ))
+        })
         .collect()
 }
 
@@ -104,7 +109,9 @@ pub(crate) fn extract_value_series(
 pub(crate) fn extract_amount_or_scalar(value: &Bound<'_, PyAny>) -> PyResult<AmountOrScalar> {
     match value.extract::<PyRef<'_, PyMoney>>() {
         Ok(money) => Ok(AmountOrScalar::Amount(money.inner)),
-        _ => Ok(AmountOrScalar::scalar(value.extract::<f64>()?)),
+        _ => Ok(AmountOrScalar::scalar(
+            crate::bindings::dataframe_utils::extract_real_f64(value, "value")?,
+        )),
     }
 }
 

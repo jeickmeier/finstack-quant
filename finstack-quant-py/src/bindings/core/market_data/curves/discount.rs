@@ -123,7 +123,7 @@ impl PyDiscountCurve {
     fn from_dates(
         id: &str,
         base_date: &Bound<'_, PyAny>,
-        points: Vec<(Bound<'_, PyAny>, f64)>,
+        points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         day_count: &Bound<'_, PyAny>,
         interp: &str,
         extrapolation: &str,

@@ -349,3 +349,130 @@ def test_square_matrix_column_mismatch_message_has_no_fake_row_index() -> None:
     message = str(excinfo.value)
     assert "row 0" not in message
     assert "columns" in message
+
+
+# H5 / H10: ReplayConfig structured attribution_method and non-destructive sequence sniffing
+
+
+def test_replay_config_accepts_and_exposes_structured_attribution_method() -> None:
+    from finstack_quant.portfolio import ReplayConfig
+
+    structured = {"waterfall": ["carry", "rates_curves"]}
+    cfg = ReplayConfig("full_attribution", attribution_method=structured)
+    assert cfg.attribution_method == structured
+    restored = ReplayConfig.from_json(cfg.to_json())
+    assert restored.attribution_method == structured
+
+    unit = ReplayConfig("full_attribution", attribution_method="parallel")
+    assert unit.attribution_method == "parallel"
+
+
+def test_mwr_xirr_generator_of_dicts_does_not_drop_first_item() -> None:
+    from finstack_quant.portfolio import mwr_xirr
+
+    rows = [
+        {"date": "2025-01-01", "amount": -1000.0},
+        {"date": "2026-01-01", "amount": 1100.0},
+    ]
+    from_list = mwr_xirr(rows)
+    from_gen = mwr_xirr(row for row in rows)
+    assert from_gen == pytest.approx(from_list)
+
+
+# H6: Reject bool and numpy.bool_ numeric coercions; accept numpy real scalars in curve time points
+
+
+def test_numpy_bool_rejected_and_numpy_scalars_accepted_on_curve_time_points() -> None:
+    np = pytest.importorskip("numpy")
+    pd = pytest.importorskip("pandas")
+    from finstack_quant.core.market_data import DiscountCurve, FxMatrix
+    from finstack_quant.core.money import Money
+    from finstack_quant.core.types import Bps, Rate
+    from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType
+    from finstack_quant.statements import ModelBuilder
+    from finstack_quant.statements_analytics import CompanyMetrics
+
+    for flag in (True, np.bool_(True)):
+        with pytest.raises(TypeError):
+            Money(flag, "USD")  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            Rate(flag)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            Bps(flag)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            FxMatrix.from_dict({"EUR/USD": flag}, "USD")
+        with pytest.raises(ValueError, match="must be a number"):
+            CompanyMetrics("ACME", {"ebitda": flag})
+        with pytest.raises(TypeError):
+            DiscountCurve.from_dates(
+                "USD-OIS",
+                "2025-01-01",
+                [("2025-01-01", 1.0), ("2026-01-01", flag)],
+                "act_365f",
+                "log_linear",
+                "extend",
+            )
+        with pytest.raises(TypeError):
+            ModelBuilder("M").periods("2025Q1..2025Q1").value("rev", [("2025Q1", flag)])
+        with pytest.raises(ValueError, match="not numeric"):
+            ModelBuilder("M").periods("2025Q1..2025Q1").from_dataframe(pd.DataFrame({"2025Q1": [flag]}, index=["rev"]))
+        engine = CovenantEngine()
+        engine.add_spec(CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.0), "3M", "max_lev")))
+        with pytest.raises(ValueError, match="bool"):
+            engine.evaluate({"debt_to_ebitda": flag}, "2025-03-31")
+
+    curve = DiscountCurve.flat("USD-OIS", "2025-01-01", 0.05, "act_365f")
+    assert curve.df(np.float64(1.0)) == pytest.approx(curve.df(1.0))
+    assert curve.df(np.int64(1)) == pytest.approx(curve.df(1.0))
+    assert curve.df(np.datetime64("2026-01-01", "ns")) == pytest.approx(curve.df("2026-01-01"))
+    with pytest.raises(TypeError, match="bool"):
+        curve.df(True)
+    with pytest.raises(TypeError, match="bool"):
+        curve.df(np.bool_(True))
+
+
+# H8 / H9: Error-hierarchy, NaT/UTF-8 propagation, duplicate/unknown rejection, overflow safety
+
+
+def test_analytics_error_hierarchy_and_negative_ticker_index() -> None:
+    pd = pytest.importorskip("pandas")
+    from finstack_quant.analytics import AnalyticsError, Performance
+
+    dates = pd.to_datetime(["2025-01-01", "2025-01-02", "2025-01-03"])
+    perf = Performance(pd.DataFrame({"A": [100.0, 102.0, 105.0]}, index=dates))
+    with pytest.raises(AnalyticsError, match="out of range"):
+        perf.get_returns_for_ticker(-1)
+    with pytest.raises(TypeError, match="ticker_idx"):
+        perf.get_returns_for_ticker(True)
+    bad_factors = pd.DataFrame({"MKT": [0.01]}, index=pd.to_datetime(["2030-01-01"]))
+    with pytest.raises(KeyError, match="missing active date"):
+        perf.multi_factor_greeks(0, bad_factors, 0.0)
+    dup_factors = pd.DataFrame({"MKT": [0.01, 0.02]}, index=pd.to_datetime(["2025-01-02", "2025-01-02"]))
+    with pytest.raises(AnalyticsError):
+        perf.multi_factor_greeks(0, dup_factors, 0.0)
+
+
+def test_pillar_nat_surrogate_json_duplicate_subject_and_unknown_parent() -> None:
+    pd = pytest.importorskip("pandas")
+    from finstack_quant.calibration import RateQuote
+    from finstack_quant.models.credit.migration import GeneratorMatrix, MigrationSimulator, RatingScale
+    from finstack_quant.statements_analytics import PeerSet, ScenarioSet
+    from finstack_quant.valuations.instruments import validate_instrument_json
+
+    with pytest.raises(ValueError, match="NaT"):
+        RateQuote.deposit("DEP-1", "USD-SOFR", pd.NaT, 0.05)
+    with pytest.raises(UnicodeEncodeError):
+        validate_instrument_json("\ud800")
+
+    dup_peers = pd.DataFrame({"company": ["SUBJ", "SUBJ", "P1"], "revenue": [100.0, 110.0, 90.0]})
+    with pytest.raises(ValueError, match="duplicate subject_id"):
+        PeerSet.from_dataframe(dup_peers, "SUBJ", "ltm", id_column="company")
+
+    with pytest.raises(ValueError, match="unknown scenario 'ghost' in parents"):
+        ScenarioSet({"base": {}}, parents={"ghost": "base"})
+
+    scale = RatingScale.custom(["A", "D"], "D")
+    gen = GeneratorMatrix(scale, [[-0.1, 0.1], [0.0, 0.0]])
+    paths = MigrationSimulator(gen, 1.0).simulate(0, 4, 1)
+    with pytest.raises(IndexError, match="out of range"):
+        _ = paths[-(1 << 63)]

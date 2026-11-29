@@ -3,11 +3,11 @@
 use finstack_quant_core::dates::{DayCount, VolatilityClock};
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
+use pyo3::types::{PyDict, PyString};
 
 use crate::bindings::core::dates::daycount::{PyVolatilityClock, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::dataframe_utils::extract_real_f64;
+use crate::bindings::dataframe_utils::{extract_real_f64, is_bool_scalar};
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, type_error};
@@ -141,13 +141,22 @@ pub(super) enum TimePoint {
     Date(finstack_quant_core::dates::Date),
 }
 
-/// Extract a [`TimePoint`] from a `float`/`int` (year fraction, excluding
-/// `bool`), a `datetime.date`-like object, or an ISO-8601 date string.
+/// Extract a [`TimePoint`] from a real numeric scalar (`float`, `int`, or
+/// NumPy real scalar, excluding `bool` / `numpy.bool_`), a `datetime.date`-like
+/// object, or an ISO-8601 date string.
 pub(super) fn extract_time_point(obj: &Bound<'_, PyAny>) -> PyResult<TimePoint> {
-    if !obj.is_instance_of::<PyBool>()
-        && (obj.is_instance_of::<PyFloat>() || obj.is_instance_of::<PyInt>())
+    if is_bool_scalar(obj) {
+        return Err(type_error(
+            "time point must be a numeric year fraction or date, not bool",
+        ));
+    }
+    let type_name = obj.get_type().name()?;
+    if type_name != "datetime64"
+        && type_name != "timedelta64"
+        && !obj.is_instance_of::<PyString>()
+        && let Ok(years) = extract_real_f64(obj, "time point")
     {
-        return Ok(TimePoint::Years(obj.extract::<f64>()?));
+        return Ok(TimePoint::Years(years));
     }
     Ok(TimePoint::Date(py_to_date(obj)?))
 }

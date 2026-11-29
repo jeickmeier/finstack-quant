@@ -54,7 +54,7 @@ py_builder_setters!(PyCommodityAsianOptionBuilder("CommodityAsianOptionBuilder",
     fixing_dates(value: Vec<Bound<'_, PyAny>>) {
         let value = crate::bindings::date_utils::dates_from_py(&value)?;
     } => |b| b.fixing_dates(value);
-    past_fixings(value: Vec<(Bound<'_, PyAny>, f64)>) {
+    past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
     quantity(value: f64) => |b| b.quantity(value);

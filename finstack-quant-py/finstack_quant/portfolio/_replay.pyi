@@ -13,6 +13,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._attribution import PortfolioAttribution
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._valuation import PortfolioValuation
+from finstack_quant._wire.attribution import AttributionMethod
 from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
 class ReplayConfig:
@@ -29,7 +30,7 @@ class ReplayConfig:
         self,
         mode: Literal["pv_only", "pv_and_pnl", "full_attribution"],
         *,
-        attribution_method: Literal["parallel", "waterfall", "metrics_based", "taylor"] = "parallel",
+        attribution_method: AttributionMethod = "parallel",
         valuation_options: PortfolioValuationOptions | None = None,
         on_error: Literal["strict", "best_effort"] = "strict",
     ) -> None:
@@ -40,8 +41,10 @@ class ReplayConfig:
         mode : str
             pv_only for marks, pv_and_pnl for mark changes, or full_attribution
             for mark changes with the configured attribution method.
-        attribution_method : str
-            Canonical attribution method label. Used in full_attribution only.
+        attribution_method : AttributionMethod
+            Canonical attribution method label or structured mapping (for
+            example ``"parallel"`` or ``{"waterfall": ["carry", "rates"]}``).
+            Used in full_attribution only.
         valuation_options : PortfolioValuationOptions | None
             Valuation option mapping for each replay date.
             Omit to use the standard valuation profile.
@@ -72,13 +75,14 @@ class ReplayConfig:
         ...
 
     @property
-    def attribution_method(self) -> str:
-        """Canonical label of the attribution method.
+    def attribution_method(self) -> AttributionMethod:
+        """Canonical label or structured mapping of the attribution method.
 
         Returns
         -------
-        str
-            Canonical label of the attribution method.
+        AttributionMethod
+            Canonical label (for unit variants) or wire dict (for structured
+            variants such as ``{"waterfall": [...]}``).
 
         Raises
         ------

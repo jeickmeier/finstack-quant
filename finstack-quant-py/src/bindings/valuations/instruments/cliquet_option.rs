@@ -89,7 +89,7 @@ py_builder_setters!(PyCliquetOptionBuilder("CliquetOptionBuilder", module = "fin
         let value = value.map(Into::into);
     } => |b| b.div_yield_id_opt(value);
     initial_level(value: Option<f64>) => |b| b.initial_level_opt(value);
-    past_fixings(value: Vec<(Bound<'_, PyAny>, f64)>) {
+    past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
     payoff_type(value: &Bound<'_, PyAny>) {

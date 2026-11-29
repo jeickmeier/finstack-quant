@@ -1,6 +1,6 @@
 //! Comparable company metrics, peer filters, and peer-set Python bindings.
 
-use crate::bindings::dataframe_utils::is_missing_cell;
+use crate::bindings::dataframe_utils::{is_bool_scalar, is_missing_cell};
 use crate::bindings::extract::label;
 use crate::bindings::macros::wire_methods;
 use crate::bindings::module_utils::extract_typed_or_serde;
@@ -9,7 +9,7 @@ use finstack_quant_statements_analytics::analysis::{
     CompanyMetrics, MetricExtractor, PeerFilter, PeerSet, PeriodBasis,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyDict};
+use pyo3::types::{PyAny, PyDict};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::{display_to_py, value_error};
@@ -59,14 +59,20 @@ impl PyCompanyMetrics {
                 let mut values = Vec::with_capacity(metrics.len());
                 for (key, val) in metrics.iter() {
                     let name: String = key.extract()?;
-                    let Ok(v) = val.extract::<Option<f64>>() else {
-                        return Err(crate::errors::value_error(format!(
+                    let invalid = || {
+                        crate::errors::value_error(format!(
                             "metric '{name}' for company '{id}' must be a number or None, got {}",
                             val.get_type().name().map_or_else(
                                 |_| "unknown".to_string(),
                                 |t| t.to_string_lossy().into_owned()
                             )
-                        )));
+                        ))
+                    };
+                    if is_bool_scalar(&val) {
+                        return Err(invalid());
+                    }
+                    let Ok(v) = val.extract::<Option<f64>>() else {
+                        return Err(invalid());
                     };
                     values.push((name, v));
                 }
@@ -143,7 +149,7 @@ fn company_from_cells<'py>(
         let (column, cell) = entry?;
         if is_missing_cell(&cell)? {
             values.push((column, None));
-        } else if !cell.is_instance_of::<PyBool>()
+        } else if !is_bool_scalar(&cell)
             && let Ok(value) = cell.extract::<f64>()
         {
             values.push((column, (!value.is_nan()).then_some(value)));
@@ -276,7 +282,11 @@ impl PyPeerSet {
         for company in companies {
             let company = company?;
             if company.id.as_str() == subject_id {
-                subject = Some(company);
+                if subject.replace(company).is_some() {
+                    return Err(value_error(format!(
+                        "duplicate subject_id '{subject_id}' in DataFrame"
+                    )));
+                }
             } else {
                 peers.push(company);
             }

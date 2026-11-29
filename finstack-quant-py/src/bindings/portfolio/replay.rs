@@ -27,15 +27,23 @@ crate::bindings::macros::serde_repr!(PyReplayConfig, "ReplayConfig");
 impl PyReplayConfig {
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.__init__")]
     #[new]
-    #[pyo3(signature = (mode, *, attribution_method="parallel", valuation_options=None, on_error="strict"))]
+    #[pyo3(
+        signature = (mode, *, attribution_method=None, valuation_options=None, on_error="strict"),
+        text_signature = "(mode, *, attribution_method='parallel', valuation_options=None, on_error='strict')"
+    )]
     fn new(
         mode: &str,
-        attribution_method: &str,
+        attribution_method: Option<&Bound<'_, PyAny>>,
         valuation_options: Option<&Bound<'_, PyAny>>,
         on_error: &str,
     ) -> PyResult<Self> {
+        use crate::bindings::attribution::extract_attribution_method;
         use crate::bindings::extract::parse_label;
 
+        let attribution_method = match attribution_method {
+            Some(method) => extract_attribution_method(method, "attribution_method")?,
+            None => finstack_quant_attribution::AttributionMethod::Parallel,
+        };
         let valuation_options = match valuation_options {
             Some(options) => crate::bindings::module_utils::py_to_serde(
                 options.py(),
@@ -47,7 +55,7 @@ impl PyReplayConfig {
         Ok(Self {
             inner: ReplayConfig {
                 mode: parse_label(mode, "mode")?,
-                attribution_method: parse_label(attribution_method, "attribution_method")?,
+                attribution_method,
                 valuation_options,
                 on_error: parse_label(on_error, "on_error")?,
             },
@@ -62,8 +70,8 @@ impl PyReplayConfig {
 
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.attribution_method")]
     #[getter]
-    fn attribution_method(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.attribution_method)
+    fn attribution_method<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.attribution_method)
     }
 
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.valuation_options")]
@@ -295,10 +303,7 @@ fn extract_replay_timeline(
         ));
     }
     let items: Vec<Bound<'_, PyAny>> = snapshots.try_iter()?.collect::<PyResult<_>>()?;
-    let is_tuple = |item: &Bound<'_, PyAny>| {
-        item.extract::<(Bound<'_, PyAny>, Bound<'_, PyAny>)>()
-            .is_ok()
-    };
+    let is_tuple = |item: &Bound<'_, PyAny>| item.is_instance_of::<pyo3::types::PyTuple>();
     if items.first().is_some_and(is_tuple) {
         let mut pairs = Vec::with_capacity(items.len());
         for item in &items {

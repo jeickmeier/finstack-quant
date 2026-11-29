@@ -162,11 +162,16 @@ pub(crate) fn dates_to_pylist<'py>(
 
 /// Convert Python date-value pairs while preserving numeric values and row order.
 pub(crate) fn dated_values_from_py(
-    observations: &[(Bound<'_, PyAny>, f64)],
+    observations: &[(Bound<'_, PyAny>, Bound<'_, PyAny>)],
 ) -> PyResult<Vec<(finstack_quant_core::dates::Date, f64)>> {
     observations
         .iter()
-        .map(|(date, value)| Ok((py_to_date(date)?, *value)))
+        .map(|(date, value)| {
+            Ok((
+                py_to_date(date)?,
+                crate::bindings::dataframe_utils::extract_real_f64(value, "value")?,
+            ))
+        })
         .collect()
 }
 

@@ -74,7 +74,7 @@ py_builder_setters!(PyCommoditySwapBuilder("CommoditySwapBuilder", module = "fin
         let value = value.into();
     } => |b| b.discount_curve_id(value);
     index_lag_days(value: Option<i32>) => |b| b.index_lag_days_opt(value);
-    past_fixings(value: Vec<(Bound<'_, PyAny>, f64)>) {
+    past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
     attributes(value: &Bound<'_, PyAny>) {

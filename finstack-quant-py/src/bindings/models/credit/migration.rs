@@ -570,13 +570,18 @@ impl PyRatingPaths {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPaths.__getitem__")]
     fn __getitem__(&self, index: isize) -> PyResult<PyRatingPath> {
-        let len = self.inner.len() as isize;
-        let resolved = if index < 0 { index + len } else { index };
-        if resolved < 0 || resolved >= len {
+        let len = isize::try_from(self.inner.len())
+            .map_err(|_| crate::errors::index_error("path count exceeds isize range"))?;
+        let resolved = if index < 0 {
+            index.checked_add(len)
+        } else {
+            Some(index)
+        };
+        let Some(resolved) = resolved.filter(|&i| i >= 0 && i < len) else {
             return Err(crate::errors::index_error(format!(
                 "path index {index} out of range for {len} paths"
             )));
-        }
+        };
         Ok(PyRatingPath::from_inner(
             self.inner[resolved as usize].clone(),
         ))

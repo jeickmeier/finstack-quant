@@ -20,10 +20,10 @@ pub(crate) fn extract_pillar(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult
     if let Ok(text) = obj.extract::<String>() {
         return text.parse::<Pillar>().map_err(core_to_py);
     }
-    if let Ok(date) = py_to_date(obj) {
-        return Ok(Pillar::Date(date));
+    if obj.is_instance_of::<PyDict>() {
+        return py_to_serde(py, obj, "pillar");
     }
-    py_to_serde(py, obj, "pillar")
+    py_to_date(obj).map(Pillar::Date)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote")]

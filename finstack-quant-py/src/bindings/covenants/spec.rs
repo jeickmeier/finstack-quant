@@ -468,7 +468,7 @@ impl PyThresholdSchedule {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule.__init__")]
     #[new]
     #[pyo3(text_signature = "(entries)")]
-    fn new(entries: Vec<(Bound<'_, PyAny>, f64)>) -> PyResult<Self> {
+    fn new(entries: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) -> PyResult<Self> {
         let entries = dated_values_from_py(&entries)?;
         ThresholdSchedule::new(entries)
             .map(Self::from_inner)

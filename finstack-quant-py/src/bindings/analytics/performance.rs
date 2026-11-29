@@ -8,22 +8,23 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     DataFramePanel, arrow_to_pyarrow_table, extract_arrow_float64_column, extract_dataframe_panel,
     extract_f64_vec, extract_pandas_panel, extract_polars_float64_column, has_arrow_c_stream,
-    is_dataframe_like, is_polars_dataframe, pandas_column_names, require_polars_module,
-    resolve_arrow_date_col, resolve_pandas_date_col_idx, resolve_polars_date_col,
+    is_bool_scalar, is_dataframe_like, is_polars_dataframe, pandas_column_names,
+    require_polars_module, resolve_arrow_date_col, resolve_pandas_date_col_idx,
+    resolve_polars_date_col,
 };
 use crate::bindings::date_utils::dates_to_pylist;
 use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
 use crate::bindings::macros::wire_methods;
 use crate::bindings::pydoc::pydoc;
-use crate::errors::{analytics_to_py, key_error, type_error, value_error};
+use crate::errors::{analytics_to_py, type_error};
 use finstack_quant_analytics::{
     CagrDayCount, PanelSeriesKind, Performance, PerformancePanel, ReturnKind,
 };
+use finstack_quant_core::Error;
 use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
 use finstack_quant_core::table::TableEnvelope;
-use finstack_quant_core::{Error, InputError};
 use pyo3::prelude::*;
-use pyo3::types::PySlice;
+use pyo3::types::{PyInt, PySlice};
 
 type PyPeriodicReturnPanel<'py> = Vec<Vec<(Bound<'py, PyAny>, f64)>>;
 
@@ -122,11 +123,7 @@ fn extract_active_factor_panel(
     let dates = dates_from_py(&labels)?;
     let positions = py
         .detach(|| performance.factor_row_indices(ticker_idx, &dates))
-        .map_err(|error| match error {
-            Error::Validation(message) => value_error(message),
-            Error::Input(InputError::NotFound { id }) => key_error(id),
-            other => analytics_to_py(other),
-        })?;
+        .map_err(analytics_to_py)?;
 
     let columns = match source {
         FactorPanelSource::Polars {
@@ -221,9 +218,22 @@ impl PyPerformance {
         if let Ok(name) = ticker.extract::<String>() {
             return self.inner.get_ticker_index(&name).map_err(analytics_to_py);
         }
-        ticker
-            .extract::<usize>()
-            .map_err(|_| type_error("ticker_idx must be an int column index or a str ticker name"))
+        if is_bool_scalar(ticker) {
+            return Err(type_error(
+                "ticker_idx must be an int column index or a str ticker name",
+            ));
+        }
+        if ticker.is_instance_of::<PyInt>() {
+            return ticker.extract::<usize>().map_err(|_| {
+                analytics_to_py(Error::Validation(format!(
+                    "ticker_idx {ticker} is out of range; loaded {} ticker(s)",
+                    self.inner.get_ticker_names().len()
+                )))
+            });
+        }
+        Err(type_error(
+            "ticker_idx must be an int column index or a str ticker name",
+        ))
     }
 
     fn compute_summary_table(

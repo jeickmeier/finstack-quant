@@ -41,7 +41,7 @@ impl PyRate {
 /// Extract a numeric rate input as `f64`, rejecting `bool` (a Python `int`
 /// subclass) so `True` never becomes a rate of one.
 fn numeric_rate_input(value: &Bound<'_, PyAny>, what: &str) -> PyResult<f64> {
-    if value.is_instance_of::<pyo3::types::PyBool>() {
+    if crate::bindings::dataframe_utils::is_bool_scalar(value) {
         return Err(type_error(format!("{what} must be a number, not bool")));
     }
     value
@@ -71,7 +71,7 @@ impl PyRate {
                 .map(Self::from_inner)
                 .map_err(core_to_py);
         }
-        if value.is_instance_of::<pyo3::types::PyBool>() {
+        if crate::bindings::dataframe_utils::is_bool_scalar(value) {
             return Err(type_error(
                 "Rate value must be a float or a str quote, not bool",
             ));
@@ -228,7 +228,7 @@ impl Hash for PyBps {
 
 /// Extract an integer scalar for [`PyBps`] arithmetic, rejecting `bool`.
 fn int_bps_scalar(value: &Bound<'_, PyAny>, what: &str) -> PyResult<i32> {
-    if value.is_instance_of::<pyo3::types::PyBool>() {
+    if crate::bindings::dataframe_utils::is_bool_scalar(value) {
         return Err(type_error(format!("{what} must be an int, not bool")));
     }
     value.extract::<i32>()

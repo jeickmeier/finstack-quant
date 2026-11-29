@@ -41,7 +41,7 @@ fn extract_metric_dict(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
         let key: String = key
             .extract()
             .map_err(|_| value_error("metric keys must be strings"))?;
-        if value.is_instance_of::<pyo3::types::PyBool>() {
+        if crate::bindings::dataframe_utils::is_bool_scalar(&value) {
             return Err(value_error(format!(
                 "Metric '{key}' must be a number, got bool"
             )));

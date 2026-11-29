@@ -13,12 +13,8 @@ pub(super) fn validate_instrument_json(
     metric_pricing_overrides: Option<&Bound<'_, PyDict>>,
     type_tag: Option<&str>,
 ) -> PyResult<String> {
-    let text = json
-        .cast::<PyString>()
-        .ok()
-        .and_then(|text| text.to_str().ok());
-    let envelope = if let Some(text) = text {
-        InstrumentEnvelopeInput::Json(text)
+    let envelope = if let Ok(text) = json.cast::<PyString>() {
+        InstrumentEnvelopeInput::Json(text.to_str()?)
     } else if json.is_instance_of::<PyDict>() {
         InstrumentEnvelopeInput::Mapping(crate::bindings::module_utils::py_to_json_value(
             py,

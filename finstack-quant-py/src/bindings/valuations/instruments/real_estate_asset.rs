@@ -14,6 +14,7 @@ use pyo3::prelude::*;
 use super::super::convert::attributes_from_py;
 
 type PyDatedAmounts<'py> = Vec<(Bound<'py, PyAny>, f64)>;
+type PyDatedAmountInputs<'py> = Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>;
 
 py_typed_instrument!(
     PyRealEstateAsset("RealEstateAsset"),
@@ -68,10 +69,10 @@ py_builder_setters!(PyRealEstateAssetBuilder("RealEstateAssetBuilder", module = 
     property_type(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "property_type")?;
     } => |b| b.property_type_opt(value);
-    noi_schedule(value: PyDatedAmounts<'_>) {
+    noi_schedule(value: PyDatedAmountInputs<'_>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.noi_schedule(value);
-    capex_schedule(value: Option<PyDatedAmounts<'_>>) {
+    capex_schedule(value: Option<PyDatedAmountInputs<'_>>) {
         let value = value
             .as_deref()
             .map(crate::bindings::date_utils::dated_values_from_py)

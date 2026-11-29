@@ -19,7 +19,7 @@ use arrow::record_batch::{RecordBatch, RecordBatchIterator};
 use finstack_quant_core::table::TableEnvelope;
 use numpy::PyArray1;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyCapsule, PyDict, PyList, PyString};
+use pyo3::types::{PyBytes, PyCapsule, PyDict, PyList, PyString};
 
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::{
@@ -299,12 +299,7 @@ fn parse_raw_series_items(values: &Bound<'_, PyAny>) -> PyResult<Vec<RawSeriesIt
             items.push(RawSeriesItem::Null);
             continue;
         }
-        if item.is_instance_of::<PyBool>()
-            || item
-                .get_type()
-                .name()
-                .is_ok_and(|name| name == "bool" || name == "bool_")
-        {
+        if crate::bindings::dataframe_utils::is_bool_scalar(&item) {
             return Err(type_error(
                 "LabeledSeries values cannot be booleans; pass numeric values or None",
             ));

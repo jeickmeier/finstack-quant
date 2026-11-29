@@ -150,7 +150,7 @@ py_builder_setters!(PyEquityOptionBuilder("EquityOptionBuilder", module = "finst
     #[pyo3(text_signature = "($self, value)")]
     div_yield_id(value: &str) => |b| b.div_yield_id(PriceId::new(value.to_string()));
     #[pyo3(text_signature = "($self, value)")]
-    discrete_dividends(value: Vec<(Bound<'py, PyAny>, f64)>) {
+    discrete_dividends(value: Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>) {
         let dividends = dated_values_from_py(&value)?;
     } => |b| b.discrete_dividends(dividends);
     #[pyo3(text_signature = "($self, value)")]

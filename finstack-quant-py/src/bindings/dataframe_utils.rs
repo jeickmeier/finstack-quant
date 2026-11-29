@@ -340,8 +340,13 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
     {
         return Err(type_error(format!("{label} must be real numeric")));
     }
-    obj.extract::<f64>()
-        .map_err(|_| type_error(format!("{label} must contain numeric values")))
+    obj.extract::<f64>().map_err(|err| {
+        if err.is_instance_of::<pyo3::exceptions::PyTypeError>(obj.py()) {
+            type_error(format!("{label} must contain numeric values"))
+        } else {
+            err
+        }
+    })
 }
 
 /// Get a sequence iterator without silently iterating text or mapping keys.

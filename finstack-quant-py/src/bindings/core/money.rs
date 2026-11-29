@@ -70,7 +70,7 @@ fn parse_decimal_text(text: &Bound<'_, PyString>) -> PyResult<rust_decimal::Deci
 pub(crate) fn try_extract_exact_decimal(
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<Option<rust_decimal::Decimal>> {
-    if obj.is_instance_of::<pyo3::types::PyBool>() || obj.is_instance_of::<PyFloat>() {
+    if crate::bindings::dataframe_utils::is_bool_scalar(obj) || obj.is_instance_of::<PyFloat>() {
         return Ok(None);
     }
     if let Ok(text) = obj.cast::<PyString>() {
@@ -107,7 +107,7 @@ pub(crate) fn is_python_decimal(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// Decimal's 96-bit coefficient or 28-digit scale. A `float` is admitted
 /// through its shortest round-trip decimal text.
 pub(crate) fn money_from_amount(obj: &Bound<'_, PyAny>, ccy: Currency) -> PyResult<Money> {
-    if obj.is_instance_of::<pyo3::types::PyBool>() {
+    if crate::bindings::dataframe_utils::is_bool_scalar(obj) {
         return Err(type_error(
             "Money amount must be float, int, str, or decimal.Decimal",
         ));
@@ -174,7 +174,7 @@ impl PyMoney {
         config: Option<PyRef<'_, PyFinstackConfig>>,
     ) -> PyResult<Self> {
         let ccy = extract_currency(currency)?;
-        if amount.is_instance_of::<pyo3::types::PyBool>()
+        if crate::bindings::dataframe_utils::is_bool_scalar(amount)
             || (!amount.is_instance_of::<PyFloat>() && !amount.is_instance_of::<PyInt>())
         {
             return Err(type_error(
@@ -316,7 +316,9 @@ impl PyMoney {
         rate: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let target = extract_currency(target)?;
-        if rate.is_instance_of::<pyo3::types::PyBool>() || !rate.is_instance_of::<PyFloat>() {
+        if crate::bindings::dataframe_utils::is_bool_scalar(rate)
+            || !rate.is_instance_of::<PyFloat>()
+        {
             return Err(type_error("convert_at_rate_f64 rate must be a float"));
         }
         self.inner
@@ -378,7 +380,9 @@ impl PyMoney {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.round")]
     #[pyo3(text_signature = "($self, scale, mode)")]
     fn round(&self, scale: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if scale.is_instance_of::<pyo3::types::PyBool>() || !scale.is_instance_of::<PyInt>() {
+        if crate::bindings::dataframe_utils::is_bool_scalar(scale)
+            || !scale.is_instance_of::<PyInt>()
+        {
             return Err(type_error("rounding scale must be an int"));
         }
         let requested: i64 = scale.extract()?;
@@ -404,7 +408,7 @@ impl PyMoney {
                 .map_err(core_to_py)?
                 .into_bound_py_any(py);
         }
-        if !other.is_instance_of::<pyo3::types::PyBool>()
+        if !crate::bindings::dataframe_utils::is_bool_scalar(other)
             && other.is_instance_of::<PyInt>()
             && other.extract::<i64>().ok() == Some(0)
         {

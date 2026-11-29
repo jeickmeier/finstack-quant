@@ -6,7 +6,7 @@
 //! JSON wire string.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyModule, PyString, PyTuple};
+use pyo3::types::{PyAny, PyDict, PyList, PyModule, PyString, PyTuple};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
@@ -133,62 +133,61 @@ fn mwr_xirr(py: Python<'_>, cashflows: &Bound<'_, PyAny>) -> PyResult<f64> {
     use crate::bindings::date_utils::py_to_date;
     use finstack_quant_portfolio::performance::DatedCashflow;
 
-    let pairs = if is_pandas_series(cashflows)? {
-        Some(extract_indexed_table_rows(
-            cashflows,
-            "cashflows",
-            py_to_date,
-        )?)
+    let flows: Vec<DatedCashflow> = if is_pandas_series(cashflows)? {
+        extract_indexed_table_rows(cashflows, "cashflows", py_to_date)?
+            .into_iter()
+            .map(|(date, amount)| DatedCashflow { date, amount })
+            .collect()
     } else if is_pandas_dataframe(cashflows)?
         && !cashflows.getattr("columns")?.contains("date")?
         && cashflows.getattr("columns")?.contains("amount")?
     {
-        Some(extract_indexed_table_rows(
-            &cashflows.get_item("amount")?,
-            "amount",
-            py_to_date,
-        )?)
-    } else {
-        extract_dated_pairs(cashflows)?
-    };
-    let flows: Vec<DatedCashflow> = match pairs {
-        Some(pairs) => pairs
+        extract_indexed_table_rows(&cashflows.get_item("amount")?, "amount", py_to_date)?
             .into_iter()
             .map(|(date, amount)| DatedCashflow { date, amount })
-            .collect(),
-        None => extract_records(py, cashflows, "cashflows")?,
+            .collect()
+    } else {
+        extract_dated_cashflows(py, cashflows)?
     };
     py.detach(move || finstack_quant_portfolio::performance::mwr_xirr(&flows).map_err(core_to_py))
 }
 
-/// Interpret a sequence of ``(date, amount)`` 2-tuples.
+/// Extract dated cashflows from ``(date, amount)`` 2-tuples or canonical records.
 ///
-/// A tuple as the first item selects the pair format. Propagate errors for
-/// malformed pairs instead of retrying them as records.
-fn extract_dated_pairs(
+/// Materializes non-DataFrame iterables once so a single-pass generator of
+/// dicts is never truncated when checking whether the first item is a tuple.
+fn extract_dated_cashflows(
+    py: Python<'_>,
     obj: &Bound<'_, PyAny>,
-) -> PyResult<Option<Vec<(finstack_quant_core::dates::Date, f64)>>> {
+) -> PyResult<Vec<finstack_quant_portfolio::performance::DatedCashflow>> {
+    use crate::bindings::dataframe_utils::extract_real_f64;
+    use finstack_quant_portfolio::performance::DatedCashflow;
+
     if obj.is_instance_of::<PyString>()
+        || obj.is_instance_of::<PyDict>()
         || obj.hasattr("columns")?
         || !(obj.hasattr("__iter__")? || obj.hasattr("__getitem__")?)
     {
-        return Ok(None);
+        return extract_records(py, obj, "cashflows");
     }
-    let mut iter = obj.try_iter()?;
-    let Some(first) = iter.next().transpose()? else {
-        return Ok(Some(Vec::new()));
+    let items: Vec<Bound<'_, PyAny>> = obj.try_iter()?.collect::<PyResult<_>>()?;
+    let Some(first) = items.first() else {
+        return Ok(Vec::new());
     };
     if !first.is_instance_of::<PyTuple>() {
-        return Ok(None);
+        let materialized = PyList::new(py, items)?;
+        return extract_records(py, materialized.as_any(), "cashflows");
     }
-    std::iter::once(Ok(first))
-        .chain(iter)
+    items
+        .iter()
         .map(|item| {
-            let (date, amount) = item?.extract::<(Bound<'_, PyAny>, f64)>()?;
-            Ok((crate::bindings::date_utils::py_to_date(&date)?, amount))
+            let (date, amount) = item.extract::<(Bound<'_, PyAny>, Bound<'_, PyAny>)>()?;
+            Ok(DatedCashflow {
+                date: crate::bindings::date_utils::py_to_date(&date)?,
+                amount: extract_real_f64(&amount, "amount")?,
+            })
         })
-        .collect::<PyResult<Vec<_>>>()
-        .map(Some)
+        .collect()
 }
 
 /// Register performance measurement functions on the portfolio submodule.

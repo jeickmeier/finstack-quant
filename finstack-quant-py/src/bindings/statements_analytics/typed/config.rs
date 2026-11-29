@@ -346,6 +346,16 @@ impl PyScenarioSet {
                 .transpose()?;
             definitions.insert(name, definition);
         }
+        if let Some(parents) = parents {
+            for (child, _) in parents.iter() {
+                let child = child.extract::<String>()?;
+                if !definitions.contains_key(&child) {
+                    return Err(crate::errors::value_error(format!(
+                        "unknown scenario '{child}' in parents"
+                    )));
+                }
+            }
+        }
         Ok(Self {
             inner: RustScenarioSet {
                 scenarios: definitions,

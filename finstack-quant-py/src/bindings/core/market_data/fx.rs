@@ -164,7 +164,7 @@ fn pinned_quotes_table(
 
 /// Extract a numeric FX value as `f64`, rejecting Python `bool`.
 fn extract_fx_float(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64> {
-    if value.is_instance_of::<pyo3::types::PyBool>() {
+    if crate::bindings::dataframe_utils::is_bool_scalar(value) {
         return Err(crate::errors::type_error(format!(
             "{field} must be a number, not bool"
         )));

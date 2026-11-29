@@ -255,12 +255,13 @@ impl PyModelBuilder {
                         parsed.push(None);
                         continue;
                     }
-                    let val: f64 = cell.extract().map_err(|_| {
-                        value_error(format!(
-                            "from_dataframe cell ({:?}, {col}) is not numeric",
-                            node_ids.get(row_idx).map(String::as_str).unwrap_or("?")
-                        ))
-                    })?;
+                    let val = crate::bindings::dataframe_utils::extract_real_f64(cell, "cell")
+                        .map_err(|_| {
+                            value_error(format!(
+                                "from_dataframe cell ({:?}, {col}) is not numeric",
+                                node_ids.get(row_idx).map(String::as_str).unwrap_or("?")
+                            ))
+                        })?;
                     parsed.push((!val.is_nan()).then(|| AmountOrScalar::scalar(val)));
                 }
                 col_cells.push(parsed);
@@ -301,11 +302,12 @@ impl PyModelBuilder {
                     cells.push(None);
                     continue;
                 }
-                let value: f64 = cell.extract().map_err(|_| {
-                    value_error(format!(
-                        "from_dataframe cell ({node_id:?}, {column}) is not numeric"
-                    ))
-                })?;
+                let value = crate::bindings::dataframe_utils::extract_real_f64(&cell, "cell")
+                    .map_err(|_| {
+                        value_error(format!(
+                            "from_dataframe cell ({node_id:?}, {column}) is not numeric"
+                        ))
+                    })?;
                 cells.push((!value.is_nan()).then(|| AmountOrScalar::scalar(value)));
             }
             rows.push((NodeId::new(node_id), cells));

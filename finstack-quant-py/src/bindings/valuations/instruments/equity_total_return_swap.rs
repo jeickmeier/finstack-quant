@@ -50,7 +50,7 @@ py_builder_setters!(PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder
         let value = py_to_serde(value.py(), value, "side")?;
     } => |b| b.side(value);
     initial_level(value: Option<f64>) => |b| b.initial_level_opt(value);
-    past_fixings(value: Vec<(Bound<'_, PyAny>, f64)>) {
+    past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
     margin_spec(value: &Bound<'_, PyAny>) {
@@ -60,7 +60,7 @@ py_builder_setters!(PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder
     dividend_settlement(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "dividend_settlement")?;
     } => |b| b.dividend_settlement(value);
-    discrete_dividends(value: Vec<(Bound<'_, PyAny>, f64)>) {
+    discrete_dividends(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.discrete_dividends(value);
     attributes(value: &Bound<'_, PyAny>) {

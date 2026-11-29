@@ -16,6 +16,11 @@ use numpy::PyArray1;
 use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 
+fn usize_to_i64(value: usize, field: &str) -> PyResult<i64> {
+    i64::try_from(value)
+        .map_err(|_| crate::errors::value_error(format!("{field} ({value}) exceeds i64 range")))
+}
+
 fn opt_date_to_py(py: Python<'_>, date: Option<Date>) -> PyResult<Option<Bound<'_, PyAny>>> {
     date.map(|d| date_to_py(py, d)).transpose()
 }
@@ -91,13 +96,19 @@ impl PyPeriodStats {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         let s = &self.inner;
         TableBuilder::new()
-            .i64("n_obs", vec![s.n_obs as i64])?
-            .i64("wins", vec![s.wins as i64])?
-            .i64("losses", vec![s.losses as i64])?
+            .i64("n_obs", vec![usize_to_i64(s.n_obs, "n_obs")?])?
+            .i64("wins", vec![usize_to_i64(s.wins, "wins")?])?
+            .i64("losses", vec![usize_to_i64(s.losses, "losses")?])?
             .f64("best", vec![s.best])?
             .f64("worst", vec![s.worst])?
-            .i64("consecutive_wins", vec![s.consecutive_wins as i64])?
-            .i64("consecutive_losses", vec![s.consecutive_losses as i64])?
+            .i64(
+                "consecutive_wins",
+                vec![usize_to_i64(s.consecutive_wins, "consecutive_wins")?],
+            )?
+            .i64(
+                "consecutive_losses",
+                vec![usize_to_i64(s.consecutive_losses, "consecutive_losses")?],
+            )?
             .f64("win_rate", vec![s.win_rate])?
             .f64("avg_return", vec![s.avg_return])?
             .f64("avg_win", vec![s.avg_win])?
@@ -172,7 +183,7 @@ impl PyBetaResult {
             .f64("std_err", vec![r.std_err])?
             .f64("ci_lower", vec![r.ci_lower])?
             .f64("ci_upper", vec![r.ci_upper])?
-            .i64("n_obs", vec![r.n_obs as i64])?
+            .i64("n_obs", vec![usize_to_i64(r.n_obs, "n_obs")?])?
             .f64("confidence_level", vec![r.confidence_level])?
             .build()
     }
@@ -215,7 +226,7 @@ impl PyGreeksResult {
             .f64("beta", vec![r.beta])?
             .f64("r_squared", vec![r.r_squared])?
             .f64("adjusted_r_squared", vec![r.adjusted_r_squared])?
-            .i64("n_obs", vec![r.n_obs as i64])?
+            .i64("n_obs", vec![usize_to_i64(r.n_obs, "n_obs")?])?
             .build()
     }
 }
@@ -377,7 +388,7 @@ impl PyMultiFactorResult {
             .f64("r_squared", vec![self.inner.r_squared; n])?
             .f64("adjusted_r_squared", vec![self.inner.adjusted_r_squared; n])?
             .f64("residual_vol", vec![self.inner.residual_vol; n])?
-            .i64("n_obs", vec![self.inner.n_obs as i64; n])?
+            .i64("n_obs", vec![usize_to_i64(self.inner.n_obs, "n_obs")?; n])?
             .build()
     }
 }
