@@ -1,7 +1,7 @@
 //! Typed `StructuredCredit` and `StructuredCreditBuilder` WASM bindings.
 
 use crate::api::core::dates::JsTenor;
-use crate::api::valuations::pricing::parse_market;
+use crate::api::core::market_context::load_market;
 use crate::utils::input::from_js_json;
 use crate::utils::wire::{js_date, js_wire};
 use crate::utils::{to_js_err, to_js_value};
@@ -529,7 +529,7 @@ impl JsStructuredCredit {
         )]
         purchase_price_pct: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let purchase_price_pct =
             crate::utils::input::js_opt_f64(purchase_price_pct.as_ref(), "purchasePricePct")?;
@@ -563,7 +563,7 @@ impl JsStructuredCredit {
             JsValue,
         >,
     ) -> Result<JsValue, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let num_paths = crate::utils::input::js_opt_uint(num_paths.as_ref(), "numPaths")?;
         let antithetic = crate::utils::input::js_opt_bool(antithetic.as_ref(), "antithetic")?;
@@ -587,7 +587,7 @@ impl JsStructuredCredit {
         market_json: JsValue,
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let run = self
             .inner

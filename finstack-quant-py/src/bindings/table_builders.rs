@@ -17,7 +17,6 @@ use arrow::array::{
 use arrow::datatypes::{DataType, DecimalType, Field, Schema};
 use arrow::record_batch::{RecordBatch, RecordBatchOptions};
 use arrow::util::display::{ArrayFormatter, FormatOptions};
-use finstack_quant_core::table::{JsonColumnKind, TableEnvelope};
 use numpy::PyArray1;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -204,49 +203,6 @@ impl TableBuilder {
             .map_err(|e| value_error(format!("Arrow record batch build failed: {e}")))?;
         Ok(PyArrowTable::from_record_batch(batch))
     }
-}
-
-fn parse_serde_column_kind(dtype: &str) -> PyResult<JsonColumnKind> {
-    match dtype {
-        "str" | "string" => Ok(JsonColumnKind::Utf8),
-        "float64" | "Float64" => Ok(JsonColumnKind::Float64),
-        "int64" | "Int64" => Ok(JsonColumnKind::Int64),
-        "uint32" | "UInt32" => Ok(JsonColumnKind::UInt32),
-        "bool" | "boolean" => Ok(JsonColumnKind::Boolean),
-        other => Err(value_error(format!(
-            "unsupported column dtype '{other}' in serde_rows_to_arrow_table"
-        ))),
-    }
-}
-
-/// Build an Arrow table with the declared column order and empty-table types.
-///
-/// Additional keys follow the native JSON row projection rules.
-pub(crate) fn serde_rows_to_arrow_table<T: serde::Serialize>(
-    rows: &[T],
-    columns: &[(&str, &str)],
-) -> PyResult<PyArrowTable> {
-    let rows = rows
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(crate::errors::display_to_py)?;
-    let columns = columns
-        .iter()
-        .map(|(name, dtype)| Ok((*name, parse_serde_column_kind(dtype)?)))
-        .collect::<PyResult<Vec<_>>>()?;
-    let table =
-        TableEnvelope::from_json_rows(&rows, &columns).map_err(crate::errors::core_to_py)?;
-    PyArrowTable::from_envelope(&table)
-}
-
-/// Build a single-row Arrow [`PyArrowTable`] from a serializable object and an
-/// authoritative ordered column schema.
-pub(crate) fn serde_object_to_single_row_arrow_table<T: serde::Serialize>(
-    value: &T,
-    columns: &[(&str, &str)],
-) -> PyResult<PyArrowTable> {
-    serde_rows_to_arrow_table(std::slice::from_ref(value), columns)
 }
 
 fn downcast<T: Array + 'static>(array: &ArrayRef) -> PyResult<&T> {

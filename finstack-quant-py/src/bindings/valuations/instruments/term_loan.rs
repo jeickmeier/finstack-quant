@@ -32,19 +32,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._term_loan",
     seed = finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyTermLoan {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "TermLoan.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "TermLoan.example_floating_with_ddtl")]
     #[staticmethod]
     #[pyo3(text_signature = "()")]

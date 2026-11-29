@@ -6,8 +6,8 @@ use crate::long_rows::{
     pnl_attribution_waterfall_step_rows, pnl_attribution_wide_row,
 };
 use crate::{PnlAttribution, ReturnContributionResult};
+use finstack_quant_core::Result;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-use finstack_quant_core::{Error, Result};
 
 // The table schemas are nullable even when a row field is always present.
 // Non-finite amounts that serialized as null before keep the same table value.
@@ -27,34 +27,8 @@ fn text<'a, R>(rows: &'a [R], name: &str, value: impl Fn(&'a R) -> &'a str) -> T
     optional_text(rows, name, |row| Some(value(row)))
 }
 
-fn optional_amount<R>(rows: &[R], name: &str, value: impl Fn(&R) -> Option<f64>) -> TableColumn {
-    let values = rows
-        .iter()
-        .map(|row| value(row).filter(|value| value.is_finite()))
-        .collect();
-    TableColumn::new(name, TableColumnData::NullableFloat64(values))
-}
-
-fn amount<R>(rows: &[R], name: &str, value: impl Fn(&R) -> f64) -> TableColumn {
-    optional_amount(rows, name, |row| Some(value(row)))
-}
-
-fn count<R>(rows: &[R], name: &str, value: impl Fn(&R) -> usize) -> Result<TableColumn> {
-    let values = rows
-        .iter()
-        .map(|row| {
-            let value = value(row);
-            i64::try_from(value).map(Some).map_err(|_| {
-                Error::Validation(format!(
-                    "column '{name}' expected int64 or null, got {value}"
-                ))
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(TableColumn::new(
-        name,
-        TableColumnData::NullableInt64(values),
-    ))
+fn amount<R, T: Into<Option<f64>>>(rows: &[R], name: &str, value: impl Fn(&R) -> T) -> TableColumn {
+    TableColumn::nullable_finite_f64(name, rows.iter().map(value))
 }
 
 fn flag<R>(rows: &[R], name: &str, value: impl Fn(&R) -> bool) -> TableColumn {
@@ -113,9 +87,9 @@ impl PnlAttribution {
                 text(&rows, "t1", |row| &row.t1),
                 text(&rows, "currency", |row| &row.currency),
                 amount(&rows, "total_pnl", |row| row.total_pnl),
-                optional_amount(&rows, "mark_to_market_pnl", |row| row.mark_to_market_pnl),
-                optional_amount(&rows, "pv_t0", |row| row.pv_t0),
-                optional_amount(&rows, "pv_t1", |row| row.pv_t1),
+                amount(&rows, "mark_to_market_pnl", |row| row.mark_to_market_pnl),
+                amount(&rows, "pv_t0", |row| row.pv_t0),
+                amount(&rows, "pv_t1", |row| row.pv_t1),
                 amount(&rows, "carry", |row| row.carry),
                 amount(&rows, "rates_curves_pnl", |row| row.rates_curves_pnl),
                 amount(&rows, "credit_curves_pnl", |row| row.credit_curves_pnl),
@@ -131,7 +105,10 @@ impl PnlAttribution {
                 amount(&rows, "market_scalars_pnl", |row| row.market_scalars_pnl),
                 amount(&rows, "residual", |row| row.residual),
                 amount(&rows, "residual_pct", |row| row.residual_pct),
-                count(&rows, "num_repricings", |row| row.num_repricings)?,
+                TableColumn::try_nullable_i64(
+                    "num_repricings",
+                    rows.iter().map(|row| row.num_repricings),
+                )?,
                 flag(&rows, "result_invalid", |row| row.result_invalid),
             ],
             Default::default(),
@@ -157,7 +134,7 @@ impl PnlAttribution {
         let rows = pnl_attribution_waterfall_step_rows(self);
         TableEnvelope::new(
             vec![
-                count(&rows, "step_index", |row| row.step_index)?,
+                TableColumn::try_nullable_i64("step_index", rows.iter().map(|row| row.step_index))?,
                 text(&rows, "factor", |row| row.factor),
                 amount(&rows, "pv_before", |row| row.pv_before),
                 amount(&rows, "pv_after", |row| row.pv_after),
@@ -178,15 +155,15 @@ impl PnlAttribution {
         let rows = pnl_attribution_sensitivity_step_rows(self);
         TableEnvelope::new(
             vec![
-                count(&rows, "step_index", |row| row.step_index)?,
+                TableColumn::try_nullable_i64("step_index", rows.iter().map(|row| row.step_index))?,
                 text(&rows, "factor", |row| &row.factor),
-                optional_amount(&rows, "tenor_years", |row| row.tenor_years),
+                amount(&rows, "tenor_years", |row| row.tenor_years),
                 optional_text(&rows, "move_unit", |row| row.move_unit),
-                optional_amount(&rows, "sensitivity", |row| row.sensitivity),
-                optional_amount(&rows, "market_move", |row| row.market_move),
-                optional_amount(&rows, "explained_pnl", |row| row.explained_pnl),
-                optional_amount(&rows, "gamma_pnl", |row| row.gamma_pnl),
-                optional_amount(&rows, "repriced_pv", |row| row.repriced_pv),
+                amount(&rows, "sensitivity", |row| row.sensitivity),
+                amount(&rows, "market_move", |row| row.market_move),
+                amount(&rows, "explained_pnl", |row| row.explained_pnl),
+                amount(&rows, "gamma_pnl", |row| row.gamma_pnl),
+                amount(&rows, "repriced_pv", |row| row.repriced_pv),
                 text(&rows, "currency", |row| &row.currency),
             ],
             Default::default(),
@@ -226,7 +203,7 @@ impl ReturnContributionResult {
                 amount(rows, "weight", |row| row.weight),
                 amount(rows, "return", |row| row.period_return),
                 amount(rows, "contribution", |row| row.contribution),
-                optional_amount(rows, "active_contribution", |row| row.active_contribution),
+                amount(rows, "active_contribution", |row| row.active_contribution),
             ],
             Default::default(),
         )

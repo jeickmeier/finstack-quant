@@ -840,7 +840,7 @@ impl PyFactorCovarianceForecast {
         risk_measure: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyFactorModelConfig> {
         let h = extract_vol_horizon(horizon)?;
-        let measure = super::risk::functions::extract_risk_measure(py, risk_measure)?;
+        let measure = super::risk::functions::extract_risk_measure(risk_measure)?;
         let config = py
             .detach(|| {
                 let forecast =

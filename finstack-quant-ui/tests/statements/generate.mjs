@@ -52,29 +52,15 @@ await write(
 const { request: dcf, shocks } = JSON.parse(
   await read("analyst-dcf-assumptions.json"),
 );
-const dcfEvaluator = new native.Evaluator();
-const dcfMarket = new native.MarketContext();
-try {
-  const dcfResults = dcfEvaluator.evaluateWithMarket(
-    modelJson,
-    dcfMarket.toJson(),
-    dcf.cut.as_of,
-    dcf.cut.observed_through,
-  );
-  await write(
-    "analyst-dcf.json",
-    serializeHost(native.evaluateDcfFromResults(modelJson, dcfResults, dcf)),
-  );
-  await write(
-    "analyst-dcf-sensitivity.json",
-    serializeHost(
-      native.dcfSensitivityOnResults(modelJson, dcfResults, dcf, shocks),
-    ),
-  );
-} finally {
-  dcfEvaluator.free();
-  dcfMarket.free();
+const { valuation, sensitivity: shockOutcome } =
+  native.evaluateDcfWithSensitivity(modelJson, dcf, shocks);
+if (!shockOutcome.ok) {
+  throw new Error("Analyst DCF sensitivity fixture failed", {
+    cause: shockOutcome.error,
+  });
 }
+await write("analyst-dcf.json", serializeHost(valuation));
+await write("analyst-dcf-sensitivity.json", serializeHost(shockOutcome.value));
 // Native evaluateLbo of the analyst model under the illustrative dated
 // transaction in analyst-lbo-request.json: entry at the last actual quarter,
 // a sponsor commitment equal to the required cash, and no check suite (the

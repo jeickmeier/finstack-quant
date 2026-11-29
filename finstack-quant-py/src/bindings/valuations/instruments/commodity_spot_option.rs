@@ -4,8 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_spot_option::{
     CommoditySpotOption, CommoditySpotOptionBuilder,
@@ -22,18 +20,8 @@ py_typed_instrument!(
     CommoditySpotOption,
     module = "finstack_quant.valuations.instruments._commodity_spot_option",
     seed = CommoditySpotOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyCommoditySpotOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._commodity_spot_option", "CommoditySpotOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CommoditySpotOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_quant.valuations.instruments._commodity_spot_option") |s| {
     strike -> f64 = s.inner.strike;

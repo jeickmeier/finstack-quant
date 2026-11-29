@@ -1,8 +1,6 @@
 //! A listed future on a forward volatility index level.
 
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::vol_index_future::{
     VolatilityIndexFuture, VolatilityIndexFutureBuilder,
@@ -21,18 +19,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._volatility_index_future",
     seed = VolatilityIndexFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyVolatilityIndexFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._volatility_index_future", "VolatilityIndexFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        VolatilityIndexFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyVolatilityIndexFuture("VolatilityIndexFuture", module = "finstack_quant.valuations.instruments._volatility_index_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {

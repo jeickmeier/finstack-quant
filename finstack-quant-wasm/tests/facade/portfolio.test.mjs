@@ -1159,12 +1159,17 @@ test('models.factor.risk.evaluateRiskBudget returns the canonical RiskBudgetResu
   assert.deepEqual(Object.keys(budget).sort(), ['has_breach', 'positions', 'total_overbudget']);
   assert.deepEqual(Object.keys(budget.positions[0]).sort(), [
     'actual_component_var',
+    'breach',
     'excess',
     'position_id',
     'target_component_var',
     'utilization',
   ]);
   assert.equal(budget.positions[0].position_id, 'A');
+  assert.deepEqual(
+    budget.positions.map((row) => row.breach),
+    [true, false]
+  );
   assert.equal(budget.has_breach, true);
   assert.ok(Math.abs(budget.total_overbudget - 10.0) < 1e-12);
 });

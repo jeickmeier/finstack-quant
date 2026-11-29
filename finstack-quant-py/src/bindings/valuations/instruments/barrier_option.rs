@@ -5,8 +5,6 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::barrier_option::{
     BarrierOption, BarrierOptionBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     BarrierOption,
     module = "finstack_quant.valuations.instruments._barrier_option",
     seed = BarrierOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyBarrierOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._barrier_option", "BarrierOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        BarrierOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyBarrierOption("BarrierOption", module = "finstack_quant.valuations.instruments._barrier_option") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();

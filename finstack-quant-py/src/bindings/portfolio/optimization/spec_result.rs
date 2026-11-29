@@ -10,7 +10,8 @@ use finstack_quant_portfolio::types::PositionId;
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
+use crate::bindings::table_builders::TableBuilder;
+use crate::errors::core_to_py;
 
 use super::enums::{PyMissingMetricPolicy, PyWeightingScheme};
 use super::expressions::{PyConstraint, PyObjective, PyPositionFilter};
@@ -289,22 +290,6 @@ impl PyPortfolioOptimizationSpec {
     }
 }
 
-/// Column schema for the trade-list DataFrame, in `TradeSpec` field order.
-///
-/// Pinned so a solution with no trades still yields a frame carrying every
-/// documented column instead of a schema-less empty frame.
-const TRADE_COLUMNS: &[(&str, &str)] = &[
-    ("position_id", "str"),
-    ("instrument_id", "str"),
-    ("trade_type", "str"),
-    ("current_quantity", "float64"),
-    ("target_quantity", "float64"),
-    ("delta_quantity", "float64"),
-    ("direction", "str"),
-    ("current_weight", "float64"),
-    ("target_weight", "float64"),
-];
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult")]
 #[pyclass(
     name = "PortfolioOptimizationResult",
@@ -408,8 +393,7 @@ impl PyPortfolioOptimizationResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.to_trade_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_trade_table(&self) -> PyResult<PyArrowTable> {
-        let trades = self.inner.trades.clone();
-        serde_rows_to_arrow_table(&trades, TRADE_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_trade_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.binding_constraints")]

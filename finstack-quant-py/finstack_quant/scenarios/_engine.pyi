@@ -619,6 +619,7 @@ class ApplicationResult(_FactoryOnly):
 
         Emits the canonical ``ApplicationEnvelope`` shape, with ``market`` and
         ``model`` as nested objects alongside the canonical ``report`` object.
+        The model's nodes retain their declaration order.
 
         Returns
         -------
@@ -654,6 +655,11 @@ class ApplicationResult(_FactoryOnly):
         ValueError
             If the payload is malformed or does not match the serialized
             ``ApplicationEnvelope`` schema.
+        ContractValidationError
+            If a nested model repeats a key, lacks a valid schema version, or
+            fails model validation.
+        ContractLimitExceededError
+            If the nested model exceeds the loader's byte or nesting limit.
 
         Examples
         --------

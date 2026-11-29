@@ -48,14 +48,16 @@
         "actual_component_var": -0.18725341963520067,
         "target_component_var": 0.10402967757511149,
         "utilization": 1.8,
-        "excess": 0.08322374206008919
+        "excess": 0.08322374206008919,
+        "breach": true
       },
       {
         "position_id": "B",
         "actual_component_var": -0.0208059355150223,
         "target_component_var": 0.10402967757511149,
         "utilization": 0.20000000000000004,
-        "excess": -0.08322374206008919
+        "excess": -0.08322374206008919,
+        "breach": false
       }
     ],
     "total_overbudget": 0.08322374206008919,

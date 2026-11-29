@@ -677,6 +677,7 @@ def test_position_budget_entry_to_dataframe_is_single_row() -> None:
             "target_component_var": 0.8,
             "utilization": 1.25,
             "excess": 0.2,
+            "breach": True,
         })
     )
     df = item.to_pandas()
@@ -709,6 +710,7 @@ def test_risk_budget_result_to_dataframe() -> None:
                     "target_component_var": 0.8,
                     "utilization": 1.25,
                     "excess": 0.2,
+                    "breach": True,
                 },
                 {
                     "position_id": "P2",
@@ -716,6 +718,7 @@ def test_risk_budget_result_to_dataframe() -> None:
                     "target_component_var": 0.8,
                     "utilization": 0.5,
                     "excess": -0.4,
+                    "breach": False,
                 },
             ],
             "total_overbudget": 0.2,

@@ -8,7 +8,7 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::{TableBuilder, serde_object_to_single_row_arrow_table};
+use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::{
     AssetDynamics, MertonBarrierType, MertonModel, MertonReport, MertonReportRequest,
@@ -392,18 +392,7 @@ py_getters!(PyMertonModel |s| {
 
 impl PyMertonModel {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("asset_value", "float64"),
-                ("asset_vol", "float64"),
-                ("debt_barrier", "float64"),
-                ("risk_free_rate", "float64"),
-                ("payout_rate", "float64"),
-                ("barrier_type", "str"),
-                ("dynamics", "str"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

@@ -1,9 +1,8 @@
 //! WASM bindings for portfolio optimization.
 
 use super::JsPortfolio;
-use crate::utils::input::json_text;
-
-use crate::utils::input::from_js_json;
+use crate::api::core::market_context::load_market;
+use crate::utils::input::{from_js_json, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
@@ -30,8 +29,7 @@ pub fn optimize_portfolio(
 ) -> Result<JsValue, JsValue> {
     let spec: finstack_quant_portfolio::optimization::PortfolioOptimizationSpec =
         from_js_json(&spec_json, "specJson")?;
-    let market: finstack_quant_core::market_data::context::MarketContext =
-        from_js_json(&market_json, "marketJson")?;
+    let market = load_market(&market_json, "marketJson")?;
     let config = finstack_quant_core::config::FinstackConfig::default();
     let result =
         finstack_quant_portfolio::optimization::optimize_portfolio(&spec, &market, &config)

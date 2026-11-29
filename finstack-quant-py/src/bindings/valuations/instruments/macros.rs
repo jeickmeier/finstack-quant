@@ -224,12 +224,11 @@ macro_rules! instrument_envelope_methods {
             #[pyo3(text_signature = "($self, value)")]
             fn metric_pricing_overrides<'py>(
                 mut slf: pyo3::PyRefMut<'py, Self>,
-                py: pyo3::Python<'py>,
                 value: &pyo3::Bound<'py, pyo3::PyAny>,
             ) -> pyo3::PyResult<pyo3::PyRefMut<'py, Self>> {
                 let overrides =
                     $crate::bindings::valuations::instruments::pricing::metric_pricing_overrides_from_py(
-                        py, value,
+                        value,
                     )?;
                 let builder = $crate::bindings::valuations::convert::take_builder(&mut slf.inner)?;
                 slf.inner = Some(builder.metric_pricing_overrides(overrides));
@@ -272,11 +271,30 @@ macro_rules! builder_set {
 }
 pub(crate) use builder_set;
 
+/// Expose the Rust instrument's example with the Python class's stub docs.
+macro_rules! instrument_example {
+    ($ty:ident($name:literal), $rust:ty, module = $module:literal) => {
+        #[::pyo3::pymethods]
+        impl $ty {
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".example"))]
+            #[staticmethod]
+            #[pyo3(text_signature = "()")]
+            fn example() -> ::pyo3::PyResult<Self> {
+                <$rust>::example()
+                    .map(|inner| Self { inner })
+                    .map_err($crate::errors::core_to_py)
+            }
+        }
+    };
+}
+pub(crate) use instrument_example;
+
 /// Declare an instrument and its builder over the canonical Rust types.
 ///
 /// Each Python value stores the corresponding immutable Rust instrument.
 /// The builder wraps the consuming Rust builder and supports continued
-/// editing through the instrument's `to_builder()`.
+/// editing through the instrument's `to_builder()`. Supply `example` to
+/// expose the Rust instrument's no-argument, fallible example factory.
 macro_rules! py_typed_instrument {
     (
         $ty:ident($name:literal), $rust:ty,
@@ -340,20 +358,15 @@ macro_rules! py_typed_instrument {
             }
         }
     };
+    (@option example, $ty:ident($name:literal), $rust:ty, $builder:ident($builder_name:literal), $module:literal) => {
+        $crate::bindings::valuations::instruments::macros::instrument_example!(
+            $ty($name), $rust, module = $module
+        );
+    };
     (@option future_option, $ty:ident($name:literal), $rust:ty, $builder:ident($builder_name:literal), $module:literal) => {
-        #[::pyo3::pymethods]
-        impl $ty {
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".example"))]
-            #[staticmethod]
-            fn example() -> PyResult<Self> {
-                <$rust>::example()
-                    .map(|inner| Self { inner })
-                    .map_err($crate::errors::core_to_py)
-            }
-
-
-        }
-
+        $crate::bindings::valuations::instruments::macros::py_typed_instrument!(
+            @option example, $ty($name), $rust, $builder($builder_name), $module
+        );
         $crate::bindings::valuations::instruments::macros::py_typed_instrument!(
             @option instrument_expiry, $ty($name), $rust, $builder($builder_name), $module
         );

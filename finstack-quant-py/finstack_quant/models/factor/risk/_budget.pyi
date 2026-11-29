@@ -112,10 +112,11 @@ class PositionBudgetEntry(_FactoryOnly):
     --------
     >>> from finstack_quant.models.factor.risk import PositionBudgetEntry
     >>> item = PositionBudgetEntry.from_json(
-    ...     '{"position_id":"P1","actual_component_var":1.0,"target_component_var":0.8,"utilization":1.25,"excess":0.2}'
+    ...     '{"position_id":"P1","actual_component_var":1.0,"target_component_var":0.8,'
+    ...     '"utilization":1.25,"excess":0.2,"breach":true}'
     ... )
-    >>> (item.position_id, item.utilization)
-    ('P1', 1.25)
+    >>> (item.position_id, item.utilization, item.breach)
+    ('P1', 1.25, True)
     """
 
     @staticmethod
@@ -143,7 +144,8 @@ class PositionBudgetEntry(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import PositionBudgetEntry
         >>> item = PositionBudgetEntry.from_json(
-        ...     '{"position_id":"P1","actual_component_var":1.0,"target_component_var":0.8,"utilization":1.25,"excess":0.2}'
+        ...     '{"position_id":"P1","actual_component_var":1.0,"target_component_var":0.8,'
+        ...     '"utilization":1.25,"excess":0.2,"breach":true}'
         ... )
         >>> item.excess
         0.2
@@ -253,6 +255,23 @@ class PositionBudgetEntry(_FactoryOnly):
         -------
         float
             Actual component VaR less target component VaR.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def breach(self) -> bool:
+        """Read the position's stored risk-budget breach status.
+
+        Returns
+        -------
+        bool
+            ``True`` when this position's utilization ratio strictly exceeded
+            the threshold used to evaluate the budget. Utilization at the
+            threshold gives ``False``.
 
         Notes
         -----
@@ -448,7 +467,7 @@ class RiskBudgetResult(_FactoryOnly):
         Returns
         -------
         bool
-            Whether this `RiskBudgetResult` has breach.
+            ``True`` when any position has :attr:`PositionBudgetEntry.breach` set.
 
         Notes
         -----

@@ -26,19 +26,11 @@ py_typed_instrument!(
     EquityOption,
     module = "finstack_quant.valuations.instruments._equity",
     seed = finstack_quant_valuations::instruments::equity::equity_option::EquityOption::builder(),
+    example,
 );
 
 #[pymethods]
 impl PyEquityOption {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity", "EquityOption.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::equity::equity_option::EquityOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity", "EquityOption.european")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, ticker, strike, expiry, quantity, currency, option_type)")]

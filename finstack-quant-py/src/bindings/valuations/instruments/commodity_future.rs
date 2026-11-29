@@ -3,8 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_future::{
     CommodityFuture, CommodityFutureBuilder,
@@ -22,18 +20,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._commodity_future",
     seed = CommodityFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyCommodityFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._commodity_future", "CommodityFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CommodityFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyCommodityFuture("CommodityFuture", module = "finstack_quant.valuations.instruments._commodity_future") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();

@@ -5388,6 +5388,11 @@ export interface PositionBudgetEntry {
    */
   actual_component_var: number;
   /**
+   * Whether utilization strictly exceeds the threshold used to evaluate
+   * this budget. A position can be over target without breaching.
+   */
+  breach: boolean;
+  /**
    * Over/under-budget amount on the consuming side: consuming component
    * VaR minus the target level. Negative when under budget, and always
    * negative for diversifiers.

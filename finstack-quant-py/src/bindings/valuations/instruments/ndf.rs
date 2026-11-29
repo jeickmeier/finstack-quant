@@ -21,18 +21,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._ndf",
     seed = Ndf::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyNdf {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._ndf", "Ndf.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        Ndf::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.instruments._ndf", "Ndf.from_trade_date")]
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]

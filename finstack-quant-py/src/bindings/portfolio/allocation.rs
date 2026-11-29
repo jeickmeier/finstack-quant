@@ -4,8 +4,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::portfolio_to_py;
+use crate::errors::{core_to_py, portfolio_to_py};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
@@ -113,15 +112,6 @@ impl PyWeightAllocationSpec {
     }
 }
 
-/// Column schema for [`PyWeightAllocationResult::to_arrow_table`].
-const ALLOCATION_COLUMNS: &[(&str, &str)] = &[
-    ("id", "str"),
-    ("weight", "float64"),
-    ("capital", "float64"),
-    ("volatility", "float64"),
-    ("risk_contribution", "float64"),
-];
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationResult")]
 #[pyclass(
     name = "WeightAllocationResult",
@@ -172,7 +162,7 @@ impl PyWeightAllocationResult {
 
 impl PyWeightAllocationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.allocations, ALLOCATION_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

@@ -22,18 +22,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._fx_swap",
     seed = FxSwap::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyFxSwap {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fx_swap", "FxSwap.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        FxSwap::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.instruments._fx_swap", "FxSwap.from_trade_date")]
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]

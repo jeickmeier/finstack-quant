@@ -4,8 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fixed_income::tba::{AgencyTba, AgencyTbaBuilder};
 use pyo3::prelude::*;
@@ -21,18 +19,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._agency_tba",
     seed = AgencyTba::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyAgencyTba {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._agency_tba", "AgencyTba.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        AgencyTba::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyAgencyTba("AgencyTba", module = "finstack_quant.valuations.instruments._agency_tba") |s| {
     coupon -> f64 = s.inner.coupon;

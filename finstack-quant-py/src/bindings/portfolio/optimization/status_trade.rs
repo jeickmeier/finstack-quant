@@ -5,7 +5,7 @@ use finstack_quant_portfolio::optimization::{OptimizationStatus, TradeSpec};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_object_to_single_row_arrow_table;
+use crate::errors::core_to_py;
 
 use super::enums::{PyTradeDirection, PyTradeType};
 
@@ -125,20 +125,7 @@ impl PyTradeSpec {
 
 impl PyTradeSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("position_id", "str"),
-                ("instrument_id", "str"),
-                ("trade_type", "str"),
-                ("current_quantity", "float64"),
-                ("target_quantity", "float64"),
-                ("delta_quantity", "float64"),
-                ("direction", "str"),
-                ("current_weight", "float64"),
-                ("target_weight", "float64"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

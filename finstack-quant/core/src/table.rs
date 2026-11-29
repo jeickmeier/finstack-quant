@@ -10,6 +10,7 @@
 //! That crate is export-only and is not re-exported by the umbrella package.
 
 use std::collections::HashSet;
+use std::fmt::Display;
 
 use crate::dates::Date;
 use crate::{Error, Result};
@@ -198,6 +199,54 @@ impl TableColumn {
             role: None,
             metadata: IndexMap::new(),
         }
+    }
+
+    /// Create a nullable float column that treats non-finite observations as missing.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label for table lookup and export.
+    /// * `values` - Ordered `f64` or `Option<f64>` cells. Missing cells, NaN, and
+    ///   either infinity become null. Finite numbers keep their values and units.
+    #[must_use]
+    pub fn nullable_finite_f64<T: Into<Option<f64>>>(
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = T>,
+    ) -> Self {
+        let values = values
+            .into_iter()
+            .map(|value| value.into().filter(|number| number.is_finite()))
+            .collect();
+        Self::new(name, TableColumnData::NullableFloat64(values))
+    }
+
+    /// Create a nullable signed 64-bit column from checked integer values.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label for table lookup and conversion errors.
+    /// * `values` - Ordered integers. Each representable value becomes a present
+    ///   cell in the nullable column.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] when an integer does not fit in `i64`.
+    pub fn try_nullable_i64<T: Copy + Display + TryInto<i64>>(
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = T>,
+    ) -> Result<Self> {
+        let name = name.into();
+        let values = values
+            .into_iter()
+            .map(|value| {
+                value.try_into().map(Some).map_err(|_| {
+                    Error::Validation(format!(
+                        "column '{name}' expected int64 or null, got {value}"
+                    ))
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self::new(name, TableColumnData::NullableInt64(values)))
     }
 
     /// Attach a semantic role to the column.
@@ -616,6 +665,45 @@ mod tests {
         assert!(values[1].is_nan());
         assert_eq!(values[2], f64::INFINITY);
         assert_eq!(values[3], f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn nullable_finite_float_column_maps_only_missing_and_non_finite_values_to_null() {
+        let values = [
+            None,
+            Some(2.5),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+            Some(f64::NEG_INFINITY),
+        ];
+        let optional = TableColumn::nullable_finite_f64("pnl", values);
+        let required = TableColumn::nullable_finite_f64("pnl", [2.5, f64::NAN]);
+
+        assert_eq!(
+            optional.data,
+            TableColumnData::NullableFloat64(vec![None, Some(2.5), None, None, None])
+        );
+        assert_eq!(
+            required.data,
+            TableColumnData::NullableFloat64(vec![Some(2.5), None])
+        );
+    }
+
+    #[test]
+    fn nullable_integer_column_rejects_overflow_with_its_column_label() {
+        let column = TableColumn::try_nullable_i64("count", [0_u64, i64::MAX as u64])
+            .expect("representable count");
+        assert_eq!(
+            column.data,
+            TableColumnData::NullableInt64(vec![Some(0), Some(i64::MAX)])
+        );
+
+        let out_of_range = i64::MAX as u64 + 1;
+        assert!(matches!(
+            TableColumn::try_nullable_i64("count", [out_of_range]),
+            Err(Error::Validation(message))
+                if message == format!("column 'count' expected int64 or null, got {out_of_range}")
+        ));
     }
 
     #[test]

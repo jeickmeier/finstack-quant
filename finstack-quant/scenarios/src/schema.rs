@@ -3,6 +3,8 @@ use crate::{
     ApplicationEnvelope, HorizonResult, HorizonSummary, ScenarioSpec, ScenarioValidationReport,
     TemplateMetadata,
 };
+use finstack_quant_core::schema::{ExternalSchemaDefinition, externalize_schema_definitions};
+use finstack_quant_statements::types::FinancialModelSpec;
 
 /// Canonical title of the published scenario envelope schema.
 pub const SCENARIO_SCHEMA_TITLE: &str = "Finstack Quant Scenario Specification";
@@ -59,6 +61,16 @@ fn template_metadata_examples() -> finstack_quant_core::Result<Vec<serde_json::V
             )
         })?;
     finstack_quant_core::schema::example(metadata)
+}
+
+fn package_application_envelope(schema: &mut serde_json::Value) -> finstack_quant_core::Result<()> {
+    externalize_schema_definitions(
+        schema,
+        &[ExternalSchemaDefinition::new::<FinancialModelSpec>(
+            "FinancialModelSpec",
+            "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
+        )],
+    )
 }
 
 /// One applied operation against an otherwise empty market.
@@ -186,7 +198,8 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Output,
         "Scenario application result: mutated market, model and instruments with the report."
     )
-    .with_examples(application_envelope_examples),
+    .with_examples(application_envelope_examples)
+    .with_packager(package_application_envelope),
     finstack_quant_core::schema_artifact!(
         HorizonResult,
         "scenarios",

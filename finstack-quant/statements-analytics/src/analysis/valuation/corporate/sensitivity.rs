@@ -1,6 +1,9 @@
 //! Fixed-statement DCF sensitivity with explicitly requested shock endpoints.
 
+use super::dcf::evaluate_dcf;
+use super::types::CorporateValuationResult;
 use super::{CorporateDcfRequest, evaluate_dcf_from_results};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::DecimalWire;
@@ -462,6 +465,37 @@ pub fn dcf_sensitivity_on_results(
     shocks: &DcfSensitivityShocks,
 ) -> Result<DcfShockReport> {
     let baseline = evaluate_dcf_from_results(model, results, request)?;
+    dcf_sensitivity_from_valuation(&baseline, request, shocks)
+}
+
+/// Value a company and reprice its DCF shocks using one evaluated statement cut and baseline.
+///
+/// # Arguments
+/// * `model` - Model with an identified source snapshot and dated observations.
+/// * `request` - Valuation date, observation cutoff, reporting currency, and baseline DCF assumptions.
+/// * `shocks` - Independent positive WACC and terminal-parameter shock distances in the elected dimensions.
+/// * `market` - Market context for linked capital-structure instruments, or `None` for an empty market.
+///
+/// # Errors
+/// Baseline failure is returned as the outer error. A shock validation or
+/// pricing error is returned alongside the successful baseline. Individual
+/// requested levels outside the valuation domain are marked unavailable.
+pub fn evaluate_dcf_with_sensitivity(
+    model: &FinancialModelSpec,
+    request: &CorporateDcfRequest,
+    shocks: &DcfSensitivityShocks,
+    market: Option<&MarketContext>,
+) -> Result<(CorporateValuationResult, Result<DcfShockReport>)> {
+    let baseline = evaluate_dcf(model, request, market)?;
+    let sensitivity = dcf_sensitivity_from_valuation(&baseline, request, shocks);
+    Ok((baseline, sensitivity))
+}
+
+fn dcf_sensitivity_from_valuation(
+    baseline: &CorporateValuationResult,
+    request: &CorporateDcfRequest,
+    shocks: &DcfSensitivityShocks,
+) -> Result<DcfShockReport> {
     let baseline_enterprise_value = baseline.enterprise_value;
     let dcf = baseline
         .dcf_instrument

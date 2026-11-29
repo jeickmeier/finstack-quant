@@ -40,12 +40,12 @@ for this crate.
 | `valuations/` | `pub` | Instrument wrappers and pricing in `instruments/`, with shared conversion helpers in `convert.rs`, field metadata in `metadata.rs`, market catalogs and conventions in `market.rs`, and schema access in `schema.rs` |
 | `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` namespace: merges all eleven per-domain registries and labels each row with its owning domain |
 | `schema_registry.rs` | `pub(crate)` | `schema_registry_functions!` macro that generates the identical `index` / `get` / `validate` trio for each `finstack_quant.<domain>.schema` |
-| `module_utils.rs` | `pub(crate)` | Submodule registration; also `py_to_json_value`, `py_to_json_string`, `py_to_serde`, `parse_currency`, `parse_date` |
-| `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or an envelope `dict`), `envelope_json_text` (the envelope validators, whose subject is the document), `extract_records_json` (list / dict / DataFrame records), `parse_label` and the rate / basis-point coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` and needs no helper |
+| `module_utils.rs` | `pub(crate)` | Submodule registration and shared conversions via `py_to_json_value`, `py_to_serde`, `parse_currency`, and `parse_date` |
+| `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records_json` (list / dict / DataFrame records), `parse_label` and the rate / basis-point coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` and needs no helper |
 | `date_utils.rs` | `pub(crate)` | `py_to_date`, `date_to_py`, `extract_date_iso`, `dates_to_pylist` — accept ISO strings or date-like Python objects and convert Rust dates cleanly |
 | `dataframe_utils.rs` | `pub(crate)` | Polymorphic DataFrame/Series/Arrow PyCapsule extraction (`is_dataframe_like`, `extract_dataframe_panel`, Polars/pandas/Arrow helpers without eager optional imports) |
 | `json_bridge.rs` | `pub(crate)` | GIL-releasing JSON helpers (`deserialize_json_with_context`, `serialize_json_with_context`) and `serde_to_py` |
-| `table_builders.rs` | `pub(crate)` | `TableBuilder` (`ArrowTable` column builder) and `serde_rows_to_arrow_table` / zero-dependency pandas/Polars/PyArrow/HTML conversions |
+| `table_builders.rs` | `pub(crate)` | `TableBuilder` for binding-specific Arrow columns and shared pandas, Polars, PyArrow, and HTML conversions |
 | `pickle_support.rs` | `pub(crate)` | `reduce_via_json`: the shared `__reduce__` over `to_json`/`from_json`, with a guard that refuses payloads whose JSON does not round-trip |
 | `pydoc.rs` | `pub(crate)` | `pydoc!(module, qualname)`: the stub docstring `build.rs` extracted, as `&str`, for `#[doc = ...]` and module `__doc__`; a missing key is a compile error |
 | `repr_support.rs` | `pub(crate)` | `repr_from_serde`: renders `Name(field=value, …)` from a value's serde form, eliding past six fields |
@@ -125,11 +125,11 @@ pub struct PyCurrency {
   points return the typed wrapper, not a JSON string; only `*_json`-suffixed
   functions return JSON, and each must have a typed twin. See
   [`../../../.agents/skills/finstack-consistency-reviewer/conventions.md`](../../../.agents/skills/finstack-consistency-reviewer/conventions.md).
-- Reuse the shared helpers rather than hand-rolling: `reduce_via_json` for
-  `__reduce__`, `repr_from_serde` for `__repr__`, `tabular_methods!` +
-  `TableBuilder` / `serde_rows_to_arrow_table` for every tabular exit. All
-  three are already used across a hundred-plus wrappers; a hand-written variant
-  is drift.
+- Use the shared `reduce_via_json` and `repr_from_serde` helpers for the standard
+  pickle and representation protocols. Domain crates project typed rows into
+  `TableEnvelope` values. The binding converts those envelopes through
+  `PyArrowTable::from_envelope` and exposes the dataframe APIs through
+  `tabular_methods!`.
 - Declare a model, market, portfolio, scenario or result parameter as its wrapper
   (`PyRef<'_, PyX>`). A Python `str` is a value (a label, a code, a date, an id) and
   is never parsed as a JSON document; JSON text enters through the class's

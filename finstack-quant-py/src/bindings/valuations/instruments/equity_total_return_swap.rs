@@ -4,8 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::equity_trs::{
     EquityTotalReturnSwap, EquityTotalReturnSwapBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._equity_total_return_swap",
     seed = EquityTotalReturnSwap::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyEquityTotalReturnSwap {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._equity_total_return_swap", "EquityTotalReturnSwap.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        EquityTotalReturnSwap::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module = "finstack_quant.valuations.instruments._equity_total_return_swap") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

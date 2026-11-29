@@ -154,20 +154,11 @@ py_typed_instrument!(
     PyCdsTrancheBuilder("CdsTrancheBuilder"), CdsTrancheBuilder,
     CdsTranche, module = "finstack_quant.valuations.instruments._credit.cds_tranche", seed = finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyCdsTranche {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTranche.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        Ok(Self {
-            inner: finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche::example()
-                .map_err(core_to_py)?,
-        })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTranche.standard")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, params, discount_curve_id, credit_index_id, side)")]

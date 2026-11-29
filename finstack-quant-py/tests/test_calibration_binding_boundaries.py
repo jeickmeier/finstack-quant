@@ -553,6 +553,29 @@ def test_execution_requires_a_typed_envelope_or_dict(read: Callable[[object], ob
             read(value)
 
 
+@pytest.mark.parametrize("case", ["version", "shape", "depth"])
+def test_calibration_mapping_matches_strict_json_diagnostics(case: str) -> None:
+    wire = json.loads(CalibrationEnvelope(CalibrationPlan([], id="smoke"), []).to_json())
+    if case == "version":
+        family, version = wire["schema"].rsplit("/", 1)
+        wire["schema"] = f"{family}/{int(version) + 1}"
+    elif case == "shape":
+        wire["plan"]["steps"] = "invalid"
+    else:
+        nested: object = None
+        for _ in range(100):
+            nested = [nested]
+        wire["unknown"] = nested
+
+    with pytest.raises(CalibrationEnvelopeError) as text_error:
+        CalibrationEnvelope.from_json(json.dumps(wire))
+    with pytest.raises(CalibrationEnvelopeError) as mapping_error:
+        dry_run(wire)
+    assert mapping_error.value.kind == text_error.value.kind == "strict_load"
+    assert mapping_error.value.diagnostics == text_error.value.diagnostics
+    assert str(mapping_error.value) == str(text_error.value)
+
+
 def test_calibration_envelope_requires_market_data() -> None:
     with pytest.raises(TypeError, match="market_data"):
         CalibrationEnvelope(CalibrationPlan([]))

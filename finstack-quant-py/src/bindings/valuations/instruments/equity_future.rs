@@ -3,8 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::equity_future::{
     EquityFuture, EquityFutureBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._equity_future",
     seed = EquityFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyEquityFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._equity_future", "EquityFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        EquityFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyEquityFuture("EquityFuture", module = "finstack_quant.valuations.instruments._equity_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {

@@ -10,7 +10,6 @@ use pyo3::prelude::*;
 use crate::bindings::core::money::{PyMoney, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOptionStrike;
 use finstack_quant_valuations::market::conventions::CdsConvention;
@@ -30,6 +29,7 @@ py_typed_instrument!(
     seed =
         finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption::builder(
         ),
+    example,
 );
 
 /// Optional date as ``datetime.date`` or ``None``.
@@ -38,19 +38,6 @@ fn opt_date_to_py<'py>(
     date: Option<finstack_quant_core::dates::Date>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     date.map(|d| date_to_py(py, d)).transpose()
-}
-
-#[pymethods]
-impl PyCdsOption {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_option", "CdsOption.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        Ok(Self {
-            inner: finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption::example()
-                .map_err(core_to_py)?,
-        })
-    }
 }
 
 py_instrument_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instruments._credit.cds_option") |s| {

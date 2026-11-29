@@ -4284,6 +4284,7 @@
       "evaluateDcf",
       "evaluateDcfFromResults",
       "evaluateDcfMonteCarlo",
+      "evaluateDcfWithSensitivity",
       "evaluateLbo",
       "evaluateScenarioSet",
       "explainFormula",
@@ -4551,6 +4552,9 @@
     "kind": "function"
   },
   "statements_analytics.evaluateDcf": {
+    "kind": "function"
+  },
+  "statements_analytics.evaluateDcfWithSensitivity": {
     "kind": "function"
   },
   "statements_analytics.runCorporateAnalysis": {

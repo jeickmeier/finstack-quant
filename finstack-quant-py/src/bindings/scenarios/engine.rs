@@ -208,16 +208,15 @@ impl PyApplicationResult {
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let envelope: ApplicationEnvelope = py
-            .detach(|| serde_json::from_str(json))
-            .map_err(display_to_py)?;
-        let inner = py
-            .detach(|| envelope.into_contexts())
-            .map_err(|error| match error {
-                ApplicationEnvelopeError::Json(error) => display_to_py(error),
-                ApplicationEnvelopeError::Instrument(error) => crate::errors::core_to_py(error),
-                ApplicationEnvelopeError::Model(error) => crate::errors::contract_to_py(py, error),
-            })?;
+        let inner =
+            py.detach(|| ApplicationResult::from_json(json))
+                .map_err(|error| match error {
+                    ApplicationEnvelopeError::Json(error) => display_to_py(error),
+                    ApplicationEnvelopeError::Instrument(error) => crate::errors::core_to_py(error),
+                    ApplicationEnvelopeError::Model(error) => {
+                        crate::errors::contract_to_py(py, error)
+                    }
+                })?;
         Ok(Self { inner })
     }
 }

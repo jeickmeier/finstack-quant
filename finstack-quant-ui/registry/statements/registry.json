@@ -1388,7 +1388,7 @@
       "type": "registry:hook",
       "title": "useEvaluateDcf",
       "description": "Values a statement model with a native discounted cash flow through the WASM worker.",
-      "docs": "Evaluates the model once at the authored cut, then calls native evaluateDcfFromResults and optional dcfSensitivityOnResults on that same run. Worker requests are snapshotted and keyed by session. An invalid shock election is returned beside the valid valuation.",
+      "docs": "Calls native evaluateDcf for valuation-only requests. With shocks, evaluateDcfWithSensitivity uses one statement run at the authored cutoff. Worker requests are snapshotted and keyed by session. An invalid shock election is returned beside the valid valuation.",
       "files": [
         {
           "path": "hooks/use-evaluate-dcf/use-evaluate-dcf.ts",

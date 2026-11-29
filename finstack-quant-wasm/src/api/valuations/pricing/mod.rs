@@ -29,6 +29,6 @@ mod engine;
 #[cfg(test)]
 pub(super) mod tests;
 
-pub(crate) use engine::{PriceRequest, parse_market};
+pub(crate) use engine::PriceRequest;
 
 pub use engine::*;

@@ -1,5 +1,6 @@
 //! Sensitivity, variance, scenario-set, backtest, and tornado WASM entry points.
 
+use crate::api::core::market_context::load_optional_market;
 use crate::utils::input::{js_f64_seq, js_string, js_string_seq, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
@@ -118,8 +119,7 @@ pub fn evaluate_scenario_set(
     let scenario_set: finstack_quant_statements_analytics::analysis::ScenarioSet =
         serde_json::from_str(&json_text(&scenario_set_json, "scenarioSetJson")?)
             .map_err(to_js_err)?;
-    let market: Option<finstack_quant_core::market_data::context::MarketContext> =
-        crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
     let as_of = as_of
         .as_ref()
         .map(|date| crate::utils::wire::js_date(date, "asOf"))

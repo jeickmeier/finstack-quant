@@ -39,19 +39,11 @@ py_typed_instrument!(
     AssetBackedFacility,
     module = "finstack_quant.valuations.instruments._asset_backed_facility.facility",
     seed = AssetBackedFacility::builder(),
+    example,
 );
 
 #[pymethods]
 impl PyAssetBackedFacility {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "AssetBackedFacility.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        AssetBackedFacility::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "AssetBackedFacility.borrowing_base")]
     #[pyo3(text_signature = "($self)")]
     fn borrowing_base<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {

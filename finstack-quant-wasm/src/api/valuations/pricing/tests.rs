@@ -15,7 +15,7 @@ fn price_instrument_with_context(
     as_of: &str,
     model: &str,
     metrics: Vec<String>,
-    metric_pricing_overrides: Option<&str>,
+    metric_pricing_overrides: Option<&serde_json::Map<String, serde_json::Value>>,
     market_history: Option<&MarketHistory>,
 ) -> Result<String, JsValue> {
     let instrument = parse_pricing_instrument_json(instrument_json, metric_pricing_overrides)?;

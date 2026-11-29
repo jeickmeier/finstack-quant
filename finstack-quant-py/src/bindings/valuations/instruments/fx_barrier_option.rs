@@ -6,8 +6,6 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_barrier_option::{
     FxBarrierOption, FxBarrierOptionBuilder,
@@ -24,18 +22,8 @@ py_typed_instrument!(
     FxBarrierOption,
     module = "finstack_quant.valuations.instruments._fx_barrier_option",
     seed = FxBarrierOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyFxBarrierOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fx_barrier_option", "FxBarrierOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        FxBarrierOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyFxBarrierOption("FxBarrierOption", module = "finstack_quant.valuations.instruments._fx_barrier_option") |s| {
     strike -> f64 = s.inner.strike;

@@ -24,7 +24,7 @@ use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -46,10 +46,11 @@ use pyo3::prelude::*;
 ///
 /// Shared by the closed-form and Monte Carlo option bindings.
 pub(crate) fn option_market(market: &Bound<'_, PyAny>) -> PyResult<OptionMarketParams> {
-    if let Ok(typed) = market.cast::<PyOptionMarketParams>() {
-        return Ok(typed.borrow().inner.clone());
-    }
-    py_to_serde(market.py(), market, "OptionMarketParams")
+    extract_typed_or_serde(
+        market,
+        "OptionMarketParams",
+        |market: &PyOptionMarketParams| market.inner.clone(),
+    )
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams")]
@@ -136,10 +137,11 @@ crate::bindings::macros::py_getters!(PyOptionMarketParams |market| {
 });
 
 pub(crate) fn option_contract(contract: &Bound<'_, PyAny>) -> PyResult<OptionContractParams> {
-    if let Ok(typed) = contract.cast::<PyOptionContractParams>() {
-        return Ok(typed.get().inner);
-    }
-    py_to_serde(contract.py(), contract, "OptionContractParams")
+    extract_typed_or_serde(
+        contract,
+        "OptionContractParams",
+        |contract: &PyOptionContractParams| contract.inner,
+    )
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams")]
@@ -731,10 +733,9 @@ fn quanto_option_wrapper(
 
 /// Extract native Heston variance dynamics from the typed or structured host value.
 pub(crate) fn heston_params(params: &Bound<'_, PyAny>) -> PyResult<HestonParams> {
-    if let Ok(params) = params.cast::<PyHestonParams>() {
-        return Ok(params.borrow().inner);
-    }
-    py_to_serde(params.py(), params, "HestonParams")
+    extract_typed_or_serde(params, "HestonParams", |params: &PyHestonParams| {
+        params.inner
+    })
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams")]

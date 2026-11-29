@@ -1,6 +1,7 @@
 //! Scenario application and horizon-return WASM entry points.
 
 use super::spec::{parse_config, scenario_spec};
+use crate::api::core::market_context::load_market_text;
 use crate::utils::input::{js_opt_string, js_string, json_text, opt_json_text};
 use crate::utils::{parse_iso_date, to_js_err};
 use wasm_bindgen::prelude::*;
@@ -46,7 +47,7 @@ fn extract_instruments(
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
 /// @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
-/// @returns Mutated market and optional model after applying the scenario.
+/// @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
 #[wasm_bindgen(js_name = applyScenario, unchecked_return_type = "ApplicationEnvelope")]
 pub fn apply_scenario(
     #[wasm_bindgen(js_name = "scenarioJson", unchecked_param_type = "JsonInput")]
@@ -69,8 +70,7 @@ pub fn apply_scenario(
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let instruments_json = opt_json_text(instruments_json.as_ref(), "instrumentsJson")?;
     let config = parse_config(config_json.as_ref())?;
-    let market: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_str(market_json).map_err(to_js_err)?;
+    let market = load_market_text(market_json)?;
     let model = model_json
         .as_deref()
         .map(finstack_quant_statements::types::FinancialModelSpec::from_json)
@@ -179,8 +179,7 @@ pub fn compute_horizon_return(
     let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
         Arc::from(boxed.into_boxed());
 
-    let market: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_str(market_json).map_err(to_js_err)?;
+    let market = load_market_text(market_json)?;
 
     let date = parse_iso_date(as_of)?;
 

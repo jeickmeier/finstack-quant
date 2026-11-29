@@ -1,14 +1,14 @@
-import type {
-  core,
-  statements,
-  statements_analytics,
-} from "finstack-quant-wasm";
+import type { statements, statements_analytics } from "finstack-quant-wasm";
 import type { core as coreWire } from "finstack-quant-wasm/types";
-import type { GoalSeekRequest, StatementsApi } from "../finstack-contract";
-import { attempt, type ServiceContext } from "./context";
+import {
+  errorValue,
+  type EvaluateDcfResult,
+  type GoalSeekRequest,
+  type StatementsApi,
+} from "../finstack-contract";
+import type { ServiceContext } from "./context";
 /** statements and statements_analytics facade members this slice reads. */
 export type StatementsNative = {
-  core: Pick<typeof core, "MarketContext">;
   statements: Pick<
     typeof statements,
     | "validateFinancialModelJson"
@@ -36,8 +36,8 @@ export type StatementsNative = {
     | "scenarioSetTrace"
     | "creditAssessment"
     | "plSummaryReport"
-    | "evaluateDcfFromResults"
-    | "dcfSensitivityOnResults"
+    | "evaluateDcf"
+    | "evaluateDcfWithSensitivity"
     | "evaluateLbo"
     | "capitalStructureSummary"
     | "relativeValueReport"
@@ -216,40 +216,29 @@ export function createStatementsService(
       return context.result(() => native.statements_analytics.wacc(request));
     },
     evaluateDcf({ modelJson, request, marketJson, shocks }) {
-      return context.result(() => {
-        const evaluator = new native.statements.Evaluator();
-        let emptyMarket:
-          InstanceType<typeof native.core.MarketContext> | undefined;
-        try {
-          const market =
-            marketJson ??
-            (emptyMarket = new native.core.MarketContext()).toJson();
-          const { as_of, observed_through } = request.cut;
-          const statement = evaluator.evaluateWithMarket(
-            modelJson,
-            market,
-            as_of,
-            observed_through,
-          );
-          const valuation = native.statements_analytics.evaluateDcfFromResults(
-            modelJson,
-            statement,
-            request,
-          );
-          if (shocks === undefined) return { valuation };
-          const sensitivity = attempt(() =>
-            native.statements_analytics.dcfSensitivityOnResults(
+      return context.result<EvaluateDcfResult>(() => {
+        if (shocks === undefined) {
+          return {
+            valuation: native.statements_analytics.evaluateDcf(
               modelJson,
-              statement,
               request,
-              shocks,
+              marketJson,
             ),
-          );
-          return { valuation, sensitivity };
-        } finally {
-          evaluator.free();
-          emptyMarket?.free();
+          };
         }
+        const { valuation, sensitivity } =
+          native.statements_analytics.evaluateDcfWithSensitivity(
+            modelJson,
+            request,
+            shocks,
+            marketJson,
+          );
+        // finstack-compose: Preserve the nested native error's fields across the worker boundary.
+        if (sensitivity.ok) return { valuation, sensitivity };
+        return {
+          valuation,
+          sensitivity: { ok: false, error: errorValue(sensitivity.error) },
+        };
       });
     },
     evaluateLbo(request) {

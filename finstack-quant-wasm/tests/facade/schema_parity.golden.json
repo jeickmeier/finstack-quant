@@ -2340,7 +2340,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1156766
+            "bytes": 1156980
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
@@ -5431,7 +5431,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1156766
+            "bytes": 1156980
           },
           {
             "domain": "scenarios",

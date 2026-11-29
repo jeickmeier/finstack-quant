@@ -1,20 +1,31 @@
 //! Typed tables for portfolio reports.
 
 use crate::attribution::{PortfolioAttribution, ReconciliationReport};
+use crate::brinson::{BrinsonPeriodResult, CarinoLinkedAttribution, SectorEffect};
+use crate::factor_brinson::FactorBrinsonResult;
 use crate::factor_model::{StressPnl, WhatIfResult};
-use crate::grid_attribution::GridCarinoLinkedResult;
+use crate::fi_attribution::{FiAttributionResult, FiCarinoLinkedResult};
+use crate::grid_attribution::{GridAttributionResult, GridCarinoLinkedResult};
 use crate::margin::{NettingSetMargin, PortfolioMarginResult};
 use crate::materialization::MaterializationReport;
+use crate::metrics::PortfolioMetrics;
+use crate::optimization::{PortfolioOptimizationResult, TradeSpec};
+use crate::performance::LinkedReturn;
 use crate::primitive::PortfolioPrimitiveExposureReport;
 use crate::replay::ReplayResult;
 use crate::scenarios::{ScenarioPnl, ScenarioPnlBatchItem};
 use crate::types::PositionId;
+use crate::{
+    allocation::WeightAllocationResult,
+    excess_return::{DurationCellTable, ExcessReturnResult},
+};
 use finstack_quant_attribution::PnlAttribution;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData as ColumnData, TableEnvelope};
+use finstack_quant_core::wire::serde_label;
 use finstack_quant_core::{Error, Result};
+use finstack_quant_valuations::metrics::MetricId;
 use indexmap::IndexMap;
-use std::fmt::Display;
 use std::iter::repeat_n;
 
 // These reports have nullable column schemas. For floats, missing or
@@ -26,44 +37,11 @@ fn text_column(name: &str, values: impl IntoIterator<Item = String>) -> TableCol
     )
 }
 
-fn optional_float_column(name: &str, values: impl IntoIterator<Item = Option<f64>>) -> TableColumn {
-    TableColumn::new(
-        name,
-        ColumnData::NullableFloat64(
-            values
-                .into_iter()
-                .map(|value| value.filter(|number| number.is_finite()))
-                .collect(),
-        ),
-    )
-}
-
-fn float_column(name: &str, values: impl IntoIterator<Item = f64>) -> TableColumn {
-    optional_float_column(name, values.into_iter().map(Some))
-}
-
 fn boolean_column(name: &str, values: impl IntoIterator<Item = bool>) -> TableColumn {
     TableColumn::new(
         name,
         ColumnData::NullableBoolean(values.into_iter().map(Some).collect()),
     )
-}
-
-fn integer_column<T: Copy + Display + TryInto<i64>>(
-    name: &str,
-    values: impl IntoIterator<Item = T>,
-) -> Result<TableColumn> {
-    let values = values
-        .into_iter()
-        .map(|value| {
-            value.try_into().map(Some).map_err(|_| {
-                Error::Validation(format!(
-                    "column '{name}' expected int64 or null, got {value}"
-                ))
-            })
-        })
-        .collect::<Result<_>>()?;
-    Ok(TableColumn::new(name, ColumnData::NullableInt64(values)))
 }
 
 impl WhatIfResult {
@@ -122,6 +100,252 @@ impl StressPnl {
     }
 }
 
+fn brinson_sector_table(rows: &[SectorEffect]) -> Result<TableEnvelope> {
+    TableEnvelope::new(
+        vec![
+            text_column("sector", rows.iter().map(|row| row.sector.clone())),
+            TableColumn::nullable_finite_f64("allocation", rows.iter().map(|row| row.allocation)),
+            TableColumn::nullable_finite_f64("selection", rows.iter().map(|row| row.selection)),
+            TableColumn::nullable_finite_f64("interaction", rows.iter().map(|row| row.interaction)),
+            TableColumn::nullable_finite_f64("total", rows.iter().map(|row| row.total)),
+        ],
+        IndexMap::new(),
+    )
+}
+
+impl BrinsonPeriodResult {
+    /// Export the period's Brinson effects as decimal returns in sector order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        brinson_sector_table(&self.sectors)
+    }
+}
+
+impl CarinoLinkedAttribution {
+    /// Export the compounded attribution effects as decimal returns in sector order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        brinson_sector_table(&self.linked_sectors)
+    }
+}
+
+impl FactorBrinsonResult {
+    /// Export active loadings, factor returns and contributions in factor order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.factor_contributions;
+        TableEnvelope::new(
+            vec![
+                text_column("factor", rows.iter().map(|row| row.factor.clone())),
+                TableColumn::nullable_finite_f64(
+                    "active_loading",
+                    rows.iter().map(|row| row.active_loading),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "factor_return",
+                    rows.iter().map(|row| row.factor_return),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "contribution",
+                    rows.iter().map(|row| row.contribution),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export specific returns, active weights and contributions in asset order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_asset_contributions_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.asset_contributions;
+        TableEnvelope::new(
+            vec![
+                text_column("asset", rows.iter().map(|row| row.asset.clone())),
+                TableColumn::nullable_finite_f64(
+                    "specific_return",
+                    rows.iter().map(|row| row.specific_return),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_weight",
+                    rows.iter().map(|row| row.active_weight),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "contribution",
+                    rows.iter().map(|row| row.contribution),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl FiAttributionResult {
+    /// Export the period's Campisi effects, weights, and observed decimal returns in sector order.
+    ///
+    /// Observed portfolio or benchmark returns are null when that side has no realized return.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.sectors;
+        TableEnvelope::new(
+            vec![
+                text_column("sector", rows.iter().map(|row| row.sector.clone())),
+                TableColumn::nullable_finite_f64(
+                    "portfolio_weight",
+                    rows.iter().map(|row| row.portfolio_weight),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "benchmark_weight",
+                    rows.iter().map(|row| row.benchmark_weight),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "portfolio_return",
+                    rows.iter().map(|row| row.portfolio_return),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "benchmark_return",
+                    rows.iter().map(|row| row.benchmark_return),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "benchmark_comparator",
+                    rows.iter().map(|row| row.benchmark_comparator),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "allocation",
+                    rows.iter().map(|row| row.allocation),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_carry",
+                    rows.iter().map(|row| row.active_carry),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_treasury",
+                    rows.iter().map(|row| row.active_treasury),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_spread",
+                    rows.iter().map(|row| row.active_spread),
+                ),
+                TableColumn::nullable_finite_f64("residual", rows.iter().map(|row| row.residual)),
+                TableColumn::nullable_finite_f64(
+                    "total_active",
+                    rows.iter().map(|row| row.total_active),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl FiCarinoLinkedResult {
+    /// Export the linked Campisi effects as decimal returns in sector order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.linked_sectors;
+        TableEnvelope::new(
+            vec![
+                text_column("sector", rows.iter().map(|row| row.sector.clone())),
+                TableColumn::nullable_finite_f64(
+                    "allocation",
+                    rows.iter().map(|row| row.allocation),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_carry",
+                    rows.iter().map(|row| row.active_carry),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_treasury",
+                    rows.iter().map(|row| row.active_treasury),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "active_spread",
+                    rows.iter().map(|row| row.active_spread),
+                ),
+                TableColumn::nullable_finite_f64("residual", rows.iter().map(|row| row.residual)),
+                TableColumn::nullable_finite_f64(
+                    "total_active",
+                    rows.iter().map(|row| row.total_active),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl GridAttributionResult {
+    /// Export per-cell weights, benchmark returns, and curve effects in first-appearance order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.curve_effects;
+        TableEnvelope::new(
+            vec![
+                text_column("cell", rows.iter().map(|row| row.cell.clone())),
+                TableColumn::nullable_finite_f64(
+                    "portfolio_weight",
+                    rows.iter().map(|row| row.portfolio_weight),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "benchmark_weight",
+                    rows.iter().map(|row| row.benchmark_weight),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "benchmark_cell_return",
+                    rows.iter().map(|row| row.benchmark_cell_return),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "curve_effect",
+                    rows.iter().map(|row| row.curve_effect),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export allocation and selection effects within each cell in first-appearance order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_sector_effects_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.sector_effects;
+        TableEnvelope::new(
+            vec![
+                text_column("cell", rows.iter().map(|row| row.cell.clone())),
+                text_column("sector", rows.iter().map(|row| row.sector.clone())),
+                TableColumn::nullable_finite_f64(
+                    "allocation_effect",
+                    rows.iter().map(|row| row.allocation_effect),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "selection_effect",
+                    rows.iter().map(|row| row.selection_effect),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
 impl PortfolioAttribution {
     /// Export one row with the factor P&L amounts in portfolio base currency.
     ///
@@ -129,7 +353,7 @@ impl PortfolioAttribution {
     ///
     /// Returns an error if the resulting columns fail table validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let money = |name, value: Money| float_column(name, [value.amount()]);
+        let money = |name, value: Money| TableColumn::nullable_finite_f64(name, [value.amount()]);
         TableEnvelope::new(
             vec![
                 text_column("currency", [self.total_pnl.currency().to_string()]),
@@ -180,9 +404,9 @@ impl ReconciliationReport {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                float_column("total_residual", [self.total_residual]),
+                TableColumn::nullable_finite_f64("total_residual", [self.total_residual]),
                 boolean_column("is_reconciled", [self.is_reconciled]),
-                float_column("tolerance", [self.tolerance]),
+                TableColumn::nullable_finite_f64("tolerance", [self.tolerance]),
             ],
             IndexMap::new(),
         )
@@ -200,21 +424,27 @@ impl MaterializationReport {
         let phases = &self.phase_nanos;
         TableEnvelope::new(
             vec![
-                integer_column("unique_instruments", [self.unique_instruments])?,
-                integer_column("positions", [self.positions])?,
-                integer_column("dependencies", [self.dependencies])?,
-                integer_column("cache_hits", [self.cache_hits])?,
-                integer_column("input_bytes", [self.input_bytes])?,
+                TableColumn::try_nullable_i64("unique_instruments", [self.unique_instruments])?,
+                TableColumn::try_nullable_i64("positions", [self.positions])?,
+                TableColumn::try_nullable_i64("dependencies", [self.dependencies])?,
+                TableColumn::try_nullable_i64("cache_hits", [self.cache_hits])?,
+                TableColumn::try_nullable_i64("input_bytes", [self.input_bytes])?,
                 boolean_column("truncated", [self.report.truncated]),
                 boolean_column("timing_available", [self.timing_available]),
-                integer_column("phase_parse_nanos", [phases.parse])?,
-                integer_column("phase_validate_versions_nanos", [phases.validate_versions])?,
-                integer_column(
+                TableColumn::try_nullable_i64("phase_parse_nanos", [phases.parse])?,
+                TableColumn::try_nullable_i64(
+                    "phase_validate_versions_nanos",
+                    [phases.validate_versions],
+                )?,
+                TableColumn::try_nullable_i64(
                     "phase_decode_instruments_nanos",
                     [phases.decode_instruments],
                 )?,
-                integer_column("phase_build_positions_nanos", [phases.build_positions])?,
-                integer_column("phase_index_build_nanos", [phases.index_build])?,
+                TableColumn::try_nullable_i64(
+                    "phase_build_positions_nanos",
+                    [phases.build_positions],
+                )?,
+                TableColumn::try_nullable_i64("phase_index_build_nanos", [phases.index_build])?,
             ],
             IndexMap::new(),
         )
@@ -239,10 +469,19 @@ impl PortfolioPrimitiveExposureReport {
                     "instrument_type",
                     rows.iter().map(|row| row.instrument_type.clone()),
                 ),
-                float_column("net_quantity", rows.iter().map(|row| row.net_quantity)),
-                float_column("gross_quantity", rows.iter().map(|row| row.gross_quantity)),
-                float_column("net_value", rows.iter().map(|row| row.net_value.amount())),
-                float_column(
+                TableColumn::nullable_finite_f64(
+                    "net_quantity",
+                    rows.iter().map(|row| row.net_quantity),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "gross_quantity",
+                    rows.iter().map(|row| row.gross_quantity),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "net_value",
+                    rows.iter().map(|row| row.net_value.amount()),
+                ),
+                TableColumn::nullable_finite_f64(
                     "gross_value",
                     rows.iter().map(|row| row.gross_value.amount()),
                 ),
@@ -279,8 +518,11 @@ impl PortfolioPrimitiveExposureReport {
                     "instrument_type",
                     rows.iter().map(|row| row.instrument_type.clone()),
                 ),
-                float_column("quantity", rows.iter().map(|row| row.quantity)),
-                float_column("value", rows.iter().map(|row| row.value.amount())),
+                TableColumn::nullable_finite_f64("quantity", rows.iter().map(|row| row.quantity)),
+                TableColumn::nullable_finite_f64(
+                    "value",
+                    rows.iter().map(|row| row.value.amount()),
+                ),
                 text_column(
                     "currency",
                     rows.iter().map(|row| row.value.currency().to_string()),
@@ -300,17 +542,17 @@ impl GridCarinoLinkedResult {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "portfolio_return_compounded",
                     [self.portfolio_return_compounded],
                 ),
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "benchmark_return_compounded",
                     [self.benchmark_return_compounded],
                 ),
-                float_column("linked_curve", [self.linked_curve]),
-                float_column("linked_sector", [self.linked_sector]),
-                float_column("linked_selection", [self.linked_selection]),
+                TableColumn::nullable_finite_f64("linked_curve", [self.linked_curve]),
+                TableColumn::nullable_finite_f64("linked_sector", [self.linked_sector]),
+                TableColumn::nullable_finite_f64("linked_selection", [self.linked_selection]),
             ],
             IndexMap::new(),
         )
@@ -328,19 +570,19 @@ impl ReplayResult {
         TableEnvelope::new(
             vec![
                 text_column("date", steps.iter().map(|step| step.date.to_string())),
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "value",
                     steps
                         .iter()
                         .map(|step| step.valuation.total_base_currency.amount()),
                 ),
-                optional_float_column(
+                TableColumn::nullable_finite_f64(
                     "daily_mtm_pnl",
                     steps
                         .iter()
                         .map(|step| step.daily_mtm_pnl.as_ref().map(Money::amount)),
                 ),
-                optional_float_column(
+                TableColumn::nullable_finite_f64(
                     "cumulative_mtm_pnl",
                     steps
                         .iter()
@@ -355,7 +597,7 @@ impl ReplayResult {
 fn scenario_pnl_columns(positions: &IndexMap<PositionId, Money>) -> [TableColumn; 2] {
     [
         text_column("position_id", positions.keys().map(ToString::to_string)),
-        float_column("pnl", positions.values().map(Money::amount)),
+        TableColumn::nullable_finite_f64("pnl", positions.values().map(Money::amount)),
     ]
 }
 
@@ -412,7 +654,7 @@ impl NettingSetMargin {
                     repeat_n(self.netting_set_id.to_string(), rows.len()),
                 ),
                 text_column("risk_class", rows.iter().map(|(risk, _)| (*risk).clone())),
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "initial_margin",
                     rows.iter().map(|(_, amount)| amount.amount()),
                 ),
@@ -446,15 +688,15 @@ impl PortfolioMarginResult {
                     ColumnData::NullableString(rows.iter().map(|row| row.csa_id.clone()).collect()),
                 ),
                 boolean_column("is_cleared", rows.iter().map(|row| row.is_cleared())),
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "initial_margin",
                     rows.iter().map(|row| row.initial_margin.amount()),
                 ),
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "variation_margin",
                     rows.iter().map(|row| row.variation_margin.amount()),
                 ),
-                float_column(
+                TableColumn::nullable_finite_f64(
                     "total_margin",
                     rows.iter().map(|row| row.total_margin.amount()),
                 ),
@@ -463,7 +705,10 @@ impl PortfolioMarginResult {
                     rows.iter()
                         .map(|row| row.initial_margin.currency().to_string()),
                 ),
-                integer_column("position_count", rows.iter().map(|row| row.position_count))?,
+                TableColumn::try_nullable_i64(
+                    "position_count",
+                    rows.iter().map(|row| row.position_count),
+                )?,
                 text_column(
                     "im_methodology",
                     rows.iter().map(|row| row.im_methodology.to_string()),
@@ -472,5 +717,219 @@ impl PortfolioMarginResult {
             ],
             IndexMap::new(),
         )
+    }
+}
+
+impl WeightAllocationResult {
+    /// Export strategy weights, capital allocations, and optional risk diagnostics in strategy order.
+    ///
+    /// Capital uses the same units as the allocation request. Weights and risk
+    /// contributions are fractions, and volatility is in decimal return units.
+    /// Missing and non-finite values produce null cells.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.allocations;
+        TableEnvelope::new(
+            vec![
+                text_column("id", rows.iter().map(|row| row.id.clone())),
+                TableColumn::nullable_finite_f64("weight", rows.iter().map(|row| row.weight)),
+                TableColumn::nullable_finite_f64("capital", rows.iter().map(|row| row.capital)),
+                TableColumn::nullable_finite_f64(
+                    "volatility",
+                    rows.iter().map(|row| row.volatility),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "risk_contribution",
+                    rows.iter().map(|row| row.risk_contribution),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl LinkedReturn {
+    /// Export one row with cumulative and annualised decimal returns,
+    /// the annualisation flag, and the number of linked sub-periods.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the period count exceeds the signed 64-bit column
+    /// range or the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::nullable_finite_f64("cumulative", [self.cumulative]),
+                TableColumn::nullable_finite_f64("annualised", [self.annualised]),
+                boolean_column("is_annualised", [self.is_annualised]),
+                TableColumn::try_nullable_i64("num_periods", [self.num_periods])?,
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl PortfolioMetrics {
+    /// Export the ordered bucket series with totals in portfolio base currency.
+    ///
+    /// The `components` and `by_entity` text columns contain a JSON array of
+    /// bucket labels and a JSON object of entity totals, respectively.
+    ///
+    /// # Arguments
+    ///
+    /// * `base` - Base metric identifier, such as `bucketed_dv01`, used to
+    ///   select matching aggregated keys. An unmatched base yields no rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a text cell cannot be encoded or the resulting
+    /// columns fail table validation.
+    pub fn bucketed_table(&self, base: &MetricId) -> Result<TableEnvelope> {
+        let rows = self.metric_series(base);
+        let components = rows
+            .iter()
+            .map(|row| serde_json::to_string(&row.components))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| Error::Validation(error.to_string()))?;
+        let by_entity = rows
+            .iter()
+            .map(|row| serde_json::to_string(row.by_entity))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| Error::Validation(error.to_string()))?;
+        TableEnvelope::new(
+            vec![
+                text_column("components", components),
+                TableColumn::nullable_finite_f64("total", rows.iter().map(|row| row.total)),
+                text_column("by_entity", by_entity),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl DurationCellTable {
+    /// Export duration cells in curve order with bounds in years, decimal
+    /// base returns, and a flag distinguishing observed from filled returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.cells;
+        TableEnvelope::new(
+            vec![
+                text_column("label", rows.iter().map(|row| row.label.clone())),
+                TableColumn::nullable_finite_f64("lower", rows.iter().map(|row| row.lower)),
+                TableColumn::nullable_finite_f64("upper", rows.iter().map(|row| row.upper)),
+                TableColumn::nullable_finite_f64(
+                    "base_return",
+                    rows.iter().map(|row| row.base_return),
+                ),
+                boolean_column("observed", rows.iter().map(|row| row.observed)),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl ExcessReturnResult {
+    /// Export each position's matched duration cell, decimal base return,
+    /// and decimal excess return in input position order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.positions;
+        TableEnvelope::new(
+            vec![
+                text_column("id", rows.iter().map(|row| row.id.clone())),
+                text_column("cell", rows.iter().map(|row| row.cell.clone())),
+                TableColumn::nullable_finite_f64(
+                    "base_return",
+                    rows.iter().map(|row| row.base_return),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "excess_return",
+                    rows.iter().map(|row| row.excess_return),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+fn trade_table(rows: &[TradeSpec]) -> Result<TableEnvelope> {
+    let trade_types = rows
+        .iter()
+        .map(|row| serde_label(&row.trade_type))
+        .collect::<Result<Vec<_>>>()?;
+    let directions = rows
+        .iter()
+        .map(|row| serde_label(&row.direction))
+        .collect::<Result<Vec<_>>>()?;
+    TableEnvelope::new(
+        vec![
+            text_column(
+                "position_id",
+                rows.iter().map(|row| row.position_id.to_string()),
+            ),
+            text_column(
+                "instrument_id",
+                rows.iter().map(|row| row.instrument_id.clone()),
+            ),
+            text_column("trade_type", trade_types),
+            TableColumn::nullable_finite_f64(
+                "current_quantity",
+                rows.iter().map(|row| row.current_quantity),
+            ),
+            TableColumn::nullable_finite_f64(
+                "target_quantity",
+                rows.iter().map(|row| row.target_quantity),
+            ),
+            TableColumn::nullable_finite_f64(
+                "delta_quantity",
+                rows.iter().map(|row| row.delta_quantity),
+            ),
+            text_column("direction", directions),
+            TableColumn::nullable_finite_f64(
+                "current_weight",
+                rows.iter().map(|row| row.current_weight),
+            ),
+            TableColumn::nullable_finite_f64(
+                "target_weight",
+                rows.iter().map(|row| row.target_weight),
+            ),
+        ],
+        IndexMap::new(),
+    )
+}
+
+impl TradeSpec {
+    /// Export one row with the trade's identifiers, quantities, direction,
+    /// and decimal portfolio weights.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a trade label cannot be encoded or the resulting
+    /// columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        trade_table(std::slice::from_ref(self))
+    }
+}
+
+impl PortfolioOptimizationResult {
+    /// Export trades in solution order with the same columns as [`TradeSpec::to_table`].
+    /// A result without trades retains all column definitions.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a trade label cannot be encoded or the resulting
+    /// columns fail table validation.
+    pub fn to_trade_table(&self) -> Result<TableEnvelope> {
+        trade_table(&self.trades)
     }
 }

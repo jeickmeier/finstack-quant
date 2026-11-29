@@ -255,20 +255,6 @@ pub(crate) fn py_to_json_value<'py>(
         .map_err(|e| crate::errors::value_error(format!("invalid {label} JSON: {e}")))
 }
 
-/// Serialize a Python object to a compact JSON string.
-///
-/// Accepts dicts and lists (via ``json.dumps``). A ``str`` is encoded as a
-/// JSON string value, not read as JSON text.
-pub(crate) fn py_to_json_string<'py>(
-    py: Python<'py>,
-    obj: &Bound<'py, PyAny>,
-    label: &str,
-) -> PyResult<String> {
-    let value = py_to_json_value(py, obj, label)?;
-    serde_json::to_string(&value)
-        .map_err(|e| crate::errors::value_error(format!("failed to serialize {label}: {e}")))
-}
-
 /// Serialize a Python object to JSON via `json.dumps`, then deserialize into `T`.
 ///
 /// Releases the GIL for the serde step. Prefer this over re-declaring a local

@@ -5,9 +5,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::core_to_py;
-use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
@@ -121,33 +119,8 @@ impl PyPortfolioMetrics {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.bucketed_table")]
     fn bucketed_table(&self, base: &str) -> PyResult<PyArrowTable> {
-        #[derive(serde::Serialize)]
-        struct BucketedRow {
-            components: String,
-            total: f64,
-            by_entity: String,
-        }
         let base = base.parse().map_err(core_to_py)?;
-        let rows = self
-            .inner
-            .metric_series(&base)
-            .into_iter()
-            .map(|entry| {
-                Ok(BucketedRow {
-                    components: serde_json::to_string(&entry.components).map_err(display_to_py)?,
-                    total: entry.total,
-                    by_entity: serde_json::to_string(&entry.by_entity).map_err(display_to_py)?,
-                })
-            })
-            .collect::<PyResult<Vec<_>>>()?;
-        serde_rows_to_arrow_table(
-            &rows,
-            &[
-                ("components", "str"),
-                ("total", "float64"),
-                ("by_entity", "str"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.bucketed_table(&base).map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.to_position_table")]

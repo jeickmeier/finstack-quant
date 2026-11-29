@@ -43,6 +43,10 @@
           "format": "double",
           "type": "number"
         },
+        "breach": {
+          "description": "Whether utilization strictly exceeds the threshold used to evaluate\nthis budget. A position can be over target without breaching.",
+          "type": "boolean"
+        },
         "excess": {
           "description": "Over/under-budget amount on the consuming side: consuming component\nVaR minus the target level. Negative when under budget, and always\nnegative for diversifiers.",
           "format": "double",
@@ -67,7 +71,8 @@
         "actual_component_var",
         "target_component_var",
         "utilization",
-        "excess"
+        "excess",
+        "breach"
       ],
       "type": "object"
     }

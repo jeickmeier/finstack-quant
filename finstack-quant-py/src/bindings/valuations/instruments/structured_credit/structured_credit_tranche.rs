@@ -3,7 +3,7 @@
 use super::PyStructuredCredit;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::valuations::instruments::macros::{
-    instrument_envelope_methods, instrument_trait_methods,
+    instrument_envelope_methods, instrument_example, instrument_trait_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCreditTranche;
@@ -37,6 +37,11 @@ instrument_trait_methods!(
     "StructuredCreditTranche",
     module = "finstack_quant.valuations.instruments._structured_credit.structured_credit_tranche"
 );
+instrument_example!(
+    PyStructuredCreditTranche("StructuredCreditTranche"),
+    StructuredCreditTranche,
+    module = "finstack_quant.valuations.instruments._structured_credit.structured_credit_tranche"
+);
 
 #[pymethods]
 impl PyStructuredCreditTranche {
@@ -44,14 +49,6 @@ impl PyStructuredCreditTranche {
     #[staticmethod]
     fn from_deal(deal: &PyStructuredCredit, tranche_id: &str) -> PyResult<Self> {
         StructuredCreditTranche::from_deal(deal.inner.clone(), tranche_id)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.valuations.instruments._structured_credit.structured_credit_tranche", "StructuredCreditTranche.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        StructuredCreditTranche::example()
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }

@@ -24,18 +24,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._cms_swap",
     seed = CmsSwap::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyCmsSwap {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._cms_swap", "CmsSwap.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CmsSwap::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.instruments._cms_swap", "CmsSwap.from_schedule")]
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]

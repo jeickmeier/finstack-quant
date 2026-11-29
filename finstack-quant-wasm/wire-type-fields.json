@@ -4938,6 +4938,7 @@
   "PositionAssignment": ["mappings", "position_id"],
   "PositionBudgetEntry": [
     "actual_component_var",
+    "breach",
     "excess",
     "position_id",
     "target_component_var",

@@ -20,6 +20,7 @@ from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.portfolio import ContractValidationError
 from finstack_quant.scenarios import (
     ApplicationReport,
     ApplicationResult,
@@ -37,7 +38,7 @@ from finstack_quant.scenarios import (
     parallel_bp_many,
     validate_scenario_spec_json,
 )
-from finstack_quant.statements import FinancialModelSpec
+from finstack_quant.statements import FinancialModelSpec, ModelBuilder
 from finstack_quant.valuations.instruments import Bond, price_instrument
 from tests.tests_typed_helpers import projection_curve
 
@@ -292,6 +293,25 @@ def test_application_result_json_roundtrip_and_pickle() -> None:
     assert restored.market.to_json() == result.market.to_json()
     unpickled = pickle.loads(pickle.dumps(result))  # noqa: S301
     assert unpickled.report.operations_applied == result.report.operations_applied
+
+
+def test_application_result_preserves_statement_node_order_and_contract() -> None:
+    builder = ModelBuilder("statement")
+    builder.periods("2025Q1..Q1", None)
+    builder.value("z", [("2025Q1", 2.0)])
+    builder.value("a", [("2025Q1", 1.0)])
+    result = apply_scenario(ScenarioSpec("noop", []), _market(), AS_OF, builder.build())
+    encoded = result.to_json()
+    assert list(json.loads(encoded)["model"]["nodes"]) == ["z", "a"]
+    restored = ApplicationResult.from_json(encoded)
+    assert restored.model is not None
+    assert restored.model.node_ids() == ["z", "a"]
+
+    duplicate = encoded.replace('"id":"statement"', '"id":"statement","id":"other"', 1)
+    assert duplicate != encoded
+    with pytest.raises(ContractValidationError) as raised:
+        ApplicationResult.from_json(duplicate)
+    assert raised.value.report[0]["pointer"] == "/id"
 
 
 # ---------------------------------------------------------------------------

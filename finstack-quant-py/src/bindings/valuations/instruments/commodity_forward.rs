@@ -4,8 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::extract::label;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_forward::{
     CommodityForward, CommodityForwardBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._commodity_forward",
     seed = CommodityForward::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyCommodityForward {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._commodity_forward", "CommodityForward.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CommodityForward::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyCommodityForward("CommodityForward", module = "finstack_quant.valuations.instruments._commodity_forward") |s| {
     quantity -> f64 = s.inner.quantity;

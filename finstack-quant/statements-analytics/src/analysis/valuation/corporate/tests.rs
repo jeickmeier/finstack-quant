@@ -3,6 +3,7 @@ use super::path::evaluate_dcf_monte_carlo;
 use super::sensitivity::{
     DcfMultipleShocks, DcfRateShocks, DcfSensitivityEndpoint, DcfSensitivityGridSpec,
     DcfSensitivityShocks, DcfTerminalShocks, dcf_sensitivity_grid, dcf_sensitivity_on_results,
+    evaluate_dcf_with_sensitivity,
 };
 use super::types::{
     CorporateDcfRequest, CorporateValuationResult, DcfInputs, DcfOptions, DcfProjection,
@@ -119,16 +120,15 @@ fn dated_dcf_matches_independent_value_and_rejects_another_cut() {
         low: DecimalWire("0.01".parse().unwrap()),
         high: DecimalWire("0.01".parse().unwrap()),
     };
-    let sensitivity = dcf_sensitivity_on_results(
-        &model,
-        &results,
-        &request,
-        &DcfSensitivityShocks {
-            wacc: shock,
-            terminal: DcfTerminalShocks::StableGrowth(shock),
-        },
-    )
-    .unwrap();
+    let shocks = DcfSensitivityShocks {
+        wacc: shock,
+        terminal: DcfTerminalShocks::StableGrowth(shock),
+    };
+    let sensitivity = dcf_sensitivity_on_results(&model, &results, &request, &shocks).unwrap();
+    let (baseline, combined) =
+        evaluate_dcf_with_sensitivity(&model, &request, &shocks, None).unwrap();
+    assert_eq!(baseline.enterprise_value, reused.enterprise_value);
+    assert_eq!(combined.unwrap(), sensitivity);
     assert_eq!(sensitivity.pairs[0].parameter_id, "wacc");
     let growth = &sensitivity.pairs[1];
     let DcfSensitivityEndpoint::Priced { level, change, .. } = growth.low else {

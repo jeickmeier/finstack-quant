@@ -557,10 +557,11 @@ fixture is `tests/statements/capital-structure/cases.json`, a quarterly model
 with two first-lien bonds and a second-lien bond.
 The Valuation tab uses `DcfAssumptionsForm` to author a dated
 `CorporateDcfRequest` and optional independent shocks. `useEvaluateDcf`
-queries one statement run at the elected date and observation cutoff. The
-worker sends that run to `evaluateDcfFromResults` and, when shocks are
-selected, `dcfSensitivityOnResults`. `DcfReport` shows the valuation and
-the exact shock deltas or native explanations for unavailable endpoints.
+calls native `evaluateDcf` for valuation-only requests and
+`evaluateDcfWithSensitivity` when shocks are selected. The combined call uses
+one statement run at the chosen date and observation cutoff. `DcfReport`
+shows the valuation and the exact shock deltas or native explanations for
+unavailable endpoints.
 `WaccCalculator` (`@finstack/wacc-calculator`), fetched with `useWacc`
 (`@finstack/use-wacc`), takes five decimals, the two capital weights separate,
 and shows the one `statements_analytics.wacc` rate as returned. Weights that do

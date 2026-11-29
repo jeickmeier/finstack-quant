@@ -6,24 +6,11 @@ use crate::bindings::date_utils::date_to_py;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::{core_to_py, statements_to_py};
 use finstack_quant_statements::types::{NodeSpec, NodeValueType};
 use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-
-/// Columns emitted by `FinancialModelSpec` tabular exports.
-const NODE_COLUMNS: [(&str, &str); 8] = [
-    ("node_id", "str"),
-    ("node_type", "str"),
-    ("name", "str"),
-    ("formula_text", "str"),
-    ("forecast_method", "str"),
-    ("value_type", "str"),
-    ("currency", "str"),
-    ("where_text", "str"),
-];
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeType")]
 #[pyclass(
@@ -494,31 +481,7 @@ wire_methods!(
 
 impl PyFinancialModelSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .nodes
-            .values()
-            .map(|node| {
-                let (value_type, currency) = match node.value_type {
-                    Some(NodeValueType::Monetary { currency }) => {
-                        (Some("monetary"), Some(currency.to_string()))
-                    }
-                    Some(NodeValueType::Scalar) => (Some("scalar"), None),
-                    None => (None, None),
-                };
-                Ok(serde_json::json!({
-                    "node_id": node.node_id.as_str(),
-                    "node_type": crate::bindings::extract::label(&node.node_type)?,
-                    "name": node.name,
-                    "formula_text": node.formula_text,
-                    "forecast_method": node.forecast.as_ref().map(|f| crate::bindings::extract::label(&f.method())).transpose()?,
-                    "value_type": value_type,
-                    "currency": currency,
-                    "where_text": node.where_text,
-                }))
-            })
-            .collect::<PyResult<_>>()?;
-        serde_rows_to_arrow_table(&rows, &NODE_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

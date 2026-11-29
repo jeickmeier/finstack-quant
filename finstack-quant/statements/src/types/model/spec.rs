@@ -2,13 +2,14 @@
 
 use super::capital_structure::*;
 use crate::error::{Error, Result};
-use crate::types::{NodeId, NodeSpec, NodeType};
+use crate::types::{NodeId, NodeSpec, NodeType, NodeValueType};
 use finstack_quant_core::contract::{
     ContractDescriptor, ContractError, Diagnostic, LoadLimits, LoadPhase, Severity,
     ValidationReport,
 };
 use finstack_quant_core::dates::{PeriodId, PeriodPlan};
-use finstack_quant_core::wire::SchemaVersion;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::{SchemaVersion, serde_label};
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 
@@ -90,6 +91,83 @@ impl FinancialModelSpec {
     #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// Export one row per node in model order, with node and forecast labels,
+    /// formula text, value type, and ISO currency for monetary nodes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the labels or columns cannot form a valid table.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let nodes = self.nodes.values();
+        let text = |name, values| TableColumn::new(name, TableColumnData::NullableString(values));
+        let node_types = nodes
+            .clone()
+            .map(|node| serde_label(&node.node_type).map(Some))
+            .collect::<finstack_quant_core::Result<_>>()?;
+        let forecast_methods = nodes
+            .clone()
+            .map(|node| {
+                node.forecast
+                    .as_ref()
+                    .map(|forecast| serde_label(&forecast.method()))
+                    .transpose()
+            })
+            .collect::<finstack_quant_core::Result<_>>()?;
+        TableEnvelope::new(
+            vec![
+                text(
+                    "node_id",
+                    nodes
+                        .clone()
+                        .map(|node| Some(node.node_id.to_string()))
+                        .collect(),
+                ),
+                text("node_type", node_types),
+                text(
+                    "name",
+                    nodes.clone().map(|node| node.name.clone()).collect(),
+                ),
+                text(
+                    "formula_text",
+                    nodes
+                        .clone()
+                        .map(|node| node.formula_text.clone())
+                        .collect(),
+                ),
+                text("forecast_method", forecast_methods),
+                text(
+                    "value_type",
+                    nodes
+                        .clone()
+                        .map(|node| {
+                            node.value_type.map(|value_type| match value_type {
+                                NodeValueType::Monetary { .. } => "monetary".to_owned(),
+                                NodeValueType::Scalar => "scalar".to_owned(),
+                            })
+                        })
+                        .collect(),
+                ),
+                text(
+                    "currency",
+                    nodes
+                        .clone()
+                        .map(|node| match node.value_type {
+                            Some(NodeValueType::Monetary { currency }) => {
+                                Some(currency.to_string())
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                text(
+                    "where_text",
+                    nodes.map(|node| node.where_text.clone()).collect(),
+                ),
+            ],
+            Default::default(),
+        )
     }
 
     /// Number of actual and forecast periods in the model timeline.

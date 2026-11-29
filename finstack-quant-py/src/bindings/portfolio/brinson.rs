@@ -11,19 +11,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::portfolio_to_py;
-
-/// Column schema shared by [`PyBrinsonPeriodResult::to_arrow_table`] and
-/// [`PyCarinoLinkedAttribution::to_arrow_table`] (both tables are sector-effect
-/// tables).
-const SECTOR_EFFECT_COLUMNS: &[(&str, &str)] = &[
-    ("sector", "str"),
-    ("allocation", "float64"),
-    ("selection", "float64"),
-    ("interaction", "float64"),
-    ("total", "float64"),
-];
+use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult")]
 #[pyclass(
@@ -99,7 +87,7 @@ impl PyBrinsonPeriodResult {
 
 impl PyBrinsonPeriodResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.sectors, SECTOR_EFFECT_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -183,7 +171,7 @@ impl PyCarinoLinkedAttribution {
 
 impl PyCarinoLinkedAttribution {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.linked_sectors, SECTOR_EFFECT_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

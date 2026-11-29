@@ -4,7 +4,7 @@
 //! `finstack_quant_valuations::pricer::calculate_var`,
 //! returning the `VarResult` plain object.
 
-use crate::api::valuations::pricing::parse_market;
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_opt_string, json_text, opt_from_js_json};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
@@ -50,7 +50,7 @@ pub fn calculate_var(
         "instrumentsJson",
     )?)
     .map_err(to_js_err)?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let history: MarketHistory = from_js_json(&history_json, "historyJson")?;
     let as_of = js_date(&as_of, "asOf")?;
     let config = opt_from_js_json(config.as_ref(), "config")?;

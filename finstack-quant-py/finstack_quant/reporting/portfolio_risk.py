@@ -16,6 +16,7 @@ Examples:
 from __future__ import annotations
 
 import datetime as dt
+import math
 from typing import Any
 
 from . import charts, format as fmt, tables
@@ -91,7 +92,7 @@ def _section_budget(budget: dict[str, Any] | None) -> Section | None:
             "Target": fmt.money(p.get("target_component_var")),
             "Utilization": fmt._decimal_pct(p.get("utilization")),
             "Excess": fmt.money(p.get("excess")),
-            "Status": "Breach" if p.get("breach") else "OK",
+            "Status": "Breach" if p["breach"] else "OK",
         }
         for p in positions
     ]
@@ -123,7 +124,8 @@ def portfolio_risk_tearsheet(
         dict); its ``var_contributions`` and ``es_contributions`` feed the
         VaR and ES sections.
     budget : RiskBudgetResult | dict, optional
-        An ``evaluate_risk_budget`` result; enables the risk-budget section.
+        An ``evaluate_risk_budget`` result or its canonical mapping. Each
+        position supplies the breach status at the evaluated threshold.
     title : str, optional
         Optional main report heading for the portfolio-risk summary.
     subtitle : str, optional
@@ -140,7 +142,9 @@ def portfolio_risk_tearsheet(
     ValueError
         If ``sections`` contains an unknown section name.
     TypeError
-        If ``decomposition`` is neither a typed result nor a dict.
+        If ``decomposition`` or a supplied ``budget`` uses an unsupported input type.
+    KeyError
+        If a position in a supplied budget dict is missing its ``breach`` field.
 
     Returns:
     -------
@@ -173,14 +177,31 @@ def portfolio_risk_tearsheet(
         }
     else:
         decomp = json_or_dict(decomposition, noun="decomposition")
-    budget_d = json_or_dict(budget, noun="budget") if budget is not None else None
+    if _is_native_result(budget, "finstack_quant.models.factor.risk", "RiskBudgetResult"):
+        budget = {
+            "positions": [
+                {
+                    "position_id": row.position_id,
+                    "actual_component_var": row.actual_component_var,
+                    "target_component_var": row.target_component_var,
+                    "utilization": row.utilization if math.isfinite(row.utilization) else None,
+                    "excess": row.excess,
+                    "breach": row.breach,
+                }
+                for row in budget.positions
+            ],
+            "has_breach": budget.has_breach,
+            "total_overbudget": budget.total_overbudget,
+        }
+    elif budget is not None and not isinstance(budget, dict):
+        raise TypeError("budget must be a RiskBudgetResult or a dict")
 
     secs = _render_sections(
         wanted,
         {
             "contributions": lambda: _section_contributions(decomp, theme),
             "es": lambda: _section_es(decomp),
-            "budget": lambda: _section_budget(budget_d),
+            "budget": lambda: _section_budget(budget),
         },
     )
 

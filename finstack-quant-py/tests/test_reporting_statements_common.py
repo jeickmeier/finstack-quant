@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from decimal import Decimal
 import json
 from xml.dom import minidom
 
 import pytest
 
 from finstack_quant import statements
+from finstack_quant.core.money import Money
 from finstack_quant.reporting import format as fmt, statements_common as sc
 
 
@@ -33,6 +35,33 @@ def test_parse_statement_object_and_dict_agree_and_json_text_is_refused() -> Non
         assert v.get("nope", "2025Q1") is None
         assert "revenue" in v.node_ids()
         assert v.periods() == ["2025Q1", "2025Q2"]
+
+
+def test_parse_native_statement_uses_numeric_cells_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    builder = statements.ModelBuilder("reporting").periods("2025Q1..Q2")
+    amount = Decimal("9007199254740993")
+    builder.value_money("cash", [("2025Q1", Money.from_decimal(amount, "USD"))])
+    builder.value("ratio", [("2025Q1", 1.0), ("2025Q2", 2.0)])
+    builder.compute("unavailable", "lag(ratio, 2)")
+    result = statements.Evaluator().evaluate(builder.build())
+    expected = sc.parse_statement(json.loads(result.to_json()))
+
+    def unexpected_json(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("native statement reporting should not use JSON")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", unexpected_json)
+        patch.setattr(json, "dumps", unexpected_json)
+        view = sc.parse_statement(result)
+
+    assert view.node_ids() == expected.node_ids()
+    assert "unavailable" in view.node_ids()
+    assert view.periods() == expected.periods() == ["2025Q1", "2025Q2"]
+    assert view.meta_lines() == expected.meta_lines() == ["Numeric: float64"]
+    assert view.get("cash", "2025Q1") == expected.get("cash", "2025Q1") == float(amount)
+    assert view.get("cash", "2025Q2") is None
+    assert view.get("unavailable", "2025Q1") is None
+    assert view.get("unavailable", "2025Q2") is None
 
 
 def test_parse_statement_passthrough_view() -> None:

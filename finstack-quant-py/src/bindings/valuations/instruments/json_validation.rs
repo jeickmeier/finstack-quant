@@ -1,7 +1,8 @@
 //! Canonical instrument JSON validation and envelope helpers.
 
+use finstack_quant_valuations::pricer::InstrumentEnvelopeInput;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyString};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._json_validation", "validate_instrument_json")]
 #[pyfunction]
@@ -12,24 +13,34 @@ pub(super) fn validate_instrument_json(
     metric_pricing_overrides: Option<&Bound<'_, PyDict>>,
     type_tag: Option<&str>,
 ) -> PyResult<String> {
-    let json = crate::bindings::extract::envelope_json_text(json)?;
+    let text = json
+        .cast::<PyString>()
+        .ok()
+        .and_then(|text| text.to_str().ok());
+    let envelope = if let Some(text) = text {
+        InstrumentEnvelopeInput::Json(text)
+    } else if json.is_instance_of::<PyDict>() {
+        InstrumentEnvelopeInput::Mapping(crate::bindings::module_utils::py_to_json_value(
+            py,
+            json,
+            "instrument",
+        )?)
+    } else {
+        return Err(crate::errors::type_error(
+            "expected a canonical instrument envelope as a dict or JSON string",
+        ));
+    };
     let overrides = metric_pricing_overrides
         .map(|patch| {
-            crate::bindings::module_utils::py_to_json_string(
+            crate::bindings::module_utils::py_to_serde(
                 py,
                 patch.as_any(),
                 "metric_pricing_overrides",
             )
         })
         .transpose()?;
-    py.detach(|| {
-        finstack_quant_valuations::pricer::validate_instrument_json(
-            &json,
-            overrides.as_deref(),
-            type_tag,
-        )
-    })
-    .map_err(crate::errors::core_to_py)
+    py.detach(|| envelope.validate(overrides.as_ref(), type_tag))
+        .map_err(crate::errors::core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._json_validation", "instrument_envelope_from_spec")]

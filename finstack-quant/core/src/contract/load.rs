@@ -24,49 +24,88 @@ use super::{ContractError, Diagnostic, LoadLimits, LoadPhase, Severity, Validati
 /// is exceeded. Malformed JSON within those bounds is accepted here and must
 /// be rejected by the caller's parser.
 pub fn check_json_limits(bytes: &[u8], limits: &LoadLimits) -> Result<(), ContractError> {
-    if bytes.len() > limits.max_bytes {
-        return Err(ContractError::LimitExceeded {
-            what: "bytes",
-            found: bytes.len(),
-            limit: limits.max_bytes,
-        });
-    }
+    check_limit("bytes", bytes.len(), limits.max_bytes)?;
+    let mut scan = JsonScan::default();
+    scan.scan(bytes);
+    check_limit("JSON depth", scan.maximum, limits.max_depth)
+}
 
-    let mut depth = 0usize;
-    let mut maximum = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    for &byte in bytes {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
+/// Check the compact UTF-8 JSON size and nesting of an already parsed value.
+///
+/// # Arguments
+///
+/// * `value` - Parsed JSON tree to measure without building a serialized buffer.
+/// * `limits` - Resource policy providing the maximum compact byte length and
+///   nesting depth.
+///
+/// # Errors
+///
+/// Returns [`ContractError::LimitExceeded`] when the compact encoding exceeds
+/// the byte or depth bound. Serialization failures propagate as core errors.
+pub fn check_json_value_limits(
+    value: &serde_json::Value,
+    limits: &LoadLimits,
+) -> Result<(), ContractError> {
+    let mut scan = JsonScan::default();
+    serde_json::to_writer(&mut scan, value).map_err(|error| {
+        crate::Error::Internal(format!("failed to measure compact JSON: {error}"))
+    })?;
+    check_limit("bytes", scan.bytes, limits.max_bytes)?;
+    check_limit("JSON depth", scan.maximum, limits.max_depth)
+}
 
-        match byte {
-            b'"' => in_string = true,
-            b'{' | b'[' => {
-                depth = depth.saturating_add(1);
-                maximum = maximum.max(depth);
-            }
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-
-    if maximum > limits.max_depth {
-        return Err(ContractError::LimitExceeded {
-            what: "JSON depth",
-            found: maximum,
-            limit: limits.max_depth,
-        });
+fn check_limit(what: &'static str, found: usize, limit: usize) -> Result<(), ContractError> {
+    if found > limit {
+        return Err(ContractError::LimitExceeded { what, found, limit });
     }
     Ok(())
+}
+
+#[derive(Default)]
+struct JsonScan {
+    bytes: usize,
+    depth: usize,
+    maximum: usize,
+    in_string: bool,
+    escaped: bool,
+}
+
+impl JsonScan {
+    fn scan(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if byte == b'\\' {
+                    self.escaped = true;
+                } else if byte == b'"' {
+                    self.in_string = false;
+                }
+                continue;
+            }
+            match byte {
+                b'"' => self.in_string = true,
+                b'{' | b'[' => {
+                    self.depth = self.depth.saturating_add(1);
+                    self.maximum = self.maximum.max(self.depth);
+                }
+                b'}' | b']' => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl std::io::Write for JsonScan {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.bytes = self.bytes.saturating_add(bytes.len());
+        self.scan(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Parse bounded UTF-8 JSON bytes as a [`serde_json::Value`] under explicit
@@ -277,4 +316,31 @@ where
         );
         ContractError::Report(Box::new(report))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LoadLimits, check_json_limits, check_json_value_limits};
+
+    #[test]
+    fn parsed_json_uses_the_same_compact_size_and_depth_limits() {
+        let value = serde_json::json!({"é\\\"[": [1.25e-20, {"[{}]": "\\\"[é"}], "bool": false});
+        let compact = serde_json::to_vec(&value).expect("valid JSON encoding");
+        for limits in [
+            LoadLimits::default().with_max_bytes(compact.len()),
+            LoadLimits::default()
+                .with_max_bytes(compact.len() - 1)
+                .with_max_depth(2),
+            LoadLimits::default().with_max_depth(2),
+        ] {
+            assert_eq!(
+                check_json_value_limits(&value, &limits)
+                    .err()
+                    .map(|error| error.to_string()),
+                check_json_limits(&compact, &limits)
+                    .err()
+                    .map(|error| error.to_string()),
+            );
+        }
+    }
 }

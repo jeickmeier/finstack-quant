@@ -72,6 +72,10 @@ pub struct PositionBudgetEntry {
     /// VaR minus the target level. Negative when under budget, and always
     /// negative for diversifiers.
     pub excess: f64,
+
+    /// Whether utilization strictly exceeds the threshold used to evaluate
+    /// this budget. A position can be over target without breaching.
+    pub breach: bool,
 }
 
 impl NonFiniteFields for PositionBudgetEntry {
@@ -214,9 +218,8 @@ pub fn evaluate_risk_budget(
             total_overbudget += excess;
         }
 
-        if utilization > utilization_threshold {
-            has_breach = true;
-        }
+        let breach = utilization > utilization_threshold;
+        has_breach |= breach;
 
         positions.push(PositionBudgetEntry {
             position_id,
@@ -224,6 +227,7 @@ pub fn evaluate_risk_budget(
             target_component_var: target_component,
             utilization,
             excess,
+            breach,
         });
     }
 
@@ -293,6 +297,7 @@ mod tests {
             target_component_var: f64::NAN,
             utilization: f64::NAN,
             excess: f64::NAN,
+            breach: false,
         };
         let json = serde_json::to_value(&entry).expect("serialize");
         let mut sentinels: Vec<&str> = json
@@ -450,6 +455,14 @@ mod tests {
         let result = evaluate(&targets, 1.50, &decomp)?;
 
         assert!(result.has_breach, "should detect breach for position A");
+        assert_eq!(
+            result
+                .positions
+                .iter()
+                .map(|row| row.breach)
+                .collect::<Vec<_>>(),
+            [true, false, false]
+        );
         assert!(result.total_overbudget > 0.0);
 
         Ok(())
@@ -540,6 +553,7 @@ mod tests {
             "a diversifier can never be over budget, excess = {}",
             b_entry.excess
         );
+        assert!(!b_entry.breach);
         assert!(!result.has_breach, "no position consumes above threshold");
         Ok(())
     }
@@ -552,6 +566,7 @@ mod tests {
             target_component_var: 0.0,
             utilization: f64::INFINITY,
             excess: 1.0,
+            breach: true,
         };
         let json = serde_json::to_string(&entry).expect("serialize");
         assert!(
@@ -560,6 +575,7 @@ mod tests {
         );
         let restored: PositionBudgetEntry = serde_json::from_str(&json).expect("deserialize");
         assert!(restored.utilization.is_infinite());
+        assert!(restored.breach);
     }
 
     #[test]

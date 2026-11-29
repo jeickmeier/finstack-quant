@@ -424,7 +424,13 @@ impl CalibrationEnvelope {
         Ok((envelope, report))
     }
     pub(crate) fn parse_shape(bytes: &[u8], limits: &LoadLimits) -> Result<Self, ContractError> {
-        let value = parse_json_value(bytes, limits)?;
+        Self::decode_shape(parse_json_value(bytes, limits)?, limits)
+    }
+
+    pub(crate) fn decode_shape(
+        value: serde_json::Value,
+        limits: &LoadLimits,
+    ) -> Result<Self, ContractError> {
         validate_schema_marker(&value, limits)?;
         deserialize_json_value(value, limits)
     }

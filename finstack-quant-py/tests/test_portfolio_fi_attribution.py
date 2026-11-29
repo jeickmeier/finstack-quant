@@ -83,6 +83,10 @@ def test_one_sided_report_stores_comparator_without_invented_observation() -> No
     missing = result.sectors[0]
     assert missing["portfolio_return"] is None
     assert missing["residual"] == 0.0
+    columns = result.to_arrow().to_dict()
+    assert columns["portfolio_return"][0] is None
+    assert columns["benchmark_return"][-1] is None
+    assert columns["benchmark_comparator"][-1] == pytest.approx(0.013)
     assert list(result.to_pandas().columns) == [
         "sector",
         "portfolio_weight",

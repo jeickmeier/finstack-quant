@@ -6,8 +6,6 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_digital_option::{
     FxDigitalOption, FxDigitalOptionBuilder,
@@ -24,18 +22,8 @@ py_typed_instrument!(
     FxDigitalOption,
     module = "finstack_quant.valuations.instruments._fx_digital_option",
     seed = FxDigitalOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyFxDigitalOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fx_digital_option", "FxDigitalOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        FxDigitalOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyFxDigitalOption("FxDigitalOption", module = "finstack_quant.valuations.instruments._fx_digital_option") |s| {
     base_currency -> String = s.inner.base_currency.to_string();

@@ -5,7 +5,7 @@ use super::report::PyCalibrationValidationReport;
 use super::result::PyCalibrationResult;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::extract::extract_instrument;
-use crate::bindings::module_utils::py_to_json_string;
+use crate::bindings::module_utils::py_to_json_value;
 use crate::errors::{calibration_envelope_to_py, calibration_execute_to_py};
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
@@ -23,9 +23,8 @@ pub(super) fn parse_envelope(py: Python<'_>, json: &str) -> PyResult<Calibration
 
 /// Extract a typed envelope from `CalibrationEnvelope | dict`.
 ///
-/// A dict is serialized with `json.dumps` and goes through the Rust strict
-/// loader. A `str` is refused: envelope text loads with
-/// `CalibrationEnvelope.from_json`, which is that same loader.
+/// Dicts use the bounded Rust mapping loader and the canonical request shape.
+/// Envelope text loads through `CalibrationEnvelope.from_json`.
 pub(crate) fn extract_envelope(
     py: Python<'_>,
     obj: &Bound<'_, PyAny>,
@@ -38,8 +37,9 @@ pub(crate) fn extract_envelope(
             "expected a CalibrationEnvelope or an envelope dict; load JSON text with CalibrationEnvelope.from_json",
         )
     })?;
-    let json = py_to_json_string(py, dict.as_any(), "calibration envelope")?;
-    parse_envelope(py, &json)
+    let value = py_to_json_value(py, dict.as_any(), "calibration envelope")?;
+    py.detach(move || validate_api::parse_envelope_from_value(value))
+        .map_err(|error| calibration_envelope_to_py(py, error))
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._execute", "validate_calibration")]

@@ -3,8 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_typed_instrument};
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::callable_range_accrual::{
     CallableRangeAccrual, CallableRangeAccrualBuilder,
@@ -22,18 +20,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._callable_range_accrual",
     seed = CallableRangeAccrual::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyCallableRangeAccrual {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._callable_range_accrual", "CallableRangeAccrual.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CallableRangeAccrual::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_builder_setters!(PyCallableRangeAccrualBuilder("CallableRangeAccrualBuilder", module = "finstack_quant.valuations.instruments._callable_range_accrual") |slf| {
     id(value: &str) {

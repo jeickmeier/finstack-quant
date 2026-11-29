@@ -6603,6 +6603,11 @@ class PositionBudgetEntryDict(TypedDict):
     the engine (loss convention: negative for risk consumers when the
     portfolio VaR is negative).
     """
+    breach: bool
+    """
+    Whether utilization strictly exceeds the threshold used to evaluate
+    this budget. A position can be over target without breaching.
+    """
     excess: float
     """
     Over/under-budget amount on the consuming side: consuming component

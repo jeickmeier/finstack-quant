@@ -1,4 +1,5 @@
 // Generated from the finstack-quant-scenarios JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
+import type * as statements from '../statements/index.js';
 
 /**
  * Generic accrual method usable across instruments.
@@ -6077,11 +6078,9 @@ export interface ApplicationEnvelope {
     [k: string]: unknown;
   };
   /**
-   * Mutated financial model, when a model was supplied.
+   * Mutated financial model in declaration order, when a model was supplied.
    */
-  model?: {
-    [k: string]: unknown;
-  };
+  model?: statements.FinancialModelSpec | null;
   /**
    * Canonical application counters, change manifest, warnings and policy stamp.
    */

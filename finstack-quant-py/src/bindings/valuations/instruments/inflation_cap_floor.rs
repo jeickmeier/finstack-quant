@@ -6,8 +6,6 @@ use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::inflation_cap_floor::{
     InflationCapFloor, InflationCapFloorBuilder,
@@ -25,18 +23,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._inflation_cap_floor",
     seed = InflationCapFloor::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyInflationCapFloor {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._inflation_cap_floor", "InflationCapFloor.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        InflationCapFloor::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyInflationCapFloor("InflationCapFloor", module = "finstack_quant.valuations.instruments._inflation_cap_floor") |s| {
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);

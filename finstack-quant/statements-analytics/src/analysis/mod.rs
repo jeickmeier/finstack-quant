@@ -95,6 +95,7 @@ pub use valuation::corporate::sensitivity::{
     DcfMultipleShocks, DcfRateShocks, DcfSensitivityEndpoint, DcfSensitivityGridResult,
     DcfSensitivityGridSpec, DcfSensitivityPair, DcfSensitivityShocks, DcfShockReport,
     DcfTerminalShocks, dcf_sensitivity_grid, dcf_sensitivity_on_results,
+    evaluate_dcf_with_sensitivity,
 };
 pub use valuation::corporate::types::{
     CorporateDcfRequest, CorporateValuationResult, DEFAULT_UFCF_NODE, DcfInputs, DcfOptions,

@@ -3,6 +3,7 @@
 //! Structured inputs use canonical wire objects. JSON result methods preserve
 //! exact decimal amounts and field order.
 
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, invalid_type, is_plain_object, js_string, json_text};
 use crate::utils::to_js_err;
 use finstack_quant_attribution::{
@@ -189,10 +190,8 @@ pub fn pnl_bridge(
     .map_err(to_js_err)?;
     let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
         std::sync::Arc::from(instrument.into_boxed());
-    let market_t0: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_str(&json_text(&market_t0_json, "marketT0Json")?).map_err(to_js_err)?;
-    let market_t1: finstack_quant_core::market_data::context::MarketContext =
-        serde_json::from_str(&json_text(&market_t1_json, "marketT1Json")?).map_err(to_js_err)?;
+    let market_t0 = load_market(&market_t0_json, "marketT0Json")?;
+    let market_t1 = load_market(&market_t1_json, "marketT1Json")?;
     let target_currency: finstack_quant_core::currency::Currency =
         js_string(&target_currency, "targetCurrency")?
             .parse()

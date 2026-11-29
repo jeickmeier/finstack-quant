@@ -77,6 +77,34 @@ test('scenario metadata uses nullable serialized names and descriptions', () => 
   assert.deepEqual(parsed, built);
 });
 
+test('scenario and attribution entry points share strict market admission', () => {
+  const { instrument, market } = depositFixture();
+  const spec = { id: 'market-admission', operations: [] };
+  const asOf = '2025-01-15';
+  const duplicate = market.replace(
+    '"prices":{}',
+    '"prices":{"quote":{"unitless":1},"quote":{"unitless":2}}'
+  );
+  assert.notEqual(duplicate, market);
+  for (const load of [
+    () => core.MarketContext.fromJson(duplicate).free(),
+    () => scenarios.applyScenario(spec, duplicate, asOf),
+    () => scenarios.computeHorizonReturn(instrument, duplicate, asOf, spec),
+    () => attribution.pnlBridge(instrument, market, duplicate, asOf, asOf, 'USD').free(),
+  ]) {
+    assert.throws(
+      load,
+      (error) =>
+        error.kind === 'validation' &&
+        error.code === 'report' &&
+        error.report.diagnostics[0].pointer === '/prices/quote' &&
+        /duplicate JSON object key/.test(error.message)
+    );
+  }
+  const quotes = { ...JSON.parse(market), prices: { quote: { unitless: 2 } } };
+  assert.deepEqual(scenarios.applyScenario(spec, quotes, asOf).market.prices, quotes.prices);
+});
+
 test('date-range overflow is a validation error in engine and horizon APIs', () => {
   const { instrument, market } = depositFixture();
   const isDateRangeError = (error) =>
@@ -471,6 +499,23 @@ test('applyScenario rejects a statement model that fails semantic validation', (
     () => scenarios.applyScenario(spec, OIS_MARKET, AS_OF, model),
     /at least one period/
   );
+});
+
+test('applyScenario preserves the statement model node declaration order', () => {
+  const model = {
+    schema_version: 1,
+    id: 'statement',
+    periods: {
+      calendar: 'gregorian',
+      periods: [{ id: '2025Q1', start: '2025-01-01', end: '2025-04-01', is_actual: false }],
+    },
+    nodes: {
+      z: { node_id: 'z', node_type: 'value', value_type: { type: 'scalar' } },
+      a: { node_id: 'a', node_type: 'value', value_type: { type: 'scalar' } },
+    },
+  };
+  const result = scenarios.applyScenario({ id: 'noop', operations: [] }, OIS_MARKET, AS_OF, model);
+  assert.deepEqual(Object.keys(result.model.nodes), ['z', 'a']);
 });
 
 test('instrument inventories use the shared Rust envelope loader', () => {

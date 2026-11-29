@@ -5,7 +5,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::module_utils::parse_currency;
+use crate::bindings::module_utils::{extract_typed_or_serde, parse_currency};
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::frtb::{
     CorrelationScenario, DrcPosition, FrtbRiskClass, FrtbSbaEngine, FrtbSbaResult,
@@ -273,11 +273,9 @@ impl PyFrtbSensitivities {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_drc_position")]
     #[pyo3(signature = (position))]
     fn add_drc_position(&mut self, position: &Bound<'_, PyAny>) -> PyResult<()> {
-        let position: DrcPosition = if let Ok(typed) = position.cast::<PyDrcPosition>() {
-            typed.borrow().inner.clone()
-        } else {
-            crate::bindings::module_utils::py_to_serde(position.py(), position, "position")?
-        };
+        let position = extract_typed_or_serde(position, "position", |position: &PyDrcPosition| {
+            position.inner.clone()
+        })?;
         position.validate().map_err(core_to_py)?;
         self.inner.add_drc_position(position);
         Ok(())

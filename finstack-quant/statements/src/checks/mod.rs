@@ -15,6 +15,7 @@ pub mod builtins;
 mod formula;
 pub(crate) mod identity;
 pub(crate) mod lookup;
+mod report_tables;
 mod suite;
 mod traits;
 pub(crate) mod types;

@@ -4,7 +4,6 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_object_to_single_row_arrow_table;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::{DynamicRecoverySpec, EndogenousHazardSpec};
 use pyo3::prelude::*;
@@ -109,14 +108,7 @@ py_getters!(PyDynamicRecoverySpec |s| {
 
 impl PyDynamicRecoverySpec {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("base_recovery", "float64"),
-                ("base_notional", "float64"),
-                ("model", "str"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -210,14 +202,7 @@ py_getters!(PyEndogenousHazardSpec |s| {
 
 impl PyEndogenousHazardSpec {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("base_hazard_rate", "float64"),
-                ("base_leverage", "float64"),
-                ("leverage_hazard_map", "str"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

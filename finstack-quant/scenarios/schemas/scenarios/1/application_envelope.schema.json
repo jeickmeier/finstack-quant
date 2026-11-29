@@ -28667,7 +28667,15 @@
       "description": "Mutated market context."
     },
     "model": {
-      "description": "Mutated financial model, when a model was supplied."
+      "anyOf": [
+        {
+          "$ref": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Mutated financial model in declaration order, when a model was supplied."
     },
     "report": {
       "$ref": "#/$defs/ApplicationReport",

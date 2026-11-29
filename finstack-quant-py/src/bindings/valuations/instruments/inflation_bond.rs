@@ -8,7 +8,6 @@ use crate::bindings::core::money::{PyMoney, decimal_from_py, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
-use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::market_data::scalars::InflationLag;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
@@ -28,18 +27,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._inflation_bond",
     seed = InflationLinkedBond::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyInflationLinkedBond {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._inflation_bond", "InflationLinkedBond.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        InflationLinkedBond::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyInflationLinkedBond("InflationLinkedBond", module = "finstack_quant.valuations.instruments._inflation_bond") |s| {
     indexation_method -> PyResult<String> = label(&s.inner.indexation_method);

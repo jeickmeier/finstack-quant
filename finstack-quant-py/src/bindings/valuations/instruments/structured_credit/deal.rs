@@ -37,6 +37,7 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._structured_credit.deal",
     seed = StructuredCredit::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
@@ -129,15 +130,6 @@ impl PyStructuredCredit {
             .detach(move || deal.equity_metrics(&market, as_of, purchase_price_pct))
             .map_err(core_to_py)?;
         Ok(PyEquityMetrics { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        StructuredCredit::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.disable_stochastic")]
@@ -320,29 +312,23 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
             crate::bindings::module_utils::py_to_serde(py, value, "coverage_triggers")?;
     } => |b| b.coverage_triggers(converted);
     #[pyo3(text_signature = "($self, value)")]
-    coverage_rules(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::CoverageRules = match value.cast::<PyCoverageRules>() { Ok(typed) => {
-            typed.borrow().inner.clone()
-        } _ => {
-            crate::bindings::module_utils::py_to_serde(py, value, "coverage_rules")?
-        }};
-    } => |b| b.coverage_rules(converted);
+    coverage_rules(value: &Bound<'_, PyAny>) {
+        let rules = extract_typed_or_serde(value, "coverage_rules", |rules: &PyCoverageRules| {
+            rules.inner.clone()
+        })?;
+    } => |b| b.coverage_rules(rules);
     #[pyo3(text_signature = "($self, value)")]
-    call_assumption(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::CallAssumption = match value.cast::<PyCallAssumption>() { Ok(typed) => {
-            typed.borrow().inner.clone()
-        } _ => {
-            crate::bindings::module_utils::py_to_serde(py, value, "call_assumption")?
-        }};
-    } => |b| b.call_assumption(converted);
+    call_assumption(value: &Bound<'_, PyAny>) {
+        let assumption = extract_typed_or_serde(
+            value, "call_assumption", |assumption: &PyCallAssumption| assumption.inner.clone(),
+        )?;
+    } => |b| b.call_assumption(assumption);
     #[pyo3(text_signature = "($self, value)")]
-    waterfall(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::Waterfall = match value.cast::<PyWaterfall>() { Ok(typed) => {
-            typed.borrow().inner.clone()
-        } _ => {
-            crate::bindings::module_utils::py_to_serde(py, value, "waterfall")?
-        }};
-    } => |b| b.waterfall(converted);
+    waterfall(value: &Bound<'_, PyAny>) {
+        let waterfall = extract_typed_or_serde(value, "waterfall", |waterfall: &PyWaterfall| {
+            waterfall.inner.clone()
+        })?;
+    } => |b| b.waterfall(waterfall);
     #[pyo3(text_signature = "($self, value)")]
     hedge_swaps(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let hedges = typed_list_from_py(py, value, "hedge_swaps", |hedge: &PyHedgeSwap| {

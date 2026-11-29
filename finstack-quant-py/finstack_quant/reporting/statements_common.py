@@ -282,15 +282,15 @@ def parse_statement(results: Any) -> StatementView:
     if _is_native_result(results, "finstack_quant.statements", "StatementResult"):
         from finstack_quant.statements import NumericMode
 
-        cells_by_node = results.cells
+        native_nodes = {node_id: results.numeric_series(node_id) or {} for node_id in results.node_ids()}
         numeric_mode = "float64" if results.numeric_mode == NumericMode.float64() else None
-    else:
-        data = json_or_dict(results, noun="results")
-        meta = data.get("meta")
-        numeric_mode = meta.get("numeric_mode") if isinstance(meta, dict) else None
-        cells_by_node = data.get("cells", {})
+        return StatementView(native_nodes, numeric_mode=numeric_mode)
+
+    data = json_or_dict(results, noun="results")
+    meta = data.get("meta")
+    numeric_mode = meta.get("numeric_mode") if isinstance(meta, dict) else None
     nodes: dict[str, dict[str, float]] = {}
-    for node_id, cells in cells_by_node.items():
+    for node_id, cells in data.get("cells", {}).items():
         values = nodes.setdefault(node_id, {})
         for period, cell in cells.items():
             value = cell.get("value")

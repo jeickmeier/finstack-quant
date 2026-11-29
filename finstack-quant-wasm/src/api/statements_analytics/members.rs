@@ -1,7 +1,8 @@
 //! Free-function twins of the Python analysis entry points and of the
 //! methods on plain-object analysis types.
 
-use crate::utils::input::{from_js_json, js_string, js_string_seq, js_uint};
+use crate::api::core::market_context::load_optional_market;
+use crate::utils::input::{from_js_json, js_set_object_prop, js_string, js_string_seq, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::evaluator::StatementResult;
@@ -35,8 +36,7 @@ pub fn run_corporate_analysis(
     let model = crate::api::statements::load_model(&model, "model")?;
     let options: fa::CorporateAnalysisOptions =
         crate::utils::wire::js_opt_wire(options.as_ref(), "options")?.unwrap_or_default();
-    let market: Option<finstack_quant_core::market_data::context::MarketContext> =
-        crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
     to_js_value(&fa::run_corporate_analysis(model, options, market).map_err(to_js_err)?)
 }
 
@@ -438,8 +438,62 @@ pub fn evaluate_dcf(
 ) -> Result<JsValue, JsValue> {
     let model = crate::api::statements::load_model(&model, "model")?;
     let request: fa::CorporateDcfRequest = from_js_json(&request, "request")?;
-    let market = crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
     to_js_value(&fa::evaluate_dcf(&model, &request, market.as_ref()).map_err(to_js_err)?)
+}
+
+/// Value a company and reprice its low and high DCF shocks in one native call.
+///
+/// @param model - Identified financial model with publication dates and a reporting currency.
+/// @param request - Valuation date, closed observation cutoff, WACC, and authored terminal horizon and basis.
+/// @param shocks - Positive independent decimal WACC and terminal-parameter shock distances, supplied as an object or JSON text.
+/// @param market - Optional market state for linked capital-structure instruments.
+/// @returns The baseline valuation and either the sensitivity report or its structured exception.
+/// @throws Error if the model, request, or market cannot be loaded or the baseline cannot be priced. Shock input and pricing failures are returned in `sensitivity`.
+#[wasm_bindgen(
+    js_name = evaluateDcfWithSensitivity,
+    unchecked_return_type = "{ valuation: generated.statements_analytics.CorporateValuationResult; sensitivity: { ok: true; value: generated.statements_analytics.DcfShockReport } | { ok: false; error: unknown } }"
+)]
+pub fn evaluate_dcf_with_sensitivity(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec | string")]
+    model: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.CorporateDcfRequest | string"
+    )]
+    request: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.DcfSensitivityShocks | string"
+    )]
+    shocks: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] market: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let model = crate::api::statements::load_model(&model, "model")?;
+    let request: fa::CorporateDcfRequest = from_js_json(&request, "request")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
+    let (valuation, sensitivity) = match from_js_json(&shocks, "shocks") {
+        Ok(shocks) => {
+            let (valuation, sensitivity) =
+                fa::evaluate_dcf_with_sensitivity(&model, &request, &shocks, market.as_ref())
+                    .map_err(to_js_err)?;
+            (valuation, sensitivity.map_err(to_js_err))
+        }
+        Err(error) => (
+            fa::evaluate_dcf(&model, &request, market.as_ref()).map_err(to_js_err)?,
+            Err(error),
+        ),
+    };
+
+    let response = js_sys::Object::new();
+    js_set_object_prop(&response, "valuation", &to_js_value(&valuation)?)?;
+    let outcome = js_sys::Object::new();
+    let (ok, key, value) = match sensitivity.and_then(|report| to_js_value(&report)) {
+        Ok(report) => (true, "value", report),
+        Err(error) => (false, "error", error),
+    };
+    js_set_object_prop(&outcome, "ok", &JsValue::from_bool(ok))?;
+    js_set_object_prop(&outcome, key, &value)?;
+    js_set_object_prop(&response, "sensitivity", &outcome)?;
+    Ok(response.into())
 }
 
 /// Value a company using an already evaluated statement snapshot.
@@ -598,7 +652,7 @@ pub fn evaluate_lbo(
 ) -> Result<JsValue, JsValue> {
     let model = crate::api::statements::load_model(&model, "model")?;
     let request = from_js_json(&request, "request")?;
-    let market = crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
     to_js_value(&fa::evaluate_lbo(&model, &request, market.as_ref()).map_err(to_js_err)?)
 }
 

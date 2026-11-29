@@ -6,8 +6,6 @@ use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_variance_swap::{
     FxVarianceSwap, FxVarianceSwapBuilder,
@@ -25,18 +23,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._fx_variance_swap",
     seed = FxVarianceSwap::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyFxVarianceSwap {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fx_variance_swap", "FxVarianceSwap.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        FxVarianceSwap::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valuations.instruments._fx_variance_swap") |s| {
     base_currency -> String = s.inner.base_currency.to_string();

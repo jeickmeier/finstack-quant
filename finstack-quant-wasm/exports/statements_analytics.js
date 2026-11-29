@@ -78,6 +78,7 @@ export const statements_analytics = {
   evaluateDcfFromResults: wasm.evaluateDcfFromResults,
   evaluateDcfMonteCarlo: wasm.evaluateDcfMonteCarlo,
   evaluateDcf: wasm.evaluateDcf,
+  evaluateDcfWithSensitivity: wasm.evaluateDcfWithSensitivity,
   runCorporateAnalysis: wasm.runCorporateAnalysis,
   scenarioDiff: wasm.scenarioDiff,
   varianceBridge: wasm.varianceBridge,

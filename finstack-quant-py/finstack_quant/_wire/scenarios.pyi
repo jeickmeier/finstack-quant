@@ -188,6 +188,8 @@ import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
 
+from finstack_quant._wire.statements import FinancialModelSpec
+
 AccrualMethod: TypeAlias = Literal["linear", "compounded"]
 """
 Generic accrual method usable across instruments.
@@ -21416,9 +21418,9 @@ class ApplicationEnvelope(TypedDict):
     """
     Mutated market context.
     """
-    model: NotRequired[Any]
+    model: NotRequired[FinancialModelSpec | None]
     """
-    Mutated financial model, when a model was supplied.
+    Mutated financial model in declaration order, when a model was supplied.
     """
     report: ApplicationReport
     """

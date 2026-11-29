@@ -15,7 +15,7 @@ use crate::api::core::market_hazard::JsHazardCurve;
 use crate::api::core::market_scalars::{JsInflationIndex, JsScalarTimeSeries};
 use crate::api::core::money::JsMoney;
 use crate::api::core::surfaces::{JsFxDeltaVolSurface, JsVolCube, JsVolSurface};
-use crate::utils::input::{js_f64, js_opt_currency, js_string, json_text};
+use crate::utils::input::{js_f64, js_opt_currency, js_string, json_text, opt_json_text};
 use crate::utils::wire::js_date;
 use crate::utils::{contract_to_js_err, to_js_err, to_js_value};
 use finstack_quant_core::contract::LoadLimits;
@@ -23,6 +23,29 @@ use finstack_quant_core::market_data::context::{ConvertedMoney, MarketContext};
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
+
+/// Strictly load canonical market state from a JavaScript object or JSON text.
+pub(crate) fn load_market(value: &JsValue, label: &str) -> Result<MarketContext, JsValue> {
+    load_market_text(&json_text(value, label)?)
+}
+
+/// Strictly load optional market state, accepting a missing or null argument.
+pub(crate) fn load_optional_market(
+    value: Option<&JsValue>,
+    label: &str,
+) -> Result<Option<MarketContext>, JsValue> {
+    opt_json_text(value, label)?
+        .as_deref()
+        .map(load_market_text)
+        .transpose()
+}
+
+/// Strictly load canonical market state already held as JSON text.
+pub(crate) fn load_market_text(json: &str) -> Result<MarketContext, JsValue> {
+    MarketContext::from_state_slice(json.as_bytes(), &LoadLimits::default())
+        .map(|(market, _)| market)
+        .map_err(contract_to_js_err)
+}
 
 /// Market data container: curves, surfaces, prices, series and FX for one
 /// valuation date.
@@ -91,13 +114,7 @@ impl JsMarketContext {
     pub fn from_json(
         #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
     ) -> Result<JsMarketContext, JsValue> {
-        let json: &str = &json_text(&json, "json")?;
-        let (inner, _report) =
-            MarketContext::from_state_slice(json.as_bytes(), &LoadLimits::default())
-                .map_err(contract_to_js_err)?;
-        Ok(JsMarketContext {
-            inner: Arc::new(inner),
-        })
+        load_market(&json, "json").map(Self::from_inner)
     }
 
     /// Serialize the wrapped MarketContext back to canonical JSON.

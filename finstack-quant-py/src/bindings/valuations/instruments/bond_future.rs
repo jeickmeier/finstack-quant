@@ -4,8 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::bond_future::{
     BondFuture, BondFutureBuilder,
@@ -25,18 +23,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._bond_future",
     seed = BondFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyBondFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._bond_future", "BondFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        BondFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyBondFuture("BondFuture", module = "finstack_quant.valuations.instruments._bond_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {

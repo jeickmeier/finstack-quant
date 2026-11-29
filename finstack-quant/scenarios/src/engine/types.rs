@@ -640,22 +640,55 @@ pub fn instrument_envelopes(
 }
 
 /// JSON envelope returned after applying a scenario to market data and,
-/// optionally, a financial model.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// optionally, a financial model. Load a persisted envelope with
+/// [`ApplicationResult::from_json`] to validate the nested model.
+#[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationEnvelope {
     /// Mutated market context.
     pub market: serde_json::Value,
-    /// Mutated financial model, when a model was supplied.
+    /// Mutated financial model in declaration order, when a model was supplied.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<serde_json::Value>,
+    pub model: Option<FinancialModelSpec>,
     /// Mutated instruments in input order, encoded as canonical envelopes.
     /// Absent when no inventory was supplied; an empty inventory stays empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instruments: Option<Vec<InstrumentEnvelope>>,
     /// Canonical application counters, change manifest, warnings and policy stamp.
     pub report: ApplicationReport,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplicationEnvelopeWire<'a> {
+    market: serde_json::Value,
+    // Leave the original bytes available to the strict model loader.
+    #[serde(borrow)]
+    model: Option<&'a serde_json::value::RawValue>,
+    instruments: Option<Vec<InstrumentEnvelope>>,
+    report: ApplicationReport,
+}
+
+fn decode_application_model(
+    model: Option<&serde_json::value::RawValue>,
+) -> Result<Option<FinancialModelSpec>, ContractError> {
+    model
+        .map(|model| FinancialModelSpec::from_json(model.get()))
+        .transpose()
+}
+
+impl<'de> serde::Deserialize<'de> for ApplicationEnvelope {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire: ApplicationEnvelopeWire<'_> = serde::Deserialize::deserialize(deserializer)?;
+        let model = decode_application_model(wire.model).map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            market: wire.market,
+            model,
+            instruments: wire.instruments,
+            report: wire.report,
+        })
+    }
 }
 
 /// Owned, typed outcome of applying a scenario to its input contexts.
@@ -677,7 +710,7 @@ pub struct ApplicationResult {
 /// Failure reconstructing runtime state from an application envelope.
 #[derive(Debug, thiserror::Error)]
 pub enum ApplicationEnvelopeError {
-    /// The market failed to decode or the model could not be encoded.
+    /// The envelope or its market context failed to decode.
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     /// An instrument envelope could not be materialized.
@@ -693,8 +726,8 @@ impl ApplicationEnvelope {
     ///
     /// # Errors
     ///
-    /// Returns a serialization error if the market or model cannot be encoded
-    /// as JSON.
+    /// Returns a serialization error if the market cannot be encoded as JSON
+    /// or an instrument does not support canonical serialization.
     ///
     /// # Arguments
     ///
@@ -713,24 +746,32 @@ impl ApplicationEnvelope {
     ) -> serde_json::Result<Self> {
         Ok(Self {
             market: serde_json::to_value(market)?,
-            model: model.map(serde_json::to_value).transpose()?,
+            model: model.cloned(),
             instruments: instruments.map(instrument_envelopes).transpose()?,
             report,
         })
     }
+}
 
-    /// Reconstruct the market, validated model, and inventory from an envelope.
+impl ApplicationResult {
+    /// Load the market, validated model, and inventory from scenario result JSON.
     ///
     /// An omitted inventory stays absent, and an explicitly empty inventory
-    /// stays present. Instruments retain their original order.
+    /// stays present. Instruments and model nodes retain their original order.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - Canonical scenario application envelope, with optional model
+    ///   and instrument inventory objects and the resulting market and report.
     ///
     /// # Errors
     ///
-    /// Returns [`ApplicationEnvelopeError`] when an instrument cannot be
-    /// materialized, the market is malformed, or the statement model fails
+    /// Returns [`ApplicationEnvelopeError`] when the envelope or market is
+    /// malformed, an instrument cannot be materialized, or the model fails
     /// strict contract validation.
-    pub fn into_contexts(self) -> Result<ApplicationResult, ApplicationEnvelopeError> {
-        let instruments = self
+    pub fn from_json(json: &str) -> Result<Self, ApplicationEnvelopeError> {
+        let wire: ApplicationEnvelopeWire<'_> = serde_json::from_str(json)?;
+        let instruments = wire
             .instruments
             .map(|items| {
                 items
@@ -739,19 +780,13 @@ impl ApplicationEnvelope {
                     .collect::<finstack_quant_core::Result<Vec<_>>>()
             })
             .transpose()?;
-        let market = serde_json::from_value(self.market)?;
-        let model = if let Some(model) = self.model {
-            Some(FinancialModelSpec::from_json(&serde_json::to_string(
-                &model,
-            )?)?)
-        } else {
-            None
-        };
-        Ok(ApplicationResult {
+        let market = serde_json::from_value(wire.market)?;
+        let model = decode_application_model(wire.model)?;
+        Ok(Self {
             market,
             model,
             instruments,
-            report: self.report,
+            report: wire.report,
         })
     }
 }
@@ -804,7 +839,8 @@ mod tests {
             let envelope =
                 ApplicationEnvelope::from_contexts(report, &MarketContext::new(), None, inventory)
                     .expect("serializable context");
-            let state = envelope.into_contexts().expect("valid context");
+            let json = serde_json::to_string(&envelope).expect("serializable envelope");
+            let state = ApplicationResult::from_json(&json).expect("valid context");
             assert_eq!(
                 state.instruments.as_ref().map(Vec::len),
                 inventory.map(<[_]>::len)
@@ -825,19 +861,27 @@ mod tests {
             meta: None,
             time_roll: None,
         };
-        let mut envelope =
+        let envelope =
             ApplicationEnvelope::from_contexts(report, &MarketContext::new(), None, None)
                 .expect("serializable context");
-        envelope.model = Some(serde_json::json!({}));
+        let mut document = serde_json::to_value(envelope).expect("serializable envelope");
+        document["model"] = serde_json::json!({});
+        let json = document.to_string();
 
         assert!(matches!(
-            envelope.into_contexts(),
+            ApplicationResult::from_json(&json),
             Err(ApplicationEnvelopeError::Model(ContractError::Report(report)))
                 if report.diagnostics.iter().any(|diagnostic| {
                     diagnostic.code == "contract/version-missing"
                         && diagnostic.pointer.as_deref() == Some("/schema_version")
                 })
         ));
+        let error = serde_json::from_str::<ApplicationEnvelope>(&json)
+            .expect_err("the envelope decoder also validates its model");
+        assert!(
+            error.to_string().contains("missing contract version"),
+            "{error}"
+        );
     }
 
     #[test]

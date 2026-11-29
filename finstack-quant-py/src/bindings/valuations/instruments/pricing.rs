@@ -251,17 +251,16 @@ crate::bindings::macros::tabular_methods!(
 ///
 /// # Arguments
 ///
-/// * `py` - GIL token used for ``json.dumps`` on dict inputs.
 /// * `obj` - A typed ``MetricPricingOverrides`` or a dict of override
 ///   fields; unknown fields are rejected.
 pub(crate) fn metric_pricing_overrides_from_py(
-    py: Python<'_>,
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<MetricPricingOverrides> {
-    if let Ok(typed) = obj.cast::<PyMetricPricingOverrides>() {
-        return Ok(typed.borrow().inner.clone());
-    }
-    py_to_serde(py, obj, "metric_pricing_overrides")
+    crate::bindings::module_utils::extract_typed_or_serde(
+        obj,
+        "metric_pricing_overrides",
+        |overrides: &PyMetricPricingOverrides| overrides.inner.clone(),
+    )
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "PriceExtras")]
@@ -422,11 +421,10 @@ fn prepare_instrument(
     instrument: &Bound<'_, PyAny>,
     extras: &PriceExtras,
 ) -> PyResult<ParsedInstrument> {
-    let overrides = extras.metric_pricing_overrides_json().map_err(core_to_py)?;
     let instrument = extract_instrument(instrument)?;
     py.detach(|| {
         instrument.into_parsed(
-            overrides.as_deref(),
+            extras.metric_pricing_overrides.as_ref(),
             extras.instrument_pricing_overrides.as_ref(),
         )
     })

@@ -30,19 +30,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._fx",
     seed = finstack_quant_valuations::instruments::fx::fx_forward::FxForward::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyFxForward {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._fx", "FxForward.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::fx::fx_forward::FxForward::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._fx", "FxForward.from_trade_date")]
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]
@@ -124,19 +116,11 @@ py_typed_instrument!(
     FxOption,
     module = "finstack_quant.valuations.instruments._fx",
     seed = finstack_quant_valuations::instruments::fx::fx_option::FxOption::builder(),
+    example,
 );
 
 #[pymethods]
 impl PyFxOption {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._fx", "FxOption.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::fx::fx_option::FxOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._fx", "FxOption.european")]
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]

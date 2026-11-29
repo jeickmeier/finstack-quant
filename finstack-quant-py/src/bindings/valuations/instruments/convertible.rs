@@ -11,7 +11,7 @@ use pyo3::types::{PyDict, PyString};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations::instruments::fixed_income::bond::{CallPut, CallPutSchedule};
@@ -186,20 +186,11 @@ py_typed_instrument!(
         finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleBond::builder(
         ),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyConvertibleBond {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleBond::example(
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible", "ConvertibleBond.example_mandatory")]
     #[staticmethod]
     #[pyo3(text_signature = "()")]
@@ -315,11 +306,10 @@ py_builder_setters!(PyConvertibleBondBuilder("ConvertibleBondBuilder", module = 
     #[pyo3(text_signature = "($self, value)")]
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value.to_string()));
     #[pyo3(text_signature = "($self, value)")]
-    conversion(py: Python<'py>, value: &Bound<'py, PyAny>) {
-        let conversion = match value.cast::<PyConversionSpec>() {
-            Ok(spec) => spec.borrow().inner.clone(),
-            _ => py_to_serde(py, value, "conversion")?,
-        };
+    conversion(value: &Bound<'_, PyAny>) {
+        let conversion = extract_typed_or_serde(value, "conversion", |spec: &PyConversionSpec| {
+            spec.inner.clone()
+        })?;
     } => |b| b.conversion(conversion);
     #[pyo3(text_signature = "($self, value)")]
     spot_id(value: &str) => |b| b.spot_id(PriceId::new(value));
@@ -328,11 +318,10 @@ py_builder_setters!(PyConvertibleBondBuilder("ConvertibleBondBuilder", module = 
     #[pyo3(text_signature = "($self, value)")]
     div_yield_id(value: &str) => |b| b.div_yield_id(PriceId::new(value));
     #[pyo3(text_signature = "($self, value)")]
-    call_put(py: Python<'py>, value: &Bound<'py, PyAny>) {
-        let call_put = match value.cast::<PyCallPutSchedule>() {
-            Ok(schedule) => schedule.borrow().inner.clone(),
-            _ => py_to_serde(py, value, "call_put")?,
-        };
+    call_put(value: &Bound<'_, PyAny>) {
+        let call_put = extract_typed_or_serde(value, "call_put", |schedule: &PyCallPutSchedule| {
+            schedule.inner.clone()
+        })?;
     } => |b| b.call_put(call_put);
     #[pyo3(text_signature = "($self, value)")]
     soft_call_trigger(py: Python<'py>, value: &Bound<'py, PyAny>) {

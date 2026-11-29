@@ -1,5 +1,6 @@
 //! DCF, WACC, goal-seek, formula explanation, and report WASM entry points.
 
+use crate::api::core::market_context::load_optional_market;
 use crate::utils::input::{from_js_json, js_string, js_string_seq, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
@@ -53,7 +54,7 @@ pub fn goal_seek(
 ) -> Result<JsValue, JsValue> {
     let model = crate::api::statements::load_model(&model, "model")?;
     let spec = from_js_json(&spec, "spec")?;
-    let market = crate::utils::wire::js_opt_wire(market.as_ref(), "market")?.unwrap_or_default();
+    let market = load_optional_market(market.as_ref(), "market")?.unwrap_or_default();
     let result = finstack_quant_statements_analytics::analysis::goal_seek(&model, &spec, &market)
         .map_err(to_js_err)?;
     to_js_value(&result)

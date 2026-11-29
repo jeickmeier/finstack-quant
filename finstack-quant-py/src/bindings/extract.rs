@@ -11,8 +11,6 @@
 //! - [`extract_instrument`]: a typed instrument instance (cloned, no JSON) or
 //!   a canonical envelope `dict`. An envelope dict is the only form for an
 //!   instrument that has no typed class.
-//! - [`envelope_json_text`]: envelope `dict` or text, for the validators whose
-//!   subject is the envelope document itself.
 
 use pyo3::prelude::*;
 
@@ -20,12 +18,12 @@ use crate::bindings::valuations::instruments::extract_typed_instrument;
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
-use finstack_quant_valuations::pricer::ParsedInstrument;
+use finstack_quant_valuations::pricer::{InstrumentEnvelopeInput, ParsedInstrument};
 
 // Instrument — typed-or-JSON extraction
 
-/// An instrument argument: a typed instance's native payload, or canonical
-/// envelope JSON text serialized from an envelope `dict`.
+/// An instrument argument: a typed instance's native payload, or a parsed
+/// envelope mapping.
 ///
 /// The typed arm skips the JSON round trip; the envelope arm parses through
 /// the Rust envelope loader. Both prepare instruments identically: overrides
@@ -33,8 +31,8 @@ use finstack_quant_valuations::pricer::ParsedInstrument;
 pub enum InstrumentArg {
     /// Clone of a typed instance's inner Rust instrument, not yet validated.
     Typed(Box<InstrumentJson>),
-    /// Canonical `finstack_quant.instrument/1` envelope JSON text.
-    Envelope(String),
+    /// Decoded `finstack_quant.instrument/1` envelope mapping.
+    Envelope(serde_json::Value),
 }
 
 impl InstrumentArg {
@@ -43,13 +41,13 @@ impl InstrumentArg {
     ///
     /// # Arguments
     ///
-    /// * `metric_pricing_overrides` - Optional `MetricPricingOverrides` JSON
-    ///   patch merged before validation; `None` keeps stored controls.
+    /// * `metric_pricing_overrides` - Optional decoded `MetricPricingOverrides`
+    ///   JSON patch merged before validation; `None` keeps stored controls.
     /// * `instrument_pricing_overrides` - Optional patch for instrument-owned
     ///   quotes and models, applied to the owned pricing copy.
     pub fn into_parsed(
         self,
-        metric_pricing_overrides: Option<&str>,
+        metric_pricing_overrides: Option<&serde_json::Map<String, serde_json::Value>>,
         instrument_pricing_overrides: Option<&serde_json::Value>,
     ) -> finstack_quant_core::Result<ParsedInstrument> {
         match self {
@@ -58,13 +56,8 @@ impl InstrumentArg {
                 metric_pricing_overrides,
                 instrument_pricing_overrides,
             ),
-            Self::Envelope(json) => {
-                finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
-                    &json,
-                    metric_pricing_overrides,
-                    instrument_pricing_overrides,
-                )
-            }
+            Self::Envelope(document) => InstrumentEnvelopeInput::Mapping(document)
+                .into_parsed(metric_pricing_overrides, instrument_pricing_overrides),
         }
     }
 
@@ -75,8 +68,8 @@ impl InstrumentArg {
                 instrument.validate_for_pricing()?;
                 Ok(*instrument)
             }
-            Self::Envelope(json) => {
-                finstack_quant_valuations::pricer::parse_instrument_from_json(&json)
+            Self::Envelope(document) => {
+                InstrumentEnvelopeInput::Mapping(document).into_instrument()
             }
         }
     }
@@ -88,7 +81,7 @@ impl InstrumentArg {
 ///
 pub fn extract_instrument(obj: &Bound<'_, PyAny>) -> PyResult<InstrumentArg> {
     if obj.is_instance_of::<pyo3::types::PyDict>() {
-        return crate::bindings::module_utils::py_to_json_string(obj.py(), obj, "instrument")
+        return crate::bindings::module_utils::py_to_json_value(obj.py(), obj, "instrument")
             .map(InstrumentArg::Envelope);
     }
     if let Some(typed) = extract_typed_instrument(obj)? {
@@ -114,30 +107,6 @@ pub(crate) fn extract_boxed_instruments(
 ) -> PyResult<Option<Vec<Box<dyn Instrument>>>> {
     objs.map(|objs| objs.iter().map(extract_boxed_instrument).collect())
         .transpose()
-}
-
-/// Canonical instrument-envelope JSON text from an envelope `dict` (as
-/// returned by `instrument_envelope_from_spec`) or pre-serialized JSON `str`.
-///
-/// Only for the validators whose subject is the envelope document itself
-/// (`validate_instrument_json` and its siblings). A `str` is passed through
-/// unchanged so the Rust parser reports its own errors; a `dict` is serialized
-/// with `json.dumps`.
-///
-/// # Errors
-///
-/// Raises `TypeError` for any other Python type and `ValueError` when a
-/// `dict` is not JSON-serializable.
-pub fn envelope_json_text(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(text) = obj.extract::<String>() {
-        return Ok(text);
-    }
-    if obj.is_instance_of::<pyo3::types::PyDict>() {
-        return crate::bindings::module_utils::py_to_json_string(obj.py(), obj, "instrument");
-    }
-    Err(crate::errors::type_error(
-        "expected a canonical instrument envelope as a dict or JSON string",
-    ))
 }
 
 // Rate / spread — typed-or-float unit extraction

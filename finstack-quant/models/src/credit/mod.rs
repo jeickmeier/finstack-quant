@@ -34,6 +34,7 @@ mod rating_factors;
 pub mod recovery_waterfall;
 pub(crate) mod registry;
 pub mod scoring;
+mod tables;
 mod toggle_exercise;
 
 pub use dynamic_recovery::{DynamicRecoveryModel, DynamicRecoverySpec};

@@ -4,7 +4,7 @@ use super::enums::{PyImCollateralResult, PyImMethodology, PyMarginTenor, extract
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::module_utils::parse_currency;
+use crate::bindings::module_utils::{extract_typed_or_serde, parse_currency};
 use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_core::money::Money;
@@ -507,13 +507,11 @@ crate::bindings::macros::wire_methods!(
 );
 
 pub(crate) fn extract_otc_margin_spec(
-    py: Python<'_>,
     value: &Bound<'_, PyAny>,
 ) -> PyResult<fm::types::OtcMarginSpec> {
-    if let Ok(spec) = value.cast::<PyOtcMarginSpec>() {
-        return Ok(spec.borrow().inner.clone());
-    }
-    crate::bindings::module_utils::py_to_serde(py, value, "margin_spec")
+    extract_typed_or_serde(value, "margin_spec", |spec: &PyOtcMarginSpec| {
+        spec.inner.clone()
+    })
 }
 
 #[pymethods]

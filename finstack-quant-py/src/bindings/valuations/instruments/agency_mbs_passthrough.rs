@@ -5,8 +5,6 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::{InstrumentId, PoolId};
 use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::{
     AgencyMbsPassthrough, AgencyMbsPassthroughBuilder,
@@ -24,18 +22,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._agency_mbs_passthrough",
     seed = AgencyMbsPassthrough::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyAgencyMbsPassthrough {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._agency_mbs_passthrough", "AgencyMbsPassthrough.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        AgencyMbsPassthrough::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack_quant.valuations.instruments._agency_mbs_passthrough") |s| {
     pool_id -> String = s.inner.pool_id.to_string();

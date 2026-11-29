@@ -7,8 +7,6 @@ use crate::bindings::core::money::{PyMoney, decimal_from_py, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::rates::fra::{
     ForwardRateAgreement, ForwardRateAgreementBuilder,
@@ -26,18 +24,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._fra",
     seed = ForwardRateAgreement::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyForwardRateAgreement {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fra", "ForwardRateAgreement.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        ForwardRateAgreement::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyForwardRateAgreement("ForwardRateAgreement", module = "finstack_quant.valuations.instruments._fra") |s| {
     side -> PyResult<String> = label(&s.inner.side);

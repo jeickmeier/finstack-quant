@@ -27,20 +27,11 @@ py_typed_instrument!(
     Swaption,
     module = "finstack_quant.valuations.instruments._rates.swaption",
     seed = finstack_quant_valuations::instruments::rates::swaption::Swaption::builder(),
+    example,
 );
 
 #[pymethods]
 impl PySwaption {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._rates.swaption", "Swaption.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        Ok(Self {
-            inner: finstack_quant_valuations::instruments::rates::swaption::Swaption::example()
-                .map_err(core_to_py)?,
-        })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._rates.swaption", "Swaption.forward_swap_rate")]
     #[pyo3(text_signature = "($self, market, as_of)")]
     fn forward_swap_rate(

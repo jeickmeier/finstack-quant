@@ -11,26 +11,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::portfolio_to_py;
-
-/// Column schema for [`PyGridAttributionResult::to_arrow_table`] (per-cell
-/// curve effects).
-const GRID_CURVE_COLUMNS: &[(&str, &str)] = &[
-    ("cell", "str"),
-    ("portfolio_weight", "float64"),
-    ("benchmark_weight", "float64"),
-    ("benchmark_cell_return", "float64"),
-    ("curve_effect", "float64"),
-];
-
-/// Column schema for [`PyGridAttributionResult::to_sector_effects_table`].
-const GRID_SECTOR_COLUMNS: &[(&str, &str)] = &[
-    ("cell", "str"),
-    ("sector", "str"),
-    ("allocation_effect", "float64"),
-    ("selection_effect", "float64"),
-];
+use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult")]
 #[pyclass(
@@ -103,7 +84,7 @@ impl PyGridAttributionResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.to_sector_effects_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_sector_effects_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.sector_effects, GRID_SECTOR_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_sector_effects_table().map_err(core_to_py)?)
     }
 
     fn __repr__(&self) -> String {
@@ -117,7 +98,7 @@ impl PyGridAttributionResult {
 
 impl PyGridAttributionResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.curve_effects, GRID_CURVE_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

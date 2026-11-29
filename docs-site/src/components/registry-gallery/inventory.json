@@ -1800,7 +1800,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/risk/cases.json",
-      "sha256": "d355272a93a65ab1cff80f22c3b28884abefa12906bb261ba9b0d83ff5b79b3b"
+      "sha256": "36364f949b54aa50becf734c99378c1a45240db7035af422ed71aaaf4ac5f88a"
     },
     {
       "path": "finstack-quant-ui/tests/models/options/cases.json",

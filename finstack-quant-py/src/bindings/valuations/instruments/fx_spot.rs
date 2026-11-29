@@ -3,8 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_spot::{FxSpot, FxSpotBuilder};
 use pyo3::prelude::*;
@@ -20,18 +18,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._fx_spot",
     seed = FxSpot::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyFxSpot {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fx_spot", "FxSpot.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        FxSpot::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyFxSpot("FxSpot", module = "finstack_quant.valuations.instruments._fx_spot") |s| {
     base_currency -> String = s.inner.base_currency.to_string();

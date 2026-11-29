@@ -75,7 +75,7 @@ pub fn initialize_composite(
     let spec_json: &str = &json_text(&spec_json, "specJson")?;
     let history_json = opt_json_text(history_json.as_ref(), "historyJson")?;
     let spec = parse_spec(spec_json)?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let date = js_date(&as_of, "asOf")?;
     let history = parse_observations(history_json.as_deref())?;
     let result = spec
@@ -174,7 +174,7 @@ pub fn rebalance_composite(
     let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
     let history_json = opt_json_text(history_json.as_ref(), "historyJson")?;
     let instrument = parse_composite(instrument_json)?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let date = js_date(&as_of, "asOf")?;
     let history = parse_observations(history_json.as_deref())?;
     let result = instrument
@@ -222,7 +222,7 @@ pub fn composite_primitive_exposures(
 ) -> Result<JsValue, JsValue> {
     let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
     let instrument = parse_composite(instrument_json)?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let date = js_date(&as_of, "asOf")?;
     let metrics = parse_metrics(metrics)?;
     let report = instrument
@@ -394,7 +394,7 @@ pub fn composite_history(
 // are free functions that take and return the plain object.
 
 use super::typed::arg;
-use crate::api::valuations::pricing::parse_market;
+use crate::api::core::market_context::load_market;
 use crate::utils::wire::{js_date, js_opt_date, js_wire};
 use finstack_quant_valuations::instruments::composite::{
     CompositeHistoryRow, CompositeLegSpec, RebalanceRule, WeightingMethod,

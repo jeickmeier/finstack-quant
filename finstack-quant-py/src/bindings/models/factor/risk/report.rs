@@ -9,7 +9,7 @@ use super::budget::PyRiskBudgetResult;
 use super::contributions::PyPositionRiskDecomposition;
 use super::stress::PyStressAttribution;
 use crate::bindings::macros::{py_getters, wire_methods};
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 
@@ -171,10 +171,11 @@ pub(super) fn position_risk_report(
     py: Python<'_>,
     request: &Bound<'_, PyAny>,
 ) -> PyResult<PyPositionRiskReport> {
-    let request = match request.cast::<PyPositionRiskRequest>() {
-        Ok(typed) => typed.borrow().inner.clone(),
-        Err(_) => py_to_serde(py, request, "PositionRiskRequest")?,
-    };
+    let request = extract_typed_or_serde(
+        request,
+        "PositionRiskRequest",
+        |request: &PyPositionRiskRequest| request.inner.clone(),
+    )?;
     let inner = py
         .detach(move || model_risk::position_risk_report(&request))
         .map_err(core_to_py)?;

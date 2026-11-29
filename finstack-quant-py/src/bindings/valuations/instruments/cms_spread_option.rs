@@ -5,8 +5,6 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::cms_spread_option::{
     CmsSpreadOption, CmsSpreadOptionBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     CmsSpreadOption,
     module = "finstack_quant.valuations.instruments._cms_spread_option",
     seed = CmsSpreadOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyCmsSpreadOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._cms_spread_option", "CmsSpreadOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CmsSpreadOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyCmsSpreadOption("CmsSpreadOption", module = "finstack_quant.valuations.instruments._cms_spread_option") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);

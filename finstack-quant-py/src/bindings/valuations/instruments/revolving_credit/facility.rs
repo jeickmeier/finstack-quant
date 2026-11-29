@@ -40,19 +40,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._revolving_credit.facility",
     seed = RevolvingCredit::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyRevolvingCredit {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        RevolvingCredit::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.price_with_paths")]
     #[pyo3(text_signature = "($self, market, as_of)")]
     fn price_with_paths(

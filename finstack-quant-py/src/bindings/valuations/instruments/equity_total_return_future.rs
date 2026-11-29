@@ -2,8 +2,6 @@
 
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::equity_total_return_future::{
     EquityTotalReturnFuture, EquityTotalReturnFutureBuilder,
@@ -21,18 +19,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._equity_total_return_future",
     seed = EquityTotalReturnFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyEquityTotalReturnFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._equity_total_return_future", "EquityTotalReturnFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        EquityTotalReturnFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyEquityTotalReturnFuture("EquityTotalReturnFuture", module = "finstack_quant.valuations.instruments._equity_total_return_future") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();

@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 17605,
+      "bytes": 17841,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -794,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/risk_budget_result.schema.json",
-      "bytes": 4055,
+      "bytes": 4291,
       "kind": "output",
       "path": "schemas/models/1/risk_budget_result.schema.json",
       "summary": "Result of comparing actual risk decomposition against a risk budget.",

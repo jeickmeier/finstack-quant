@@ -2,8 +2,6 @@
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::spot::{Equity, EquityBuilder};
 use pyo3::prelude::*;
@@ -19,18 +17,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._equity_spot",
     seed = Equity::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyEquity {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._equity_spot", "Equity.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        Equity::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyEquity("Equity", module = "finstack_quant.valuations.instruments._equity_spot") |s| {
     ticker -> String = s.inner.ticker.clone();

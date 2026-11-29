@@ -11,37 +11,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::portfolio::attribution::PyReconciliationReport;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::portfolio_to_py;
-
-/// Column schema for [`PyFiAttributionResult::to_arrow_table`] (per-sector
-/// effects).
-const FI_SECTOR_COLUMNS: &[(&str, &str)] = &[
-    ("sector", "str"),
-    ("portfolio_weight", "float64"),
-    ("benchmark_weight", "float64"),
-    ("portfolio_return", "float64"),
-    ("benchmark_return", "float64"),
-    ("benchmark_comparator", "float64"),
-    ("allocation", "float64"),
-    ("active_carry", "float64"),
-    ("active_treasury", "float64"),
-    ("active_spread", "float64"),
-    ("residual", "float64"),
-    ("total_active", "float64"),
-];
-
-/// Column schema for [`PyFiCarinoLinkedResult::to_arrow_table`] (linked
-/// per-sector effects).
-const FI_LINKED_SECTOR_COLUMNS: &[(&str, &str)] = &[
-    ("sector", "str"),
-    ("allocation", "float64"),
-    ("active_carry", "float64"),
-    ("active_treasury", "float64"),
-    ("active_spread", "float64"),
-    ("residual", "float64"),
-    ("total_active", "float64"),
-];
+use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult")]
 #[pyclass(
@@ -121,7 +91,7 @@ impl PyFiAttributionResult {
 
 impl PyFiAttributionResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.sectors, FI_SECTOR_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -194,7 +164,7 @@ impl PyFiCarinoLinkedResult {
 
 impl PyFiCarinoLinkedResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.linked_sectors, FI_LINKED_SECTOR_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

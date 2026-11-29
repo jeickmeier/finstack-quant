@@ -8,7 +8,6 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::market::conventions::CdsConvention;
 use finstack_quant_valuations::market::conventions::CdsValuationConvention;
@@ -30,20 +29,8 @@ py_typed_instrument!(
         finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap::builder(
         ),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyCreditDefaultSwap {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds", "CreditDefaultSwap.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        Ok(Self {
-            inner: finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap::example()
-                .map_err(core_to_py)?,
-        })
-    }
-}
 
 py_instrument_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finstack_quant.valuations.instruments._credit.cds") |s| {
     include_valuation_date_cashflows -> bool = s.inner.include_valuation_date_cashflows;
@@ -109,8 +96,8 @@ py_builder_setters!(PyCreditDefaultSwapBuilder("CreditDefaultSwapBuilder", modul
         let date = py_to_date(value)?;
     } => |b| b.protection_effective_date(date);
     #[pyo3(text_signature = "($self, value)")]
-    margin_spec(py: Python<'py>, value: &Bound<'py, PyAny>) {
-        let spec = crate::bindings::margin::types::extract_otc_margin_spec(py, value)?;
+    margin_spec(value: &Bound<'_, PyAny>) {
+        let spec = crate::bindings::margin::types::extract_otc_margin_spec(value)?;
     } => |b| b.margin_spec(spec);
     #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {

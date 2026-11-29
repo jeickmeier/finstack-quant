@@ -5,8 +5,6 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::cliquet_option::{
     CliquetOption, CliquetOptionBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     CliquetOption,
     module = "finstack_quant.valuations.instruments._cliquet_option",
     seed = CliquetOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyCliquetOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._cliquet_option", "CliquetOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        CliquetOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyCliquetOption("CliquetOption", module = "finstack_quant.valuations.instruments._cliquet_option") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();

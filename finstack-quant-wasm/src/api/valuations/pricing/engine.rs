@@ -1,29 +1,20 @@
 //! Pricing, cashflow, and metric-introspection WASM implementations.
 
 use super::super::results::valuation_result_value;
-use crate::api::core::market_context::JsMarketContext;
+use crate::api::core::market_context::{JsMarketContext, load_market};
 use crate::utils::input::{
     invalid_type, js_json_value, js_opt_string, js_opt_string_seq, js_string, js_string_seq,
     json_text, opt_from_js_json,
 };
-use crate::utils::{contract_to_js_err, to_js_err, to_js_value};
-use finstack_quant_core::contract::LoadLimits;
+use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::pricer::PriceExtras;
 use finstack_quant_valuations::results::ValuationResult;
 use wasm_bindgen::prelude::*;
 
-/// Parse a market-context argument (JSON string or plain object).
-pub(crate) fn parse_market(market_json: &JsValue) -> Result<MarketContext, JsValue> {
-    let market_json = json_text(market_json, "marketJson")?;
-    MarketContext::from_state_slice(market_json.as_bytes(), &LoadLimits::default())
-        .map(|(market, _)| market)
-        .map_err(contract_to_js_err)
-}
-
 pub(crate) fn parse_pricing_instrument_json(
     instrument_json: &str,
-    metric_pricing_overrides: Option<&str>,
+    metric_pricing_overrides: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
     finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
         instrument_json,
@@ -89,21 +80,19 @@ pub fn validate_instrument_json(
     let type_tag = js_opt_string(type_tag.as_ref(), "typeTag")?;
     let metric_pricing_overrides = metric_pricing_overrides
         .filter(|value| !value.is_null() && !value.is_undefined())
-        .map(|value| {
-            let patch = js_json_value(&value, "metricPricingOverrides")?;
-            if patch.is_object() {
-                Ok(patch.to_string())
-            } else {
-                Err(invalid_type(
+        .map(
+            |value| match js_json_value(&value, "metricPricingOverrides")? {
+                serde_json::Value::Object(patch) => Ok(patch),
+                _ => Err(invalid_type(
                     "metricPricingOverrides",
                     "expected a plain object",
-                ))
-            }
-        })
+                )),
+            },
+        )
         .transpose()?;
     finstack_quant_valuations::pricer::validate_instrument_json(
         json,
-        metric_pricing_overrides.as_deref(),
+        metric_pricing_overrides.as_ref(),
         type_tag.as_deref(),
     )
     .map_err(to_js_err)
@@ -186,7 +175,7 @@ pub fn price_instrument(
     let request = PriceRequest::from_js(&as_of, model.as_ref(), metrics.as_ref(), extras.as_ref())?;
     // Parse the instrument before the market so instrument errors surface first.
     let instrument = request.instrument(&instrument_json)?;
-    request.price(&instrument, &parse_market(&market_json)?)
+    request.price(&instrument, &load_market(&market_json, "marketJson")?)
 }
 
 /// Compute the standard option Greeks available from the selected pricing model.
@@ -227,7 +216,7 @@ pub fn standard_option_greeks(
     let instrument_json = json_text(&instrument_json, "instrumentJson")?;
     let request = PriceRequest::from_js(&as_of, model.as_ref(), None, extras.as_ref())?;
     let instrument = request.instrument(&instrument_json)?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     let pairs = finstack_quant_valuations::pricer::standard_option_greeks(
         &instrument,
         &market,
@@ -285,10 +274,7 @@ impl PriceRequest {
     ) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
         finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
             instrument_json,
-            self.extras
-                .metric_pricing_overrides_json()
-                .map_err(to_js_err)?
-                .as_deref(),
+            self.extras.metric_pricing_overrides.as_ref(),
             self.extras.instrument_pricing_overrides.as_ref(),
         )
         .map_err(to_js_err)
@@ -301,10 +287,7 @@ impl PriceRequest {
     ) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
         finstack_quant_valuations::pricer::ParsedInstrument::from_instrument(
             instrument,
-            self.extras
-                .metric_pricing_overrides_json()
-                .map_err(to_js_err)?
-                .as_deref(),
+            self.extras.metric_pricing_overrides.as_ref(),
             self.extras.instrument_pricing_overrides.as_ref(),
         )
         .map_err(to_js_err)
@@ -360,7 +343,7 @@ pub fn instrument_cashflows(
     let model: &str = &js_string(&model, "model")?;
     // Parse the instrument before the market so instrument errors surface first.
     let instrument = parse_pricing_instrument_json(instrument_json, None)?;
-    let market = parse_market(&market_json)?;
+    let market = load_market(&market_json, "marketJson")?;
     to_js_value(
         &finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
             instrument.as_instrument(),

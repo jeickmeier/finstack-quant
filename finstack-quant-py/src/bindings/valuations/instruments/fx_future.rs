@@ -1,8 +1,6 @@
 //! A listed currency future with quote-currency variation margin.
 
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fx::fx_future::{FxFuture, FxFutureBuilder};
 use pyo3::prelude::*;
@@ -19,18 +17,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._fx_future",
     seed = FxFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyFxFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._fx_future", "FxFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        FxFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyFxFuture("FxFuture", module = "finstack_quant.valuations.instruments._fx_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {

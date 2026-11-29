@@ -35,6 +35,7 @@ use crate::quotes::{CdsQuote, RateQuote};
 use finstack_quant_core::contract::ContractError;
 use finstack_quant_core::contract::{
     Diagnostic, LoadLimits, LoadPhase, Severity, ValidationReport as ContractValidationReport,
+    check_json_value_limits,
 };
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 
@@ -233,8 +234,8 @@ pub(crate) fn serialize_pretty_json<T: Serialize>(
 
 /// Strictly parse a JSON envelope, enforcing its calibration schema marker.
 ///
-/// Uses [`LoadLimits::default`] and the calibration contract; this is the one
-/// strict-load path every host entry point shares.
+/// Uses [`LoadLimits::default`] and rejects duplicate object keys before
+/// decoding the request shape.
 ///
 /// # Arguments
 ///
@@ -248,6 +249,27 @@ pub(crate) fn serialize_pretty_json<T: Serialize>(
 /// unknown fields, resource limits, or an invalid v1 envelope structure.
 pub fn parse_envelope(json: &str) -> Result<CalibrationEnvelope, EnvelopeError> {
     CalibrationEnvelope::parse_shape(json.as_bytes(), &LoadLimits::default())
+        .map_err(|error| EnvelopeError::strict_load(&error))
+}
+
+/// Decode an already parsed calibration envelope using the canonical request shape.
+///
+/// # Arguments
+///
+/// * `value` - Decoded calibration document in the canonical v1 flat-market
+///   shape. Its compact UTF-8 encoding must meet the default byte and depth limits.
+///
+/// # Errors
+///
+/// Returns [`EnvelopeError::StrictLoad`] if the document exceeds resource limits
+/// or fails schema-marker or envelope-shape validation. Validation failures include
+/// the contract diagnostics.
+pub fn parse_envelope_from_value(
+    value: serde_json::Value,
+) -> Result<CalibrationEnvelope, EnvelopeError> {
+    let limits = LoadLimits::default();
+    check_json_value_limits(&value, &limits)
+        .and_then(|()| CalibrationEnvelope::decode_shape(value, &limits))
         .map_err(|error| EnvelopeError::strict_load(&error))
 }
 

@@ -25,6 +25,7 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._rates.swap",
     seed = finstack_quant_valuations::instruments::rates::irs::InterestRateSwap::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
@@ -41,15 +42,6 @@ impl PyInterestRateSwap {
         )
         .map(|inner| Self { inner })
         .map_err(core_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._rates.swap", "InterestRateSwap.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::rates::irs::InterestRateSwap::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
     }
 }
 
@@ -87,8 +79,8 @@ py_builder_setters!(PyInterestRateSwapBuilder("InterestRateSwapBuilder", module 
     #[pyo3(text_signature = "($self, value)")]
     adjust_float_accrual_dates(value: bool) => |b| b.adjust_float_accrual_dates(value);
     #[pyo3(text_signature = "($self, value)")]
-    margin_spec(py: Python<'py>, value: &Bound<'_, PyAny>) {
-        let spec = crate::bindings::margin::types::extract_otc_margin_spec(py, value)?;
+    margin_spec(value: &Bound<'_, PyAny>) {
+        let spec = crate::bindings::margin::types::extract_otc_margin_spec(value)?;
     } => |b| b.margin_spec(spec);
     #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {

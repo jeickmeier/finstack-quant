@@ -11,7 +11,6 @@ use pyo3::types::{PyAny, PyModule, PyString, PyTuple};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_object_to_single_row_arrow_table;
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn")]
@@ -72,15 +71,7 @@ impl PyLinkedReturn {
 
 impl PyLinkedReturn {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_object_to_single_row_arrow_table(
-            &self.inner,
-            &[
-                ("cumulative", "float64"),
-                ("annualised", "float64"),
-                ("is_annualised", "bool"),
-                ("num_periods", "int64"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

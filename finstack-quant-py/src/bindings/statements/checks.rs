@@ -5,66 +5,11 @@ use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{statements_to_py, value_error};
+use crate::errors::{core_to_py, statements_to_py, value_error};
 use finstack_quant_statements::checks::{
     BuiltinCheckSpec, CheckConfig, CheckFinding, CheckSuiteSpec, FormulaCheckSpec, Severity,
 };
 use pyo3::prelude::*;
-
-/// Columns emitted by [`PyCheckReport`] tabular exports.
-const CHECK_RESULT_COLUMNS: [(&str, &str); 6] = [
-    ("check_id", "str"),
-    ("check_name", "str"),
-    ("category", "str"),
-    ("outcome", "str"),
-    ("evaluated", "int64"),
-    ("finding_count", "int64"),
-];
-
-/// Columns emitted by [`PyCheckReport::to_findings_table`].
-const CHECK_FINDING_COLUMNS: [(&str, &str); 15] = [
-    ("check_id", "str"),
-    ("check_name", "str"),
-    ("category", "str"),
-    ("severity", "str"),
-    ("message", "str"),
-    ("period", "str"),
-    ("nodes", "str"),
-    ("materiality_absolute", "float64"),
-    ("materiality_relative", "float64"),
-    ("materiality_reference_value", "float64"),
-    ("materiality_reference_label", "str"),
-    ("comparison_actual", "float64"),
-    ("comparison_expected", "float64"),
-    ("comparison_tolerance", "float64"),
-    ("comparison_currency", "str"),
-];
-
-/// Columns emitted by [`PyCheckReport::to_comparisons_table`].
-const CHECK_COMPARISON_COLUMNS: [(&str, &str); 11] = [
-    ("check_id", "str"),
-    ("check_name", "str"),
-    ("category", "str"),
-    ("identity", "str"),
-    ("period", "str"),
-    ("actual", "float64"),
-    ("expected", "float64"),
-    ("difference", "float64"),
-    ("tolerance", "float64"),
-    ("currency", "str"),
-    ("within_tolerance", "bool"),
-];
-
-/// ISO code of a comparison's currency; `None` for a scalar comparison.
-fn comparison_currency(
-    comparison: &finstack_quant_statements::checks::CheckComparison,
-) -> Option<String> {
-    comparison
-        .difference
-        .as_money()
-        .map(|money| money.currency().to_string())
-}
 
 /// Parse a severity discriminant (``"info"`` / ``"warning"`` / ``"error"``).
 fn parse_severity(severity: &str) -> PyResult<Severity> {
@@ -634,69 +579,13 @@ impl PyCheckReport {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.to_findings_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_findings_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .results
-            .iter()
-            .flat_map(|result| {
-                result.findings.iter().map(move |finding| {
-                    let materiality = finding.materiality.as_ref();
-                    let comparison = finding.comparison.as_ref();
-                    serde_json::json!({
-                        "check_id": finding.check_id,
-                        "check_name": result.check_name,
-                        "category": result.category,
-                        "severity": finding.severity,
-                        "message": finding.message,
-                        "period": finding.period.map(|p| p.to_string()),
-                        "nodes": finding
-                            .nodes
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(","),
-                        "materiality_absolute": materiality.map(|m| m.absolute),
-                        "materiality_relative": materiality.and_then(|m| m.relative),
-                        "materiality_reference_value": materiality.map(|m| m.reference_value),
-                        "materiality_reference_label": materiality
-                            .map(|m| m.reference_label.clone()),
-                        "comparison_actual": comparison.map(|c| c.actual.value()),
-                        "comparison_expected": comparison.map(|c| c.expected.value()),
-                        "comparison_tolerance": comparison.map(|c| c.tolerance.value()),
-                        "comparison_currency": comparison.and_then(comparison_currency),
-                    })
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &CHECK_FINDING_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_findings_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.to_comparisons_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_comparisons_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .results
-            .iter()
-            .flat_map(|result| {
-                result.comparisons.iter().map(move |comparison| {
-                    serde_json::json!({
-                        "check_id": result.check_id,
-                        "check_name": result.check_name,
-                        "category": result.category,
-                        "identity": comparison.identity,
-                        "period": comparison.period.map(|p| p.to_string()),
-                        "actual": comparison.actual.value(),
-                        "expected": comparison.expected.value(),
-                        "difference": comparison.difference.value(),
-                        "tolerance": comparison.tolerance.value(),
-                        "currency": comparison_currency(comparison),
-                        "within_tolerance": comparison.within_tolerance(),
-                    })
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &CHECK_COMPARISON_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_comparisons_table().map_err(core_to_py)?)
     }
 
     fn __repr__(&self) -> String {
@@ -712,22 +601,7 @@ impl PyCheckReport {
 
 impl PyCheckReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .results
-            .iter()
-            .map(|result| {
-                serde_json::json!({
-                    "check_id": result.check_id,
-                    "check_name": result.check_name,
-                    "category": result.category,
-                    "outcome": result.outcome.as_str(),
-                    "evaluated": result.evaluated,
-                    "finding_count": result.findings.len(),
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &CHECK_RESULT_COLUMNS)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

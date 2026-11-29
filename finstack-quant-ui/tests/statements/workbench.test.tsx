@@ -24,7 +24,9 @@ import {
 import { StatementsWorkbench } from "@/components/finstack/statements/blocks/statements-workbench/statements-workbench";
 import { reportStatementCell } from "@/components/finstack/statements/components/statement-grid/projection";
 import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack";
-import type { EvaluateDcfRequest } from "@/workers/finstack-contract";
+import { unwrap, type EvaluateDcfRequest } from "@/workers/finstack-contract";
+import { createContext } from "@/workers/services/context";
+import { createStatementsService } from "@/workers/services/statements";
 import type { statements_analytics as wire } from "finstack-quant-wasm/types";
 import waccCases from "./wacc/cases.json";
 import capitalStructure from "./capital-structure/cases.json";
@@ -69,6 +71,15 @@ vi.mock(
 );
 const native = createRequire(import.meta.url)(
   "../../../finstack-quant-wasm/pkg-node/finstack_quant_wasm.js",
+);
+const core = { MarketContext: native.MarketContext };
+const statementsService = createStatementsService(
+  { statements: native, statements_analytics: native },
+  createContext({
+    initialize: async () => undefined,
+    core,
+    portfolio: { Portfolio: native.Portfolio },
+  }),
 );
 let call: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -124,37 +135,8 @@ beforeEach(() => {
           arg.lineItems,
           arg.periods,
         );
-      case "evaluateDcf": {
-        const evaluator = new native.Evaluator();
-        const market = new native.MarketContext();
-        try {
-          const { as_of, observed_through } = arg.request.cut;
-          const results = evaluator.evaluateWithMarket(
-            arg.modelJson,
-            arg.marketJson ?? market.toJson(),
-            as_of,
-            observed_through,
-          );
-          const valuation = native.evaluateDcfFromResults(
-            arg.modelJson,
-            results,
-            arg.request,
-          );
-          const sensitivity = arg.shocks && {
-            ok: true,
-            value: native.dcfSensitivityOnResults(
-              arg.modelJson,
-              results,
-              arg.request,
-              arg.shocks,
-            ),
-          };
-          return { valuation, sensitivity };
-        } finally {
-          evaluator.free();
-          market.free();
-        }
-      }
+      case "evaluateDcf":
+        return unwrap(await statementsService.evaluateDcf(arg));
       case "evaluateLbo":
         return native.evaluateLbo(arg.modelJson, arg.requestJson);
       case "capitalStructureSummary":
@@ -1210,7 +1192,7 @@ it("simulates the current model in the Monte Carlo tab only once a config is sub
     within(simulation).getByRole("button", { name: "Add Metrics" }),
   );
   fireEvent.change(
-    within(simulation).getByRole("textbox", { name: "Metrics 1" }),
+    await within(simulation).findByRole("textbox", { name: "Metrics 1" }),
     { target: { value: "revenue" } },
   );
   const simulate = within(simulation).getByRole("button", { name: "Simulate" });

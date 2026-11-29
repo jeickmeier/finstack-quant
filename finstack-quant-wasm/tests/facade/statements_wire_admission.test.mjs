@@ -35,7 +35,7 @@ if (!existsSync(WASM_BG)) {
   );
 }
 
-const { default: init, statements } = await import('../../index.js');
+const { default: init, statements, statements_analytics } = await import('../../index.js');
 await init({ module_or_path: readFileSync(WASM_BG) });
 
 const { cases } = JSON.parse(readFileSync(CASES_FILE, 'utf8'));
@@ -89,6 +89,27 @@ test('a bigint seed is the same seed as its wire text', () => {
   });
   const text = statements.financialModelContentHash(seeded('9007199254740993'));
   assert.equal(statements.financialModelContentHash(seeded(9007199254740993n)), text);
+
+  const suite = {
+    name: 'Seeded model checks',
+    formula_checks: [
+      {
+        id: 'shock_is_present',
+        name: 'Shock is present',
+        category: 'internal_consistency',
+        severity: 'error',
+        mode: 'predicate',
+        scope: 'all_periods',
+        formula: 'shock >= shock',
+        message_template: 'Check shock in {period}',
+        tolerance: null,
+      },
+    ],
+  };
+  const report = statements_analytics.runChecks(seeded('9007199254740993'), suite);
+  assert.equal(report.summary.passed, 1);
+  assert.deepEqual(statements_analytics.runChecks(seeded(9007199254740993n), suite), report);
+
   const run = (seed) => {
     const evaluator = new statements.Evaluator();
     try {

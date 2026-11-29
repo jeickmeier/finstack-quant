@@ -24,18 +24,11 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._repo",
     seed = Repo::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyRepo {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._repo", "Repo.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        Repo::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.instruments._repo", "Repo.overnight")]
     #[staticmethod]
     #[pyo3(

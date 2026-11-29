@@ -9,20 +9,11 @@ use super::instruments::pricing::PyMarketHistory;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{InstrumentArg, extract_instrument};
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde};
 use crate::errors::core_to_py;
-use finstack_quant_valuations::metrics::risk::MarketHistory;
 use finstack_quant_valuations::metrics::risk::var_calculator::VarResult;
 use finstack_quant_valuations::pricer::calculate_var as rust_calculate_var;
 use pyo3::prelude::*;
-
-/// Coerce ``MarketHistory | dict`` into the Rust history.
-fn extract_history(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<MarketHistory> {
-    if let Ok(typed) = obj.cast::<PyMarketHistory>() {
-        return Ok(typed.borrow().inner.clone());
-    }
-    py_to_serde(py, obj, "MarketHistory")
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "calculate_var")]
 #[pyfunction]
@@ -41,7 +32,9 @@ fn calculate_var(
         .iter()
         .map(extract_instrument)
         .collect::<PyResult<Vec<InstrumentArg>>>()?;
-    let history = extract_history(py, history)?;
+    let history = extract_typed_or_serde(history, "MarketHistory", |history: &PyMarketHistory| {
+        history.inner.clone()
+    })?;
     let config = opt_py_to_serde(py, config, "VarConfig")?;
     let market = market.inner.clone();
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;

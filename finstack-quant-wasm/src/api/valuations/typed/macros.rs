@@ -156,7 +156,7 @@ macro_rules! instrument_pricing {
                 let instrument = request.typed_instrument(Box::new(self.inner.clone()))?;
                 request.price(
                     &instrument,
-                    &$crate::api::valuations::pricing::parse_market(&market_json)?,
+                    &$crate::api::core::market_context::load_market(&market_json, "marketJson")?,
                 )
             }
         }
@@ -243,7 +243,7 @@ macro_rules! market_metrics {
                     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")] market_json: JsValue,
                     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
                 ) -> Result<f64, JsValue> {
-                    let market = $crate::api::valuations::pricing::parse_market(&market_json)?;
+                    let market = $crate::api::core::market_context::load_market(&market_json, "marketJson")?;
                     let as_of = $crate::utils::wire::js_date(&as_of, "asOf")?;
                     self.inner
                         .$name(&market, as_of)

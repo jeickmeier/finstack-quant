@@ -21,7 +21,7 @@ finstack-quant-valuations = { path = "../valuations", version = "0.11.0-dev.2026
 indexmap = { workspace = true, features = ["serde"] }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 strum = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["macros"] }

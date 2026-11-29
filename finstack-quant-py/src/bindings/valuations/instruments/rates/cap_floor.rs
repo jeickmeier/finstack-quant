@@ -15,7 +15,6 @@ use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::module_utils::py_to_serde;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 
 use super::super::super::convert::{attributes_from_py, money_from_py};
@@ -33,19 +32,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._rates.cap_floor",
     seed = finstack_quant_valuations::instruments::rates::cap_floor::CapFloor::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyCapFloor {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._rates.cap_floor", "CapFloor.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::rates::cap_floor::CapFloor::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyCapFloor("CapFloor", module = "finstack_quant.valuations.instruments._rates.cap_floor") |s| {
     rate_option_type -> PyResult<String> = label(&s.inner.rate_option_type);

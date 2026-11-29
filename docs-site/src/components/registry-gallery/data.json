@@ -68897,21 +68897,24 @@
               "actual_component_var": -0.21762609144253023,
               "target_component_var": 0.14423356819053212,
               "utilization": 1.508844953173777,
-              "excess": 0.0733925232519981
+              "excess": 0.0733925232519981,
+              "breach": true
             },
             {
               "position_id": "Credit",
               "actual_component_var": -0.0686647840241087,
               "target_component_var": 0.08654014091431927,
               "utilization": 0.7934443288241416,
-              "excess": -0.01787535689021058
+              "excess": -0.01787535689021058,
+              "breach": false
             },
             {
               "position_id": "Rates",
               "actual_component_var": -0.0021762609144253026,
               "target_component_var": 0.05769342727621285,
               "utilization": 0.037721123829344436,
-              "excess": -0.055517166361787544
+              "excess": -0.055517166361787544,
+              "breach": false
             }
           ],
           "total_overbudget": 0.0733925232519981,
@@ -69123,21 +69126,24 @@
               "actual_component_var": -0.0035559708853512735,
               "target_component_var": 0.0112835,
               "utilization": 0.31514786062403277,
-              "excess": -0.007727529114648727
+              "excess": -0.007727529114648727,
+              "breach": false
             },
             {
               "position_id": "Credit",
               "actual_component_var": -0.01904453742284992,
               "target_component_var": 0.0067701,
               "utilization": 2.81303635438914,
-              "excess": 0.012274437422849917
+              "excess": 0.012274437422849917,
+              "breach": true
             },
             {
               "position_id": "Rates",
               "actual_component_var": 0.00003350830820119378,
               "target_component_var": 0.0045134,
               "utilization": -0.0074241831437926575,
-              "excess": -0.004546908308201193
+              "excess": -0.004546908308201193,
+              "breach": false
             }
           ],
           "total_overbudget": 0.012274437422849917,

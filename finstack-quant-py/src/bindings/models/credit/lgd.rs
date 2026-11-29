@@ -11,7 +11,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
-use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
+use crate::bindings::table_builders::TableBuilder;
 use finstack_quant_models::credit::lgd::{
     self, BetaRecovery, CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator,
     WorkoutCollateralType, WorkoutCosts, WorkoutLgd, WorkoutLgdBuilder, WorkoutLgdResult,
@@ -346,14 +346,7 @@ py_getters!(PyWorkoutLgd |s| {
 
 impl PyWorkoutLgd {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(
-            self.inner.collateral(),
-            &[
-                ("collateral_type", "str"),
-                ("book_value", "float64"),
-                ("haircut", "float64"),
-            ],
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

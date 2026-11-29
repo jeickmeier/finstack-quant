@@ -33,6 +33,8 @@ import {
   type EvaluateDcfRequest,
   type WorkerApi,
 } from "@/workers/finstack-contract";
+import { createContext } from "@/workers/services/context";
+import { createStatementsService } from "@/workers/services/statements";
 import { serializeHost } from "../../src/codec.mjs";
 import { labelFor } from "../../src/format/label.mjs";
 import { formatExact, formatRawMoney } from "../../src/format/format";
@@ -80,6 +82,60 @@ function recordingClient() {
   } as unknown as FinstackClient;
   return { client, calls };
 }
+
+it("calls native DCF once per request without creating a statement evaluator", async () => {
+  const evaluateDcf = vi.fn(native.evaluateDcf);
+  const evaluateDcfWithSensitivity = vi.fn(native.evaluateDcfWithSensitivity);
+  const Evaluator = vi.fn();
+  const core = { MarketContext: native.MarketContext };
+  const service = createStatementsService(
+    {
+      statements: { ...native, Evaluator },
+      statements_analytics: {
+        ...native,
+        evaluateDcf,
+        evaluateDcfWithSensitivity,
+      },
+    },
+    createContext({
+      initialize: async () => undefined,
+      core,
+      portfolio: { Portfolio: native.Portfolio },
+    }),
+  );
+
+  const market = new native.MarketContext();
+  const marketJson: string = market.toJson();
+  market.free();
+  for (const marketJsonInput of [undefined, marketJson]) {
+    const report = unwrap(
+      await service.evaluateDcf({
+        modelJson,
+        request: election.request,
+        marketJson: marketJsonInput,
+      }),
+    );
+    expect(JSON.parse(serializeHost(report.valuation))).toEqual(captured);
+    expect(report.sensitivity).toBeUndefined();
+  }
+  expect(evaluateDcf.mock.calls).toEqual([
+    [modelJson, election.request, undefined],
+    [modelJson, election.request, marketJson],
+  ]);
+  const shocked = unwrap(
+    await service.evaluateDcf({ modelJson, ...election, marketJson }),
+  );
+  expect(JSON.parse(serializeHost(shocked.valuation))).toEqual(captured);
+  expect(
+    shocked.sensitivity?.ok &&
+      JSON.parse(serializeHost(shocked.sensitivity.value)),
+  ).toEqual(capturedSensitivity);
+  expect(evaluateDcfWithSensitivity.mock.calls).toEqual([
+    [modelJson, election.request, election.shocks, marketJson],
+  ]);
+  expect(evaluateDcf).toHaveBeenCalledTimes(2);
+  expect(Evaluator).not.toHaveBeenCalled();
+});
 
 it(
   "values and shocks the same verified statement run through the worker",
@@ -137,7 +193,26 @@ it(
         },
       });
       expect(mismatchedShock.valuation).toEqual(value.valuation);
-      expect(mismatchedShock.sensitivity?.ok).toBe(false);
+      expect(mismatchedShock.sensitivity).toMatchObject({
+        ok: false,
+        error: {
+          kind: "validation",
+          message: expect.stringContaining("DCF shock dimension"),
+        },
+      });
+      const malformedShock = await fetch({
+        modelJson,
+        request: election.request,
+        shocks: { unexpected: true } as never,
+      });
+      expect(malformedShock.valuation).toEqual(value.valuation);
+      expect(malformedShock.sensitivity).toMatchObject({
+        ok: false,
+        error: {
+          kind: "validation",
+          message: expect.stringContaining("unknown field `unexpected`"),
+        },
+      });
     } finally {
       query.clear();
     }

@@ -4579,7 +4579,7 @@ export interface ModelsFactorRiskNamespace {
    * [0, 1], non-empty target shares do not sum to one within 0.05, risk inputs
    * are non-finite, the utilization threshold is non-finite or non-positive, or
    * nonzero component risk is paired with zero `portfolioVar`.
-   * @returns The canonical `RiskBudgetResult` with per-position utilization and excess.
+   * @returns The canonical `RiskBudgetResult` with per-position utilization, excess and threshold breach status.
    */
   readonly evaluateRiskBudget: typeof wasm.evaluateRiskBudget;
   /**
@@ -4591,7 +4591,7 @@ export interface ModelsFactorRiskNamespace {
    * @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
    * @param targetVarPct - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
    * @param utilizationThreshold - Optional actual-to-target ratio that flags a budget breach; omit for the Rust default of 1.2.
-   * @returns `RiskBudgetResult`: per-position `positions` rows, `total_overbudget` and `has_breach`.
+   * @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
    *
    * # Errors
    *
@@ -10016,7 +10016,7 @@ export interface StatementsAnalyticsNamespace {
    * missing nodes, incompatible data, or invalid check configuration during
    * execution; or failure to convert the report to JavaScript.
    * @returns Structured check report with individual results and aggregate summary.
-   * @param modelJson - Financial-model specification JSON.
+   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
    * @param suiteSpecJson - Check-suite specification JSON.
    * @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
    */
@@ -10035,7 +10035,7 @@ export interface StatementsAnalyticsNamespace {
    * that is missing from the model does not throw: its check is skipped or
    * reported as a finding.
    * @returns Structured three-statement check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification JSON.
+   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
    * @param mappingJson - `ThreeStatementMapping` (object or JSON) naming the model nodes that feed each check.
    * @param resultsJson - Evaluated statement-result JSON.
    */
@@ -10051,7 +10051,7 @@ export interface StatementsAnalyticsNamespace {
    * that is missing from the model does not throw: its check is skipped or
    * reported as a finding.
    * @returns Structured credit-underwriting check report with results and aggregate summary.
-   * @param modelJson - Financial-model specification JSON.
+   * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
    * @param mappingJson - `CreditMapping` (object or JSON) naming the debt, EBITDA and interest nodes plus the optional warning bands (`leverage_warn` is a `(min, max)` band in turns).
    * @param resultsJson - Evaluated statement-result JSON.
    */
@@ -10479,6 +10479,17 @@ export interface StatementsAnalyticsNamespace {
    * @throws If required statement evidence is missing, the currency is inconsistent, or the DCF assumptions cannot be valued.
    */
   readonly evaluateDcf: typeof wasm.evaluateDcf;
+  /**
+   * Value a company and reprice its low and high DCF shocks in one native call.
+   *
+   * @param model - Identified financial model with publication dates and a reporting currency.
+   * @param request - Valuation date, closed observation cutoff, WACC, and authored terminal horizon and basis.
+   * @param shocks - Positive independent decimal WACC and terminal-parameter shock distances, supplied as an object or JSON text.
+   * @param market - Optional market state for linked capital-structure instruments.
+   * @returns The baseline valuation and either the sensitivity report or its structured exception.
+   * @throws Error if the model, request, or market cannot be loaded or the baseline cannot be priced. Shock input and pricing failures are returned in `sensitivity`.
+   */
+  readonly evaluateDcfWithSensitivity: typeof wasm.evaluateDcfWithSensitivity;
   /**
    * Run the corporate analysis pipeline: statements, optional DCF equity value and credit metrics.
    *
@@ -12122,7 +12133,7 @@ export interface ScenariosNamespace {
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
    * @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
-   * @returns Mutated market and optional model after applying the scenario.
+   * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
    */
   readonly applyScenario: typeof wasm.applyScenario;
   /**

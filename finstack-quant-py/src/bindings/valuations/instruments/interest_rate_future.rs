@@ -3,8 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::ir_future::{
     InterestRateFuture, InterestRateFutureBuilder,
@@ -23,18 +21,8 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._interest_rate_future",
     seed = InterestRateFuture::builder(),
     instrument_expiry,
+    example,
 );
-
-#[pymethods]
-impl PyInterestRateFuture {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._interest_rate_future", "InterestRateFuture.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        InterestRateFuture::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyInterestRateFuture("InterestRateFuture", module = "finstack_quant.valuations.instruments._interest_rate_future") |s| {
     terms -> PyListedFutureTerms = PyListedFutureTerms {

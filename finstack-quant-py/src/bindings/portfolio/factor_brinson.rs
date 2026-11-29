@@ -13,26 +13,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::portfolio_to_py;
-
-/// Column schema for [`PyFactorBrinsonResult::to_arrow_table`] (per-factor
-/// contributions).
-const FACTOR_CONTRIBUTION_COLUMNS: &[(&str, &str)] = &[
-    ("factor", "str"),
-    ("active_loading", "float64"),
-    ("factor_return", "float64"),
-    ("contribution", "float64"),
-];
-
-/// Column schema for
-/// [`PyFactorBrinsonResult::to_asset_contributions_table`].
-const ASSET_CONTRIBUTION_COLUMNS: &[(&str, &str)] = &[
-    ("asset", "str"),
-    ("specific_return", "float64"),
-    ("active_weight", "float64"),
-    ("contribution", "float64"),
-];
+use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult")]
 #[pyclass(
@@ -99,7 +80,12 @@ impl PyFactorBrinsonResult {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.to_asset_contributions_table")]
     fn to_asset_contributions_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.asset_contributions, ASSET_CONTRIBUTION_COLUMNS)
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .to_asset_contributions_table()
+                .map_err(core_to_py)?,
+        )
     }
 
     fn __repr__(&self) -> String {
@@ -114,10 +100,7 @@ impl PyFactorBrinsonResult {
 
 impl PyFactorBrinsonResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(
-            &self.inner.factor_contributions,
-            FACTOR_CONTRIBUTION_COLUMNS,
-        )
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

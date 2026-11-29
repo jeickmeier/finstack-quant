@@ -2267,6 +2267,7 @@ types = { FactorDefinition = "FactorDefinition", MarketMapping = "MarketMapping"
 js = "models.factor.credit"
 
 [parity.modules."finstack_quant.models.factor.risk"]
+# PositionBudgetEntry.breach is the strict threshold comparison supplied on each canonical wire row.
 js = "models.factor.risk"
 types = { RiskMeasure = "RiskMeasure", FactorContribution = "FactorContribution", PositionBudgetEntry = "PositionBudgetEntry", PositionEsContribution = "PositionEsContribution", PositionFactorContribution = "PositionFactorContribution", PositionResidualContribution = "PositionResidualContribution", PositionRiskDecomposition = "PositionRiskDecomposition", PositionRiskBudget = "PositionRiskBudget", PositionRiskReport = "PositionRiskReport", PositionRiskRequest = "PositionRiskRequest", PositionRiskSource = "PositionRiskSource", PositionVarContribution = "PositionVarContribution", RiskBudgetResult = "RiskBudgetResult", RiskDecomposition = "RiskDecomposition", StressAttribution = "StressAttribution", StressPositionEntry = "StressPositionEntry", TailScenarioBreakdown = "TailScenarioBreakdown" }
 
@@ -2496,6 +2497,7 @@ renames = { metric_series = { js = "valuations.valuationResultMetricSeries", rea
 renames = { synthesized_deal = { js = "synthesizedDealJson", reason = "the Rust AssetBackedFacility::synthesized_deal result is returned as its canonical instrument envelope JSON; pass it to StructuredCredit.fromJson for the typed deal" } }
 
 [parity.js."statements_analytics".wasm_only]
+evaluateDcfWithSensitivity = "WASM batching entry point for the browser worker. Evaluates the statement and DCF baseline once and keeps shock errors beside the valuation. Python exposes evaluate_dcf and dcf_sensitivity_on_results as typed native calls."
 explainFormulaText = "Text rendering of explain_formula in one call; Python calls Explanation.to_text on the returned explanation"
 plSummaryReportText = "Text rendering of a PLSummaryReport in one call; Python calls PLSummaryReport.to_text on the returned report"
 capitalStructureSummaryTable = "twin of Python CapitalStructureSummary.to_arrow / to_pandas (WASM summaries are plain objects, so Rust CapitalStructureSummary::to_table is a function taking it)"

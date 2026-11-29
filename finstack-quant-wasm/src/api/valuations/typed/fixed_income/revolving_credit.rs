@@ -1,8 +1,8 @@
 //! Typed `RevolvingCredit` and `RevolvingCreditBuilder` WASM bindings.
 
 use crate::api::core::dates::{JsDayCount, JsTenor};
+use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
-use crate::api::valuations::pricing::parse_market;
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_valuations::instruments::Instrument;
@@ -52,7 +52,7 @@ impl JsRevolvingCredit {
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     ) -> Result<JsValue, JsValue> {
         use finstack_quant_cashflows::CashflowScheduleSource;
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         to_js_value(
             &self
@@ -81,7 +81,7 @@ impl JsRevolvingCredit {
         market_json: JsValue,
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let result = self
             .inner

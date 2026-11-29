@@ -1,8 +1,8 @@
 """Typed instruments skip the JSON round trip but prepare identically.
 
 Pricing entry points clone a typed instance's inner Rust instrument instead of
-serializing it to an envelope and parsing it back. The envelope path is
-unchanged, so each typed call must match the same call on the envelope dict
+serializing it to an envelope and parsing it back. Each typed call must match
+the same call on the envelope dict
 (``json.loads(to_json())``) exactly: results, cashflows, VaR, structured-credit
 metrics, composite legs, statement debt, scenario and horizon runs, portfolio
 positions, optimization candidates, attribution, and error messages. Envelope
@@ -49,6 +49,7 @@ from finstack_quant.valuations.instruments import (
     instrument_cashflows,
     price_instrument,
     tranche_metrics,
+    validate_instrument_json,
 )
 from tests.tests_typed_helpers import projection_curve
 
@@ -337,6 +338,39 @@ def test_portfolio_positions_enforce_instrument_envelope_depth_limit() -> None:
         Position("P1", envelope, 2.0)
     with pytest.raises(ValueError, match="JSON depth"):
         CandidatePosition("C1", "ACME", envelope)
+
+
+def test_instrument_mapping_preserves_nested_wrappers_and_coerced_key_order() -> None:
+    envelope = _envelope(Bond.example())
+    spec = envelope["instrument"]["spec"]
+    spec["notional"] = Money(1_000_000, "USD")
+    spec["attributes"] = {"meta": {17: "first", "17": "last"}}
+
+    canonical = json.loads(validate_instrument_json(envelope))
+    assert canonical["instrument"]["spec"]["notional"] == {"amount": "1000000", "currency": "USD"}
+    assert canonical["instrument"]["spec"]["attributes"]["meta"] == {"17": "last"}
+    kind, _ = _assert_same(
+        lambda: Position("P1", Bond.from_json(json.dumps(canonical)), 2.0),
+        lambda: Position("P1", envelope, 2.0),
+    )
+    assert kind == "ok"
+
+
+def test_literal_instrument_json_still_rejects_duplicate_keys() -> None:
+    original = Bond.example().to_json()
+    duplicate = original.replace('"schema":', '"schema":"wrong","schema":', 1)
+    with pytest.raises(ValueError, match="duplicate JSON object key"):
+        validate_instrument_json(duplicate)
+
+
+@pytest.mark.parametrize(("value", "message"), [(True, "boolean"), (float("inf"), "non-finite float")])
+def test_instrument_mapping_keeps_numeric_validation(value: bool | float, message: str) -> None:
+    envelope = _envelope(Bond.example())
+    envelope["instrument"]["spec"]["settlement_days"] = value
+    with pytest.raises(ValueError, match=message):
+        CandidatePosition("C1", "ACME", envelope)
+    with pytest.raises(ValueError, match=message):
+        validate_instrument_json(envelope)
 
 
 @pytest.mark.parametrize("cls", EXAMPLE_TYPES, ids=lambda cls: cls.__name__)

@@ -29,6 +29,7 @@ py_typed_instrument!(
     module = "finstack_quant.valuations.instruments._bond",
     seed = finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
@@ -175,15 +176,6 @@ impl PyBond {
         )
         .map_err(core_to_py)?;
         Ok(Self { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.example_floating")]

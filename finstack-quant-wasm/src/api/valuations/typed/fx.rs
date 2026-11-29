@@ -19,8 +19,8 @@
 
 use crate::api::core::currency::JsCurrency;
 use crate::api::core::dates::JsDayCount;
+use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
-use crate::api::valuations::pricing::parse_market;
 use crate::utils::input::{from_js_json, js_f64};
 use crate::utils::to_js_err;
 use crate::utils::wire::js_date;
@@ -194,7 +194,7 @@ impl JsFxOption {
         #[wasm_bindgen(js_name = "targetPrice", unchecked_param_type = "number")]
         target_price: JsValue,
     ) -> Result<f64, JsValue> {
-        let market = parse_market(&market_json)?;
+        let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         self.inner
             .implied_vol(&market, as_of, js_f64(&target_price, "targetPrice")?)

@@ -1,5 +1,6 @@
 //! Stateful statements handles: the evaluator and the metric registry.
 
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_string, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::checks::CheckSuiteSpec;
@@ -122,8 +123,7 @@ impl JsEvaluator {
         observation_cutoff: JsValue,
     ) -> Result<JsValue, JsValue> {
         let model = crate::api::statements::load_model(&model, "model")?;
-        let market: finstack_quant_core::market_data::context::MarketContext =
-            from_js_json(&market, "market")?;
+        let market = load_market(&market, "market")?;
         let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
         let cutoff = super::observation_cutoff(&observation_cutoff)?;
         to_js_value(
@@ -169,8 +169,7 @@ impl JsEvaluator {
         let config: MonteCarloConfig = crate::utils::input::from_js_json_exact(&config, "config")?;
         let run = match (absent(&market), absent(&as_of)) {
             (false, false) => {
-                let market: finstack_quant_core::market_data::context::MarketContext =
-                    from_js_json(&market, "market")?;
+                let market = load_market(&market, "market")?;
                 let cutoff = if absent(&observation_cutoff) {
                     ObservationCutoff::FullSnapshot
                 } else {

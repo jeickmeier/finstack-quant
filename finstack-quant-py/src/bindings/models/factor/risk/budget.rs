@@ -61,6 +61,8 @@ py_getters!(PyPositionBudgetEntry |s| {
     utilization -> f64 = s.inner.utilization;
     #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.excess")]
     excess -> f64 = s.inner.excess;
+    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.breach")]
+    breach -> bool = s.inner.breach;
 });
 
 crate::bindings::macros::serde_repr!(

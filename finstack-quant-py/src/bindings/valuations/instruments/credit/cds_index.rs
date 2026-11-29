@@ -228,20 +228,11 @@ py_typed_instrument!(
     seed =
         finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex::builder(),
     instrument_expiry,
+    example,
 );
 
 #[pymethods]
 impl PyCdsIndex {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndex.example")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn example() -> PyResult<Self> {
-        Ok(Self {
-            inner: finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex::example()
-                .map_err(core_to_py)?,
-        })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_index", "CdsIndex.from_preset")]
     #[staticmethod]
     #[pyo3(text_signature = "(preset, params)")]
@@ -365,8 +356,8 @@ py_builder_setters!(PyCdsIndexBuilder("CdsIndexBuilder", module = "finstack_quan
         let (date, money) = dated_money_from_py(value, "upfront")?;
     } => |b| b.upfront((date, money));
     #[pyo3(text_signature = "($self, value)")]
-    margin_spec(py: Python<'py>, value: &Bound<'py, PyAny>) {
-        let spec = crate::bindings::margin::types::extract_otc_margin_spec(py, value)?;
+    margin_spec(value: &Bound<'_, PyAny>) {
+        let spec = crate::bindings::margin::types::extract_otc_margin_spec(value)?;
     } => |b| b.margin_spec(spec);
     #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {

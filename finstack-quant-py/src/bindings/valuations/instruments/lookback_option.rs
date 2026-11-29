@@ -4,8 +4,6 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::lookback_option::{
     LookbackOption, LookbackOptionBuilder,
@@ -22,18 +20,8 @@ py_typed_instrument!(
     LookbackOption,
     module = "finstack_quant.valuations.instruments._lookback_option",
     seed = LookbackOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyLookbackOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._lookback_option", "LookbackOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        LookbackOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyLookbackOption("LookbackOption", module = "finstack_quant.valuations.instruments._lookback_option") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();

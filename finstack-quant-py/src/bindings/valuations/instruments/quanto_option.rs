@@ -6,8 +6,6 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::pydoc::pydoc;
-use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::quanto_option::{
     QuantoOption, QuantoOptionBuilder,
@@ -24,18 +22,8 @@ py_typed_instrument!(
     QuantoOption,
     module = "finstack_quant.valuations.instruments._quanto_option",
     seed = QuantoOption::builder(),
+    example,
 );
-
-#[pymethods]
-impl PyQuantoOption {
-    #[doc = pydoc!("finstack_quant.valuations.instruments._quanto_option", "QuantoOption.example")]
-    #[staticmethod]
-    fn example() -> PyResult<Self> {
-        QuantoOption::example()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-}
 
 py_instrument_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.instruments._quanto_option") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.to_string();
