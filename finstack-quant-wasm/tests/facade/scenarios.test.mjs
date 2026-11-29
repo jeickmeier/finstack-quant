@@ -599,6 +599,25 @@ test('composeScenarios validates every input spec in Rust', () => {
   assert.equal(scenarios.composeScenarios([valid, { ...valid, id: 'b' }]).id, 'a+b');
 });
 
+test('composeScenarios reads scenario JSON directly and preserves composition order', () => {
+  const late = '{"id":"late","priority":1,"operations":[]}';
+  const first = { id: 'first', operations: [] };
+  const second = '{"id":"second","operations":[]}';
+  assert.equal(scenarios.composeScenarios([late, first, second]).id, 'first+second+late');
+  assert.throws(
+    () => scenarios.composeScenarios([first, '{"id":"first","id":"second","operations":[]}']),
+    (error) => error.kind === 'validation' && /specs\[1\].*duplicate field `id`/.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.composeScenarios([first, '{"id":"bad","operations":[}']),
+    (error) => error.kind === 'validation' && /specs\[1\]/.test(error.message)
+  );
+  assert.throws(
+    () => scenarios.composeScenarios([first, '{"id":"","operations":[]}']),
+    /Cannot compose scenario ''.*Scenario ID cannot be empty/
+  );
+});
+
 test('built-in templates round-trip through build, component and validate', () => {
   const templates = scenarios.listBuiltinTemplateMetadata();
   assert.deepEqual(

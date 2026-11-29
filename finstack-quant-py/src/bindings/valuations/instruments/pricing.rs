@@ -403,8 +403,9 @@ fn standard_option_greeks<'py>(
                 &market,
                 &as_of,
                 &model,
-                extras
-                    .pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
+                extras.into_pricing_options(
+                    finstack_quant_calibration::recalibration::pricing_options(),
+                ),
             )
         })
         .map_err(core_to_py)?;
@@ -680,9 +681,9 @@ pub(crate) fn price_prepared(
                 &as_of,
                 &model,
                 &metrics,
-                None,
-                extras
-                    .pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
+                extras.into_pricing_options(
+                    finstack_quant_calibration::recalibration::pricing_options(),
+                ),
             )
         })
         .map_err(core_to_py)?;

@@ -77,6 +77,18 @@ it("returns the native templates, components and composition through the real wo
   const unknown = await harness.proxy.buildFromTemplate("no_such_template");
   expect(unknown.ok).toBe(false);
 });
+it("passes original scenario text through to Rust composition", async () => {
+  const result = await harness.proxy.composeScenarios([
+    '{"id":"first","id":"second","operations":[]}',
+  ]);
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      kind: "validation",
+      message: expect.stringContaining("duplicate field `id`"),
+    },
+  });
+});
 it(
   "reports the template's failures and warnings as Rust returns them",
   async () => {

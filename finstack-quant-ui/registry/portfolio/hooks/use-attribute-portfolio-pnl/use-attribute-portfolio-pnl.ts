@@ -25,7 +25,7 @@ export function attributePortfolioPnlOptions(
     queryFn: (ready) => ready.call("attributePortfolioPnl", snapshot!),
   });
 }
-/** Native portfolio.attributePortfolioPnl of a host-supplied book between two host-supplied markets, with Rust's explain text, reconciliation and buckets for the book and each position, or the actual native error; supply a Finstack/Query provider. */
+/** Native portfolio.attributePortfolioPnlWithReport of a host-supplied book between two host-supplied markets, with the explanation, reconciliation and buckets from the same calculation. Supply a Finstack/Query provider. */
 export function useAttributePortfolioPnl(
   request: PortfolioAttributionRequest | null,
 ) {

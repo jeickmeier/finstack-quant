@@ -667,7 +667,6 @@ fn waterfall_rules_round_trip_and_price_through_json() {
         "2024-01-01",
         "default",
         &[],
-        None,
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )
     .expect("a waterfall_rules deal must price through the JSON binding path");

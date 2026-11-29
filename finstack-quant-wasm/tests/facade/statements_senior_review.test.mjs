@@ -165,6 +165,14 @@ test('suite validation and execution reject negative thresholds', () => {
       ),
     /default_tolerance/
   );
+  assert.throws(
+    () => statements_analytics.runChecks('invalid model JSON', JSON.stringify(suite)),
+    /default_tolerance/
+  );
+  assert.throws(
+    () => statements_analytics.runChecks('invalid model JSON', '{"name":"bad","extra":true}'),
+    /json: unknown field `extra`/
+  );
 });
 
 test('waterfall validation requires funded prepayment and sweep priorities', () => {

@@ -71,6 +71,7 @@ export const portfolio = {
   aggregateMetrics: wasm.aggregateMetrics,
   portfolioMetricsSeries: wasm.portfolioMetricsSeries,
   valuePortfolio: wasm.valuePortfolio,
+  valuePortfolioWithMetrics: wasm.valuePortfolioWithMetrics,
   aggregateFullCashflows: wasm.aggregateFullCashflows,
   netInCurrencyByDate: wasm.netInCurrencyByDate,
   collapseToBaseByDateKind: wasm.collapseToBaseByDateKind,
@@ -91,6 +92,7 @@ export const portfolio = {
   // namespace name (valuations.composite), so the raw names must differ.
   primitiveExposures: wasm.portfolioPrimitiveExposures,
   attributePortfolioPnl: wasm.attributePortfolioPnl,
+  attributePortfolioPnlWithReport: wasm.attributePortfolioPnlWithReport,
   // Rust methods on result types; WASM results are plain objects, so each
   // takes the object (or its JSON) as the first argument.
   portfolioAttributionExplainText: wasm.portfolioAttributionExplainText,

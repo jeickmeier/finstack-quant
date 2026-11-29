@@ -10,7 +10,7 @@ use finstack_quant_valuations::instruments::commodity::commodity_swap::{
 };
 use pyo3::prelude::*;
 
-use super::super::convert::attributes_from_py;
+use super::super::convert::{attributes_from_py, business_day_convention_from_py};
 
 py_typed_instrument!(
     PyCommoditySwap("CommoditySwap"),
@@ -68,7 +68,7 @@ py_builder_setters!(PyCommoditySwapBuilder("CommoditySwapBuilder", module = "fin
         let value = value.map(Into::into);
     } => |b| b.calendar_id_opt(value);
     business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "business_day_convention")?;
+        let value = business_day_convention_from_py(value, "business_day_convention")?;
     } => |b| b.business_day_convention(value);
     discount_curve_id(value: &str) {
         let value = value.into();

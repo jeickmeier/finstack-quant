@@ -10,7 +10,7 @@ use finstack_quant_valuations::instruments::commodity::commodity_forward::{
 };
 use pyo3::prelude::*;
 
-use super::super::convert::attributes_from_py;
+use super::super::convert::{attributes_from_py, business_day_convention_from_py};
 
 py_typed_instrument!(
     PyCommodityForward("CommodityForward"),
@@ -93,7 +93,9 @@ py_builder_setters!(PyCommodityForwardBuilder("CommodityForwardBuilder", module 
         let value = value.map(Into::into);
     } => |b| b.settlement_calendar_id_opt(value);
     settlement_business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "settlement_business_day_convention")?;
+        let value = (!value.is_none())
+            .then(|| business_day_convention_from_py(value, "settlement_business_day_convention"))
+            .transpose()?;
     } => |b| b.settlement_business_day_convention_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;

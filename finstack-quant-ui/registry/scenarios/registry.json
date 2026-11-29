@@ -279,7 +279,7 @@
       "type": "registry:hook",
       "title": "useComposeScenarios",
       "description": "Composes ScenarioSpec texts into one scenario through the WASM worker.",
-      "docs": "Returns a composer: the ScenarioSpec texts are passed to scenarios.composeScenarios, which validates each, orders them by priority, joins their ids and rejects mixed hazard_bump_mode or more than one time roll; it resolves to the returned ScenarioSpec or rejects with the native error. Pass it as market-scenario-builder's composeScenarios. Requires the shared Finstack provider.",
+      "docs": "Returns a composer that passes the original ScenarioSpec texts to scenarios.composeScenarios. Rust decodes and validates each spec, orders them by priority, joins their IDs and rejects conflicting resolution modes or more than one time roll. Pass it as market-scenario-builder's composeScenarios. Requires the shared Finstack provider.",
       "files": [
         {
           "path": "hooks/use-compose-scenarios/use-compose-scenarios.ts",

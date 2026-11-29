@@ -14,15 +14,73 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::types::PyAttributes;
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::extract::extract_rate_decimal;
+use crate::bindings::extract::{extract_rate_decimal, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::errors::{core_to_py, value_error};
+use finstack_quant_core::dates::BusinessDayConvention;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
+
+/// Borrow a Python string, reporting invalid scalar inputs as `ValueError`.
+///
+/// # Arguments
+///
+/// * `obj` - The Python string supplying an identifier or other text field.
+/// * `what` - Field name to include in a validation error.
+pub(crate) fn string_from_py<'a>(obj: &'a Bound<'_, PyAny>, what: &str) -> PyResult<&'a str> {
+    obj.extract()
+        .map_err(|_| value_error(format!("invalid {what}: expected a string")))
+}
+
+/// Borrow a Python string, with `None` clearing an optional field.
+///
+/// # Arguments
+///
+/// * `obj` - The Python string or `None` for an unset field.
+/// * `what` - Field name to include in a `ValueError` for invalid input.
+pub(crate) fn optional_string_from_py<'a>(
+    obj: &'a Bound<'_, PyAny>,
+    what: &str,
+) -> PyResult<Option<&'a str>> {
+    (!obj.is_none())
+        .then(|| string_from_py(obj, what))
+        .transpose()
+}
+
+/// Read a Python string as a canonical serde label.
+///
+/// # Arguments
+///
+/// * `obj` - The Python string in the exact wire spelling.
+/// * `what` - Field name to include in a `ValueError` for invalid input.
+pub(crate) fn label_from_py<T: serde::de::DeserializeOwned>(
+    obj: &Bound<'_, PyAny>,
+    what: &str,
+) -> PyResult<T> {
+    parse_label(string_from_py(obj, what)?, what)
+}
+
+/// Read a native business-day convention or its exact serde label.
+///
+/// # Arguments
+///
+/// * `obj` - A convention wrapper or its canonical string, such as `"modified_following"`.
+/// * `what` - Field name to include in a `ValueError` for invalid input.
+pub(crate) fn business_day_convention_from_py(
+    obj: &Bound<'_, PyAny>,
+    what: &str,
+) -> PyResult<BusinessDayConvention> {
+    if let Ok(convention) = obj.extract::<PyRef<'_, PyBusinessDayConvention>>() {
+        Ok(convention.inner)
+    } else {
+        label_from_py(obj, what)
+    }
+}
 
 /// Extract a `finstack_quant.core.money.Money` as Rust
 /// [`Money`](finstack_quant_core::money::Money).

@@ -18,7 +18,6 @@ fn price_instrument_from_json(
     as_of: &str,
     model: &str,
     metrics: &[String],
-    market_history: Option<&finstack_quant_valuations::metrics::risk::MarketHistory>,
 ) -> finstack_quant_core::Result<finstack_quant_valuations::results::ValuationResult> {
     let instrument = parse_boxed_instrument_from_json(instrument_json, None, None)?;
     price_instrument(
@@ -27,7 +26,6 @@ fn price_instrument_from_json(
         as_of,
         model,
         metrics,
-        market_history,
         PricingOptions::default()
             .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default())),
     )
@@ -98,7 +96,6 @@ pub(crate) fn run_pricing_fixture(
         &fixture.metadata.valuation_date,
         &pricing.model,
         &metrics,
-        None,
     )
     .map_err(|err| format!("price instrument JSON: {err}"))?;
 
@@ -203,7 +200,6 @@ mod tests {
                 &fixture.metadata.valuation_date,
                 &pricing.model,
                 &["implied_vol".to_string()],
-                None,
             )
             .unwrap_or_else(|err| panic!("{path}: {err}"));
             let implied_vol = result.measures["implied_vol"];
@@ -282,7 +278,6 @@ mod tests {
             &fixture.metadata.valuation_date,
             &pricing.model,
             &["asw_market".to_string()],
-            None,
         )
         .expect("price IBM ASW");
         let actual = result.measures["asw_market"];
@@ -364,7 +359,6 @@ mod tests {
             &fixture.metadata.valuation_date,
             &pricing.model,
             &[],
-            None,
         )
         .expect("structured-credit fixture should price");
         result.value.amount()
@@ -658,7 +652,6 @@ mod tests {
                 &fixture.metadata.valuation_date,
                 &pricing.model,
                 &["cs01".to_string(), "z_spread".to_string()],
-                None,
             )
             .unwrap();
             assert_close_relative(result.value.amount(), npv, 2e-10);
@@ -709,7 +702,6 @@ mod tests {
             &fixture.metadata.valuation_date,
             &pricing.model,
             &["dv01".to_string()],
-            None,
         )
         .expect("registry DV01 should price");
         let registry_dv01 = registry_result.measures["dv01"];

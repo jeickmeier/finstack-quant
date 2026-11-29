@@ -2,14 +2,18 @@
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
+use crate::bindings::core::dates::daycount::PyDayCount;
+use crate::bindings::date_utils::optional_date_only;
 use crate::bindings::module_utils::py_to_serde;
-use finstack_quant_core::types::InstrumentId;
+use finstack_quant_core::types::{CalendarId, CurveId, IndexId, InstrumentId};
 use finstack_quant_valuations::instruments::rates::ir_future::{
     InterestRateFuture, InterestRateFutureBuilder,
 };
 use pyo3::prelude::*;
 
-use super::super::convert::attributes_from_py;
+use super::super::convert::{
+    attributes_from_py, label_from_py, optional_string_from_py, string_from_py,
+};
 use super::listed::PyListedFutureTerms;
 
 py_typed_instrument!(
@@ -52,37 +56,41 @@ py_builder_setters!(PyInterestRateFutureBuilder("InterestRateFutureBuilder", mod
         let value = value.inner.clone();
     } => |b| b.terms(value);
     fixing_date(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "fixing_date")?;
+        let value = optional_date_only(value, "fixing_date")?;
     } => |b| b.fixing_date_opt(value);
     period_start(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "period_start")?;
+        let value = optional_date_only(value, "period_start")?;
     } => |b| b.period_start_opt(value);
     period_end(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "period_end")?;
+        let value = optional_date_only(value, "period_end")?;
     } => |b| b.period_end_opt(value);
     day_count(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "day_count")?;
+        let value = if let Ok(day_count) = value.extract::<PyRef<'_, PyDayCount>>() {
+            day_count.inner
+        } else {
+            label_from_py(value, "day_count")?
+        };
     } => |b| b.day_count(value);
     contract_specs(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "contract_specs")?;
     } => |b| b.contract_specs(value);
     discount_curve_id(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "discount_curve_id")?;
+        let value = CurveId::new(string_from_py(value, "discount_curve_id")?);
     } => |b| b.discount_curve_id(value);
     forward_curve_id(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "forward_curve_id")?;
+        let value = CurveId::new(string_from_py(value, "forward_curve_id")?);
     } => |b| b.forward_curve_id(value);
     compounding(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "compounding")?;
     } => |b| b.compounding(value);
     index_id(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "index_id")?;
+        let value = optional_string_from_py(value, "index_id")?.map(IndexId::new);
     } => |b| b.index_id_opt(value);
     fixing_calendar_id(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "fixing_calendar_id")?;
+        let value = optional_string_from_py(value, "fixing_calendar_id")?.map(CalendarId::new);
     } => |b| b.fixing_calendar_id_opt(value);
     vol_surface_id(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "vol_surface_id")?;
+        let value = optional_string_from_py(value, "vol_surface_id")?.map(CurveId::new);
     } => |b| b.vol_surface_id_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;

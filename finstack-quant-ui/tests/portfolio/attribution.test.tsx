@@ -100,6 +100,32 @@ it(
   },
   budget(30000),
 );
+it(
+  "keeps JavaScript position order and reuses the attributed objects in report rows",
+  async () => {
+    const spec = JSON.parse(specJson) as {
+      positions: { position_id: string }[];
+    };
+    const ids = ["10", "desk", "2"];
+    spec.positions.forEach((position, index) => {
+      position.position_id = ids[index]!;
+    });
+    const result = await proxy().attributePortfolioPnl({
+      ...requestFor("usd-ois-50bp", "metrics_based"),
+      specJson: JSON.stringify(spec),
+    });
+    if (!result.ok) throw new Error(result.error.message);
+    const { attribution, positions } = result.value;
+    expect(positions.map((position) => position.positionId)).toEqual([
+      "2",
+      "10",
+      "desk",
+    ]);
+    for (const { positionId, attribution: position } of positions)
+      expect(position).toBe(attribution.by_position[positionId]);
+  },
+  budget(30000),
+);
 it("keys the attribution on the worker session and the complete snapshotted request", () => {
   const supplied = requestFor("usd-ois-50bp", "taylor");
   const options = attributePortfolioPnlOptions(null, 3, supplied);

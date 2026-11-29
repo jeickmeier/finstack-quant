@@ -204,7 +204,6 @@ fn price(
         &case.as_of,
         &case.model,
         metrics,
-        None,
         PricingOptions::default()
             .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default())),
     )

@@ -148,7 +148,6 @@ fn stochastic_two_estimators(sc: &StructuredCredit, market: &MarketContext) -> V
         "2024-01-01",
         "structured_credit_stochastic",
         &[],
-        None,
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )
     .expect("stochastic json pricing")

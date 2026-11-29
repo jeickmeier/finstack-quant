@@ -59,9 +59,8 @@ const methods = [
 ];
 const book = native.Portfolio.fromSpec(specJson);
 const t0 = native.MarketContext.fromJson(marketT0Json);
-// The worker's attributePortfolioPnl over the raw package: one native
-// attribution, then Rust's explain text, reconciliation and buckets for the
-// book and for each by_position entry.
+// Standalone native calculation and inspectors provide an independent
+// reference for the worker's combined report.
 function reportOf(attribution, tolerance) {
   return {
     attribution,

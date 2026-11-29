@@ -819,9 +819,9 @@ export interface PortfolioValuationReport {
   positionIds: string[];
   /** Entity ids in registration order (Portfolio#entityIds); `by_entity` keys do not keep it. */
   entityIds: string[];
-  /** portfolio.valuePortfolio; each `valuation_result` keeps 64-bit fields as bigint. */
+  /** Valuation from portfolio.valuePortfolioWithMetrics; each `valuation_result` keeps 64-bit fields as bigint. */
   valuation: PortfolioValuation;
-  /** portfolio.aggregateMetrics over `valuation` and the same market. */
+  /** Metrics aggregated from the native valuation and the same market. */
   metrics: PortfolioMetrics;
 }
 /** One base metric's series request over returned aggregated metrics. */
@@ -895,26 +895,26 @@ export interface PortfolioAttributionRequest {
 }
 /** One position's native-currency attribution with the Rust helpers its report shows. */
 export interface PortfolioPositionAttribution {
-  /** Position id, in the order Rust keyed by_position. */
+  /** Position id, in the order JavaScript enumerates by_position. */
   readonly positionId: string;
   /** The position's PnlAttribution from by_position, in its instrument's currency. */
   readonly attribution: PnlAttribution;
-  /** attribution.pnlAttributionExplainText of that attribution. */
+  /** Native explanation of that attribution. */
   readonly explain: string;
-  /** attribution.pnlAttributionResidualWithinTolerance against the position run's own tolerances. */
+  /** Native residual verdict against the position run's own tolerances. */
   readonly residualWithinTolerance: boolean;
-  /** attribution.pnlAttributionPctOfTotalByBucket of that attribution. */
+  /** Native bucket shares of that attribution. */
   readonly buckets: readonly PnlBucketShare[];
 }
 /** A native portfolio attribution with the Rust helpers the report shows beside it. */
 export interface PortfolioAttributionReport {
-  /** portfolio.attributePortfolioPnl, as returned. */
+  /** The attribution returned by portfolio.attributePortfolioPnlWithReport. */
   readonly attribution: PortfolioAttribution;
-  /** portfolio.portfolioAttributionExplainText. */
+  /** Native explanation. */
   readonly explain: string;
-  /** portfolio.portfolioAttributionReconciliationCheck at the requested tolerance. */
+  /** Native reconciliation at the requested tolerance. */
   readonly reconciliation: ReconciliationReport;
-  /** portfolio.portfolioAttributionPctOfTotalByBucket: every base-currency bucket with its share of total, in Rust's order. */
+  /** Every base-currency bucket with its share of total, in Rust's order. */
   readonly buckets: readonly PnlBucketShare[];
   /** Each by_position entry with Rust's explain text, residual check and buckets, in by_position order. */
   readonly positions: readonly PortfolioPositionAttribution[];
@@ -1332,7 +1332,7 @@ export interface AnalyticsApi {
 }
 /** portfolio: valuation, metric aggregation, spec validation, scenario P&L and margin of a host-supplied book. */
 export interface PortfolioApi {
-  /** portfolio.valuePortfolio over the cached Portfolio and MarketContext handles, then aggregateMetrics over the same market. */
+  /** portfolio.valuePortfolioWithMetrics over the cached Portfolio and MarketContext handles. */
   valuePortfolio(
     request: PortfolioValuationRequest,
   ): Promise<Envelope<PortfolioValuationReport>>;
@@ -1352,7 +1352,7 @@ export interface PortfolioApi {
   portfolioMargin(
     request: PortfolioMarginRequest,
   ): Promise<Envelope<PortfolioMarginResult>>;
-  /** portfolio.attributePortfolioPnl over the cached Portfolio and both MarketContext handles, then portfolioAttributionExplainText, portfolioAttributionReconciliationCheck and portfolioAttributionPctOfTotalByBucket, and per by_position entry attribution.pnlAttributionExplainText, pnlAttributionResidualWithinTolerance and pnlAttributionPctOfTotalByBucket. */
+  /** portfolio.attributePortfolioPnlWithReport over the cached Portfolio and both MarketContext handles, with book and position reporting fields from the same native attribution. */
   attributePortfolioPnl(
     request: PortfolioAttributionRequest,
   ): Promise<Envelope<PortfolioAttributionReport>>;
@@ -1494,7 +1494,7 @@ export interface StatementsApi {
   traceStatement(
     request: StatementTraceRequest,
   ): Promise<Envelope<DependencyTree>>;
-  /** statements.validateCheckSuiteSpecJson + statements_analytics.runChecks. */
+  /** statements_analytics.runChecks validates and runs the supplied suite. */
   runChecks(
     request: StatementSuiteChecksRequest,
   ): Promise<Envelope<CheckReport>>;

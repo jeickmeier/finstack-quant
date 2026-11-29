@@ -9973,7 +9973,7 @@ export interface StatementsAnalyticsNamespace {
    * execution; or failure to convert the report to JavaScript.
    * @returns Structured check report with individual results and aggregate summary.
    * @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
-   * @param suiteSpecJson - Check-suite specification JSON.
+   * @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
    * @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
    */
   readonly runChecks: typeof wasm.runChecks;
@@ -11290,6 +11290,31 @@ export interface PortfolioNamespace {
    */
   readonly valuePortfolio: typeof wasm.valuePortfolio;
   /**
+   * Value a portfolio and aggregate its metrics on the native valuation.
+   *
+   * # Arguments
+   *
+   * * `portfolio` - Built portfolio whose positions and weights are valued.
+   * * `market` - Curves, quotes and FX spots used by both pricing and aggregation.
+   * * `strict_risk` - Fail closed when requested risk metrics cannot be computed.
+   *   Omission defaults to `true`; `false` permits a PV-only fallback.
+   * * `metrics` - Menu of standard metric IDs, with the same per-position
+   *   applicability and omission behavior as `value_portfolio`.
+   *
+   * # Errors
+   *
+   * Returns an error for invalid options, pricing or required FX conversion
+   * failures, or an output that cannot be serialized.
+   *
+   * @param portfolio - Built portfolio whose positions and weights are valued.
+   * @param market - Native market handle supplying curves, quotes and FX spots.
+   * @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.
+   * @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
+   * @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.
+   * @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
+   */
+  readonly valuePortfolioWithMetrics: typeof wasm.valuePortfolioWithMetrics;
+  /**
    * Aggregate the full classified cashflow ladder using reusable portfolio and market handles.
    * @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
@@ -11597,6 +11622,24 @@ export interface PortfolioNamespace {
    * missing (kind `not_found`), or a position valuation or attribution fails.
    */
   readonly attributePortfolioPnl: typeof wasm.attributePortfolioPnl;
+  /**
+   * Attribute portfolio P&L and project its report using the default configuration.
+   *
+   * The explanation, reconciliation and bucket shares come from the native result.
+   * Position details contain the explanation, residual verdict and bucket shares
+   * for each position, keyed by its identifier in the attribution.
+   *
+   * @param portfolio - Built portfolio whose positions are attributed.
+   * @param marketT0 - Market handle supplying opening prices, curves, fixings and FX.
+   * @param marketT1 - Market handle supplying closing prices, curves, fixings and FX.
+   * @param asOfT0 - ISO-8601 date of the opening snapshot.
+   * @param asOfT1 - ISO-8601 date of the closing snapshot.
+   * @param method - Attribution method wire value, such as `"parallel"` or `{ waterfall: ["carry", "rates_curves"] }`, or the equivalent JSON text.
+   * @param reconciliationTolerance - Maximum absolute reconciliation gap in base-currency units.
+   * @returns The attribution, explanation, reconciliation, bucket shares and reporting details keyed by position.
+   * @throws TypeError for a mistyped argument, or FinstackError for an invalid date or method, missing pricing or FX inputs, calculation failure, or an unserializable result.
+   */
+  readonly attributePortfolioPnlWithReport: typeof wasm.attributePortfolioPnlWithReport;
   /**
    * Render a portfolio P&L attribution as an indented text tree.
    *
@@ -11991,7 +12034,7 @@ export interface ScenariosNamespace {
    */
   readonly parseScenarioSpec: typeof wasm.parseScenarioSpec;
   /**
-   * Compose multiple scenario specs (JSON array) into a single scenario.
+   * Compose multiple scenario specifications into a single scenario.
    *
    * Specs are merged in priority order (lower number runs first; equal
    * priorities keep input order). The composed spec takes its `id` and `name`
@@ -12002,13 +12045,13 @@ export interface ScenariosNamespace {
    *
    * # Errors
    *
-   * Rejects malformed structured specs, any input spec that fails
+   * Rejects a non-array argument, malformed or schema-incompatible specs, any input spec that fails
    * `ScenarioSpec` validation (blank ID, non-finite numbers, invalid
    * identifiers, tenors or operations; the message names the scenario), input
    * specs with mixed `resolution_mode` values, composition that contains more
    * than one time-roll operation, or failure to convert the composed
    * specification.
-   * @param specs - ScenarioSpec objects to validate and compose in priority order.
+   * @param specs - Array of ScenarioSpec objects or JSON documents to validate and compose in priority order.
    * @returns Structured composed scenario specification.
    */
   readonly composeScenarios: typeof wasm.composeScenarios;

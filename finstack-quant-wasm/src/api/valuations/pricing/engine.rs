@@ -31,12 +31,12 @@ pub(crate) fn price_result_with_context(
     as_of: &str,
     model: &str,
     metrics: Vec<String>,
-    extras: &PriceExtras,
+    extras: PriceExtras,
 ) -> Result<ValuationResult, JsValue> {
     let options =
-        extras.pricing_options(finstack_quant_calibration::recalibration::pricing_options());
+        extras.into_pricing_options(finstack_quant_calibration::recalibration::pricing_options());
     finstack_quant_valuations::pricer::price_instrument(
-        instrument, market, as_of, model, &metrics, None, options,
+        instrument, market, as_of, model, &metrics, options,
     )
     .map_err(to_js_err)
 }
@@ -218,7 +218,7 @@ pub fn standard_option_greeks(
         request.model.as_deref().unwrap_or("default"),
         request
             .extras
-            .pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
+            .into_pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
     )
     .map_err(to_js_err)?;
     let ordered: indexmap::IndexMap<&'static str, f64> = pairs.into_iter().collect();
@@ -299,7 +299,7 @@ impl PriceRequest {
             &self.as_of,
             self.model.as_deref().unwrap_or("default"),
             self.metrics,
-            &self.extras,
+            self.extras,
         )?;
         valuation_result_value(&result)
     }

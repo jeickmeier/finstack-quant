@@ -62,10 +62,7 @@ export function createScenariosService(
       );
     },
     composeScenarios(specJsons) {
-      // Each text is parsed for transport only; Rust validates and composes.
-      return context.result(() =>
-        api.composeScenarios(specJsons.map((json) => JSON.parse(json))),
-      );
+      return context.result(() => api.composeScenarios(specJsons));
     },
   };
 }

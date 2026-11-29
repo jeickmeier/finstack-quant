@@ -1,6 +1,6 @@
 //! Scenario specification parsing, composition, validation, and template builders.
 
-use crate::utils::input::{from_js_json, js_string, json_text, opt_json_text};
+use crate::utils::input::{from_js_json, invalid_type, js_string, json_text, opt_json_text};
 use crate::utils::to_js_err;
 use wasm_bindgen::prelude::*;
 
@@ -41,7 +41,7 @@ pub fn parse_scenario_spec(
     crate::utils::to_js_value(&scenario_spec(&json_str, "jsonStr")?)
 }
 
-/// Compose multiple scenario specs (JSON array) into a single scenario.
+/// Compose multiple scenario specifications into a single scenario.
 ///
 /// Specs are merged in priority order (lower number runs first; equal
 /// priorities keep input order). The composed spec takes its `id` and `name`
@@ -52,19 +52,26 @@ pub fn parse_scenario_spec(
 ///
 /// # Errors
 ///
-/// Rejects malformed structured specs, any input spec that fails
+/// Rejects a non-array argument, malformed or schema-incompatible specs, any input spec that fails
 /// `ScenarioSpec` validation (blank ID, non-finite numbers, invalid
 /// identifiers, tenors or operations; the message names the scenario), input
 /// specs with mixed `resolution_mode` values, composition that contains more
 /// than one time-roll operation, or failure to convert the composed
 /// specification.
-/// @param specs - ScenarioSpec objects to validate and compose in priority order.
+/// @param specs - Array of ScenarioSpec objects or JSON documents to validate and compose in priority order.
 /// @returns Structured composed scenario specification.
 #[wasm_bindgen(js_name = composeScenarios, unchecked_return_type = "ScenarioSpec")]
 pub fn compose_scenarios(
-    #[wasm_bindgen(unchecked_param_type = "ScenarioSpec[]")] specs: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (ScenarioSpec | string)[]")] specs: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let specs: Vec<finstack_quant_scenarios::ScenarioSpec> = from_js_json(&specs, "specs")?;
+    let specs = specs
+        .dyn_into::<js_sys::Array>()
+        .map_err(|_| invalid_type("specs", "expected an array of scenario specifications"))?;
+    let specs = specs
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| from_js_json(&spec, &format!("specs[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
     let composed = finstack_quant_scenarios::compose_scenarios(specs).map_err(to_js_err)?;
     crate::utils::to_js_value(&composed)
 }

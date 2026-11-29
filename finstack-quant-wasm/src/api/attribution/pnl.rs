@@ -257,11 +257,27 @@ fn attribution_instruments(instruments: JsValue) -> Result<Vec<ParsedInstrument>
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PnlReportRow {
-    attribution: PnlAttribution,
+pub(crate) struct PnlReportDetails {
     explain: String,
     residual_within_tolerance: bool,
     buckets: Vec<PnlBucketShare>,
+}
+
+impl From<&PnlAttribution> for PnlReportDetails {
+    fn from(attribution: &PnlAttribution) -> Self {
+        Self {
+            explain: attribution.explain(false),
+            residual_within_tolerance: attribution.residual_within_tolerance(None, None),
+            buckets: attribution.pct_of_total_by_bucket(),
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct PnlReportRow<'a> {
+    attribution: &'a PnlAttribution,
+    #[serde(flatten)]
+    details: PnlReportDetails,
 }
 
 /// Attribute a batch and return the native report fields for each result.
@@ -302,21 +318,20 @@ pub fn attribute_pnl_many_with_report(
     let options: AttributionOptions =
         attribution_inputs(&options, "options", "expected an AttributionOptions object")?;
     let instruments = attribution_instruments(instruments)?;
-    let report: Vec<_> = finstack_quant_attribution::attribute_pnl_many_with_markets(
+    let attributions = finstack_quant_attribution::attribute_pnl_many_with_markets(
         &options,
         market_t0.inner(),
         market_t1.inner(),
         instruments,
     )
-    .map_err(to_js_err)?
-    .into_iter()
-    .map(|attribution| PnlReportRow {
-        explain: attribution.explain(false),
-        residual_within_tolerance: attribution.residual_within_tolerance(None, None),
-        buckets: attribution.pct_of_total_by_bucket(),
-        attribution,
-    })
-    .collect();
+    .map_err(to_js_err)?;
+    let report: Vec<_> = attributions
+        .iter()
+        .map(|attribution| PnlReportRow {
+            attribution,
+            details: attribution.into(),
+        })
+        .collect();
     crate::utils::to_js_value(&report)
 }
 

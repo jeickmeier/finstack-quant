@@ -38,6 +38,7 @@ const EXPORTED_KEYS = [
   'allocateWeights',
   'applyScenarioAndRevalue',
   'attributePortfolioPnl',
+  'attributePortfolioPnlWithReport',
   'attributeScenarioPnl',
   'brinsonFachler',
   'brinsonLinked',
@@ -93,6 +94,7 @@ const EXPORTED_KEYS = [
   'twrrLinked',
   'twrrModifiedDietz',
   'valuePortfolio',
+  'valuePortfolioWithMetrics',
 ];
 
 /**

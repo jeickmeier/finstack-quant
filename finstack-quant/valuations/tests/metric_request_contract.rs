@@ -97,7 +97,6 @@ fn price_with_model(
         as_of,
         model,
         &owned,
-        None,
         PricingOptions::default(),
     )
 }

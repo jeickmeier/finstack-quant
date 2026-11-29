@@ -559,15 +559,15 @@ impl PriceExtras {
     /// * `options` - Host pricing services, including any recalibration provider.
     ///   Supplied configuration, history and the explanation flag are applied
     ///   for this request.
-    pub fn pricing_options(
-        &self,
+    pub fn into_pricing_options(
+        self,
         mut options: crate::instruments::PricingOptions,
     ) -> crate::instruments::PricingOptions {
         if let Some(config) = &self.config {
             options = options.with_config(config);
         }
-        if let Some(history) = &self.market_history {
-            options = options.with_market_history(Arc::new(history.clone()));
+        if let Some(history) = self.market_history {
+            options = options.with_market_history(Arc::new(history));
         }
         if self.explain {
             options = options.with_explain(finstack_quant_core::explain::ExplainOpts::enabled());
@@ -592,12 +592,10 @@ impl PriceExtras {
 /// * `model` - Concrete model key or `"default"` to use the instrument's
 ///   native default model.
 /// * `metrics` - Strict metric identifiers requested with the valuation.
-/// * `market_history` - Optional historical market scenarios required by the
-///   historical risk metrics (`hvar`, `expected_shortfall`); cloned into the
-///   pricing options.
 /// * `pricing_options` - Pricing services and configuration supplied by the
-///   caller. When it contains a pricer registry, that registry drives both the
-///   base value and every nested metric reprice; otherwise the shared standard
+///   caller, including market history for `hvar` and `expected_shortfall`.
+///   When it contains a pricer registry, that registry drives both the base
+///   value and every nested metric reprice; otherwise the shared standard
 ///   registry is used.
 ///
 /// # Errors
@@ -608,13 +606,13 @@ impl PriceExtras {
 #[tracing::instrument(
     name = "valuations.json.price_instrument",
     level = "debug",
-    skip(instrument, market, metrics, market_history, pricing_options),
+    skip(instrument, market, metrics, pricing_options),
     fields(
         inst_id = %instrument.as_instrument().id(),
         model = %model,
         as_of = %as_of,
         metric_count = metrics.len(),
-        has_market_history = market_history.is_some(),
+        has_market_history = pricing_options.market_history.is_some(),
     ),
     err,
 )]
@@ -624,7 +622,6 @@ pub fn price_instrument(
     as_of: &str,
     model: &str,
     metrics: &[String],
-    market_history: Option<&MarketHistory>,
     pricing_options: crate::instruments::PricingOptions,
 ) -> finstack_quant_core::Result<ValuationResult> {
     let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
@@ -632,10 +629,6 @@ pub fn price_instrument(
     let (registry, metric_registry) = pricing_registries(&pricing_options);
     let metric_ids = metric_registry.resolve_metric_ids(metrics)?;
     let pricing_options = pricing_options.with_metric_registry(metric_registry);
-    let pricing_options = match market_history {
-        Some(history) => pricing_options.with_market_history(Arc::new(history.clone())),
-        None => pricing_options,
-    };
     registry
         .price_validated_with_metrics(
             instrument.lifecycle(),
@@ -759,7 +752,6 @@ pub fn standard_option_greeks(
         as_of,
         model,
         &metric_ids,
-        None,
         pricing_options,
     )?;
     let pairs: Vec<(&'static str, f64)> = STANDARD_OPTION_GREEKS

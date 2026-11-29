@@ -12,7 +12,7 @@ use finstack_quant_valuations::instruments::rates::inflation_cap_floor::{
 };
 use pyo3::prelude::*;
 
-use super::super::convert::attributes_from_py;
+use super::super::convert::{attributes_from_py, business_day_convention_from_py};
 
 py_typed_instrument!(
     PyInflationCapFloor("InflationCapFloor"),
@@ -66,7 +66,7 @@ py_builder_setters!(PyInflationCapFloorBuilder("InflationCapFloorBuilder", modul
         let value = py_to_serde(value.py(), value, "stub")?;
     } => |b| b.stub(value);
     business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "business_day_convention")?;
+        let value = business_day_convention_from_py(value, "business_day_convention")?;
     } => |b| b.business_day_convention(value);
     calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);

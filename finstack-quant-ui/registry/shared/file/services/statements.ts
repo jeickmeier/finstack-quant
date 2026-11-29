@@ -120,7 +120,7 @@ export function createStatementsService(
       return context.result(() =>
         native.statements_analytics.runChecks(
           request.modelJson,
-          native.statements.validateCheckSuiteSpecJson(request.suiteSpecJson),
+          request.suiteSpecJson,
           request.resultsJson,
         ),
       );

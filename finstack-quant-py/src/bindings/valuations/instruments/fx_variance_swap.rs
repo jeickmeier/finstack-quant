@@ -12,7 +12,7 @@ use finstack_quant_valuations::instruments::fx::fx_variance_swap::{
 };
 use pyo3::prelude::*;
 
-use super::super::convert::attributes_from_py;
+use super::super::convert::{attributes_from_py, business_day_convention_from_py};
 
 py_typed_instrument!(
     PyFxVarianceSwap("FxVarianceSwap"),
@@ -104,7 +104,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
         let value = value.into();
     } => |b| b.quote_calendar_id(value);
     observation_business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "observation_business_day_convention")?;
+        let value = business_day_convention_from_py(value, "observation_business_day_convention")?;
     } => |b| b.observation_business_day_convention(value);
     observation_end_of_month(value: bool) => |b| b.observation_end_of_month(value);
     realized_var_method(value: &Bound<'_, PyAny>) {

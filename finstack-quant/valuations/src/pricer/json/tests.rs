@@ -4,7 +4,6 @@ use crate::instruments::Instrument;
 use crate::instruments::envelope::MAX_JSON_BYTES;
 use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 use crate::metrics::MetricId;
-use crate::metrics::risk::MarketHistory;
 use crate::results::ValuationResult;
 use finstack_quant_core::Error;
 use finstack_quant_core::contract::LoadLimits;
@@ -46,7 +45,6 @@ fn price_instrument_from_json(
     model: &str,
     metrics: &[String],
     metric_pricing_overrides: Option<&Map<String, Value>>,
-    market_history: Option<&MarketHistory>,
 ) -> finstack_quant_core::Result<ValuationResult> {
     let instrument =
         parse_boxed_instrument_from_json(instrument_json, metric_pricing_overrides, None)?;
@@ -56,7 +54,6 @@ fn price_instrument_from_json(
         as_of,
         model,
         metrics,
-        market_history,
         crate::instruments::PricingOptions::default(),
     )
 }
@@ -720,7 +717,6 @@ fn native_and_wire_preparation_merge_and_validate_identically() {
         as_of,
         "default",
         &metrics,
-        None,
         Default::default(),
     )
     .expect("native price");
@@ -730,7 +726,6 @@ fn native_and_wire_preparation_merge_and_validate_identically() {
         as_of,
         "default",
         &metrics,
-        None,
         Default::default(),
     )
     .expect("wire price");
@@ -816,23 +811,15 @@ fn json_pricing_routes_validate_instrument_before_model_resolution() {
     let invalid = equity_option_json_with_invalid_strike();
     let market = MarketContext::new();
 
-    let plain = price_instrument_from_json(
-        &invalid,
-        &market,
-        "not-a-date",
-        "not-a-model",
-        &[],
-        None,
-        None,
-    )
-    .expect_err("instrument validation must win");
+    let plain =
+        price_instrument_from_json(&invalid, &market, "not-a-date", "not-a-model", &[], None)
+            .expect_err("instrument validation must win");
     let with_metrics = price_instrument_from_json(
         &invalid,
         &market,
         "not-a-date",
         "not-a-model",
         &["not-a-metric".to_string()],
-        None,
         None,
     )
     .expect_err("instrument validation must win");
@@ -853,7 +840,6 @@ fn price_instrument_from_json_prices_bond() {
         "2024-01-01",
         "discounting",
         &[],
-        None,
         None,
     )
     .expect("price");
@@ -887,7 +873,6 @@ fn json_pricing_preserves_custom_registry_for_base_and_metric_repricing() {
         "2024-01-01",
         "discounting",
         &[metric_id.to_string()],
-        None,
         crate::instruments::PricingOptions::default()
             .with_registry(Arc::new(pricers))
             .with_metric_registry(Arc::new(metrics)),
@@ -912,7 +897,6 @@ fn price_instrument_from_json_accepts_metric_pricing_overrides() {
         "discounting",
         &["dirty_price".to_string()],
         json!({"theta_period": {"count":1,"unit":"days"}}).as_object(),
-        None,
     )
     .expect("price");
     assert_eq!(result.instrument_id, "TEST-BOND");
@@ -928,7 +912,6 @@ fn json_pricing_accepts_registered_custom_term_loan_metrics() {
         "2024-01-01",
         "discounting",
         &["all_in_rate".to_string(), "yt2y".to_string()],
-        None,
         None,
     )
     .expect("registered custom metrics must cross the JSON boundary");
@@ -957,7 +940,6 @@ fn revolving_credit_custom_metrics_use_as_of_drawn_balance() {
             "available_capacity".to_string(),
         ],
         None,
-        None,
     )
     .expect("registered revolving-credit metrics must cross the JSON boundary");
 
@@ -973,7 +955,6 @@ fn price_instrument_from_json_rejects_unknown_metric_names() {
         "2024-01-01",
         "discounting",
         &["dvO1".to_string()],
-        None,
         None,
     )
     .expect_err("JSON pricing boundary should parse requested metrics strictly");
@@ -1025,14 +1006,15 @@ fn price_instrument_from_json_accepts_market_history_for_hvar() {
             ),
         ],
     );
-    let result = price_instrument_from_json(
-        &bond_instrument_json(),
+    let instrument = parse_boxed_instrument_from_json(&bond_instrument_json(), None, None)
+        .expect("valid instrument");
+    let result = price_instrument(
+        &instrument,
         &market_context(),
         "2024-01-01",
         "discounting",
         &["hvar".to_string(), "expected_shortfall".to_string()],
-        None,
-        Some(&history),
+        crate::instruments::PricingOptions::default().with_market_history(Arc::new(history)),
     )
     .expect("HVar should price when market history is supplied");
 
@@ -1053,7 +1035,6 @@ fn price_instrument_returns_requested_present_metrics() {
         "2024-01-01",
         "discounting",
         &["dirty_price".to_string(), "vega".to_string()],
-        None,
         None,
     )
     .expect("metrics");

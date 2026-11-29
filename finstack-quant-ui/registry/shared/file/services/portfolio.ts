@@ -1,32 +1,22 @@
-import type { attribution, portfolio } from "finstack-quant-wasm";
+import type { portfolio } from "finstack-quant-wasm";
 import type { PortfolioApi } from "../finstack-contract";
 import type { ServiceContext } from "./context";
 /** portfolio facade members this slice reads; the Portfolio handle comes from the context cache. */
 export type PortfolioNative = {
   portfolio: Pick<
     typeof portfolio,
-    | "valuePortfolio"
-    | "aggregateMetrics"
+    | "valuePortfolioWithMetrics"
     | "portfolioMetricsSeries"
     | "scenarioPnl"
     | "applyScenarioAndRevalue"
     | "portfolioMargin"
     | "computeFactorSensitivities"
-    | "attributePortfolioPnl"
-    | "portfolioAttributionExplainText"
-    | "portfolioAttributionReconciliationCheck"
-    | "portfolioAttributionPctOfTotalByBucket"
+    | "attributePortfolioPnlWithReport"
     | "twrrLinked"
     | "twrrModifiedDietz"
     | "mwrXirr"
     | "brinsonLinked"
     | "primitiveExposures"
-  >;
-  attribution: Pick<
-    typeof attribution,
-    | "pnlAttributionExplainText"
-    | "pnlAttributionResidualWithinTolerance"
-    | "pnlAttributionPctOfTotalByBucket"
   >;
 };
 /** PortfolioApi over the portfolio facade namespace and the shared handle caches. */
@@ -40,17 +30,18 @@ export function createPortfolioService(
         const book = context.portfolio(request.specJson).handle;
         const market = context.market(request.marketJson).handle;
         // Omitted options stay unset so Rust applies its own defaults.
-        const valuation = native.portfolio.valuePortfolio(
-          book,
-          market,
-          request.strictRisk ?? undefined,
-          request.metrics == null ? undefined : [...request.metrics],
-        );
+        const { valuation, metrics } =
+          native.portfolio.valuePortfolioWithMetrics(
+            book,
+            market,
+            request.strictRisk ?? undefined,
+            request.metrics == null ? undefined : [...request.metrics],
+          );
         return {
           positionIds: book.positionIds,
           entityIds: book.entityIds,
           valuation,
-          metrics: native.portfolio.aggregateMetrics(valuation, market),
+          metrics,
         };
       });
     },
@@ -103,34 +94,24 @@ export function createPortfolioService(
     },
     attributePortfolioPnl(request) {
       return context.result(() => {
-        const api = native.portfolio;
-        const single = native.attribution;
-        // Omitted config stays unset so Rust applies its default configuration.
-        const attribution = api.attributePortfolioPnl(
-          context.portfolio(request.specJson).handle,
-          context.market(request.marketT0Json).handle,
-          context.market(request.marketT1Json).handle,
-          request.asOfT0,
-          request.asOfT1,
-          request.method,
-        );
-        return {
-          attribution,
-          explain: api.portfolioAttributionExplainText(attribution),
-          reconciliation: api.portfolioAttributionReconciliationCheck(
-            attribution,
+        const { positionDetails, ...report } =
+          native.portfolio.attributePortfolioPnlWithReport(
+            context.portfolio(request.specJson).handle,
+            context.market(request.marketT0Json).handle,
+            context.market(request.marketT1Json).handle,
+            request.asOfT0,
+            request.asOfT1,
+            request.method,
             request.reconciliationTolerance,
-          ),
-          buckets: api.portfolioAttributionPctOfTotalByBucket(attribution),
-          // finstack-compose: Rust's own text, check and shares per returned position attribution
-          positions: Object.entries(attribution.by_position).map(
+          );
+        return {
+          ...report,
+          // finstack-compose: Reuse each native position with its report details in JavaScript's enumeration order.
+          positions: Object.entries(report.attribution.by_position).map(
             ([positionId, position]) => ({
               positionId,
               attribution: position,
-              explain: single.pnlAttributionExplainText(position),
-              residualWithinTolerance:
-                single.pnlAttributionResidualWithinTolerance(position),
-              buckets: single.pnlAttributionPctOfTotalByBucket(position),
+              ...positionDetails[positionId]!,
             }),
           ),
         };

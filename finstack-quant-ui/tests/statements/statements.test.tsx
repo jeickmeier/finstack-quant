@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { startWorker } from "../shared/worker/harness.mjs";
 import { unwrap } from "@/workers/finstack-contract";
+import { createContext } from "@/workers/services/context";
+import { createStatementsService } from "@/workers/services/statements";
 import { financialModelModule } from "@/components/finstack/statements/components/financial-model-editor/model";
 import {
   adaptStatementResult,
@@ -39,6 +41,47 @@ beforeAll(async () => {
   harness = await startWorker();
 });
 afterAll(async () => harness?.close());
+
+it("forwards the original suite JSON to native execution", async () => {
+  const validateCheckSuiteSpecJson = vi.fn(native.validateCheckSuiteSpecJson);
+  const runChecks = vi.fn(native.runChecks);
+  const service = createStatementsService(
+    {
+      statements: { ...native, validateCheckSuiteSpecJson },
+      statements_analytics: { ...native, runChecks },
+    },
+    createContext({
+      initialize: async () => undefined,
+      core: { MarketContext: native.MarketContext },
+      portfolio: { Portfolio: native.Portfolio },
+    }),
+  );
+  const request = {
+    modelJson: analystFixture,
+    suiteSpecJson: analystChecks,
+    resultsJson: readFileSync(
+      new URL(
+        "../../src/fixtures/statements/analyst-result.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  };
+  const report = unwrap(await service.runChecks(request));
+  expect(report.summary.total_checks).toBeGreaterThan(0);
+  expect(runChecks).toHaveBeenCalledExactlyOnceWith(
+    request.modelJson,
+    request.suiteSpecJson,
+    request.resultsJson,
+  );
+  expect(validateCheckSuiteSpecJson).not.toHaveBeenCalled();
+  expect(unwrap(await service.validateCheckSuiteSpec(analystChecks))).toBe(
+    native.validateCheckSuiteSpecJson(analystChecks),
+  );
+  expect(validateCheckSuiteSpecJson).toHaveBeenCalledExactlyOnceWith(
+    analystChecks,
+  );
+});
 
 it("validates and evaluates the canonical model through the real worker", async () => {
   const canonical = unwrap(await harness.proxy.validateStatementModel(fixture));

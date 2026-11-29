@@ -35,13 +35,13 @@ export interface PortfolioAttributionPosition {
 
 /** A native portfolio attribution with the Rust helpers shown beside it, as useAttributePortfolioPnl returns it. */
 export interface PortfolioAttributionData {
-  /** portfolio.attributePortfolioPnl, as returned. */
+  /** The attribution returned by portfolio.attributePortfolioPnlWithReport. */
   readonly attribution: PortfolioAttribution;
-  /** portfolio.portfolioAttributionExplainText. */
+  /** Native explanation. */
   readonly explain: string;
-  /** portfolio.portfolioAttributionReconciliationCheck at the host's tolerance. */
+  /** Native reconciliation at the host's tolerance. */
   readonly reconciliation: ReconciliationReport;
-  /** portfolio.portfolioAttributionPctOfTotalByBucket, in Rust's order. */
+  /** Native book bucket shares, in Rust's order. */
   readonly buckets: readonly PnlBucketShare[];
   /** Every by_position entry with its Rust helpers, in by_position order. */
   readonly positions: readonly PortfolioAttributionPosition[];

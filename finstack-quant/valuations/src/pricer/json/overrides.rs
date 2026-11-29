@@ -67,12 +67,12 @@ pub(super) fn apply_metric_pricing_overrides(
     patch: &Map<String, Value>,
 ) -> finstack_quant_core::Result<()> {
     validate_metric_patch(patch, Some(instrument.id()))?;
-    apply_validated_metric_patch(instrument, patch)
+    apply_validated_metric_patch(instrument, Some(patch))
 }
 
 fn apply_validated_metric_patch(
     instrument: &mut dyn Instrument,
-    patch: &Map<String, Value>,
+    pending_patch: Option<&Map<String, Value>>,
 ) -> finstack_quant_core::Result<()> {
     let id = instrument.id().to_owned();
     let current = instrument
@@ -83,13 +83,16 @@ fn apply_validated_metric_patch(
                 Some(&id),
             ))
         })?;
-    apply_validated_override_patch(
-        current,
-        patch,
-        "metric_pricing_overrides",
-        &id,
-        merge_metric_override_values,
-    )
+    if let Some(patch) = pending_patch {
+        apply_validated_override_patch(
+            current,
+            patch,
+            "metric_pricing_overrides",
+            &id,
+            merge_metric_override_values,
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn apply_instrument_pricing_overrides(
@@ -185,18 +188,21 @@ pub(super) fn decode_envelope_with_metric_overrides(
 
     // If the wire envelope carries an un-deserializable or invalid stored
     // `metric_pricing_overrides` object that the caller's patch repairs before
-    // validation, patch that object in place so decoding can proceed to the
-    // canonical typed override path below.
-    if let Some(existing) = raw_metric_overrides_mut(&mut document)
+    // validation, patch that object in place so decoding can proceed. The
+    // decoded instrument retains the repaired controls.
+    let pending_patch = if let Some(existing) = raw_metric_overrides_mut(&mut document)
         && existing.is_object()
         && serde_json::from_value::<MetricPricingOverrides>(existing.clone())
             .map_or(true, |overrides| overrides.validate().is_err())
     {
         merge_metric_override_values(existing, patch);
-    }
+        None
+    } else {
+        Some(patch)
+    };
 
     let mut envelope =
         InstrumentEnvelope::decode_value(document, limits).map_err(instrument_load_error)?;
-    apply_validated_metric_patch(envelope.instrument.as_dyn_instrument_mut(), patch)?;
+    apply_validated_metric_patch(envelope.instrument.as_dyn_instrument_mut(), pending_patch)?;
     Ok(envelope)
 }

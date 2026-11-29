@@ -27,7 +27,7 @@ fn price_instrument_with_context(
         as_of,
         model,
         metrics,
-        &PriceExtras {
+        PriceExtras {
             market_history: market_history.cloned(),
             ..Default::default()
         },
@@ -54,7 +54,7 @@ fn price_instrument_result(
         as_of,
         model.unwrap_or("default"),
         Vec::new(),
-        &PriceExtras::default(),
+        PriceExtras::default(),
     )
 }
 
@@ -654,7 +654,7 @@ fn parsed_market_prices_and_exports_cashflows() {
         "2024-01-01",
         "discounting",
         Vec::new(),
-        &PriceExtras::default(),
+        PriceExtras::default(),
     )
     .expect("price");
     let parsed = serde_json::to_value(&priced).expect("price json");

@@ -39,7 +39,7 @@ beforeEach(() => {
       case "runChecks":
         return native.runChecks(
           arg.modelJson,
-          native.validateCheckSuiteSpecJson(arg.suiteSpecJson),
+          arg.suiteSpecJson,
           arg.resultsJson,
         );
       case "runThreeStatementChecks":

@@ -126,7 +126,7 @@ impl JsParsedInstrument {
             &request.metrics,
             request
                 .extras
-                .pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
+                .into_pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
         )
         .map_err(to_js_err)?;
         let result = Array::new();

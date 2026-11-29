@@ -312,7 +312,6 @@ fn price_case(
         request["asOf"].as_str().expect("asOf"),
         request["model"].as_str().expect("model"),
         &[],
-        None,
         PricingOptions::default(),
     )
     .unwrap_or_else(|e| panic!("{ty}: {e}"));
@@ -348,7 +347,6 @@ fn price_case(
                 request["asOf"].as_str().expect("asOf"),
                 request["model"].as_str().expect("model"),
                 &[],
-                None,
                 PricingOptions::default(),
             )
             .expect("roundtripped price");

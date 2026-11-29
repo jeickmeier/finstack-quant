@@ -276,6 +276,28 @@ test('valuation and metrics lookups match Python', () => {
   assert.equal(portfolio.portfolioMetricsGetPositionMetrics(metrics, 'NOPE'), undefined);
 });
 
+test('valuePortfolioWithMetrics preserves native aggregation and JavaScript position order', () => {
+  const spec = structuredClone(inputs.portfolio_spec);
+  const position = spec.positions[0];
+  spec.entities = {
+    LATER: { ...spec.entities.FUND, id: 'LATER' },
+    EARLIER: { ...spec.entities.FUND, id: 'EARLIER' },
+  };
+  spec.positions = [
+    { ...position, position_id: '10', entity_id: 'LATER' },
+    { ...position, position_id: '2', entity_id: 'EARLIER' },
+  ];
+  const numericBook = portfolio.Portfolio.fromSpec(spec);
+  try {
+    const { valuation, metrics } = portfolio.valuePortfolioWithMetrics(numericBook, marketT0);
+    assert.deepEqual(valuation, portfolio.valuePortfolio(numericBook, marketT0));
+    assert.deepEqual(metrics, portfolio.aggregateMetrics(valuation, marketT0));
+    assert.deepEqual(Object.keys(metrics.aggregated.dv01.by_entity), ['EARLIER', 'LATER']);
+  } finally {
+    numericBook.free();
+  }
+});
+
 test('Portfolio.builder builds the same portfolio as Python', () => {
   const spec = inputs.portfolio_spec;
   let builder = portfolio.Portfolio.builder(spec.id, spec.base_currency, spec.as_of)

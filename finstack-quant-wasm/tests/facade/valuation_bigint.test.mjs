@@ -110,13 +110,19 @@ test('valuationResultToJson writes the canonical JSON with an exact seed', () =>
 });
 
 test('portfolio valuation keeps Monte Carlo seeds as bigint', () => {
-  const valuation = portfolio.valuePortfolio(
-    portfolio.Portfolio.fromSpec(portfolioSpec()),
-    portfolioCore.MarketContext.fromJson(MARKET),
-    false,
-    []
-  );
-  assertBigintsOnlyInValuations(valuation, 'valuePortfolio');
+  const book = portfolio.Portfolio.fromSpec(portfolioSpec());
+  const market = portfolioCore.MarketContext.fromJson(MARKET);
+  try {
+    const valuation = portfolio.valuePortfolio(book, market, false, []);
+    assertBigintsOnlyInValuations(valuation, 'valuePortfolio');
+    const report = portfolio.valuePortfolioWithMetrics(book, market, false, []);
+    assertBigintsOnlyInValuations(report, 'valuePortfolioWithMetrics');
+    assert.deepEqual(report.valuation, valuation);
+    assert.deepEqual(report.metrics, portfolio.aggregateMetrics(valuation, market));
+  } finally {
+    book.free();
+    market.free();
+  }
 });
 
 test('scenario revaluation keeps seeds as bigint and report counts as numbers', () => {

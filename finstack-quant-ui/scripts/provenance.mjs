@@ -332,14 +332,14 @@ const displays = [
   },
   {
     id: "portfolio-summary",
-    api: "portfolio.valuePortfolio",
+    api: "portfolio.valuePortfolioWithMetrics",
     route: "returned-valuation",
     convention:
       "Returned PortfolioValuation: total_base_currency and by_entity as exact returned money (entity rows in Portfolio#entityIds registration order), the stamped fx_collapse_policy shown as text, degraded_positions with each risk_error; nothing summed or converted.",
   },
   {
     id: "positions-table",
-    api: "portfolio.valuePortfolio",
+    api: "portfolio.valuePortfolioWithMetrics",
     route: "returned-valuation",
     deferred: "machine-readable-units",
     convention:
@@ -347,7 +347,7 @@ const displays = [
   },
   {
     id: "portfolio-metrics",
-    api: "portfolio.aggregateMetrics",
+    api: "portfolio.valuePortfolioWithMetrics",
     route: "returned-metrics",
     deferred: "machine-readable-units",
     convention:
@@ -364,10 +364,10 @@ const displays = [
   },
   {
     id: "portfolio-attribution-report",
-    api: "portfolio.attributePortfolioPnl",
+    api: "portfolio.attributePortfolioPnlWithReport",
     route: "returned-report",
     convention:
-      "Returned PortfolioAttribution: total_pnl and every base-currency bucket as exact money with shares only from portfolioAttributionPctOfTotalByBucket, the reconciliation verdict, gap and tolerance only from portfolioAttributionReconciliationCheck at the host's tolerance, explain only from portfolioAttributionExplainText, and result_invalid as returned; by_position rows in returned order in each instrument's currency, one column per book bucket filled from that position's pnlAttributionPctOfTotalByBucket, and the selected position through pnl-attribution-report. The method is required and chosen by the user; nothing is summed, differenced or converted.",
+      "Native portfolio attribution report with the exact base-currency total and bucket amounts, their shares, reconciliation at the host's tolerance, explanation and invalid-result flag. Position rows follow by_position enumeration and show their own native amounts and bucket shares in their instrument currency. The selected position uses its native explanation and residual verdict in pnl-attribution-report. The host chooses the attribution method.",
   },
   {
     id: "portfolio-returns",

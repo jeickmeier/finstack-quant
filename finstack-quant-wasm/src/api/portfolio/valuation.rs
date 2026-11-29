@@ -5,6 +5,10 @@ use crate::utils::input::{js_opt_bool, js_opt_string_seq};
 
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::{to_js_err, to_js_value_with_bigints};
+use finstack_quant_portfolio::metrics::{PortfolioMetrics, aggregate_metrics};
+use finstack_quant_portfolio::valuation::{
+    PortfolioValuation, PortfolioValuationOptions, RequestedMetrics,
+};
 use wasm_bindgen::prelude::*;
 
 /// Value a portfolio using constructed portfolio and market handles.
@@ -51,28 +55,89 @@ pub fn value_portfolio(
     #[wasm_bindgen(js_name = "strictRisk", unchecked_optional_param_type = "boolean")] strict_risk: Option<JsValue>,
     #[wasm_bindgen(unchecked_optional_param_type = "string[]")] metrics: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let strict_risk = js_opt_bool(strict_risk.as_ref(), "strictRisk")?;
-    let metrics = js_opt_string_seq(metrics.as_ref(), "metrics")?;
+    let valuation = value(portfolio, market, strict_risk.as_ref(), metrics.as_ref())?;
+    to_js_value_with_bigints(&valuation)
+}
+
+/// Value a portfolio and aggregate its metrics on the native valuation.
+///
+/// # Arguments
+///
+/// * `portfolio` - Built portfolio whose positions and weights are valued.
+/// * `market` - Curves, quotes and FX spots used by both pricing and aggregation.
+/// * `strict_risk` - Fail closed when requested risk metrics cannot be computed.
+///   Omission defaults to `true`; `false` permits a PV-only fallback.
+/// * `metrics` - Menu of standard metric IDs, with the same per-position
+///   applicability and omission behavior as `value_portfolio`.
+///
+/// # Errors
+///
+/// Returns an error for invalid options, pricing or required FX conversion
+/// failures, or an output that cannot be serialized.
+///
+/// @param portfolio - Built portfolio whose positions and weights are valued.
+/// @param market - Native market handle supplying curves, quotes and FX spots.
+/// @param strictRisk - Fail closed on a requested risk calculation failure by default; pass false for PV-only fallback.
+/// @param metrics - Standard metric IDs offered to each position. Omit for PV plus dv01, or use an empty array for PV only.
+/// @returns Portfolio valuation with exact BigInt fields, and aggregated metrics in the portfolio's base currency.
+/// @throws Error if a metric is unknown, valuation or metric aggregation fails, required FX data is unavailable, or the result cannot be serialized.
+#[wasm_bindgen(js_name = valuePortfolioWithMetrics, unchecked_return_type = "{ valuation: PortfolioValuation; metrics: PortfolioMetrics }")]
+pub fn value_portfolio_with_metrics(
+    portfolio: &JsPortfolio,
+    market: &JsMarketContext,
+    #[wasm_bindgen(js_name = "strictRisk", unchecked_optional_param_type = "boolean")] strict_risk: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] metrics: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    #[derive(serde::Serialize)]
+    struct ValuationWithMetrics {
+        valuation: PortfolioValuation,
+        metrics: PortfolioMetrics,
+    }
+
+    let mut valuation = value(portfolio, market, strict_risk.as_ref(), metrics.as_ref())?;
+    // Match the fold order of aggregateMetrics when given the JavaScript
+    // valuation object, which enumerates canonical array indices first.
+    valuation
+        .position_values
+        .sort_by_cached_key(|id, _| js_object_key_order(id.as_str()));
+    let metrics = aggregate_metrics(&valuation, market.inner()).map_err(to_js_err)?;
+    to_js_value_with_bigints(&ValuationWithMetrics { valuation, metrics })
+}
+
+fn value(
+    portfolio: &JsPortfolio,
+    market: &JsMarketContext,
+    strict_risk: Option<&JsValue>,
+    metrics: Option<&JsValue>,
+) -> Result<PortfolioValuation, JsValue> {
+    let strict_risk = js_opt_bool(strict_risk, "strictRisk")?;
+    let metrics = js_opt_string_seq(metrics, "metrics")?;
     let config = finstack_quant_core::config::FinstackConfig::default();
     // Strict parsing via the canonical portfolio-crate helper (shared with
     // the Python binding): an unknown metric name throws instead of silently
     // degrading to PV-only valuation.
-    let mut options = finstack_quant_portfolio::valuation::PortfolioValuationOptions {
-        metrics: finstack_quant_portfolio::valuation::RequestedMetrics::try_from_metric_names(
-            metrics,
-        )
-        .map_err(to_js_err)?,
+    let mut options = PortfolioValuationOptions {
+        metrics: RequestedMetrics::try_from_metric_names(metrics).map_err(to_js_err)?,
         ..Default::default()
     };
     if let Some(strict_risk) = strict_risk {
         options.strict_risk = strict_risk;
     }
-    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+    finstack_quant_portfolio::valuation::value_portfolio(
         &portfolio.inner,
         market.inner(),
         &config,
         &options,
     )
-    .map_err(to_js_err)?;
-    to_js_value_with_bigints(&valuation)
+    .map_err(to_js_err)
+}
+
+// JavaScript enumerates canonical array indices (0 to u32::MAX - 1) first.
+// All other keys compare equal, preserving their insertion order.
+fn js_object_key_order(key: &str) -> u32 {
+    if key == "0" || matches!(key.as_bytes(), [b'1'..=b'9', ..]) {
+        key.parse().unwrap_or(u32::MAX)
+    } else {
+        u32::MAX
+    }
 }

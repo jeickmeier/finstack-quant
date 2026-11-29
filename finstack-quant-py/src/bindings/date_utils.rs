@@ -5,7 +5,7 @@
 //! `extract_date_iso`), and calendar parts (`month_from_u8` / `date_from_ymd`).
 
 use pyo3::prelude::*;
-use pyo3::types::PyDate;
+use pyo3::types::{PyDate, PyDateAccess, PyDateTime};
 
 use crate::errors::value_error;
 
@@ -77,6 +77,32 @@ pub(crate) fn py_to_date(obj: &Bound<'_, PyAny>) -> PyResult<finstack_quant_core
     let month: u8 = obj.getattr("month")?.extract()?;
     let day: u8 = obj.getattr("day")?.extract()?;
     date_from_ymd(year, month, day)
+}
+
+/// Read a calendar date without accepting timestamps.
+///
+/// # Arguments
+///
+/// * `obj` - A Python `datetime.date`, canonical date-only text, or `None`
+///   to clear an optional date field.
+/// * `what` - Field name to include in a `ValueError` for invalid input.
+pub(crate) fn optional_date_only(
+    obj: &Bound<'_, PyAny>,
+    what: &str,
+) -> PyResult<Option<finstack_quant_core::dates::Date>> {
+    if obj.is_none() {
+        Ok(None)
+    } else if let Ok(text) = obj.extract::<&str>() {
+        crate::bindings::extract::parse_label(text, what).map(Some)
+    } else if let Ok(date) = obj.cast::<PyDate>()
+        && !obj.is_instance_of::<PyDateTime>()
+    {
+        date_from_ymd(date.get_year(), date.get_month(), date.get_day()).map(Some)
+    } else {
+        Err(value_error(format!(
+            "invalid {what}: expected a calendar date or date-only string"
+        )))
+    }
 }
 
 /// Convert a Rust [`finstack_quant_core::dates::Date`] to a Python `datetime.date`.

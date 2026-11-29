@@ -1,7 +1,7 @@
 //! Financial statement check execution and report rendering WASM entry points.
 
 use crate::api::statements::load_model_text;
-use crate::utils::input::{json_text, json_text_exact, opt_json_text};
+use crate::utils::input::{from_js_json, json_text, json_text_exact, opt_json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::checks::{CheckSuite, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::{ObservationCutoff, StatementResult};
@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::*;
 /// execution; or failure to convert the report to JavaScript.
 /// @returns Structured check report with individual results and aggregate summary.
 /// @param modelJson - Financial-model specification object or JSON text. A BigInt forecast seed in an object is read as exact decimal text.
-/// @param suiteSpecJson - Check-suite specification JSON.
+/// @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
 /// @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
 #[wasm_bindgen(js_name = runChecks, unchecked_return_type = "CheckReport")]
 pub fn run_checks(
@@ -36,13 +36,14 @@ pub fn run_checks(
     )]
     results_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    run_check_suite(
-        &model_json,
-        &suite_spec_json,
-        "suiteSpecJson",
-        results_json.as_ref(),
-        |spec: CheckSuiteSpec| spec.resolve(),
-    )
+    let spec: CheckSuiteSpec = from_js_json(&suite_spec_json, "json")?;
+    // Preserve the worker's suite admission order. Model loading still
+    // precedes resolution of the admitted suite's check identifiers.
+    spec.config.validate().map_err(to_js_err)?;
+    let model = json_text_exact(&model_json, "modelJson")?;
+    run_check_suite(&model, results_json.as_ref(), || {
+        spec.resolve().map_err(to_js_err)
+    })
 }
 
 /// Run three-statement checks using node mappings.
@@ -72,10 +73,9 @@ pub fn run_three_statement_checks(
     )]
     results_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    run_check_suite(
+    run_mapped_check_suite(
         &model_json,
         &mapping_json,
-        "mappingJson",
         results_json.as_ref(),
         three_statement_checks,
     )
@@ -105,29 +105,36 @@ pub fn run_credit_underwriting_checks(
     )]
     results_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    run_check_suite(
+    run_mapped_check_suite(
         &model_json,
         &mapping_json,
-        "mappingJson",
         results_json.as_ref(),
         credit_underwriting_checks,
     )
 }
 
-fn run_check_suite<T: DeserializeOwned>(
+fn run_mapped_check_suite<T: DeserializeOwned>(
     model: &JsValue,
-    suite_input: &JsValue,
-    suite_label: &str,
+    mapping: &JsValue,
     results: Option<&JsValue>,
     build_suite: impl FnOnce(T) -> finstack_quant_statements::Result<CheckSuite>,
 ) -> Result<JsValue, JsValue> {
     let model = json_text_exact(model, "modelJson")?;
-    let suite_input = json_text(suite_input, suite_label)?;
-    let results = opt_json_text(results, "resultsJson")?;
+    let mapping = json_text(mapping, "mappingJson")?;
+    run_check_suite(&model, results, || {
+        let mapping = serde_json::from_str(&mapping).map_err(to_js_err)?;
+        build_suite(mapping).map_err(to_js_err)
+    })
+}
 
-    let model = load_model_text(&model)?;
-    let suite_input = serde_json::from_str(&suite_input).map_err(to_js_err)?;
-    let suite = build_suite(suite_input).map_err(to_js_err)?;
+fn run_check_suite(
+    model: &str,
+    results: Option<&JsValue>,
+    build_suite: impl FnOnce() -> Result<CheckSuite, JsValue>,
+) -> Result<JsValue, JsValue> {
+    let results = opt_json_text(results, "resultsJson")?;
+    let model = load_model_text(model)?;
+    let suite = build_suite()?;
     let results = results
         .as_deref()
         .map(serde_json::from_str::<StatementResult>)
