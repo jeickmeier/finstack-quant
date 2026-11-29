@@ -3,9 +3,9 @@
 use super::parse::{extract_keys, extract_opt_f64_vec};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::wire_methods;
-use crate::bindings::module_utils::py_to_json_value;
+use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::errors::core_to_py;
-use finstack_quant_features::{PanelTransformResult, PanelTransformSpec};
+use finstack_quant_features::{PanelOperation, PanelTransformResult, PanelTransformSpec};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use serde_json::Value;
@@ -39,15 +39,21 @@ impl PyPanelTransformSpec {
         order: Option<&Bound<'_, PyAny>>,
         time_key: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let fields = PyDict::new(py);
-        fields.set_item("values", values)?;
-        fields.set_item("operations", operations)?;
-        for (key, value) in [("entity", entity), ("order", order), ("time_key", time_key)] {
-            if let Some(value) = value {
-                fields.set_item(key, value)?;
-            }
-        }
-        extract_panel_spec(fields.as_any()).map(|inner| Self { inner })
+        let values = extract_opt_f64_vec(values, "values")?;
+        let operations: Vec<PanelOperation> =
+            py_to_serde(py, operations, "panel transform operations")?;
+        let entity = entity.map(|v| extract_keys(v, "entity")).transpose()?;
+        let order = order.map(|v| extract_keys(v, "order")).transpose()?;
+        let time_key = time_key.map(|v| extract_keys(v, "time_key")).transpose()?;
+        Ok(Self {
+            inner: PanelTransformSpec {
+                values,
+                entity,
+                order,
+                time_key,
+                operations,
+            },
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._panel", "PanelTransformSpec.operation_names")]
@@ -185,19 +191,53 @@ fn extract_panel_spec(spec: &Bound<'_, PyAny>) -> PyResult<PanelTransformSpec> {
     if let Ok(typed) = spec.extract::<PyRef<'_, PyPanelTransformSpec>>() {
         return Ok(typed.inner.clone());
     }
-    // Normalize host values and keys before Rust serde checks the wire shape.
+    // Extract value and key columns directly into Rust vectors (preserving
+    // non-finite floats instead of converting them to JSON null via
+    // `serde_json::Value::from`), while still routing the dict structure and
+    // operations through Rust serde for identical missing/unknown-field errors.
     let mapping = spec.cast::<PyDict>()?;
+    let mut extracted_values = None;
+    let mut extracted_entity = None;
+    let mut extracted_order = None;
+    let mut extracted_time_key = None;
     let mut fields = serde_json::Map::new();
     for (key, value) in mapping.iter() {
         let key: String = key.extract()?;
         let json = match key.as_str() {
             _ if value.is_none() => Value::Null,
-            "values" => Value::from(extract_opt_f64_vec(&value, "values")?),
-            "entity" | "order" | "time_key" => Value::from(extract_keys(&value, &key)?),
+            "values" => {
+                extracted_values = Some(extract_opt_f64_vec(&value, "values")?);
+                Value::Array(Vec::new())
+            }
+            "entity" => {
+                extracted_entity = Some(extract_keys(&value, "entity")?);
+                Value::Null
+            }
+            "order" => {
+                extracted_order = Some(extract_keys(&value, "order")?);
+                Value::Null
+            }
+            "time_key" => {
+                extracted_time_key = Some(extract_keys(&value, "time_key")?);
+                Value::Null
+            }
             _ => py_to_json_value(spec.py(), &value, "panel transform spec field")?,
         };
         fields.insert(key, json);
     }
-    serde_json::from_value(Value::Object(fields))
-        .map_err(|error| crate::errors::serde_json_to_py(error, "invalid panel transform spec"))
+    let mut parsed: PanelTransformSpec = serde_json::from_value(Value::Object(fields))
+        .map_err(|error| crate::errors::serde_json_to_py(error, "invalid panel transform spec"))?;
+    if let Some(values) = extracted_values {
+        parsed.values = values;
+    }
+    if extracted_entity.is_some() {
+        parsed.entity = extracted_entity;
+    }
+    if extracted_order.is_some() {
+        parsed.order = extracted_order;
+    }
+    if extracted_time_key.is_some() {
+        parsed.time_key = extracted_time_key;
+    }
+    Ok(parsed)
 }

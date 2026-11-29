@@ -127,11 +127,12 @@ pub struct PyCashFlowAccrual {
 }
 
 crate::bindings::macros::serde_repr!(PyCashFlowAccrual, "CashFlowAccrual");
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCashFlowAccrual,
     CashFlowAccrual,
     "CashFlowAccrual",
-    module = "finstack_quant.core.cashflow"
+    module = "finstack_quant.core.cashflow",
+    validate
 );
 
 impl PyCashFlowAccrual {

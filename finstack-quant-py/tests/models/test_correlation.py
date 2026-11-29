@@ -303,3 +303,15 @@ def test_simulate_portfolio_loss_accepts_dataframe() -> None:
     assert simulate_portfolio_loss(frame, config).losses == typed.losses
     with pytest.raises(ValueError, match="default_probability"):
         simulate_portfolio_loss(frame.rename(columns={"default_probability": "pd"}), config)
+
+
+def test_copula_spec_from_json_validates_parameters() -> None:
+    from finstack_quant.models.correlation import CopulaSpec
+
+    with pytest.raises(ValueError, match="degrees of freedom"):
+        CopulaSpec.from_json('{"type":"student_t","degrees_of_freedom":2.0}')
+    with pytest.raises(ValueError, match="loading_volatility"):
+        CopulaSpec.from_json('{"type":"random_factor_loading","loading_volatility":0.75}')
+    with pytest.raises(ValueError, match="loading_volatility"):
+        CopulaSpec.from_json('{"type":"random_factor_loading","loading_volatility":-0.1}')
+    assert CopulaSpec.from_json('{"type":"student_t","degrees_of_freedom":5.0}').is_student_t

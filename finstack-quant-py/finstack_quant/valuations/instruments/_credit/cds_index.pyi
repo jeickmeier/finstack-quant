@@ -1503,9 +1503,10 @@ class CdsIndexConstituent:
             Whether the name has defaulted; defaulted names drop out of the
             premium leg (their settlement is reflected in ``index_factor``).
 
-        Notes
-        -----
-        This constructor does not raise; validation happens when the index is priced.
+        Raises
+        ------
+        ValueError
+            If ``recovery_rate`` is not finite or lies outside ``[0.0, 1.0)``.
 
         Examples
         --------

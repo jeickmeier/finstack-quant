@@ -43,7 +43,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.girr_vega,
         [
             ((Currency::USD, "1Y".to_string(), "10Y".to_string()), 14.0),
-            ((Currency::EUR, "6M".to_string(), "2Y".to_string()), 15.0),
+            ((Currency::EUR, "0.5Y".to_string(), "2Y".to_string()), 15.0),
         ],
         reverse,
     );
@@ -78,7 +78,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.csr_nonsec_vega,
         [
             (("ZETA".to_string(), 3, "1Y".to_string()), 20.0),
-            (("ALPHA".to_string(), 1, "6M".to_string()), 21.0),
+            (("ALPHA".to_string(), 1, "0.5Y".to_string()), 21.0),
         ],
         reverse,
     );
@@ -118,7 +118,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.csr_sec_ctp_vega,
         [
             (("CTP_Z".to_string(), 4, "1Y".to_string()), 26.0),
-            (("CTP_A".to_string(), 2, "6M".to_string()), 27.0),
+            (("CTP_A".to_string(), 2, "0.5Y".to_string()), 27.0),
         ],
         reverse,
     );
@@ -158,7 +158,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.csr_sec_nonctp_vega,
         [
             (("NCTP_Z".to_string(), 5, "1Y".to_string()), 32.0),
-            (("NCTP_A".to_string(), 2, "6M".to_string()), 33.0),
+            (("NCTP_A".to_string(), 2, "0.5Y".to_string()), 33.0),
         ],
         reverse,
     );
@@ -182,7 +182,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.equity_vega,
         [
             (("MSFT".to_string(), 11, "1Y".to_string()), 38.0),
-            (("AAPL".to_string(), 10, "6M".to_string()), 39.0),
+            (("AAPL".to_string(), 10, "0.5Y".to_string()), 39.0),
         ],
         reverse,
     );
@@ -210,7 +210,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
                 (
                     "Crude".to_string(),
                     1,
-                    "6M".to_string(),
+                    "0.5Y".to_string(),
                     "basis".to_string(),
                 ),
                 43.0,
@@ -222,7 +222,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.commodity_vega,
         [
             (("Power".to_string(), 2, "1Y".to_string()), 44.0),
-            (("Crude".to_string(), 1, "6M".to_string()), 45.0),
+            (("Crude".to_string(), 1, "0.5Y".to_string()), 45.0),
         ],
         reverse,
     );
@@ -246,7 +246,7 @@ fn sample_sensitivities(reverse: bool) -> FrtbSensitivities {
         &mut sensitivities.fx_vega,
         [
             ((Currency::USD, Currency::JPY, "1Y".to_string()), 50.0),
-            ((Currency::EUR, Currency::USD, "6M".to_string()), 51.0),
+            ((Currency::EUR, Currency::USD, "0.5Y".to_string()), 51.0),
         ],
         reverse,
     );
@@ -298,4 +298,15 @@ fn frtb_sensitivity_maps_reject_object_shapes() {
     let error = serde_json::from_value::<FrtbSensitivities>(invalid)
         .expect_err("FRTB sensitivity collections must be arrays");
     assert!(error.to_string().contains("sequence"));
+}
+
+#[test]
+fn frtb_sensitivities_deserialize_validates_entries() {
+    let mut invalid = serde_json::to_value(FrtbSensitivities::new(Currency::USD))
+        .expect("empty FRTB sensitivities serialize");
+    invalid["girr_vega"] = serde_json::json!([["USD", "6M", "2Y", 10.0]]);
+
+    let error = serde_json::from_value::<FrtbSensitivities>(invalid)
+        .expect_err("FRTB sensitivities deserialize must reject invalid tenors");
+    assert!(error.to_string().contains("unknown tenor '6M'"));
 }

@@ -321,6 +321,16 @@ class TestCdsIndex:
         with pytest.raises(ValueError, match="isda_na"):
             CdsIndexParams("CDX.NA.IG", 42, 1, 100.0, convention="isda_2014")
 
+    @pytest.mark.parametrize("bad_recovery", [-0.1, 1.0, 1.5, float("nan")])
+    def test_constituent_validates_recovery_rate_on_init_and_from_json(self, bad_recovery: float) -> None:
+        with pytest.raises(ValueError, match="Recovery rate"):
+            CdsIndexConstituent("ACME-CORP", bad_recovery, "CORP-HAZARD", 0.5)
+        if math.isfinite(bad_recovery):
+            payload = json.loads(CdsIndexConstituent("ACME-CORP", 0.4, "CORP-HAZARD", 0.5).to_json())
+            payload["credit"]["recovery_rate"] = bad_recovery
+            with pytest.raises(ValueError, match="Recovery rate"):
+                CdsIndexConstituent.from_json(json.dumps(payload))
+
 
 class TestCdsTranche:
     def test_standard_and_example(self) -> None:

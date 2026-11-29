@@ -210,8 +210,8 @@ mod tests {
     }
 
     #[test]
-    fn test_invalid_student_t_dof_fails_to_build() {
-        let spec: StochasticDefaultSpec = serde_json::from_str(
+    fn test_invalid_student_t_dof_is_rejected() {
+        let err = serde_json::from_str::<StochasticDefaultSpec>(
             r#"{
                 "model": "copula",
                 "base_cdr": 0.02,
@@ -219,9 +219,20 @@ mod tests {
                 "correlation": 0.20
             }"#,
         )
-        .expect("spec deserializes; validation happens at build");
+        .expect_err("Student-t dof <= 2 must be rejected on deserialize");
         assert!(
-            spec.build().is_err(),
+            err.to_string().contains("degrees of freedom"),
+            "unexpected error: {err}"
+        );
+        let direct = StochasticDefaultSpec::Copula {
+            base_cdr: 0.02,
+            copula_spec: CopulaSpec::StudentT {
+                degrees_of_freedom: 2.0,
+            },
+            correlation: 0.20,
+        };
+        assert!(
+            direct.build().is_err(),
             "Student-t dof <= 2 must be a hard error, not a Gaussian fallback"
         );
     }

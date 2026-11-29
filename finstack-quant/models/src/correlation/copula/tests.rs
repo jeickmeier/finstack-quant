@@ -81,12 +81,21 @@ fn test_copula_build() {
 }
 
 #[test]
-fn test_deserialized_invalid_student_t_df_is_rejected_on_build() {
-    // Simulate config file with invalid df <= 2
-    let spec: CopulaSpec = serde_json::from_str(r#"{"type":"student_t","degrees_of_freedom":1.5}"#)
-        .expect("should deserialize");
+fn test_deserialized_invalid_student_t_df_is_rejected() {
+    // Config file with invalid df <= 2 is rejected at deserialization.
+    let err =
+        serde_json::from_str::<CopulaSpec>(r#"{"type":"student_t","degrees_of_freedom":1.5}"#)
+            .expect_err("invalid Student-t df must be rejected on deserialize");
+    assert!(
+        err.to_string().contains("degrees of freedom"),
+        "unexpected error: {err}"
+    );
+    // Direct Rust enum construction is still caught by build().
+    let direct = CopulaSpec::StudentT {
+        degrees_of_freedom: 1.5,
+    };
     assert!(matches!(
-        spec.build(),
+        direct.build(),
         Err(Error::InvalidStudentTDegreesOfFreedom { .. })
     ));
 }
@@ -102,8 +111,12 @@ fn invalid_rfl_loading_volatility_is_rejected_before_construction() {
             Err(Error::InvalidLoadingVolatility { .. })
         ));
     }
-    let spec: CopulaSpec =
-        serde_json::from_str(r#"{"type":"random_factor_loading","loading_volatility":0.7}"#)
-            .expect("syntactically valid persisted spec");
-    assert!(spec.build().is_err());
+    let err = serde_json::from_str::<CopulaSpec>(
+        r#"{"type":"random_factor_loading","loading_volatility":0.7}"#,
+    )
+    .expect_err("out-of-range RFL loading_volatility must be rejected on deserialize");
+    assert!(
+        err.to_string().contains("loading_volatility"),
+        "unexpected error: {err}"
+    );
 }

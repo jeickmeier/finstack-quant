@@ -42,24 +42,35 @@ def test_aggregation_round_trip_preserves_currency_labels() -> None:
 
 
 def test_dated_flows_rejects_same_invalid_economics_as_json() -> None:
-    schedule = CashFlowSchedule.from_flows(
-        [
-            CashFlow(
-                dt.date(2025, 6, 15),
-                Money(150, "USD"),
-                "amortization",
-                0.0,
-                principal=(Money(-150, "USD"), dt.date(2025, 6, 15)),
-            )
-        ],
-        Notional.par(100, "USD"),
-        DayCount.ACT_360,
+    over_amortized_flow = CashFlow(
+        dt.date(2025, 6, 15),
+        Money(150, "USD"),
+        "amortization",
+        0.0,
+        principal=(Money(-150, "USD"), dt.date(2025, 6, 15)),
     )
     with pytest.raises(ValueError, match="repayments exceed outstanding"):
-        dated_flows(schedule)
-    # The same schedule held as JSON text is refused on the way back in.
+        CashFlowSchedule.from_flows([over_amortized_flow], Notional.par(100, "USD"), DayCount.ACT_360)
+    # Build a valid schedule, shrink its notional in JSON, and verify from_json rejects it immediately.
+    valid = CashFlowSchedule.from_flows([over_amortized_flow], Notional.par(200, "USD"), DayCount.ACT_360)
+    payload = json.loads(valid.to_json())
+    payload["notional"]["initial"]["amount"] = "100"
     with pytest.raises(ValueError, match="repayments exceed outstanding"):
-        dated_flows(CashFlowSchedule.from_json(schedule.to_json()))
+        CashFlowSchedule.from_json(json.dumps(payload))
+
+
+def test_cashflow_accrual_from_json_validates_interval() -> None:
+    accrual = CashFlowAccrual(
+        dt.date(2025, 1, 1),
+        dt.date(2025, 7, 1),
+        DayCount.ACT_360,
+        DayCountContext(end_is_termination_date=False),
+    )
+    payload = json.loads(accrual.to_json())
+    payload["start"] = "2025-07-01"
+    payload["end"] = "2025-01-01"
+    with pytest.raises(ValueError, match="accrual start must be before accrual end"):
+        CashFlowAccrual.from_json(json.dumps(payload))
 
 
 def test_dated_flows_preserves_cash_and_omits_state_rows() -> None:

@@ -141,7 +141,8 @@ wire_methods!(
     PyPathSummary,
     PathSummary,
     "PathSummary",
-    module = "finstack_quant.models.monte_carlo._results"
+    module = "finstack_quant.models.monte_carlo._results",
+    validate
 );
 
 #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate")]

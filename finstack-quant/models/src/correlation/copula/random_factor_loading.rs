@@ -144,9 +144,7 @@ impl RandomFactorLoadingCopula {
     /// assert!(cond_pd > 0.0 && cond_pd < 1.0);
     /// ```
     pub fn new(loading_vol: f64) -> crate::correlation::Result<Self> {
-        if !loading_vol.is_finite() || !(0.0..=0.5).contains(&loading_vol) {
-            return Err(crate::correlation::Error::InvalidLoadingVolatility { value: loading_vol });
-        }
+        super::spec::validate_rfl_loading_volatility(loading_vol)?;
         let order = DEFAULT_QUADRATURE_ORDER;
         Ok(Self {
             loading_volatility: loading_vol,

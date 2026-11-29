@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from finstack_quant._factory_only import _FactoryOnly
 import datetime
+import decimal
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
@@ -707,14 +708,15 @@ class CapFloorBuilder(_FactoryOnly):
             If ``value`` is not a ``finstack_quant.core.money.Money``.
         """
         ...
-    def strike(self, value: float | Rate) -> CapFloorBuilder:
+    def strike(self, value: decimal.Decimal | str | int | float | Rate | Bps) -> CapFloorBuilder:
         """
         Set the strike rate of every caplet/floorlet.
 
         Parameters
         ----------
-        value : float | Rate
-            Strike as a decimal (``0.05`` = 5%) or a ``Rate``.
+        value : decimal.Decimal | str | int | float | Rate | Bps
+            Strike as an exact decimal rate (``Decimal("0.05")`` or ``0.05`` = 5%),
+            numeric string, ``Rate``, or ``Bps``.
 
         Returns
         -------
@@ -724,17 +726,20 @@ class CapFloorBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the builder was already consumed by ``build()`` or ``value`` is not finite.
+            If the builder was already consumed by ``build()`` or ``value`` is not a finite decimal.
+        TypeError
+            If ``value`` is a ``bool`` or unsupported type.
         """
         ...
-    def spread_bp(self, value: float | Bps) -> CapFloorBuilder:
+    def spread_bp(self, value: decimal.Decimal | str | int | float | Bps | Rate) -> CapFloorBuilder:
         """
         Set the contractual margin added to the referenced rate.
 
         Parameters
         ----------
-        value : float | Bps
-            Margin in basis points (``10`` = 10bp) or a ``Bps``, added after projecting the index.
+        value : decimal.Decimal | str | int | float | Bps | Rate
+            Margin in basis points (``Decimal("10")`` or ``10`` = 10bp), numeric
+            string, ``Bps``, or ``Rate``, added after projecting the index.
 
         Returns
         -------
@@ -744,7 +749,9 @@ class CapFloorBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the builder was already consumed by ``build()`` or ``value`` is not finite.
+            If the builder was already consumed by ``build()`` or ``value`` is not a finite decimal.
+        TypeError
+            If ``value`` is a ``bool`` or unsupported type.
         """
         ...
     def premium(

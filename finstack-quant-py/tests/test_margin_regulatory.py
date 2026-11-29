@@ -487,3 +487,24 @@ def test_structured_drc_input_uses_complete_rust_validation() -> None:
     assert json.loads(sens.to_json())["drc_positions"] == []
     sens.add_drc_position(position)
     assert FrtbSbaEngine().calculate(sens).drc == 45_000.0
+
+
+def test_frtb_sensitivities_from_json_validates_payload() -> None:
+    base = json.loads(FrtbSensitivities("USD").to_json())
+    bad_bucket = base | {"equity_delta": [["ACME", 99, 1000.0]]}
+    with pytest.raises(ValueError, match="unknown bucket 99"):
+        FrtbSensitivities.from_json(json.dumps(bad_bucket))
+    bad_drc = base | {
+        "drc_positions": [
+            {
+                "issuer": "ACME",
+                "jtd_amount": 1_000_000.0,
+                "rating_bucket": 0,
+                "sector": "corporate",
+                "seniority": "senior_unsecured",
+                "maturity_years": 2.0,
+            }
+        ]
+    }
+    with pytest.raises(ValueError, match="DRC"):
+        FrtbSensitivities.from_json(json.dumps(bad_drc))

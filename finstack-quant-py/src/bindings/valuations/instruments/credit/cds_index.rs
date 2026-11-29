@@ -175,18 +175,18 @@ impl PyCdsIndexConstituent {
         credit_curve_id: &str,
         weight: f64,
         defaulted: bool,
-    ) -> Self {
-        Self {
-            inner: CdsIndexConstituent {
-                credit: CreditParams::new(
-                    reference_entity,
-                    recovery_rate,
-                    CurveId::new(credit_curve_id.to_string()),
-                ),
-                weight,
-                defaulted,
-            },
-        }
+    ) -> PyResult<Self> {
+        let inner = CdsIndexConstituent {
+            credit: CreditParams::new(
+                reference_entity,
+                recovery_rate,
+                CurveId::new(credit_curve_id.to_string()),
+            ),
+            weight,
+            defaulted,
+        };
+        inner.validate().map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     fn __repr__(&self) -> String {
@@ -298,7 +298,8 @@ crate::bindings::macros::wire_methods!(
     PyCdsIndexConstituent,
     CdsIndexConstituent,
     "CdsIndexConstituent",
-    module = "finstack_quant.valuations.instruments._credit.cds_index"
+    module = "finstack_quant.valuations.instruments._credit.cds_index",
+    validate
 );
 
 py_builder_setters!(PyCdsIndexBuilder("CdsIndexBuilder", module = "finstack_quant.valuations.instruments._credit.cds_index") |slf| {

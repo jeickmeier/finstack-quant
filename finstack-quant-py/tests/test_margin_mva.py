@@ -374,3 +374,27 @@ def test_compute_bilateral_xva_accepts_keyword_arguments() -> None:
         funding=None,
     )
     assert math.isfinite(result.total_xva)
+
+
+def test_exposure_profile_and_decay_profile_validate_at_boundaries() -> None:
+    with pytest.raises(ValueError, match="vector lengths must be equal"):
+        ExposureProfile(
+            as_of="2025-01-01",
+            currency="USD",
+            basis={"kind": "external", "source_id": "boundary-test", "policy_id": "unsecured"},
+            dates=["2025-01-01", "2026-01-01"],
+            times=[0.0, 1.0],
+            mtm_values=[0.0],
+            epe=[0.0, 0.0],
+            ene=[0.0, 0.0],
+            diagnostics={"market_roll_failures": 0, "valuation_failures": 0, "total_time_points": 2},
+        )
+    valid = uniform_exposure()
+    payload = json.loads(valid.to_json())
+    payload["epe"] = [-1.0] * len(payload["epe"])
+    with pytest.raises(ValueError, match=r"(?i)epe|non-negative|negative"):
+        ExposureProfile.from_json(json.dumps(payload))
+    with pytest.raises(ValueError, match="maturity_years"):
+        ImDecayProfile.from_json('{"linear_to_maturity":{"maturity_years":0.0}}')
+    with pytest.raises(ValueError, match="maturity_years"):
+        ImDecayProfile.from_json('{"sqrt_time":{"maturity_years":-1.0}}')

@@ -176,7 +176,8 @@ wire_methods!(
     PyExposureProfile,
     xva::ExposureProfile,
     "ExposureProfile",
-    module = "finstack_quant.margin._xva"
+    module = "finstack_quant.margin._xva",
+    validate
 );
 py_getters!(PyExposureProfile |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.currency")]
@@ -207,8 +208,9 @@ impl PyExposureProfile {
         {
             fields.set_item("diagnostics", serde_to_py(py, &diagnostics.borrow().inner)?)?;
         }
-        let inner =
+        let inner: xva::ExposureProfile =
             crate::bindings::module_utils::fields_from_py(py, Some(&fields), "ExposureProfile")?;
+        inner.validate().map_err(core_to_py)?;
         Ok(Self::from_inner(inner))
     }
 
@@ -291,9 +293,7 @@ impl PyExposureProfile {
                 "exposure DataFrame has no 'times' column; pass time_col=... or include a 'times' column",
             ));
         }
-        let profile = Self::new(py, Some(&fields))?;
-        profile.validate()?;
-        Ok(profile)
+        Self::new(py, Some(&fields))
     }
 
     #[getter]
@@ -505,7 +505,8 @@ wire_methods!(
     PyImDecayProfile,
     mva::ImDecayProfile,
     "ImDecayProfile",
-    module = "finstack_quant.margin._xva"
+    module = "finstack_quant.margin._xva",
+    validate
 );
 
 #[pymethods]

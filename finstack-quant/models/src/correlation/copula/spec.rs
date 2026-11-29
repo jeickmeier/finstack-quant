@@ -335,8 +335,8 @@ pub trait Copula: Send + Sync {
 /// enabling deferred construction with market data.
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "type", deny_unknown_fields)]
-#[serde(rename_all = "snake_case")]
+// Deserialization runs `CopulaSpec::validate` via `RawCopulaSpec`.
+#[serde(tag = "type", rename_all = "snake_case", try_from = "RawCopulaSpec")]
 pub enum CopulaSpec {
     /// One-factor Gaussian copula (market standard default).
     ///
@@ -371,6 +371,66 @@ pub enum CopulaSpec {
 
     /// Two-factor Gaussian copula with one global and one shared sector factor.
     MultiFactor,
+}
+
+// Unvalidated wire representation of `CopulaSpec` so `#[serde(try_from = ...)]`
+// funnels deserialization through `CopulaSpec::validate`. Doc comments mirror
+// `CopulaSpec` verbatim so derived JSON schemas stay byte-identical.
+/// Copula model specification for configuration and serialization.
+///
+/// Allows copula selection without constructing the full model,
+/// enabling deferred construction with market data.
+#[derive(Debug, serde::Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "json-schema", schemars(rename = "CopulaSpec"))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum RawCopulaSpec {
+    /// One-factor Gaussian copula (market standard default).
+    ///
+    /// Simple and fast, but lacks tail dependence.
+    Gaussian,
+    /// Student-t copula with specified degrees of freedom.
+    ///
+    /// Captures tail dependence - joint extreme defaults are more likely
+    /// than Gaussian predicts. Lower df = more tail dependence.
+    ///
+    /// Typical calibration: df ∈ [4, 10] for CDX tranches.
+    ///
+    /// # Invariant
+    ///
+    /// `degrees_of_freedom` **must** be finite and `> 2`. Programmatic
+    /// construction and [`CopulaSpec::build`] both reject invalid values.
+    StudentT {
+        /// Degrees of freedom (must be > 2 for finite variance)
+        degrees_of_freedom: f64,
+    },
+    /// Random Factor Loading copula (stochastic correlation).
+    ///
+    /// Models correlation itself as random, capturing the empirical
+    /// observation that correlation increases during market stress.
+    RandomFactorLoading {
+        /// Volatility of the factor loading (correlation vol proxy)
+        loading_volatility: f64,
+    },
+    /// Two-factor Gaussian copula with one global and one shared sector factor.
+    MultiFactor,
+}
+
+impl TryFrom<RawCopulaSpec> for CopulaSpec {
+    type Error = Error;
+
+    fn try_from(raw: RawCopulaSpec) -> Result<Self> {
+        let spec = match raw {
+            RawCopulaSpec::Gaussian => Self::Gaussian,
+            RawCopulaSpec::StudentT { degrees_of_freedom } => Self::StudentT { degrees_of_freedom },
+            RawCopulaSpec::RandomFactorLoading { loading_volatility } => {
+                Self::RandomFactorLoading { loading_volatility }
+            }
+            RawCopulaSpec::MultiFactor => Self::MultiFactor,
+        };
+        spec.validate()?;
+        Ok(spec)
+    }
 }
 
 impl CopulaSpec {
@@ -433,6 +493,26 @@ impl CopulaSpec {
     /// A [`CopulaSpec::MultiFactor`] configuration with exactly two factors.
     pub fn multi_factor() -> Self {
         CopulaSpec::MultiFactor
+    }
+
+    /// Validate this specification's parameters without constructing a copula.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::correlation::Error`] when a Student-t spec has
+    /// non-finite or `<= 2` degrees of freedom, or when a Random Factor
+    /// Loading spec has non-finite or out-of-range (`[0.0, 0.5]`) loading
+    /// volatility.
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            CopulaSpec::Gaussian | CopulaSpec::MultiFactor => Ok(()),
+            CopulaSpec::StudentT { degrees_of_freedom } => {
+                validate_student_t_degrees_of_freedom(*degrees_of_freedom)
+            }
+            CopulaSpec::RandomFactorLoading { loading_volatility } => {
+                validate_rfl_loading_volatility(*loading_volatility)
+            }
+        }
     }
 
     /// Build a copula from this specification.
@@ -532,6 +612,14 @@ pub(super) fn validate_student_t_degrees_of_freedom(df: f64) -> Result<()> {
         Ok(())
     } else {
         Err(Error::InvalidStudentTDegreesOfFreedom { value: df })
+    }
+}
+
+pub(super) fn validate_rfl_loading_volatility(loading_vol: f64) -> Result<()> {
+    if loading_vol.is_finite() && (0.0..=0.5).contains(&loading_vol) {
+        Ok(())
+    } else {
+        Err(Error::InvalidLoadingVolatility { value: loading_vol })
     }
 }
 

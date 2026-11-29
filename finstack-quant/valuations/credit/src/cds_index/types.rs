@@ -68,6 +68,16 @@ impl CdsIndexConstituent {
             defaulted: false,
         }
     }
+
+    /// Validate constituent credit parameters (`recovery_rate` in `[0.0, 1.0)`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `credit.recovery_rate` is non-finite or
+    /// outside `[0.0, 1.0)`.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.credit.validate()
+    }
 }
 
 /// CDS Index instrument definition

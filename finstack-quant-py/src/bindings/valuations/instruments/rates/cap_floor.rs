@@ -18,10 +18,26 @@ use crate::bindings::module_utils::py_to_serde;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 
 use super::super::super::convert::{attributes_from_py, money_from_py};
-use crate::bindings::extract::extract_rate_decimal;
-use crate::bindings::valuations::convert::{decimal_from_f64, opt_serde_to_py};
+use crate::bindings::cashflows::builder::specs::{decimal_bps_from_any, decimal_rate_from_any};
+use crate::bindings::valuations::convert::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::rates::cap_floor::CapFloorBuilder;
+
+/// Contextualize `ValueError` messages from exact decimal coercions with the
+/// field name while preserving `TypeError` unchanged.
+fn decimal_field(
+    py: Python<'_>,
+    result: PyResult<rust_decimal::Decimal>,
+    what: &str,
+) -> PyResult<rust_decimal::Decimal> {
+    result.map_err(|err| {
+        if err.is_instance_of::<pyo3::exceptions::PyValueError>(py) {
+            crate::errors::value_error(format!("invalid {what}: {}", err.value(py)))
+        } else {
+            err
+        }
+    })
+}
 
 py_typed_instrument!(
     PyCapFloor("CapFloor"),
@@ -83,13 +99,11 @@ py_builder_setters!(PyCapFloorBuilder("CapFloorBuilder", module = "finstack_quan
     } => |b| b.notional(value);
     #[pyo3(text_signature = "($self, value)")]
     strike(value: &Bound<'_, PyAny>) {
-        let strike = extract_rate_decimal(value, "strike")?;
-        let strike = decimal_from_f64(strike, "strike")?;
+        let strike = decimal_field(value.py(), decimal_rate_from_any(value), "strike")?;
     } => |b| b.strike(strike);
     #[pyo3(text_signature = "($self, value)")]
     spread_bp(value: &Bound<'_, PyAny>) {
-        let spread_bp = crate::bindings::extract::extract_basis_points(value, "spread_bp")?;
-        let spread_bp = decimal_from_f64(spread_bp, "spread_bp")?;
+        let spread_bp = decimal_field(value.py(), decimal_bps_from_any(value), "spread_bp")?;
     } => |b| b.spread_bp(spread_bp);
     #[pyo3(text_signature = "($self, payment_date, amount)")]
     premium(payment_date: &Bound<'_, PyAny>, amount: &Bound<'_, PyAny>) {

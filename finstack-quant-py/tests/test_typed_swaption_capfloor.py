@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal
 import json
 
 import pytest
@@ -142,3 +143,15 @@ class TestCapFloorTyped:
     def test_vol_type_wrong_case_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="invalid vol_type"):
             CapFloor.builder().vol_type("Auto")
+
+    def test_strike_and_spread_bp_preserve_exact_decimal_precision(self) -> None:
+        exact_strike = Decimal("0.0456789123456789123")
+        exact_spread = Decimal("12.3456789123456789")
+        cap = _cap().to_builder().strike(exact_strike).spread_bp(exact_spread).build()
+        payload = json.loads(cap.to_json())
+        assert payload["instrument"]["spec"]["strike"] == str(exact_strike)
+        assert payload["instrument"]["spec"]["spread_bp"] == str(exact_spread)
+        with pytest.raises(TypeError, match="bool"):
+            CapFloor.builder().strike(True)
+        with pytest.raises(TypeError, match="bool"):
+            CapFloor.builder().spread_bp(False)

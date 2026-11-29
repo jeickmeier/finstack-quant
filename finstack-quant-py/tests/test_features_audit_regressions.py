@@ -47,6 +47,10 @@ def test_panel_nonfinite_input_and_output_policies_match_direct_calls() -> None:
     expected = [0.0, None, None, None, 1.0]
     assert f.transform_cross_sectional(values, ["d"] * 5, "rank") == expected
     typed = f.PanelTransformSpec(values, operations, time_key=["d"] * 5)
+    # Direct Rust construction preserves +/-inf on the spec itself instead of
+    # silently coercing them to None through JSON; transform_panel filters them
+    # identically to direct calls, and JSON serialization maps them to null.
+    assert typed.values[1] == float("inf")
     assert f.transform_panel(typed).get_column("rank") == expected
     assert (
         f.transform_panel({"values": values, "operations": operations, "time_key": ["d"] * 5}).get_column("rank")

@@ -94,17 +94,11 @@ def test_path_summary_to_dataframe_has_one_column_per_factor() -> None:
         summary.terminal_values(1.5)
 
 
-def test_path_summary_to_dataframe_rejects_an_inconsistent_shape() -> None:
-    inconsistent = PathSummary.from_json(
-        '{"num_paths":1,"num_simulated_paths":1,"dim":1,"times":[0.0,1.0],"factor_names":["spot"],"values":[1.0]}'
-    )
+def test_path_summary_from_json_rejects_an_inconsistent_shape() -> None:
     with pytest.raises(ValueError, match="dimensions"):
-        inconsistent.to_pandas()
-    with pytest.raises(ValueError, match="dimensions"):
-        inconsistent.to_numpy()
-    with pytest.raises(ValueError, match="dimensions"):
-        inconsistent.terminal_values()
-    assert inconsistent._repr_html_() is None
+        PathSummary.from_json(
+            '{"num_paths":1,"num_simulated_paths":1,"dim":1,"times":[0.0,1.0],"factor_names":["spot"],"values":[1.0]}'
+        )
 
 
 def test_path_summary_dataframe_is_reproducible_from_the_seed() -> None:

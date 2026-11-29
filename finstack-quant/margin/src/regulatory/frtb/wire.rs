@@ -262,6 +262,7 @@ impl TryFrom<FrtbSensitivitiesWire> for FrtbSensitivities {
         }
         value.drc_positions = wire.drc_positions;
         value.rrao_exotic_notionals = wire.rrao_exotic_notionals;
+        value.validate()?;
         Ok(value)
     }
 }

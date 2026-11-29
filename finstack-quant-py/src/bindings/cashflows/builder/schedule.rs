@@ -144,7 +144,8 @@ wire_methods!(
     PyCashFlowSchedule,
     CashFlowSchedule,
     "CashFlowSchedule",
-    module = "finstack_quant.cashflows.builder._schedule"
+    module = "finstack_quant.cashflows.builder._schedule",
+    validate
 );
 
 /// Extract one string column of a DataFrame or Arrow table as Python objects.
@@ -296,12 +297,14 @@ impl PyCashFlowSchedule {
         day_count: PyRef<'_, PyDayCount>,
         meta: Option<PyRef<'_, PyCashFlowMeta>>,
     ) -> PyResult<Self> {
-        Ok(Self::from_inner(CashFlowSchedule::from_flows(
+        let schedule = CashFlowSchedule::from_flows(
             extract_flows(flows)?,
             notional.inner.clone(),
             day_count.inner,
             meta.map_or_else(CashFlowMeta::default, |m| m.inner.clone()),
-        )))
+        );
+        schedule.validate().map_err(core_to_py)?;
+        Ok(Self::from_inner(schedule))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_representation")]
