@@ -1,15 +1,44 @@
+import pickle
+
 import pytest
 
 from finstack_quant.core.money import Money
 from finstack_quant.margin import (
+    CollateralAssetClass,
     CsaSpec,
     DrcPosition,
     FrtbSbaEngine,
     FrtbSensitivities,
+    ImMethodology,
+    MarginCallType,
+    MarginTenor,
     OtcMarginSpec,
     SimmCreditClassification,
 )
 from finstack_quant.valuations.instruments import InterestRateSwap
+
+
+@pytest.mark.parametrize(
+    ("value", "factory_name"),
+    [
+        (ImMethodology.simm(), "simm"),
+        (MarginTenor.daily(), "daily"),
+        (MarginCallType.initial_margin(), "initial_margin"),
+        (CollateralAssetClass.cash(), "cash"),
+    ],
+)
+def test_margin_enums_pickle_through_variant_factory(
+    value: ImMethodology | MarginTenor | MarginCallType | CollateralAssetClass,
+    factory_name: str,
+) -> None:
+    assert value.__reduce__() == (getattr(type(value), factory_name), ())
+    assert str(value) == factory_name
+    assert repr(value) == f"{type(value).__name__}({factory_name})"
+    restored = pickle.loads(pickle.dumps(value))  # noqa: S301 - locally generated pickle
+    assert restored == value
+    assert repr(restored) == repr(value)
+    assert str(restored) == str(value)
+    assert hash(restored) == hash(value)
 
 
 def test_csa_explicit_terms_and_independent_edit() -> None:
@@ -27,7 +56,20 @@ def test_csa_explicit_terms_and_independent_edit() -> None:
 
 
 def test_threshold_edit_preserves_custom_vm_terms() -> None:
-    original = CsaSpec.usd_regulatory().with_vm_threshold(1_000.0, 500.0, rounding=250.0, independent_amount=50_000.0)
+    original = (
+        CsaSpec
+        .usd_regulatory()
+        .to_builder()
+        .vm_params({
+            "threshold": Money(1000, "USD"),
+            "mta": Money(500, "USD"),
+            "rounding": Money(250, "USD"),
+            "independent_amount": Money(50_000, "USD"),
+            "frequency": "daily",
+            "settlement_lag": 1,
+        })
+        .build()
+    )
     modified = original.to_builder().vm_threshold(Money(2_000, "USD"), Money(750, "USD")).build()
     assert (modified.vm_threshold, modified.vm_mta) == (2_000.0, 750.0)
     assert modified.vm_rounding == original.vm_rounding == 250.0

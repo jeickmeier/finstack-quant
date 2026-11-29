@@ -147,7 +147,7 @@ it("returns native errors unchanged and frees the calculator", async () => {
   expect(calendar.value.ok).toBe(false);
   if (!calendar.value.ok)
     expect(calendar.value.error.message).toContain("calendar 'nope'");
-  // csaSpecValidate rejects before any calculator is built.
+  // The constructor rejects the invalid CSA before returning a handle.
   expect(calendar.calculator).toEqual([0, 0]);
   const unknown = await harness.proxy.validateCsa(
     JSON.stringify({ ...csa, extra: 1 }),

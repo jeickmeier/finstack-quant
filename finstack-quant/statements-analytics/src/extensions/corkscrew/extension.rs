@@ -1,5 +1,8 @@
 //! Corkscrew balance-sheet roll-forward validation extension.
 
+use finstack_quant_core::table::{JsonColumnKind, TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::serde_label;
+use finstack_quant_core::{Error as TableError, Result as TableResult};
 use finstack_quant_statements::Result;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
@@ -71,7 +74,7 @@ pub struct CorkscrewAccount {
 }
 
 /// Type of balance sheet account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AccountType {
@@ -130,6 +133,72 @@ pub struct CorkscrewReport {
     /// Errors (fatal in strict mode, otherwise reported)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
+}
+
+const VALIDATIONS: &str = "validations";
+
+impl CorkscrewReport {
+    /// Export a single summary row of the result and its account coverage.
+    ///
+    /// Counts reflect the account validation records, warnings, and errors
+    /// retained by the report.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a count exceeds the signed 64-bit range.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        let text = |name, value| {
+            TableColumn::new(name, TableColumnData::NullableString(vec![Some(value)]))
+        };
+        let mut columns = vec![
+            text("status", serde_label(&self.status)?),
+            text("message", self.message.clone()),
+        ];
+        for (name, count) in [
+            ("account_count", self.validations().len()),
+            ("warning_count", self.warnings.len()),
+            ("error_count", self.errors.len()),
+        ] {
+            let count = i64::try_from(count).map_err(|_| {
+                TableError::Validation(format!("column '{name}' count exceeds int64"))
+            })?;
+            columns.push(TableColumn::new(
+                name,
+                TableColumnData::NullableInt64(vec![Some(count)]),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Export the balance validation rows in configured account order.
+    ///
+    /// Maximum error is in the account's monetary units. Validation flags
+    /// remain boolean, and missing values remain null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for malformed rows or values incompatible
+    /// with the declared column types.
+    pub fn to_validations_table(&self) -> TableResult<TableEnvelope> {
+        TableEnvelope::from_json_rows(
+            self.validations(),
+            &[
+                ("account", JsonColumnKind::Utf8),
+                ("type", JsonColumnKind::Utf8),
+                ("periods_validated", JsonColumnKind::Int64),
+                ("max_error", JsonColumnKind::Float64),
+                ("is_valid", JsonColumnKind::Boolean),
+            ],
+        )
+    }
+
+    fn validations(&self) -> &[serde_json::Value] {
+        self.data
+            .get(VALIDATIONS)
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
 }
 
 impl CorkscrewExtension {
@@ -255,8 +324,8 @@ impl CorkscrewExtension {
 
         let mut data = IndexMap::new();
         data.insert(
-            "validations".into(),
-            serde_json::json!(
+            VALIDATIONS.into(),
+            serde_json::Value::Array(
                 validations
                     .iter()
                     .map(|v| {
@@ -268,7 +337,7 @@ impl CorkscrewExtension {
                             "is_valid": v.is_valid,
                         })
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>(),
             ),
         );
 

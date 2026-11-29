@@ -18,7 +18,7 @@ fn money(amount: f64, currency: &str) -> PyResult<Money> {
     Money::new(amount, ccy).map_err(core_to_py)
 }
 
-/// Margin utilization result (ratio of posted to required margin).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization")]
 #[pyclass(
     name = "MarginUtilization",
     module = "finstack_quant.margin",
@@ -32,23 +32,21 @@ pub struct PyMarginUtilization {
 wire_methods!(
     PyMarginUtilization,
     finstack_quant_margin::metrics::MarginUtilization,
-    "MarginUtilization"
+    "MarginUtilization",
+    module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyMarginUtilization |s| {
-    /// Posted margin amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.posted")]
     posted -> f64 = s.inner.posted.amount();
-    /// Required margin amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.required")]
     required -> f64 = s.inner.required.amount();
-    /// Utilization ratio (posted / required).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.ratio")]
     ratio -> f64 = s.inner.ratio;
 });
 
 #[pymethods]
 impl PyMarginUtilization {
-    /// Compare posted and required margin in one currency.
-    ///
-    /// ``posted_amount`` and ``required_amount`` are floats in ``currency``.
-    /// Raises ``ValueError`` for an unknown currency or a non-finite amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.__init__")]
     #[new]
     fn new(posted_amount: f64, required_amount: f64, currency: &str) -> PyResult<Self> {
         Ok(Self {
@@ -60,12 +58,12 @@ impl PyMarginUtilization {
         })
     }
 
-    /// Whether margin is adequate (ratio >= 1.0).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.is_adequate")]
     fn is_adequate(&self) -> bool {
         self.inner.is_adequate()
     }
 
-    /// Shortfall amount (zero when adequate).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.shortfall")]
     fn shortfall(&self) -> PyResult<f64> {
         Ok(self.inner.shortfall().map_err(core_to_py)?.amount())
     }
@@ -101,9 +99,13 @@ impl PyMarginUtilization {
     }
 }
 
-tabular_methods!(PyMarginUtilization);
+tabular_methods!(
+    PyMarginUtilization,
+    "MarginUtilization",
+    module = "finstack_quant.margin._metrics"
+);
 
-/// Excess collateral result.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral")]
 #[pyclass(
     name = "ExcessCollateral",
     module = "finstack_quant.margin",
@@ -117,22 +119,21 @@ pub struct PyExcessCollateral {
 wire_methods!(
     PyExcessCollateral,
     finstack_quant_margin::metrics::ExcessCollateral,
-    "ExcessCollateral"
+    "ExcessCollateral",
+    module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyExcessCollateral |s| {
-    /// Market value of posted collateral in the CSA currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.collateral_value")]
     collateral_value -> f64 = s.inner.collateral_value.amount();
-    /// Required collateral amount in the same currency as the mark.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.required_value")]
     required_value -> f64 = s.inner.required_value.amount();
-    /// Excess amount (positive) or shortfall (negative).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.excess")]
     excess -> f64 = s.inner.excess.amount();
 });
 
 #[pymethods]
 impl PyExcessCollateral {
-    /// Compare posted collateral value with the required amount in one
-    /// currency. Raises ``ValueError`` for an unknown currency or a
-    /// non-finite amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.__init__")]
     #[new]
     fn new(collateral_value: f64, required_value: f64, currency: &str) -> PyResult<Self> {
         Ok(Self {
@@ -144,17 +145,17 @@ impl PyExcessCollateral {
         })
     }
 
-    /// Whether there is excess collateral.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.has_excess")]
     fn has_excess(&self) -> bool {
         self.inner.has_excess()
     }
 
-    /// Whether there is a shortfall.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.has_shortfall")]
     fn has_shortfall(&self) -> bool {
         self.inner.has_shortfall()
     }
 
-    /// Excess as a decimal fraction of the required amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.excess_percentage")]
     fn excess_percentage(&self) -> f64 {
         self.inner.excess_percentage()
     }
@@ -190,9 +191,13 @@ impl PyExcessCollateral {
     }
 }
 
-tabular_methods!(PyExcessCollateral);
+tabular_methods!(
+    PyExcessCollateral,
+    "ExcessCollateral",
+    module = "finstack_quant.margin._metrics"
+);
 
-/// Margin funding cost result.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost")]
 #[pyclass(
     name = "MarginFundingCost",
     module = "finstack_quant.margin",
@@ -206,27 +211,23 @@ pub struct PyMarginFundingCost {
 wire_methods!(
     PyMarginFundingCost,
     finstack_quant_margin::metrics::MarginFundingCost,
-    "MarginFundingCost"
+    "MarginFundingCost",
+    module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyMarginFundingCost |s| {
-    /// Posted margin amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.margin_posted")]
     margin_posted -> f64 = s.inner.margin_posted.amount();
-    /// Funding rate (annualized decimal).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.funding_rate")]
     funding_rate -> f64 = s.inner.funding_rate;
-    /// Collateral return rate (annualized decimal).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.collateral_rate")]
     collateral_rate -> f64 = s.inner.collateral_rate;
-    /// Annualized funding cost.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.annual_cost")]
     annual_cost -> f64 = s.inner.annual_cost.amount();
 });
 
 #[pymethods]
 impl PyMarginFundingCost {
-    /// Compute the annual funding cost of posted margin.
-    ///
-    /// ``margin_posted`` is a float in ``currency``; ``funding_rate`` and
-    /// ``collateral_rate`` are annualised decimal rates (``0.03`` = 3%).
-    /// Raises ``ValueError`` for an unknown currency, a non-finite amount or
-    /// funding spread, or an annual cost outside the Decimal range.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.__init__")]
     #[new]
     fn new(
         margin_posted: f64,
@@ -244,18 +245,17 @@ impl PyMarginFundingCost {
         })
     }
 
-    /// Funding spread (funding rate - collateral rate), decimal.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.spread_rate")]
     fn spread_rate(&self) -> f64 {
         self.inner.spread_rate()
     }
 
-    /// Annualized funding spread in basis points.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.spread_bp")]
     fn spread_bp(&self) -> f64 {
         self.inner.spread_bp()
     }
 
-    /// Cost for a period of ``year_fraction`` years; raises ``ValueError``
-    /// for a non-finite fraction or a cost outside the Decimal range.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.cost_for_period")]
     fn cost_for_period(&self, year_fraction: f64) -> PyResult<f64> {
         self.inner
             .cost_for_period(year_fraction)
@@ -290,9 +290,13 @@ impl PyMarginFundingCost {
     }
 }
 
-tabular_methods!(PyMarginFundingCost);
+tabular_methods!(
+    PyMarginFundingCost,
+    "MarginFundingCost",
+    module = "finstack_quant.margin._metrics"
+);
 
-/// Haircut sensitivity: PV change for +1bp haircut change.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01")]
 #[pyclass(
     name = "Haircut01",
     module = "finstack_quant.margin",
@@ -306,24 +310,21 @@ pub struct PyHaircut01 {
 wire_methods!(
     PyHaircut01,
     finstack_quant_margin::metrics::Haircut01,
-    "Haircut01"
+    "Haircut01",
+    module = "finstack_quant.margin._metrics"
 );
 py_getters!(PyHaircut01 |s| {
-    /// Collateral value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.collateral_value")]
     collateral_value -> f64 = s.inner.collateral_value.amount();
-    /// Current haircut (decimal).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.current_haircut")]
     current_haircut -> f64 = s.inner.current_haircut;
-    /// PV change for a +1bp haircut.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.pv_change")]
     pv_change -> f64 = s.inner.pv_change.amount();
 });
 
 #[pymethods]
 impl PyHaircut01 {
-    /// Compute the collateral-value sensitivity to a +1bp haircut change.
-    ///
-    /// ``collateral_value`` is a float in ``currency``; ``current_haircut``
-    /// is a decimal fraction (``0.05`` = 5%). Raises ``ValueError`` for an
-    /// unknown currency or a non-finite amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.__init__")]
     #[new]
     fn new(collateral_value: f64, current_haircut: f64, currency: &str) -> PyResult<Self> {
         Ok(Self {
@@ -335,7 +336,7 @@ impl PyHaircut01 {
         })
     }
 
-    /// Current haircut in basis points.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.haircut_bp")]
     fn haircut_bp(&self) -> f64 {
         self.inner.haircut_bp()
     }
@@ -368,7 +369,11 @@ impl PyHaircut01 {
     }
 }
 
-tabular_methods!(PyHaircut01);
+tabular_methods!(
+    PyHaircut01,
+    "Haircut01",
+    module = "finstack_quant.margin._metrics"
+);
 
 /// Register metric classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

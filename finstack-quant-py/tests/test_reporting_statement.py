@@ -110,3 +110,8 @@ def test_statement_tearsheet_stamps_the_results_own_numeric_mode() -> None:
     assert "Decimal mode" not in sheet.to_html()
     # A bare node map carries no stamp: no provenance line is printed.
     assert statement_tearsheet({"cells": {}}, sections=[]).meta_lines == []
+
+
+def test_statement_tearsheet_honors_section_order() -> None:
+    sheet = statement_tearsheet(_results(), sections=["trend", "summary"])
+    assert [section.title for section in sheet.sections] == ["Revenue & EBITDA", "Income Statement"]

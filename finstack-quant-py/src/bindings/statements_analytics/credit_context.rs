@@ -5,7 +5,6 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::module_utils::fields_from_py;
 use crate::bindings::statements::evaluator::PyStatementResult;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis as native;
 use pyo3::prelude::*;
@@ -25,6 +24,42 @@ pub(super) struct PyCreditContextSpec {
 
 crate::bindings::macros::serde_repr!(PyCreditContextSpec, "CreditContextSpec");
 
+crate::bindings::macros::py_getters!(PyCreditContextSpec |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.borrowing_id")]
+    borrowing_id -> String = s.inner.borrowing_id.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.run_id")]
+    run_id -> String = s.inner.run_id.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.currency")]
+    currency -> crate::bindings::core::currency::PyCurrency = crate::bindings::core::currency::PyCurrency::from_inner(s.inner.currency);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.periods")]
+    periods -> Vec<String> = s.inner.periods.iter().map(ToString::to_string).collect();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.measures")]
+    measures -> PyResult<Vec<String>> = s.inner.measures.iter().map(crate::bindings::extract::label).collect();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.cfads_node")]
+    cfads_node -> Option<String> = s.inner.cfads_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.earnings_node")]
+    earnings_node -> Option<String> = s.inner.earnings_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.recognized_interest_node")]
+    recognized_interest_node -> Option<String> = s.inner.recognized_interest_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.cash_fees_node")]
+    cash_fees_node -> Option<String> = s.inner.cash_fees_node.clone();
+});
+
+#[pymethods]
+impl PyCreditContextSpec {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextSpec.reference_values")]
+    fn reference_values<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.reference_values)
+    }
+}
+crate::bindings::macros::wire_methods!(
+    PyCreditContextSpec,
+    native::CreditContextSpec,
+    "CreditContextSpec",
+    module = "finstack_quant.statements_analytics._credit_context"
+);
+
 #[pyclass(
     name = "CreditContextReport",
     module = "finstack_quant.statements_analytics",
@@ -38,20 +73,12 @@ pub(super) struct PyCreditContextReport {
 }
 
 crate::bindings::macros::serde_repr!(PyCreditContextReport, "CreditContextReport");
-
-#[pyclass(
-    name = "CreditContextMetrics",
-    module = "finstack_quant.statements_analytics",
-    frozen,
-    from_py_object
-)]
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics")]
-#[derive(Clone)]
-pub(super) struct PyCreditContextMetrics {
-    pub(super) inner: native::CreditContextMetrics,
-}
-
-crate::bindings::macros::serde_repr!(PyCreditContextMetrics, "CreditContextMetrics");
+crate::bindings::macros::wire_methods!(
+    PyCreditContextReport,
+    native::CreditContextReport,
+    "CreditContextReport",
+    module = "finstack_quant.statements_analytics._credit_context"
+);
 
 #[pyclass(
     name = "CreditMeasureRow",
@@ -66,6 +93,12 @@ pub(super) struct PyCreditMeasureRow {
 }
 
 crate::bindings::macros::serde_repr!(PyCreditMeasureRow, "CreditMeasureRow");
+crate::bindings::macros::wire_methods!(
+    PyCreditMeasureRow,
+    native::CreditMeasureRow,
+    "CreditMeasureRow",
+    module = "finstack_quant.statements_analytics._credit_context"
+);
 
 #[pymethods]
 impl PyCreditContextSpec {
@@ -103,49 +136,18 @@ impl PyCreditContextReport {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextReport.coverage_to_table")]
     fn coverage_to_table(&self) -> PyResult<PyArrowTable> {
-        const COLUMNS: [(&str, &str); 6] = [
-            ("measure", "str"),
-            ("measured", "int64"),
-            ("inapplicable", "int64"),
-            ("unavailable", "int64"),
-            ("observed_minimum", "float64"),
-            ("full_path_minimum", "float64"),
-        ];
-        serde_rows_to_arrow_table(&self.inner.coverage, &COLUMNS)
+        let table = self
+            .inner
+            .coverage_to_table()
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
 impl PyCreditContextReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        const COLUMNS: [(&str, &str); 6] = [
-            ("period", "str"),
-            ("measure", "str"),
-            ("status", "str"),
-            ("ratio", "float64"),
-            ("source_id", "str"),
-            ("reason", "str"),
-        ];
-        let rows = self
-            .inner
-            .rows
-            .iter()
-            .map(|row| {
-                let (status, ratio, reason) = match &row.value {
-                    native::CreditMeasureValue::Measured { ratio, .. } => {
-                        ("measured", Some(*ratio), None)
-                    }
-                    native::CreditMeasureValue::Inapplicable => ("inapplicable", None, None),
-                    native::CreditMeasureValue::Unavailable { reason } => {
-                        ("unavailable", None, Some(reason))
-                    }
-                };
-                serde_json::json!({
-                    "period": row.period.to_string(), "measure": row.measure, "status": status,
-                    "ratio": ratio, "source_id": row.reference_source_id, "reason": reason,
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(&rows, &COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -222,142 +224,6 @@ impl PyCreditMeasureRow {
     }
 }
 
-#[pymethods]
-impl PyCreditContextMetrics {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.dscr")]
-    fn dscr(&self) -> Vec<(String, f64)> {
-        self.inner
-            .dscr
-            .iter()
-            .map(|(period, ratio)| (period.to_string(), *ratio))
-            .collect()
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.dscr_total")]
-    fn dscr_total(&self) -> Vec<(String, f64)> {
-        self.inner
-            .dscr_total
-            .iter()
-            .map(|(period, ratio)| (period.to_string(), *ratio))
-            .collect()
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.dscr_incl_fees")]
-    fn dscr_incl_fees(&self) -> Vec<(String, f64)> {
-        self.inner
-            .dscr_incl_fees
-            .iter()
-            .map(|(period, ratio)| (period.to_string(), *ratio))
-            .collect()
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.interest_coverage")]
-    fn interest_coverage(&self) -> Vec<(String, f64)> {
-        self.inner
-            .interest_coverage
-            .iter()
-            .map(|(period, ratio)| (period.to_string(), *ratio))
-            .collect()
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.ltv")]
-    fn ltv(&self) -> Vec<(String, f64)> {
-        self.inner
-            .ltv
-            .iter()
-            .map(|(period, ratio)| (period.to_string(), *ratio))
-            .collect()
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.dscr_min")]
-    fn dscr_min(&self) -> Option<f64> {
-        self.inner.dscr_min
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.dscr_total_min")]
-    fn dscr_total_min(&self) -> Option<f64> {
-        self.inner.dscr_total_min
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.dscr_incl_fees_min")]
-    fn dscr_incl_fees_min(&self) -> Option<f64> {
-        self.inner.dscr_incl_fees_min
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.interest_coverage_min")]
-    fn interest_coverage_min(&self) -> Option<f64> {
-        self.inner.interest_coverage_min
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "CreditContextMetrics.skipped_periods")]
-    fn skipped_periods(&self) -> Vec<String> {
-        self.inner
-            .skipped_periods
-            .iter()
-            .map(ToString::to_string)
-            .collect()
-    }
-}
-
-impl PyCreditContextMetrics {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        const COLUMNS: [(&str, &str); 6] = [
-            ("period", "str"),
-            ("dscr", "float64"),
-            ("dscr_total", "float64"),
-            ("dscr_incl_fees", "float64"),
-            ("interest_coverage", "float64"),
-            ("ltv", "float64"),
-        ];
-        let rows = observations(&self.inner)
-            .into_iter()
-            .map(|(period, values)| {
-                serde_json::json!({
-                    "period": period.to_string(), "dscr": values[0], "dscr_total": values[1],
-                    "dscr_incl_fees": values[2], "interest_coverage": values[3], "ltv": values[4],
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(&rows, &COLUMNS)
-    }
-}
-
-tabular_methods!(
-    PyCreditContextMetrics,
-    "CreditContextMetrics",
-    module = "finstack_quant.statements_analytics._credit_context"
-);
-
-pub(super) fn observations(
-    metrics: &native::CreditContextMetrics,
-) -> std::collections::BTreeMap<finstack_quant_core::dates::PeriodId, [Option<f64>; 5]> {
-    let mut rows: std::collections::BTreeMap<_, [Option<f64>; 5]> =
-        std::collections::BTreeMap::new();
-    let series = [
-        &metrics.dscr,
-        &metrics.dscr_total,
-        &metrics.dscr_incl_fees,
-        &metrics.interest_coverage,
-        &metrics.ltv,
-    ];
-    for (slot, values) in series.into_iter().enumerate() {
-        for (period, ratio) in values {
-            rows.entry(*period).or_default()[slot] = Some(*ratio);
-        }
-    }
-    rows
-}
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._credit_context", "evaluate_credit_context")]
 #[pyfunction]
 fn evaluate_credit_context(
@@ -365,10 +231,10 @@ fn evaluate_credit_context(
     results: PyRef<'_, PyStatementResult>,
     spec: &PyCreditContextSpec,
 ) -> PyResult<PyCreditContextReport> {
-    let input = results.inner.clone();
-    let spec = spec.inner.clone();
+    let input = &results.inner;
+    let spec = &spec.inner;
     let inner = py
-        .detach(move || native::evaluate_credit_context(&input, &spec))
+        .detach(move || native::evaluate_credit_context(input, spec))
         .map_err(statements_to_py)?;
     Ok(PyCreditContextReport { inner })
 }
@@ -376,7 +242,6 @@ fn evaluate_credit_context(
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyCreditContextSpec>()?;
     module.add_class::<PyCreditContextReport>()?;
-    module.add_class::<PyCreditContextMetrics>()?;
     module.add_class::<PyCreditMeasureRow>()?;
     module.add_function(wrap_pyfunction!(evaluate_credit_context, module)?)
 }

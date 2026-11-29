@@ -74,8 +74,8 @@ def test_fx_pair_parser_accepts_compact_and_slash_separated_codes() -> None:
 
 
 def test_rating_equality_and_hashing_use_typed_values() -> None:
-    rating = CreditRating("AAA")
-    alias = CreditRating("Aaa")
+    rating = CreditRating.from_name("AAA")
+    alias = CreditRating.from_name("Aaa")
     assert rating == alias
     assert hash(rating) == hash(alias)
     assert {rating, alias} == {CreditRating.AAA}

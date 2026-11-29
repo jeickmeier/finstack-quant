@@ -23,7 +23,7 @@ Example::
 Examples
 --------
 >>> from finstack_quant.core.cashflow import CFKind
->>> CFKind.parse("fixed") == CFKind.FIXED
+>>> CFKind.from_name("fixed") == CFKind.FIXED
 True
 
 """
@@ -53,41 +53,69 @@ class CFKind(_FactoryOnly):
     >>> from finstack_quant.core.cashflow import CFKind
     >>> CFKind.FIXED.name
     'fixed'
-    >>> CFKind.parse("amortization") == CFKind.AMORTIZATION
+    >>> CFKind.from_name("amortization") == CFKind.AMORTIZATION
     True
     """
 
     FIXED: CFKind
+    """Fixed-rate coupon cash-flow."""
     FLOATING: CFKind
+    """Floating-rate coupon cash-flow (or index fixing event)."""
     INFLATION_COUPON: CFKind
+    """Inflation-linked coupon cash-flow."""
     FEE: CFKind
+    """Up-front fee or cost paid at inception."""
     COMMITMENT_FEE: CFKind
+    """Commitment fee on undrawn balance."""
     USAGE_FEE: CFKind
+    """Usage fee on drawn balance."""
     FACILITY_FEE: CFKind
+    """Facility fee on total commitment."""
     LC_FEE: CFKind
+    """Letter-of-credit fee on the face of issued letters of credit."""
     FRONTING_FEE: CFKind
+    """Fronting fee paid to the issuing bank on outstanding letters of credit."""
     DERIVATIVE_SETTLEMENT: CFKind
+    """Net contractual derivative payoff without a principal exchange."""
     NOTIONAL: CFKind
+    """Principal exchange or notional flow."""
     PIK: CFKind
+    """Payment-in-kind interest capitalization."""
     AMORTIZATION: CFKind
+    """Scheduled amortization (principal repayment)."""
     PRE_PAYMENT: CFKind
+    """Prepayment of principal (unscheduled early repayment)."""
     REVOLVING_DRAW: CFKind
+    """Revolving facility draw (borrowing)."""
     REVOLVING_REPAYMENT: CFKind
+    """Revolving facility repayment."""
     DEFAULTED_NOTIONAL: CFKind
+    """Defaulted notional (principal written down due to credit event)."""
     RECOVERY: CFKind
+    """Recovery cashflow from defaulted principal."""
     ACCRUED_ON_DEFAULT: CFKind
+    """Accrued-on-default interest (ISDA standard for CDS)."""
     PROTECTION_PAYMENT: CFKind
+    """Credit protection payment (cash paid by the protection seller)."""
     STUB: CFKind
+    """Irregular stub period interest."""
     INITIAL_MARGIN_POST: CFKind
+    """Initial margin posting (collateral transfer out)."""
     INITIAL_MARGIN_RETURN: CFKind
+    """Initial margin return (collateral returned)."""
     VARIATION_MARGIN_RECEIVE: CFKind
+    """Variation margin received."""
     VARIATION_MARGIN_PAY: CFKind
+    """Variation margin paid."""
     MARGIN_INTEREST: CFKind
+    """Interest accrued on posted margin collateral."""
     COLLATERAL_SUBSTITUTION_IN: CFKind
+    """Collateral substitution inflow."""
     COLLATERAL_SUBSTITUTION_OUT: CFKind
+    """Collateral substitution outflow."""
 
     @classmethod
-    def parse(cls, name: str) -> CFKind:
+    def from_name(cls, name: str) -> CFKind:
         """
         Parse a canonical cashflow kind label, ignoring outer whitespace and ASCII case.
 
@@ -112,7 +140,7 @@ class CFKind(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.core.cashflow import CFKind
-        >>> CFKind.parse("fixed") == CFKind.FIXED
+        >>> CFKind.from_name("fixed") == CFKind.FIXED
         True
         """
         ...
@@ -193,6 +221,16 @@ class CFKind(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[type[CFKind], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[CFKind], str]]
+            ``getattr``, followed by ``CFKind`` and the name of this variant's class constant.
+        """
+        ...
+
 class CashFlowAccrual:
     """Contractual coupon boundaries and conventions, independent of payment timing.
 
@@ -205,6 +243,68 @@ class CashFlowAccrual:
     >>> a.context.calendar_id
     'weekends_only'
     """
+
+    @staticmethod
+    def from_json(json: str) -> CashFlowAccrual:
+        """Restore contractual cashflow accrual metadata from canonical JSON.
+
+        The Rust loader checks date order, day count, context and nominal dates.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        CashFlowAccrual
+            Restored contractual cashflow accrual metadata with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.cashflow import CashFlowAccrual
+        >>> from finstack_quant.core.dates import DayCount, DayCountContext
+        >>> context = DayCountContext("weekends_only", end_is_termination_date=False)
+        >>> accrual = CashFlowAccrual("2025-01-01", "2025-04-01", DayCount.BUS_252, context)
+        >>> CashFlowAccrual.from_json(accrual.to_json()).context.calendar_id
+        'weekends_only'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize contractual cashflow accrual metadata using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     def __init__(
         self,

@@ -1,6 +1,5 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/calibration/envelope.rs``."""
 
-from collections.abc import Sequence
 from typing import Any
 from finstack_quant.calibration._config import CalibrationConfig
 from finstack_quant.calibration._quotes.market import (
@@ -22,14 +21,14 @@ class CalibrationStep:
     """One calibration step: a target kind, parameters, and a named quote set.
 
     Use ``CalibrationStep(id, params)`` with native step parameters. The
-    named factories take a dict of wire fields and apply authoring defaults.
-    Both accept an optional ``quote_set``. Quote payloads belong to
+    constructor supplies default output identifiers for curve and surface steps.
+    Quote payloads belong to
     ``CalibrationEnvelope.market_data`` and their IDs to ``plan.quote_sets``.
 
     Examples:
     --------
-    >>> from finstack_quant.calibration import CalibrationStep
-    >>> step = CalibrationStep.discount("usd_ois", {"currency": "USD", "base_date": "2024-06-28"})
+    >>> from finstack_quant.calibration import CalibrationStep, DiscountCurveParams
+    >>> step = CalibrationStep("usd_ois", DiscountCurveParams(currency="USD", base_date="2024-06-28"))
     >>> step.id
     'usd_ois'
 
@@ -43,8 +42,10 @@ class CalibrationStep:
         id : str
             Nonempty stable step and fit-report identifier.
         params : StepParams
-            Native kind-specific parameters, including any produced curve
-            or surface identifiers. The parameter class selects the solver.
+            Native kind-specific parameters. The parameter class selects the solver.
+            An omitted output curve or surface identifier uses the step ID.
+            A hazard step defaults to senior unsecured debt, and a parametric
+            step defaults to Nelson–Siegel.
         quote_set : str or None
             Name of the quotes in the parent plan. Omit to use the step ID.
 
@@ -56,813 +57,6 @@ class CalibrationStep:
             If the step or quote-set identifier is blank.
         """
         ...
-
-    @staticmethod
-    def discount(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a discount-curve bootstrap step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``curve_id``.
-        params : dict[str, Any]
-            Wire fields of the ``discount`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              curve currency.
-            - ``base_date`` (str, required): Curve base (spot) date as an ISO-8601 date string
-              (``"YYYY-MM-DD"``).
-            - ``curve_id`` (str, optional, default ``id``): Identifier of the produced curve.
-            - ``method`` (str | dict, optional, default ``"bootstrap"``): Calibration method: ``"bootstrap"``
-              or ``{"global_solve": {"use_analytical_jacobian": bool}}``.
-            - ``interpolation`` (str, optional, default ``"log_linear"``): Discount-factor interpolation:
-              ``"linear"``, ``"log_linear"``, ``"monotone_convex"``, ``"cubic_hermite"`` or
-              ``"piecewise_quadratic_forward"``.
-            - ``extrapolation`` (str, optional, default ``"extend"``): Extrapolation policy:
-              ``"flat"``, ``"extend"`` or ``"error"``.
-            - ``pricing_discount_id`` (str | None, optional, default ``None``): Separate discount curve used
-              to price the quotes; ``None`` uses ``curve_id``.
-            - ``pricing_forward_id`` (str | None, optional, default ``None``): Forward curve used to price the
-              quotes, if any.
-            - ``conventions`` (dict, optional, default both ``None``): Step-level rates conventions
-              ``{"curve_day_count": ..., "ois_compounding": ...}``; both entries default to ``None`` (the
-              quote conventions apply).
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> step = CalibrationStep.discount("usd_ois", {"currency": "USD", "base_date": "2024-06-28"})
-        >>> step.kind
-        'discount'
-
-        """
-
-    @staticmethod
-    def forward(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a projection (forward) curve calibration step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``curve_id``.
-        params : dict[str, Any]
-            Wire fields of the ``forward`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              curve currency.
-            - ``base_date`` (str, required): Curve base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``discount_curve_id`` (str, required): Identifier of the discount curve solved in an earlier
-              step.
-            - ``curve_id`` (str, optional, default ``id``): Identifier of the produced curve.
-            - ``index_tenor`` (dict, optional, default ``None``): Contractual index tenor metadata attached
-              to the calibrated curve in serde ``Tenor`` form (for example
-              ``{"count": 3, "unit": "months"}``).
-            - ``method`` (dict, optional, default ``global_solve`` with a finite-difference Jacobian):
-              Calibration method; forward curves require ``global_solve`` (``"bootstrap"`` is rejected).
-            - ``interpolation`` (str, optional, default ``"log_linear"``): Projection-factor interpolation:
-              ``"linear"``, ``"log_linear"``, ``"cubic_hermite"``, ``"piecewise_quadratic_forward"``,
-              or ``"monotone_convex"``.
-            - ``extrapolation`` (str, optional, default ``"extend"``): Tail policy beyond the last
-              calibrated pillar (``"extend"``, ``"flat"``, or ``"error"``).
-            - ``conventions`` (dict, optional, default both ``None``): Step-level rates conventions
-              ``{"curve_day_count": ..., "ois_compounding": ...}``; both entries default to ``None`` (the
-              quote conventions apply).
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "currency": "USD",
-        ...     "base_date": "2024-06-28",
-        ...     "index_tenor": {"count": 3, "unit": "months"},
-        ...     "discount_curve_id": "usd_ois",
-        ... }
-        >>> step = CalibrationStep.forward("usd_3m", params)
-        >>> step.kind
-        'forward'
-
-        """
-
-    @staticmethod
-    def hazard(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a credit hazard-curve bootstrap step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``curve_id``.
-        params : dict[str, Any]
-            Wire fields of the ``hazard`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``entity`` (str, required): Reference entity identifier.
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              contract currency.
-            - ``base_date`` (str, required): Curve base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``discount_curve_id`` (str, required): Identifier of the discount curve solved in an earlier
-              step.
-            - ``recovery_rate`` (float, required): Assumed recovery as a decimal fraction of notional in ``[0,
-              1)``.
-            - ``seniority`` (str | None, optional, default ``"senior"``): Debt seniority recorded on the
-              curve: ``"senior_secured"``, ``"senior"``, ``"subordinated"`` or ``"junior"``. Omitted or
-              ``None`` uses the Rust authoring default ``CalibrationStep::DEFAULT_HAZARD_SENIORITY``.
-            - ``curve_id`` (str, optional, default ``id``): Identifier of the produced curve.
-            - ``notional`` (float, optional, default ``1.0``): Notional of the synthetic CDS repriced during
-              calibration.
-            - ``method`` (str | dict, optional, default ``"bootstrap"``): Calibration method: ``"bootstrap"``
-              or ``{"global_solve": {"use_analytical_jacobian": bool}}``.
-            - ``doc_clause`` (str | None, optional, default ``None``): CDS documentation-clause assertion;
-              when set it must match the quote conventions.
-            - ``cds_valuation_convention`` (str | None, optional, default ``None``): Synthetic-CDS valuation
-              policy: ``"isda_dirty"``, ``"bloomberg_cdsw_clean"``, ``"bloomberg_cdsw_clean_full_premium"`` or
-              ``"quant_lib_isda_parity"``.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "entity": "ACME",
-        ...     "currency": "USD",
-        ...     "base_date": "2024-06-28",
-        ...     "discount_curve_id": "usd_ois",
-        ...     "recovery_rate": 0.4,
-        ... }
-        >>> step = CalibrationStep.hazard("acme_hz", params)
-        >>> step.kind
-        'hazard'
-
-        """
-
-    @staticmethod
-    def inflation(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build an inflation-curve bootstrap step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``curve_id``.
-        params : dict[str, Any]
-            Wire fields of the ``inflation`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              curve currency.
-            - ``base_date`` (str, required): Valuation and calibration-instrument start date as an ISO-8601
-              date string (``"YYYY-MM-DD"``), independent of the source origin.
-            - ``discount_curve_id`` (str, required): Identifier of the discount curve solved in an earlier
-              step.
-            - ``index`` (str, required): Inflation index identifier, for example ``"USA-CPI-U"``.
-            - ``observation_lag`` (str, required): Whole-month observation lag, for example ``"3M"``, up to
-              255 months. No lag accepts ``""``, ``"none"``, ``"0"``, ``"0M"`` or ``"0D"`` (case-insensitive);
-              nonzero day lags are rejected.
-            - ``base_cpi`` (float, required): Contractual reference CPI at the start date in index points,
-              after observation lag and monthly interpolation; independent of the source origin CPI.
-            - ``source_base_date`` (str, required): Original unlagged source anchor date as ISO-8601.
-            - ``source_base_cpi`` (float, required): Finite positive absolute CPI level at the source origin.
-            - ``day_count`` (str, required): Explicit source clock, for example ``"act_365f"``.
-            - ``calendar_id`` (str or None, optional): Registered source-clock calendar, required for Bus/252.
-            - ``curve_id`` (str, optional, default ``id``): Identifier of the produced curve.
-            - ``notional`` (float, optional, default ``1.0``): Notional of the synthetic inflation swaps
-              repriced during calibration.
-            - ``method`` (str | dict, optional, default ``"bootstrap"``): Calibration method: ``"bootstrap"``
-              or ``{"global_solve": {"use_analytical_jacobian": bool}}``.
-            - ``interpolation`` (str, required): CPI interpolation: ``"linear"``, ``"log_linear"`` or ``"cubic_hermite"``.
-            - ``extrapolation`` (str, required): Source tail policy: ``"flat"``, ``"extend"`` or ``"error"``.
-            Calibration requires an immutable fixing snapshot keyed by ``curve_id`` in ``market_data``, even when the history is empty.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "currency": "USD",
-        ...     "base_date": "2024-06-28",
-        ...     "discount_curve_id": "usd_ois",
-        ...     "index": "USA-CPI-U",
-        ...     "observation_lag": "3M",
-        ...     "base_cpi": 310.0,
-        ...     "source_base_date": "2024-10-01",
-        ...     "source_base_cpi": 310.0,
-        ...     "day_count": "act_365f",
-        ...     "interpolation": "linear",
-        ...     "extrapolation": "extend",
-        ... }
-        >>> step = CalibrationStep.inflation("us_cpi", params)
-        >>> step.kind
-        'inflation'
-
-        """
-
-    @staticmethod
-    def vol_surface(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build an equity/FX SABR volatility-surface fit step from option vol quotes.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``vol_surface_id``.
-        params : dict[str, Any]
-            Wire fields of the ``vol_surface`` step as a dict, keyed as in
-            the Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``base_date`` (str, required): Surface base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``underlying_ticker`` (str, required): Underlying identifier the quotes reference.
-            - ``vol_surface_id`` (str, optional, default ``id``): Identifier of the produced surface.
-            - ``discount_curve_id`` (str | None, optional, default ``None``): Discount curve used for
-              forwards.
-            - ``beta`` (float, optional, default ``0.5``): SABR beta.
-            - ``target_expiries`` (list[float], optional, default ``[]``): Expiry grid of the published
-              surface in years.
-            - ``target_strikes`` (list[float], optional, default ``[]``): Strike grid of the published surface
-              in price units.
-            - ``spot_override`` (float | None, optional, default ``None``): Spot price used instead of the
-              market scalar.
-            - ``dividend_yield_override`` (float | None, optional, default ``None``): Continuous dividend
-              yield as a decimal.
-            - ``expiry_extrapolation`` (str, optional, default ``"error"``): Total-variance fill outside the
-              calibrated expiries: ``"error"`` or ``"clamp"``.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "base_date": "2024-06-28",
-        ...     "underlying_ticker": "SPX",
-        ... }
-        >>> step = CalibrationStep.vol_surface("spx_vol", params)
-        >>> step.kind
-        'vol_surface'
-
-        """
-
-    @staticmethod
-    def swaption_vol(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a swaption volatility-cube (SABR) fit step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``vol_surface_id``.
-        params : dict[str, Any]
-            Wire fields of the ``swaption_vol`` step as a dict, keyed as in
-            the Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``base_date`` (str, required): Surface base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``discount_curve_id`` (str, required): Identifier of the discount curve solved in an earlier
-              step.
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              swaption currency.
-            - ``vol_surface_id`` (str, optional, default ``id``): Identifier of the produced surface.
-            - ``forward_id`` (str | None, optional, default ``None``): Forward curve, if different from the
-              discount curve.
-            - ``swap_index`` (str | None, optional, default ``None``): Floating index whose conventions define
-              the underlying swaps; when omitted every quote must carry ``float_leg_conventions.index``.
-            - ``vol_convention`` (str | dict, optional, default ``"lognormal"``): Quoting convention:
-              ``"normal"``, ``"lognormal"`` or ``{"shifted_lognormal": ...}``.
-            - ``sabr_beta`` (float, optional, default ``0.5``): SABR beta (``0.0`` normal-like, ``1.0``
-              lognormal).
-            - ``sabr_extrapolation`` (str, optional, default ``"error"``): SABR-parameter extrapolation across
-              the expiry-tenor grid: ``"error"`` or ``"clamp"``.
-            - ``allow_sabr_missing_bucket_fallback`` (bool, optional, default ``False``): Allow a nearby
-              bucket to stand in for a missing SABR grid corner.
-            - ``target_expiries`` (list[float], optional, default ``[]``): Option expiries in ACT/365F years
-              from ``base_date``.
-            - ``target_tenors`` (list[float], optional, default ``[]``): Underlying swap tenors in years.
-            - ``fixed_day_count`` (str | None, optional, default ``None``): Fixed-leg coupon accrual day count
-              only; option expiry and variance always use ACT/365F.
-            - ``calendar_id`` (str | None, optional, default ``None``): Holiday calendar for date adjustments.
-            - ``vol_tolerance`` (float | None, optional, default ``None`` (0.0015)): Maximum absolute error of
-              any fitted volatility, in the quote's volatility units.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "base_date": "2024-06-28",
-        ...     "discount_curve_id": "usd_ois",
-        ...     "currency": "USD",
-        ... }
-        >>> step = CalibrationStep.swaption_vol("usd_swpn", params)
-        >>> step.kind
-        'swaption_vol'
-
-        """
-
-    @staticmethod
-    def base_correlation(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build an index-tranche base-correlation bootstrap step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set``.
-        params : dict[str, Any]
-            Wire fields of the ``base_correlation`` step as a dict, keyed as
-            in the Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted.
-            Keys:
-
-            - ``index_id`` (str, required): Credit index identifier, for example ``"CDX.NA.IG"``.
-            - ``series`` (int, required): Index series number.
-            - ``maturity_years`` (float, required): Finite positive CDS tenor in years, a whole number of
-              months; quotes must resolve to the same convention maturity.
-            - ``base_date`` (str, required): Calibration base date as an ISO-8601 date string
-              (``"YYYY-MM-DD"``).
-            - ``discount_curve_id`` (str, required): Identifier of the discount curve solved in an earlier
-              step.
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              tranche currency.
-            - ``detachment_points`` (list[float], optional, default ``[]``): Expected detachment points as
-              decimals in ``(0, 1]``; when non-empty every quote must match one point and every point must be
-              quoted.
-            - ``notional`` (float, optional, default ``1.0``): Notional of the synthetic tranches.
-            - ``frequency`` (dict | None, optional, default ``None``): Premium frequency as a tenor object
-              (convention default).
-            - ``day_count`` (str | None, optional, default ``None``): Premium accrual day count (convention
-              default).
-            - ``business_day_convention`` (str | None, optional, default ``None``): Schedule business-day
-              convention.
-            - ``calendar_id`` (str | None, optional, default ``None``): Holiday calendar for schedule
-              generation.
-            - ``date_regime`` (str, required): Contractual date regime of the synthetic tranches:
-              ``"standard"`` CDS roll dates (20 Mar/Jun/Sep/Dec) or ``"bespoke"``.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "index_id": "CDX.NA.IG",
-        ...     "series": 42,
-        ...     "maturity_years": 5.0,
-        ...     "base_date": "2024-06-28",
-        ...     "discount_curve_id": "usd_ois",
-        ...     "currency": "USD",
-        ...     "date_regime": "standard",
-        ... }
-        >>> step = CalibrationStep.base_correlation("cdx_bc", params)
-        >>> step.kind
-        'base_correlation'
-
-        """
-
-    @staticmethod
-    def student_t(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a Student-t copula degrees-of-freedom fit step for one tranche.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set``.
-        params : dict[str, Any]
-            Wire fields of the ``student_t`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``tranche_instrument_id`` (str, required): Tranche instrument repriced during the fit; the
-              result is written to the scalar ``"{tranche_instrument_id}_STUDENT_T_DF"``.
-            - ``base_correlation_curve_id`` (str, required): Identifier of the base-correlation curve solved
-              in an earlier step.
-            - ``discount_curve_id`` (str | None, optional, default ``None``): Discount curve pricing the
-              tranche; ``None`` uses the only discount curve in the market.
-            - ``initial_df`` (float, optional, default ``5.0``): Starting degrees of freedom.
-            - ``df_bounds`` (list[float], optional, default ``[2.1, 50.0]``): Feasible ``[lower, upper]``
-              degrees of freedom (> 2).
-            - ``correlation`` (float, optional, default ``0.3``): Flat correlation of the tranche.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "tranche_instrument_id": "tr_0_3",
-        ...     "base_correlation_curve_id": "cdx_bc",
-        ... }
-        >>> step = CalibrationStep.student_t("t", params)
-        >>> step.kind
-        'student_t'
-
-        """
-
-    @staticmethod
-    def hull_white(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a Hull-White one-factor swaption calibration step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set``.
-        params : dict[str, Any]
-            Wire fields of the ``hull_white`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``curve_id`` (str, required): Discount curve the model is fitted against (must already exist).
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              model currency.
-            - ``base_date`` (str, required): Model base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``fit_tolerance`` (float, required): Finite positive maximum implied-quote error in the supplied
-              volatility units (decimal rate volatility for normal quotes, relative volatility for Black
-              quotes), separate from the solver tolerance.
-            - ``initial_kappa`` (float | None, optional, default ``None``): Initial mean-reversion guess.
-            - ``initial_sigma`` (float | None, optional, default ``None``): Initial short-rate volatility
-              guess.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "curve_id": "usd_ois",
-        ...     "currency": "USD",
-        ...     "base_date": "2024-06-28",
-        ...     "fit_tolerance": 0.0001,
-        ... }
-        >>> step = CalibrationStep.hull_white("hw", params)
-        >>> step.kind
-        'hull_white'
-
-        """
-
-    @staticmethod
-    def cap_floor_hull_white(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a Hull-White one-factor cap/floor calibration step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set``.
-        params : dict[str, Any]
-            Wire fields of the ``cap_floor_hull_white`` step as a dict, keyed
-            as in the Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted.
-            Keys:
-
-            - ``discount_curve_id`` (str, required): Discounting curve and output-key prefix. Scalar fits
-              write ``"{discount_curve_id}_CAPFLOOR_HW1F_KAPPA"`` and
-              ``"{discount_curve_id}_CAPFLOOR_HW1F_SIGMA"``; piecewise fits write the same kappa scalar and
-              the series ``"{discount_curve_id}_CAPFLOOR_HW1F_SIGMA_SCHEDULE"``.
-            - ``forward_curve_id`` (str, required): Curve projecting the caplet forwards; equal to
-              ``discount_curve_id`` for single-curve.
-            - ``index_id`` (str, required): Term-rate index, for example ``"EUR-EURIBOR-3M"``, whose
-              conventions set the caplet dates and accruals; overnight indices are rejected.
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              model currency; must match the index.
-            - ``base_date`` (str, required): Model base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``fit_tolerance`` (float, required): Finite positive maximum implied-quote error in the supplied
-              volatility units, separate from the solver tolerance.
-            - ``volatility_mode`` (str, optional, default ``"scalar"``): ``"scalar"`` or ``"piecewise"``
-              sigma.
-            - ``fixed_kappa`` (float | None, optional, default ``None``): Fixed mean reversion; required for a
-              one-quote fit.
-            - ``initial_kappa`` (float | None, optional, default ``None``): Initial mean-reversion guess.
-            - ``initial_sigma`` (float | None, optional, default ``None``): Initial short-rate volatility
-              guess.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "discount_curve_id": "eur_ois",
-        ...     "forward_curve_id": "eur_3m",
-        ...     "index_id": "EUR-EURIBOR-3M",
-        ...     "currency": "EUR",
-        ...     "base_date": "2024-06-28",
-        ...     "fit_tolerance": 0.0001,
-        ... }
-        >>> step = CalibrationStep.cap_floor_hull_white("hw_cf", params)
-        >>> step.kind
-        'cap_floor_hull_white'
-
-        """
-
-    @staticmethod
-    def svi_surface(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build an SVI volatility-surface fit step from option vol quotes.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``vol_surface_id``.
-        params : dict[str, Any]
-            Wire fields of the ``svi_surface`` step as a dict, keyed as in
-            the Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``base_date`` (str, required): Surface base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``underlying_ticker`` (str, required): Underlying identifier the quotes reference.
-            - ``vol_surface_id`` (str, optional, default ``id``): Identifier of the produced surface.
-            - ``discount_curve_id`` (str | None, optional, default ``None``): Discount curve used for
-              forwards.
-            - ``target_expiries`` (list[float], optional, default ``[]``): Expiry grid of the published
-              surface in years.
-            - ``target_strikes`` (list[float], optional, default ``[]``): Strike grid of the published surface
-              in price units.
-            - ``spot_override`` (float | None, optional, default ``None``): Spot price used instead of the
-              market scalar.
-            - ``dividend_yield_override`` (float | None, optional, default ``None``): Continuous dividend
-              yield as a decimal; ``None`` reads the scalar ``"{underlying_ticker}-DIVYIELD"`` (or a
-              cash-dividend schedule when a discount curve is set).
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "base_date": "2024-06-28",
-        ...     "underlying_ticker": "SPX",
-        ... }
-        >>> step = CalibrationStep.svi_surface("spx_svi", params)
-        >>> step.kind
-        'svi_surface'
-
-        """
-
-    @staticmethod
-    def xccy_basis(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a cross-currency basis (foreign discount curve) bootstrap step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``curve_id``.
-        params : dict[str, Any]
-            Wire fields of the ``xccy_basis`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``currency`` (str | Currency, required): Upper-case ISO 4217 code (or a ``Currency``) of the
-              foreign (solved) currency.
-            - ``base_date`` (str, required): Curve base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``fx_spot`` (float, required): T+0 cash FX rate (domestic per foreign) used when a quote omits
-              ``spot_fx``.
-            - ``domestic_discount_id`` (str, required): Domestic discount curve solved in an earlier step.
-            - ``curve_id`` (str, optional, default ``id``): Identifier of the produced foreign curve.
-            - ``method`` (str, optional, default ``"bootstrap"``): Sequential ``"bootstrap"``;
-              ``global_solve`` is rejected.
-            - ``interpolation`` (str, optional, default ``"log_linear"``): Discount-factor interpolation:
-              ``"linear"``, ``"log_linear"``, ``"monotone_convex"``, ``"cubic_hermite"`` or
-              ``"piecewise_quadratic_forward"``.
-            - ``extrapolation`` (str, optional, default ``"extend"``): Extrapolation policy:
-              ``"flat"``, ``"extend"`` or ``"error"``.
-            - ``conventions`` (dict, optional, default both ``None``): Step-level rates conventions
-              ``{"curve_day_count": ..., "ois_compounding": ...}``; both entries default to ``None`` (the
-              quote conventions apply).
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> params = {
-        ...     "currency": "EUR",
-        ...     "base_date": "2024-06-28",
-        ...     "fx_spot": 1.08,
-        ...     "domestic_discount_id": "usd_ois",
-        ... }
-        >>> step = CalibrationStep.xccy_basis("eur_xccy", params)
-        >>> step.kind
-        'xccy_basis'
-
-        """
-
-    @staticmethod
-    def parametric(id: str, params: dict[str, Any], quote_set: str | None = None) -> CalibrationStep:
-        """Build a parametric (Nelson-Siegel / Svensson) single-curve fit step.
-
-        Parameters
-        ----------
-        id : str
-            Unique step identifier; also the residual key in the result and the default ``quote_set`` and
-            ``curve_id``.
-        params : dict[str, Any]
-            Wire fields of the ``parametric`` step as a dict, keyed as in the
-            Rust ``StepParams`` schema. Values are JSON values; ``Currency`` wrappers are accepted. Keys:
-
-            - ``base_date`` (str, required): Curve base date as an ISO-8601 date string (``"YYYY-MM-DD"``).
-            - ``curve_id`` (str, optional, default ``id``): Identifier of the single discount curve fitted;
-              every instrument discounts and projects on it.
-            - ``model`` (str | None, optional, default ``"ns"``): ``"ns"`` (Nelson-Siegel) or ``"nss"``
-              (Svensson). Omitted or ``None`` uses the Rust authoring default
-              ``CalibrationStep::DEFAULT_PARAMETRIC_MODEL``.
-            - ``initial_params`` (dict | None, optional, default ``None``): Initial guesses as a
-              ``NelsonSiegelModel`` object (``beta0``, ``beta1``, ``beta2``, ``tau`` for NS; plus ``beta3``,
-              ``tau1``, ``tau2`` for NSS). Fit acceptance uses the discount-curve tolerance in per-notional PV
-              units without a floor; ``discount_curve_id`` is not accepted.
-
-        quote_set : str | None, default None
-            Name of a quote set declared in ``CalibrationPlan.quote_sets``; ``None`` uses ``id``.
-
-        Returns
-        -------
-        CalibrationStep
-            The typed step.
-
-        Raises
-        ------
-        ValueError
-            If an identifier is blank, a key is missing or unknown, or a value has the wrong
-            shape or label according to the Rust step schema.
-        TypeError
-            If ``params`` is not a dict or a value in it is not JSON-serializable.
-
-        Examples:
-        --------
-        >>> from finstack_quant.calibration import CalibrationStep
-        >>> step = CalibrationStep.parametric("ns", {"base_date": "2024-06-28", "model": "ns"})
-        >>> step.kind
-        'parametric'
-
-        """
 
     @property
     def id(self) -> str:
@@ -954,9 +148,9 @@ class CalibrationStep:
 
         Examples
         --------
-        >>> from finstack_quant.calibration import CalibrationStep, RateQuote
+        >>> from finstack_quant.calibration import CalibrationStep, RateQuote, DiscountCurveParams
         >>> quotes = [RateQuote.deposit("D3M", "USD-SOFR-OIS", "3M", 0.052)]
-        >>> step = CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"})
+        >>> step = CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"))
         >>> CalibrationStep.from_json(step.to_json()).quote_set
         'USD-OIS'
         >>> CalibrationStep.from_json("{")
@@ -964,7 +158,15 @@ class CalibrationStep:
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
 
 class CalibrationPlan:
@@ -1124,10 +326,16 @@ class CalibrationPlan:
 
         Examples
         --------
-        >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, CalibrationStep, RateQuote
+        >>> from finstack_quant.calibration import (
+        ...     CalibrationEnvelope,
+        ...     CalibrationPlan,
+        ...     CalibrationStep,
+        ...     RateQuote,
+        ...     DiscountCurveParams,
+        ... )
         >>> quotes = [RateQuote.deposit("D3M", "USD-SOFR-OIS", "3M", 0.052)]
         >>> plan = CalibrationPlan(
-        ...     [CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"})],
+        ...     [CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"))],
         ...     quote_sets={"USD-OIS": [q.id for q in quotes]},
         ... )
         >>> restored = CalibrationPlan.from_json(plan.to_json())
@@ -1138,54 +346,16 @@ class CalibrationPlan:
         ValueError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
-    def __repr__(self) -> str: ...
-
-class StepWithQuotes:
-    """One typed calibration step and its inline quote inputs.
-
-    Examples
-    --------
-    >>> from finstack_quant.calibration import CalibrationStep, StepWithQuotes
-    >>> step = CalibrationStep.discount("USD-OIS", {"base_date": "2025-01-15", "currency": "USD"})
-    >>> StepWithQuotes(step, []).step.id
-    'USD-OIS'
-    """
-
-    def __init__(self, step: CalibrationStep, quotes: Sequence[object]) -> None:
-        """Pair a step with observations for its named quote set.
-
-        Parameters
-        ----------
-        step : CalibrationStep
-            The step defining the calibrated object and its quote-set identifier.
-        quotes : Sequence[object]
-            Typed quote values or canonical market-datum dictionaries. Use an
-            empty sequence to reuse a quote set already supplied to the plan.
-
-        Raises
-        ------
-        TypeError
-            If the step is invalid or ``quotes`` is not a sequence of market data.
-        ValueError
-            If a market-datum dictionary cannot be parsed.
-        """
-        ...
-
-    @property
-    def step(self) -> CalibrationStep:
-        """Read the stored calibration step.
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
 
         Returns
         -------
-        CalibrationStep
-            Copy of the step, including its parameter variant and quote-set id.
-
-        Notes
-        -----
-        This accessor does not raise.
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
+    def __repr__(self) -> str: ...
 
 class CalibrationEnvelope:
     """A calibration plan together with its market data and optional prior market.
@@ -1196,77 +366,11 @@ class CalibrationEnvelope:
     Examples:
     --------
     >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan
-    >>> CalibrationEnvelope(CalibrationPlan([], id="smoke")).schema
+    >>> CalibrationEnvelope(CalibrationPlan([], id="smoke"), []).schema
     'finstack_quant.calibration/1'
 
     """
 
-    @staticmethod
-    def from_steps(
-        id: str,
-        steps: Sequence[StepWithQuotes],
-        *,
-        settings: CalibrationConfig | dict[str, object] | None = None,
-        prior_market: Sequence[dict[str, object]] | None = None,
-    ) -> CalibrationEnvelope:
-        """Build a calibration request from ordered steps with inline inputs.
-
-        Parameters
-        ----------
-        id : str
-            Nonempty identifier used to name the plan and its execution report.
-        steps : Sequence[StepWithQuotes]
-            Typed steps in dependency order. The first reference to a quote
-            set defines its quotes, and later steps can reuse it.
-        settings : CalibrationConfig | dict[str, object] | None
-            Solver and validation config, a shallow settings override, or None
-            for Rust defaults.
-        prior_market : Sequence[dict[str, object]] | None
-            Previously built curves or surfaces as canonical market objects.
-
-        Returns
-        -------
-        CalibrationEnvelope
-            A request with quote IDs wired into the plan and market inputs
-            registered once. Calibration checks its financial dependencies.
-
-        Raises
-        ------
-        TypeError
-            If a parameter has the wrong Python type.
-        ValueError
-            If an identifier is blank or repeated or settings and prior objects
-            cannot be parsed.
-
-        Examples
-        --------
-        >>> from finstack_quant.calibration import CalibrationEnvelope
-        >>> CalibrationEnvelope.from_steps("empty", []).plan.id
-        'empty'
-        """
-        ...
-
-    def with_step(self, entry: StepWithQuotes) -> CalibrationEnvelope:
-        """Append one step to a new calibration envelope in execution order.
-
-        Parameters
-        ----------
-        entry : StepWithQuotes
-            Native step and its inline quotes. An empty list can reference
-            a quote set already registered on this envelope.
-
-        Returns
-        -------
-        CalibrationEnvelope
-            Independent envelope with the appended step and existing settings.
-
-        Raises
-        ------
-        ValueError
-            If step or market input identifiers are blank or duplicated, or
-            the entry tries to define an existing quote set again.
-        """
-        ...
     def without_quote(self, quote_id: str) -> CalibrationEnvelope:
         """Remove a quote and every reference to it from a derived envelope.
 
@@ -1324,8 +428,7 @@ class CalibrationEnvelope:
             | FxSpotDatum
             | PriceDatum
             | dict[str, Any]
-        ]
-        | None = None,
+        ],
         prior_market: list[dict[str, Any]] | None = None,
     ) -> None:
         """Build a calibration envelope.
@@ -1334,7 +437,7 @@ class CalibrationEnvelope:
         ----------
         plan : CalibrationPlan
             Plain plan whose quote IDs resolve in ``market_data``.
-        market_data : list[RateQuote | CdsQuote | VolQuote | InflationQuote | XccyQuote | CdsTrancheQuote | FxSpotDatum | PriceDatum | dict[str, Any]] | None, default None
+        market_data : list[RateQuote | CdsQuote | VolQuote | InflationQuote | XccyQuote | CdsTrancheQuote | FxSpotDatum | PriceDatum | dict[str, Any]]
             Flat market data: typed quotes and datums or ``{"kind": ...}`` dicts.
             Dividend schedules use ``{"kind": "dividend_schedule", "id": ...,
             "underlying": ..., "share_basis": ..., "events": [...], "currency": ...}``
@@ -1466,5 +569,13 @@ class CalibrationEnvelope:
         finstack_quant.calibration.CalibrationEnvelopeError: ...
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...

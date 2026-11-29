@@ -253,6 +253,11 @@ def test_calibrator_bad_config_raises() -> None:
         CreditCalibrator({"completely": "wrong"})
 
 
+def test_calibrator_reads_series_config_through_to_dict() -> None:
+    config = _calibration_config()
+    assert CreditCalibrator(pd.Series(config)).config == CreditCalibrator(config).config
+
+
 @pytest.mark.parametrize("vol_model", ["garch", "egarch"])
 def test_calibrator_removed_vol_models_rejected_at_parse(vol_model: str) -> None:
     """Garch/Egarch were removed in 0.6: the config no longer parses."""

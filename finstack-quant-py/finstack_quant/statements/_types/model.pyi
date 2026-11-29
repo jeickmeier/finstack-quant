@@ -130,6 +130,10 @@ class NodeType(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the zero-argument native variant factory and its pickle arguments."""
+        ...
+
 class NodeId:
     """
     Type-safe identifier for a node in a financial model.
@@ -202,6 +206,52 @@ class NodeId:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the exact statement node identifier to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``NodeId.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be encoded as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> NodeId:
+        """Read the exact statement node identifier from canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            A JSON string carrying the exact identifier, including any case and punctuation.
+
+        Returns
+        -------
+        NodeId
+            The reconstructed value with its native field values preserved.
+
+        Raises
+        ------
+        ValueError
+            If the text is malformed JSON or encodes a value other than a string.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import NodeId
+        >>> NodeId.from_json('"net_debt"').as_str()
+        'net_debt'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the canonical JSON decoder and arguments for pickle."""
+        ...
+
 class NumericMode(_FactoryOnly):
     """
     Numeric evaluation mode for statement evaluation.
@@ -246,6 +296,10 @@ class NumericMode(_FactoryOnly):
         -------
         str
         """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the zero-argument native variant factory and its pickle arguments."""
         ...
 
 class NodeSpec:
@@ -569,6 +623,15 @@ class NodeSpec:
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class FinancialModelSpec(_FactoryOnly):
     """
@@ -1148,3 +1211,12 @@ class FinancialModelSpec(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

@@ -20,15 +20,33 @@ const kind = (expected, pattern) => (error) => {
   return true;
 };
 
-test('black76Price rejects a non-positive df like its inverse', () => {
+test('Black-76 pricing and discounted option calculation reject a non-positive df', () => {
   for (const df of [0, -0.95]) {
     assert.throws(
       () => models.black76Price(100, 100, df, 0.2, 1, true),
       kind('validation', /Black-76 df must be finite and positive/)
     );
-    assert.throws(() => models.black76ImpliedVol(100, 100, df, 1, 7.5, true), kind('validation'));
+    assert.throws(
+      () =>
+        models.optionCalculation({
+          model: { kind: 'black76', forward: 100, strike: 100, df, expiry: 1, is_call: true },
+          solve: { kind: 'implied_vol', price: 7.5 },
+        }),
+      kind('validation', /implied vol requires positive forward, strike, df/)
+    );
   }
-  assert.ok(Math.abs(models.black76Price(100, 100, 0.95, 0.2, 1, true) - 7.5673) < 1e-4);
+});
+
+test('Black-76 forward implied volatility uses the undiscounted premium', () => {
+  const forward = 100;
+  const strike = 100;
+  const volatility = 0.2;
+  const expiry = 1;
+  const df = 0.95;
+  const price = models.black76Price(forward, strike, df, volatility, expiry, true);
+  assert.ok(Math.abs(price - 7.5673) < 1e-4);
+  const impliedVol = models.volatility.impliedVolBlack(price / df, forward, strike, expiry, true);
+  assert.ok(Math.abs(impliedVol - volatility) < 1e-8);
 });
 
 test('forward kernels reject out-of-domain inputs in Rust', () => {
@@ -115,9 +133,11 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
     Array.from(smile.generateSmile(strikes))
   );
   assert.deepEqual(smile.validateNoArbitrage(strikes, 0), {
-    arbitrage_free: true,
-    butterfly_violations: [],
-    monotonicity_violations: [],
+    vol_surface_id: 'sabr-smile',
+    passed: true,
+    violations: [],
+    counts_by_type: {},
+    counts_by_severity: {},
   });
   assert.equal('arbitrageDiagnostics' in smile, false);
   smile.free();

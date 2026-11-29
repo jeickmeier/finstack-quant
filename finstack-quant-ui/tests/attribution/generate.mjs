@@ -1,6 +1,23 @@
 import { checking, emit } from "../../scripts/fixture-output.mjs";
 import { native, readRepoSource } from "../../scripts/fixture-inputs.mjs";
 import { serializeHost } from "../../src/codec.mjs";
+import { LosslessNumber, parse } from "lossless-json";
+
+function attributed(inputs, instrument) {
+  const [attribution] = native.attributePnlMany(inputs, [instrument]);
+  return {
+    attribution,
+    explain: native.pnlAttributionExplainText(attribution),
+    residualWithinTolerance:
+      native.pnlAttributionResidualWithinTolerance(attribution),
+    buckets: native.pnlAttributionPctOfTotalByBucket(attribution),
+  };
+}
+
+function marketState(json) {
+  return parse(json, null, (token) => new LosslessNumber(token).valueOf());
+}
+
 // Convertible credit widening 150bp -> 300bp over one day (attribution crate fixture).
 const sourcePath =
   "finstack-quant/attribution/tests/fixtures/production_convertible_credit.json";
@@ -13,8 +30,10 @@ const methods = [
   { name: "metrics_based", method: "metrics_based" },
   { name: "taylor", method: { taylor: {} } },
 ];
-const cases = methods.map(({ name, method }) => {
-  const [attribution] = native.attributePnlMany(
+const cases = methods.map(({ name, method }) => ({
+  name,
+  method,
+  ...attributed(
     {
       as_of_t0: source.as_of_t0,
       as_of_t1: source.as_of_t1,
@@ -22,22 +41,12 @@ const cases = methods.map(({ name, method }) => {
       market_t1: source.market_t1,
       method,
     },
-    [source.instrument],
-  );
-  return {
-    name,
-    method,
-    attribution,
-    // The Rust helpers a host passes to the report's optional props.
-    explain: native.pnlAttributionExplainText(attribution),
-    residualWithinTolerance:
-      native.pnlAttributionResidualWithinTolerance(attribution),
-    buckets: native.pnlAttributionPctOfTotalByBucket(attribution),
-  };
-});
+    source.instrument,
+  ),
+}));
 // The workbench's P&L explain: the results-fixture bond attributed by the
 // worker's AttributionApi from its market and date (the pinned T0) to the
-// market a SCN-1 scenario returns (T1), canonical market texts spliced.
+// market a SCN-1 scenario returns (T1).
 const bondPath = "finstack-quant-ui/src/fixtures/results/bond.json";
 const bondInput = await readRepoSource(bondPath);
 const bond = bondInput.value.request;
@@ -51,23 +60,6 @@ function canonicalMarket(json) {
     return market.toJson();
   } finally {
     market.free();
-  }
-}
-function attributed(inputs) {
-  try {
-    const [attribution] = native.attributePnlMany(inputs, [
-      bond.instrumentJson,
-    ]);
-    return {
-      ok: true,
-      attribution,
-      explain: native.pnlAttributionExplainText(attribution),
-      residualWithinTolerance:
-        native.pnlAttributionResidualWithinTolerance(attribution),
-      buckets: native.pnlAttributionPctOfTotalByBucket(attribution),
-    };
-  } catch (error) {
-    return { ok: false, kind: error.kind, message: error.message };
   }
 }
 const marketT0 = canonicalMarket(bond.marketJson);
@@ -106,7 +98,14 @@ const workbench = [
     asOfT0: bond.asOf,
     asOfT1,
     ...attributed(
-      `{"as_of_t0":${JSON.stringify(bond.asOf)},"as_of_t1":${JSON.stringify(asOfT1)},"market_t0":${marketT0},"market_t1":${marketT1},"method":${JSON.stringify(method)}}`,
+      {
+        as_of_t0: bond.asOf,
+        as_of_t1: asOfT1,
+        market_t0: marketState(marketT0),
+        market_t1: marketState(marketT1),
+        method,
+      },
+      bond.instrumentJson,
     ),
   };
 });

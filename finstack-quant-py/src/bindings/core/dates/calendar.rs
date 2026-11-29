@@ -10,19 +10,7 @@ use finstack_quant_core::dates::{
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
-/// Business-day adjustment convention (ISDA 2006 Definitions §4.12).
-///
-/// Immutable, hashable enum-style type. ``str()`` gives the snake_case wire
-/// name (``"modified_following"``), which ``from_name`` parses back; the
-/// parser ignores surrounding whitespace and ASCII case. Short codes are rejected.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import BusinessDayConvention
-/// >>> str(BusinessDayConvention.MODIFIED_FOLLOWING)
-/// 'modified_following'
-/// >>> BusinessDayConvention.from_name(" MODIFIED_FOLLOWING ") == BusinessDayConvention.MODIFIED_FOLLOWING
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "BusinessDayConvention")]
 #[pyclass(
     name = "BusinessDayConvention",
     module = "finstack_quant.core.dates",
@@ -44,18 +32,12 @@ impl PyBusinessDayConvention {
     }
 }
 
-label_enum!(PyBusinessDayConvention, BusinessDayConvention, "BusinessDayConvention", from_name, {
-    /// No adjustment — use the date as given.
+label_enum!(PyBusinessDayConvention, BusinessDayConvention, "BusinessDayConvention", module = "finstack_quant.core.dates._calendar", from_name, {
     UNADJUSTED => Unadjusted,
-    /// Roll forward to the next business day.
     FOLLOWING => Following,
-    /// Roll forward unless it crosses a month boundary, then roll backward.
     MODIFIED_FOLLOWING => ModifiedFollowing,
-    /// Roll backward to the previous business day.
     PRECEDING => Preceding,
-    /// Roll backward unless it crosses a month boundary, then roll forward.
     MODIFIED_PRECEDING => ModifiedPreceding,
-    /// Closer business day; a tie rolls following.
     NEAREST => Nearest,
 });
 
@@ -78,19 +60,12 @@ pub(crate) fn extract_calendar(obj: &Bound<'_, PyAny>) -> PyResult<&'static dyn 
     if let Ok(code) = obj.extract::<String>() {
         return calendar_by_id_strict(&code).map_err(core_to_py);
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
+    Err(crate::errors::type_error(
         "expected HolidayCalendar or str calendar code",
     ))
 }
 
-/// Metadata describing a registered holiday calendar.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import HolidayCalendar
-/// >>> meta = HolidayCalendar("usny").metadata
-/// >>> (meta.id, meta.ignore_weekends)
-/// ('usny', False)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata")]
 #[pyclass(
     name = "CalendarMetadata",
     module = "finstack_quant.core.dates",
@@ -113,28 +88,24 @@ impl PyCalendarMetadata {
 
 #[pymethods]
 impl PyCalendarMetadata {
-    /// Calendar short code (registry id such as ``"usny"``).
-    #[getter]
-    fn id(&self) -> &'static str {
-        self.inner.id
+    #[staticmethod]
+    fn _from_id(id: &str) -> PyResult<Self> {
+        if id.contains('+') {
+            return Err(crate::errors::value_error(
+                "Joint calendars have no calendar metadata",
+            ));
+        }
+        calendar_by_id_strict(id)
+            .map_err(core_to_py)?
+            .metadata()
+            .map(Self::from_inner)
+            .ok_or_else(|| crate::errors::value_error(format!("calendar {id:?} has no metadata")))
     }
 
-    /// Human-readable name.
-    #[getter]
-    fn name(&self) -> &'static str {
-        self.inner.name
-    }
-
-    /// Whether weekends are ignored for this calendar.
-    #[getter]
-    fn ignore_weekends(&self) -> bool {
-        self.inner.ignore_weekends
-    }
-
-    /// Optional inclusive ``(from_year, to_year)`` bounds of declared coverage.
-    #[getter]
-    fn supported_years(&self) -> Option<(Option<i32>, Option<i32>)> {
-        self.inner.supported_years
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.__reduce__")]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (&'static str,))> {
+        let restore = py.get_type::<Self>().getattr("_from_id")?;
+        Ok((restore, (self.inner.id,)))
     }
 
     fn __repr__(&self) -> String {
@@ -145,33 +116,18 @@ impl PyCalendarMetadata {
     }
 }
 
-/// A holiday calendar resolved from the global registry.
-///
-/// The calendar is resolved once at construction and cached, so
-/// ``is_business_day``/``is_holiday`` are direct lookups. Ids may join
-/// several calendars with ``+`` (``"nyse+gblo"``): the result is a business
-/// day only when every member is.
-///
-/// Parameters
-/// ----------
-/// code : str
-///     Registered calendar id (``"usny"``, ``"target2"``, ``"nyse"``, …; see
-///     ``available_calendars()``), or a ``+``-joined union such as
-///     ``"nyse+gblo"``. Matching is ASCII case-insensitive.
-///
-/// Raises
-/// ------
-/// KeyError
-///     If ``code`` (or any ``+`` member) is not a registered calendar; the
-///     message carries "Did you mean …?" suggestions.
-///
-/// Examples
-/// --------
-/// >>> import datetime
-/// >>> from finstack_quant.core.dates import HolidayCalendar
-/// >>> calendar = HolidayCalendar("usny")
-/// >>> (calendar.is_holiday(datetime.date(2025, 1, 1)), calendar.is_business_day(datetime.date(2025, 1, 6)))
-/// (True, True)
+crate::bindings::macros::py_getters!(PyCalendarMetadata |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.id")]
+    id -> &'static str = s.inner.id;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.name")]
+    name -> &'static str = s.inner.name;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.ignore_weekends")]
+    ignore_weekends -> bool = s.inner.ignore_weekends;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.supported_years")]
+    supported_years -> Option<(Option<i32>, Option<i32>)> = s.inner.supported_years;
+});
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar")]
 #[pyclass(
     name = "HolidayCalendar",
     module = "finstack_quant.core.dates",
@@ -204,8 +160,7 @@ impl PyHolidayCalendar {
 
 #[pymethods]
 impl PyHolidayCalendar {
-    /// Resolve a calendar by its registry id (e.g. ``"target2"``, ``"nyse"``,
-    /// or a union such as ``"nyse+gblo"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.__init__")]
     #[new]
     #[pyo3(text_signature = "(code)")]
     fn new(code: &str) -> PyResult<Self> {
@@ -214,47 +169,22 @@ impl PyHolidayCalendar {
         Ok(Self { cal, code })
     }
 
-    /// Whether ``date`` is a holiday (weekends follow the calendar's weekend rule).
-    ///
-    /// Raises ``TypeError`` for a non-date-like argument and ``ValueError``
-    /// for an invalid calendar date or ISO string.
-    #[pyo3(text_signature = "(self, date)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.is_holiday")]
+    #[pyo3(text_signature = "($self, date)")]
     fn is_holiday(&self, date: &Bound<'_, PyAny>) -> PyResult<bool> {
         self.cal.is_holiday(py_to_date(date)?).map_err(core_to_py)
     }
 
-    /// Whether ``date`` is a business day (neither a weekend nor a holiday).
-    ///
-    /// Raises ``TypeError`` for a non-date-like argument and ``ValueError``
-    /// for an invalid calendar date or ISO string.
-    #[pyo3(text_signature = "(self, date)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.is_business_day")]
+    #[pyo3(text_signature = "($self, date)")]
     fn is_business_day(&self, date: &Bound<'_, PyAny>) -> PyResult<bool> {
         self.cal
             .is_business_day(py_to_date(date)?)
             .map_err(core_to_py)
     }
 
-    /// Count business days in ``[start, end)``.
-    ///
-    /// Parameters
-    /// ----------
-    /// start : datetime.date | str
-    ///     First date included in the count.
-    /// end : datetime.date | str
-    ///     Exclusive boundary; ``end <= start`` gives ``0``.
-    ///
-    /// Returns
-    /// -------
-    /// int
-    ///     Number of business days from ``start`` up to but excluding ``end``.
-    ///
-    /// Raises
-    /// ------
-    /// TypeError
-    ///     If either argument is not date-like.
-    /// ValueError
-    ///     If either argument is not a valid calendar date or ISO string.
-    #[pyo3(text_signature = "(self, start, end)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.count_business_days")]
+    #[pyo3(text_signature = "($self, start, end)")]
     fn count_business_days(
         &self,
         start: &Bound<'_, PyAny>,
@@ -265,13 +195,7 @@ impl PyHolidayCalendar {
             .map_err(core_to_py)
     }
 
-    /// Calendar metadata; ``None`` for ``+``-joined union calendars.
-    #[getter]
-    fn metadata(&self) -> Option<PyCalendarMetadata> {
-        self.cal.metadata().map(PyCalendarMetadata::from_inner)
-    }
-
-    /// Support ``pickle`` by reconstructing through ``HolidayCalendar(code)``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.__reduce__")]
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
         Ok((py.get_type::<Self>().into_any(), (self.code.clone(),)))
     }
@@ -299,42 +223,12 @@ impl PyHolidayCalendar {
     }
 }
 
-/// Adjust a date according to a business-day convention and calendar.
-///
-/// Parameters
-/// ----------
-/// date : datetime.date | str
-///     Date to adjust (``datetime.date``, ``pandas.Timestamp`` or ISO
-///     ``YYYY-MM-DD`` string).
-/// convention : BusinessDayConvention | str
-///     Roll rule: a ``BusinessDayConvention`` or its name
-///     (for example ``"modified_following"``), ignoring outer whitespace and ASCII case.
-/// calendar : HolidayCalendar | str
-///     Holiday calendar object or registry id (``"usny"``; ``"nyse+gblo"``
-///     joins calendars).
-///
-/// Returns
-/// -------
-/// datetime.date
-///     The adjusted date (unchanged when already a business day or under
-///     ``UNADJUSTED``).
-///
-/// Raises
-/// ------
-/// KeyError
-///     If ``calendar`` names an unknown calendar.
-/// ValueError
-///     If ``convention`` is unknown, ``date`` is invalid, or no business day
-///     exists before the end of the supported date range.
-/// TypeError
-///     If an argument has an unsupported type.
-///
-/// Examples
-/// --------
-/// >>> import datetime
-/// >>> from finstack_quant.core.dates import adjust
-/// >>> adjust(datetime.date(2025, 1, 4), "following", "usny")
-/// datetime.date(2025, 1, 6)
+crate::bindings::macros::py_getters!(PyHolidayCalendar |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.metadata")]
+    metadata -> Option<PyCalendarMetadata> = s.cal.metadata().map(PyCalendarMetadata::from_inner);
+});
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "adjust")]
 #[pyfunction]
 #[pyo3(name = "adjust", text_signature = "(date, convention, calendar)")]
 fn py_adjust<'py>(
@@ -350,7 +244,7 @@ fn py_adjust<'py>(
     date_to_py(py, adjusted)
 }
 
-/// Return the list of available calendar codes in the global registry.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "available_calendars")]
 #[pyfunction]
 #[pyo3(name = "available_calendars")]
 fn py_available_calendars() -> Vec<String> {

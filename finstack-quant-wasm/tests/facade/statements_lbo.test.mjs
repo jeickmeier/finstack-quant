@@ -200,3 +200,17 @@ test('evaluateLbo runs the LBO model check suite from node mappings', () => {
     (error) => /missing field `kind`/.test(error.message)
   );
 });
+
+test('the dated LBO table retains exact amount strings and nullable multiples', () => {
+  const result = sa.evaluateLbo(model(), request());
+  const table = sa.lboResultTable(result);
+  const columns = Object.fromEntries(table.columns.map(({ name, data }) => [name, data.values]));
+  const sponsorCash = columns.measure.indexOf('required_sponsor_cash');
+  const fundedMoic = columns.measure.indexOf('funded_moic');
+  const sizedMoic = columns.measure.indexOf('sized_moic');
+  assert.equal(columns.date[sponsorCash], '2025-12-31');
+  assert.equal(columns.amount[sponsorCash], result.funding.required_sponsor_cash.amount);
+  assert.equal(columns.currency[sponsorCash], 'USD');
+  assert.equal(columns.multiple[fundedMoic], null);
+  assert.equal(columns.multiple[sizedMoic], 2.125);
+});

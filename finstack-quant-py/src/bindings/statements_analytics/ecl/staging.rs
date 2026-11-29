@@ -1,28 +1,17 @@
 //! IFRS 9 staging enum, flags, configuration, and classification bindings.
 
 use super::model::PyExposure;
-use crate::bindings::macros::wire_methods;
-use crate::bindings::statements_analytics::{enum_convert, py_bool};
+use crate::bindings::dataframe_utils::extract_real_f64;
+use crate::bindings::extract::{label, parse_label};
+use crate::bindings::macros::{label_enum, wire_methods};
+use crate::bindings::pydoc::pydoc;
+use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use serde::{Deserialize, Serialize};
 
-/// IFRS 9 impairment stage.
-///
-/// ``Stage.Stage1`` measures a 12-month ECL; ``Stage.Stage2`` and
-/// ``Stage.Stage3`` measure lifetime ECL (Stage 3 is credit-impaired).
-/// ``value`` is the serde name (``"stage1"``, ``"stage2"``, ``"stage3"``)
-/// accepted wherever a stage string is taken.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import Stage
-/// >>> Stage.from_str("stage2").value
-/// 'stage2'
-/// >>> Stage.Stage2 == Stage.from_str("stage2")
-/// True
+#[doc = pydoc!("finstack_quant.statements_analytics._ecl.staging", "Stage")]
 #[pyclass(
     name = "Stage",
     module = "finstack_quant.statements_analytics",
@@ -31,105 +20,64 @@ use serde::{Deserialize, Serialize};
     frozen,
     from_py_object
 )]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PyStage {
-    /// Performing: 12-month ECL.
-    Stage1,
-    /// Significant increase in credit risk: lifetime ECL.
-    Stage2,
-    /// Credit-impaired: lifetime ECL with PD = 1.
-    Stage3,
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PyStage {
+    pub(crate) inner: rust_ecl::Stage,
 }
+
+label_enum!(
+    PyStage,
+    rust_ecl::Stage,
+    "Stage",
+    module = "finstack_quant.statements_analytics._ecl.staging",
+    variants = constants,
+    repr = |_inner, name| Ok(format!("Stage.{name}")),
+    {
+        STAGE_1 as "Stage1" => Stage1,
+        STAGE_2 as "Stage2" => Stage2,
+        STAGE_3 as "Stage3" => Stage3,
+    }
+);
 
 #[pymethods]
 impl PyStage {
-    /// Parse the serde name (``"stage1"``, ``"stage2"`` or ``"stage3"``).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``value`` is not one of the three serde names.
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.staging", "Stage.from_str")]
     #[staticmethod]
-    fn from_str(value: &str) -> PyResult<Self> {
-        finstack_quant_core::wire::serde_parse::<rust_ecl::Stage>(value)
-            .map_err(core_to_py)
-            .and_then(|stage| enum_convert(&stage))
+    fn from_str<'py>(py: Python<'py>, value: &str) -> PyResult<Bound<'py, Self>> {
+        Self::from_inner(py, parse_label(value, "stage")?)
     }
 
-    /// Serde name used in JSON and accepted by ``compute_ecl(stage=...)``.
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.staging", "Stage.value")]
     #[getter]
     fn value(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(self).map_err(core_to_py)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "Stage.{}",
-            match self {
-                PyStage::Stage1 => "Stage1",
-                PyStage::Stage2 => "Stage2",
-                PyStage::Stage3 => "Stage3",
-            }
-        )
+        label(&self.inner)
     }
 }
 
 impl PyStage {
-    pub(crate) fn to_rust(self) -> PyResult<rust_ecl::Stage> {
-        enum_convert(&self)
-    }
-
-    pub(crate) fn from_rust(stage: rust_ecl::Stage) -> PyResult<Self> {
-        enum_convert(&stage)
+    pub(super) fn from_inner<'py>(
+        py: Python<'py>,
+        inner: rust_ecl::Stage,
+    ) -> PyResult<Bound<'py, Self>> {
+        let name = Self { inner }.variant_name()?;
+        Ok(py.get_type::<Self>().getattr(name)?.cast_into()?)
     }
 }
 
 /// Extract a stage from a `Stage` object or its serde name.
 pub(crate) fn extract_stage(obj: &Bound<'_, PyAny>) -> PyResult<rust_ecl::Stage> {
     if let Ok(stage) = obj.extract::<PyStage>() {
-        return stage.to_rust();
+        return Ok(stage.inner);
     }
     let label: String = obj.extract().map_err(|_| {
         crate::errors::value_error(
             "stage must be a Stage or one of 'stage1', 'stage2', 'stage3'".to_string(),
         )
     })?;
-    finstack_quant_core::wire::serde_parse(&label).map_err(core_to_py)
+    parse_label(&label, "stage")
 }
 
-/// Qualitative SICR and default-evidence flags for staging (IFRS 9 B5.5.17 / B5.5.37).
-///
-/// Every parameter is keyword-only and optional; Rust reads them as the serde
-/// struct and rejects unknown keywords (``ValueError``).
-///
-/// Parameters
-/// ----------
-/// watchlist : bool
-///     Exposure is on an internal watchlist (SICR indicator). Default ``False``.
-/// forbearance : bool
-///     Forbearance measures were granted (SICR indicator). Default ``False``.
-/// adverse_conditions : bool
-///     Adverse business, financial or economic conditions (SICR indicator).
-///     Default ``False``.
-/// custom : list[str]
-///     Additional caller-defined SICR flags; any non-empty entry counts as an
-///     active flag. Default ``[]``.
-/// bankruptcy : bool
-///     Objective evidence of default: bankruptcy or similar proceedings.
-///     Default ``False``.
-/// distressed_modification : bool
-///     Objective evidence of default: distressed restructuring. Default ``False``.
-/// cross_default : bool
-///     Objective evidence of default: cross-default triggered. Default ``False``.
-/// other_default_evidence : list[str]
-///     Additional caller-defined default-evidence flags. Default ``[]``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import QualitativeFlags
-/// >>> QualitativeFlags(watchlist=True).active_flags
-/// ['watchlist']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags")]
 #[pyclass(
     name = "QualitativeFlags",
     module = "finstack_quant.statements_analytics",
@@ -139,6 +87,8 @@ pub(crate) fn extract_stage(obj: &Bound<'_, PyAny>) -> PyResult<rust_ecl::Stage>
 pub struct PyQualitativeFlags {
     pub(crate) inner: rust_ecl::QualitativeFlags,
 }
+
+crate::bindings::macros::serde_repr!(PyQualitativeFlags, "QualitativeFlags", field_order);
 
 #[pymethods]
 impl PyQualitativeFlags {
@@ -153,124 +103,75 @@ impl PyQualitativeFlags {
         Ok(Self { inner })
     }
 
-    /// Internal watchlist flag (SICR indicator).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.watchlist")]
     #[getter]
     fn watchlist(&self) -> bool {
         self.inner.watchlist
     }
 
-    /// Forbearance flag (SICR indicator).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.forbearance")]
     #[getter]
     fn forbearance(&self) -> bool {
         self.inner.forbearance
     }
 
-    /// Adverse-conditions flag (SICR indicator).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.adverse_conditions")]
     #[getter]
     fn adverse_conditions(&self) -> bool {
         self.inner.adverse_conditions
     }
 
-    /// Caller-defined SICR flags.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.custom")]
     #[getter]
     fn custom(&self) -> Vec<String> {
         self.inner.custom.clone()
     }
 
-    /// Bankruptcy flag (objective evidence of default).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.bankruptcy")]
     #[getter]
     fn bankruptcy(&self) -> bool {
         self.inner.bankruptcy
     }
 
-    /// Distressed-modification flag (objective evidence of default).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.distressed_modification")]
     #[getter]
     fn distressed_modification(&self) -> bool {
         self.inner.distressed_modification
     }
 
-    /// Cross-default flag (objective evidence of default).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.cross_default")]
     #[getter]
     fn cross_default(&self) -> bool {
         self.inner.cross_default
     }
 
-    /// Caller-defined default-evidence flags.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.other_default_evidence")]
     #[getter]
     fn other_default_evidence(&self) -> Vec<String> {
         self.inner.other_default_evidence.clone()
     }
 
-    /// Names of the active SICR flags, in waterfall order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.active_flags")]
     #[getter]
     fn active_flags(&self) -> Vec<String> {
         self.inner.active_flags()
     }
 
-    /// Names of the active default-evidence flags, in waterfall order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.active_default_evidence")]
     #[getter]
     fn active_default_evidence(&self) -> Vec<String> {
         self.inner.active_default_evidence()
-    }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("QualitativeFlags", &self.inner)
     }
 }
 
 wire_methods!(
     PyQualitativeFlags,
     rust_ecl::QualitativeFlags,
-    "QualitativeFlags"
+    "QualitativeFlags",
+    module = "finstack_quant.statements_analytics._ecl.staging"
 );
 
-/// IFRS 9 staging policy: SICR thresholds, days-past-due backstops, qualitative
-/// switches and curing windows.
-///
-/// Every parameter is keyword-only and read by Rust as the serde struct: an
-/// omitted keyword takes the Rust ``StagingConfig::default()`` value, so
-/// ``StagingConfig()`` is the standard policy. Explicit ``None`` disables the
-/// relative PD trigger; the other fields do not take ``None``.
-///
-/// Parameters
-/// ----------
-/// pd_delta_absolute : float
-///     Absolute remaining-window PD increase (decimal, ``0.01`` = 1pp) that fires the
-///     Stage 2 SICR trigger. Default ``0.01``.
-/// pd_delta_relative : float | None
-///     Finite non-negative relative remaining-window PD multiple that fires
-///     Stage 2. Omitted uses ``2.0`` (PD doubled); ``None`` disables the trigger.
-/// rating_downgrade_notches : int
-///     Downgrade notches from origination that fire Stage 2; ``0`` disables
-///     the trigger. Default ``3``.
-/// rating_scale_labels : list[str] | None
-///     Ordered best-to-worst rating labels used to count notches; ``None``
-///     uses the 10-state S&P/Fitch scale.
-/// dpd_stage2_threshold : int
-///     Days past due at or above which the Stage 2 backstop fires (default 30).
-/// dpd_stage3_threshold : int
-///     Days past due at or above which Stage 3 is forced (default 90).
-/// qualitative_triggers_enabled : bool
-///     Whether any active SICR flag fires Stage 2. Default ``True``.
-/// stage3_qualitative_triggers_enabled : bool
-///     Whether default-evidence flags force Stage 3. Default ``True``.
-/// cure_periods_stage2_to_1 : int
-///     Consecutive performing periods required to cure Stage 2 to Stage 1.
-///     Default ``3``.
-/// cure_periods_stage3_to_2 : int
-///     Consecutive performing periods required to cure Stage 3 to Stage 2.
-///     Default ``12``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the absolute or enabled relative threshold is negative or non-finite.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import StagingConfig
-/// >>> StagingConfig(pd_delta_absolute=0.02).pd_delta_absolute
-/// 0.02
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig")]
 #[pyclass(
     name = "StagingConfig",
     module = "finstack_quant.statements_analytics",
@@ -295,101 +196,96 @@ impl PyStagingConfig {
         Ok(Self { inner })
     }
 
-    /// Absolute remaining-window PD increase (decimal) that fires Stage 2.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.pd_delta_absolute")]
     #[getter]
     fn pd_delta_absolute(&self) -> f64 {
         self.inner.pd_delta_absolute
     }
 
-    /// Relative remaining-window PD multiple that fires Stage 2; ``None`` disables it.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.pd_delta_relative")]
     #[getter]
     fn pd_delta_relative(&self) -> Option<f64> {
         self.inner.pd_delta_relative
     }
 
-    /// Downgrade notches that fire Stage 2 (``0`` = disabled).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.rating_downgrade_notches")]
     #[getter]
     fn rating_downgrade_notches(&self) -> u32 {
         self.inner.rating_downgrade_notches
     }
 
-    /// Ordered best-to-worst rating labels, or ``None`` for the default scale.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.rating_scale_labels")]
     #[getter]
     fn rating_scale_labels(&self) -> Option<Vec<String>> {
         self.inner.rating_scale_labels.clone()
     }
 
-    /// Days past due at or above which the Stage 2 backstop fires.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.dpd_stage2_threshold")]
     #[getter]
     fn dpd_stage2_threshold(&self) -> u32 {
         self.inner.dpd_stage2_threshold
     }
 
-    /// Days past due at or above which Stage 3 is forced.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.dpd_stage3_threshold")]
     #[getter]
     fn dpd_stage3_threshold(&self) -> u32 {
         self.inner.dpd_stage3_threshold
     }
 
-    /// Whether active SICR flags fire Stage 2.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.qualitative_triggers_enabled")]
     #[getter]
     fn qualitative_triggers_enabled(&self) -> bool {
         self.inner.qualitative_triggers_enabled
     }
 
-    /// Whether default-evidence flags force Stage 3.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.stage3_qualitative_triggers_enabled")]
     #[getter]
     fn stage3_qualitative_triggers_enabled(&self) -> bool {
         self.inner.stage3_qualitative_triggers_enabled
     }
 
-    /// Performing periods required to cure Stage 2 to Stage 1.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.cure_periods_stage2_to_1")]
     #[getter]
     fn cure_periods_stage2_to_1(&self) -> u32 {
         self.inner.cure_periods_stage2_to_1
     }
 
-    /// Performing periods required to cure Stage 3 to Stage 2.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.cure_periods_stage3_to_2")]
     #[getter]
     fn cure_periods_stage3_to_2(&self) -> u32 {
         self.inner.cure_periods_stage3_to_2
     }
+}
 
-    /// Serialize to canonical JSON.
-    fn to_json(&self) -> PyResult<String> {
-        self.inner.validate().map_err(core_to_py)?;
-        serde_json::to_string(&self.inner)
-            .map_err(|e| crate::errors::serde_json_to_py(e, "StagingConfig"))
+impl PyStagingConfig {
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| {
+            self.inner.validate().map_err(core_to_py)?;
+            serde_json::to_string(&self.inner)
+                .map_err(|e| crate::errors::serde_json_to_py(e, "StagingConfig"))
+        })
     }
 
-    /// Deserialize from canonical JSON (unknown fields are rejected).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``json`` is malformed or a threshold is negative/non-finite.
-    #[staticmethod]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner: rust_ecl::StagingConfig = serde_json::from_str(json)
-            .map_err(|e| crate::errors::serde_json_to_py(e, "invalid StagingConfig JSON"))?;
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
-    }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("StagingConfig", &self.inner)
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        py.detach(|| {
+            let inner: rust_ecl::StagingConfig = serde_json::from_str(json)
+                .map_err(|e| crate::errors::serde_json_to_py(e, "invalid StagingConfig JSON"))?;
+            inner.validate().map_err(core_to_py)?;
+            Ok(Self { inner })
+        })
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyStagingConfig, "Support ``pickle`` through the canonical JSON representation.");
+crate::bindings::macros::serde_repr!(PyStagingConfig, "StagingConfig", field_order);
+wire_methods!(
+    PyStagingConfig,
+    "StagingConfig",
+    module = "finstack_quant.statements_analytics._ecl.staging",
+    encode = encode_json,
+    decode = decode_json
+);
 
-/// Outcome of IFRS 9 stage classification with its trigger audit trail.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import StageResult
-/// >>> StageResult.from_json('{"stage":"stage1","triggers":["no_trigger"],"cured":false}').stage.value
-/// 'stage1'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult")]
 #[pyclass(
     name = "StageResult",
     module = "finstack_quant.statements_analytics",
@@ -403,14 +299,13 @@ pub struct PyStageResult {
 
 #[pymethods]
 impl PyStageResult {
-    /// Assigned stage.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult.stage")]
     #[getter]
-    fn stage(&self) -> PyResult<PyStage> {
-        PyStage::from_rust(self.inner.stage)
+    fn stage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyStage>> {
+        PyStage::from_inner(py, self.inner.stage)
     }
 
-    /// Ordered trigger audit trail rendered by the canonical Rust display
-    /// (``["no_trigger"]`` for a clean Stage 1).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult.triggers")]
     #[getter]
     fn triggers(&self) -> Vec<String> {
         self.inner
@@ -420,7 +315,7 @@ impl PyStageResult {
             .collect()
     }
 
-    /// Whether the exposure was cured down from a higher previous stage.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult.cured")]
     #[getter]
     fn cured(&self) -> bool {
         self.inner.cured
@@ -436,69 +331,30 @@ impl PyStageResult {
     }
 }
 
-wire_methods!(PyStageResult, rust_ecl::StageResult, "StageResult");
+wire_methods!(
+    PyStageResult,
+    rust_ecl::StageResult,
+    "StageResult",
+    module = "finstack_quant.statements_analytics._ecl.staging"
+);
 
 pub(super) fn staging_config(config: Option<&PyStagingConfig>) -> rust_ecl::StagingConfig {
     config.map_or_else(rust_ecl::StagingConfig::default, |c| c.inner.clone())
 }
 
-/// Classify an exposure into an IFRS 9 stage.
-///
-/// Runs the full Rust staging waterfall: the Stage 3 days-past-due backstop,
-/// default-evidence flags, the absolute and relative PD-delta SICR tests
-/// (``current_pd`` versus ``origination_pd``), the rating-downgrade notch test,
-/// qualitative SICR flags, the Stage 2 days-past-due backstop and curing.
-/// Both supplied PDs must cover ``min(remaining_maturity_years, 30.0)`` years from
-/// reporting; the original PD must be conditional on survival to reporting.
-/// The caller aligns these scalar risks to that window before classification.
-///
-/// Parameters
-/// ----------
-/// exposure : Exposure
-///     The credit exposure; ``ead``, ``lgd`` and ``eir`` do not affect staging.
-/// config : StagingConfig | None
-///     Staging policy. ``None`` uses the canonical Rust defaults
-///     (1pp absolute PD delta, 30/90 DPD backstops, qualitative triggers on).
-///
-/// Returns
-/// -------
-/// StageResult
-///     Assigned ``stage`` plus the ordered ``triggers`` audit trail and the
-///     ``cured`` flag.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If PDs are non-finite or outside [0, 1], maturity or staging thresholds
-///     are invalid, or an enabled relative PD ratio is not finite. Zero
-///     origination PD with positive current PD raises when PD-delta testing
-///     runs; both zero PDs are stable. Stage 3 backstops skip PD-delta testing.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import Exposure, classify_stage
-/// >>> exp = Exposure(
-/// ...     id="loan",
-/// ...     ead=1_000_000.0,
-/// ...     lgd=0.45,
-/// ...     eir=0.06,
-/// ...     remaining_maturity_years=3.0,
-/// ...     current_pd=0.02,
-/// ...     origination_pd=0.015,
-/// ...     days_past_due=35,
-/// ... )
-/// >>> classify_stage(exp).stage.value
-/// 'stage2'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "classify_stage")]
 #[pyfunction]
-#[pyo3(signature = (exposure, config=None))]
+#[pyo3(signature = (exposure, current_pd, origination_pd, config=None))]
 pub(super) fn classify_stage(
     exposure: &PyExposure,
+    current_pd: &Bound<'_, PyAny>,
+    origination_pd: &Bound<'_, PyAny>,
     config: Option<&PyStagingConfig>,
 ) -> PyResult<PyStageResult> {
     let inner = rust_ecl::classify_stage(
         &exposure.inner,
-        exposure.current_pd,
-        exposure.origination_pd,
+        extract_real_f64(current_pd, "current_pd")?,
+        extract_real_f64(origination_pd, "origination_pd")?,
         &staging_config(config),
     )
     .map_err(core_to_py)?;

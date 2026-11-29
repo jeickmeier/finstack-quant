@@ -1,9 +1,14 @@
-import type { statements, statements_analytics } from "finstack-quant-wasm";
+import type {
+  core,
+  statements,
+  statements_analytics,
+} from "finstack-quant-wasm";
 import type { core as coreWire } from "finstack-quant-wasm/types";
 import type { GoalSeekRequest, StatementsApi } from "../finstack-contract";
-import type { ServiceContext } from "./context";
+import { attempt, type ServiceContext } from "./context";
 /** statements and statements_analytics facade members this slice reads. */
 export type StatementsNative = {
+  core: Pick<typeof core, "MarketContext">;
   statements: Pick<
     typeof statements,
     | "validateFinancialModelJson"
@@ -27,13 +32,12 @@ export type StatementsNative = {
     | "runThreeStatementChecks"
     | "runCreditUnderwritingChecks"
     | "evaluateScenarioSet"
-    | "evaluateScenarioSetWithMarket"
     | "scenarioDiff"
     | "scenarioSetTrace"
     | "creditAssessment"
     | "plSummaryReport"
-    | "evaluateDcf"
-    | "dcfSensitivity"
+    | "evaluateDcfFromResults"
+    | "dcfSensitivityOnResults"
     | "evaluateLbo"
     | "capitalStructureSummary"
     | "relativeValueReport"
@@ -140,45 +144,20 @@ export function createStatementsService(
       );
     },
     evaluateStatementScenarios(request) {
-      return context.result(() => {
-        const {
-          modelJson,
-          scenarioSetJson,
-          marketJson,
-          asOf,
-          observationCutoff,
-        } = request;
-        if (
-          marketJson === undefined &&
-          asOf === undefined &&
-          observationCutoff === undefined
-        )
-          return native.statements_analytics.evaluateScenarioSet(
-            modelJson,
-            scenarioSetJson,
-          );
-        if (
-          marketJson === undefined ||
-          asOf === undefined ||
-          observationCutoff === undefined
-        )
-          throw new TypeError(
-            "Statement scenario market JSON, as-of date and observation cutoff must be supplied together",
-          );
-        return native.statements_analytics.evaluateScenarioSetWithMarket(
-          modelJson,
-          scenarioSetJson,
-          marketJson,
-          asOf,
-          observationCutoff,
-        );
-      });
+      return context.result(() =>
+        native.statements_analytics.evaluateScenarioSet(
+          request.modelJson,
+          request.scenarioSetJson,
+          request.marketJson,
+          request.asOf,
+          request.observationCutoff,
+        ),
+      );
     },
     diffStatementScenarios(request) {
       return context.result(() =>
         request.pairs.map((pair) =>
           native.statements_analytics.scenarioDiff(
-            request.scenarioSetJson,
             request.resultsJson,
             pair.baseline,
             pair.comparison,
@@ -236,33 +215,42 @@ export function createStatementsService(
     wacc(request) {
       return context.result(() => native.statements_analytics.wacc(request));
     },
-    evaluateDcf(request) {
-      return context.result(() =>
-        native.statements_analytics.evaluateDcf(
-          request.modelJson,
-          {
-            wacc: request.wacc,
-            terminal_value: request.terminalValue,
-            ufcf_node: request.ufcfNode,
-            net_debt_override: request.netDebtOverride,
-          },
-          request.optionsJson,
-          request.marketJson,
-          request.asOf,
-        ),
-      );
-    },
-    dcfSensitivity(request) {
-      return context.result(() =>
-        native.statements_analytics.dcfSensitivity(
-          request.modelJson,
-          request.wacc,
-          request.terminalValue,
-          request.ufcfNode,
-          request.netDebtOverride,
-          request.optionsJson,
-        ),
-      );
+    evaluateDcf({ modelJson, request, marketJson, shocks }) {
+      return context.result(() => {
+        const evaluator = new native.statements.Evaluator();
+        let emptyMarket:
+          InstanceType<typeof native.core.MarketContext> | undefined;
+        try {
+          const market =
+            marketJson ??
+            (emptyMarket = new native.core.MarketContext()).toJson();
+          const { as_of, observed_through } = request.cut;
+          const statement = evaluator.evaluateWithMarket(
+            modelJson,
+            market,
+            as_of,
+            observed_through,
+          );
+          const valuation = native.statements_analytics.evaluateDcfFromResults(
+            modelJson,
+            statement,
+            request,
+          );
+          if (shocks === undefined) return { valuation };
+          const sensitivity = attempt(() =>
+            native.statements_analytics.dcfSensitivityOnResults(
+              modelJson,
+              statement,
+              request,
+              shocks,
+            ),
+          );
+          return { valuation, sensitivity };
+        } finally {
+          evaluator.free();
+          emptyMarket?.free();
+        }
+      });
     },
     evaluateLbo(request) {
       return context.result(() =>

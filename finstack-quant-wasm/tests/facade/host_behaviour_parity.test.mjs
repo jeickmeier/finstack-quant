@@ -104,6 +104,21 @@ test('exposure constraint shorthands validate in Rust and return the wire object
   throwsKind(() => portfolio.constraintExposureMinimum('rating', 'CCC', -0.5), 'validation');
 });
 
+test('optimization status and constraint diagnostics use Rust policies', () => {
+  assert.equal(portfolio.optimizationStatusIsFeasible('optimal'), true);
+  assert.equal(portfolio.optimizationStatusIsFeasible('infeasible'), false);
+  assert.equal(portfolio.optimizationStatusIsFeasible('unbounded'), false);
+  assert.equal(portfolio.optimizationStatusIsFeasible({ error: { message: 'solver' } }), false);
+  throwsKind(() => portfolio.optimizationStatusIsFeasible('feasible'), 'validation');
+
+  assert.equal(portfolio.constraintLabel({ budget: { rhs: 1 } }), 'budget');
+  assert.equal(portfolio.constraintLabel({ max_turnover: { max_turnover: 0.2 } }), undefined);
+  assert.equal(
+    portfolio.constraintLabel({ max_turnover: { max_turnover: 0.2, label: 'cap' } }),
+    'cap'
+  );
+});
+
 test('portfolioMetricsRequireTotal fails with not_found for a metric that was not aggregated', () => {
   const metrics = {
     aggregated: { dv01: { metric_id: 'dv01', total: 12.5, by_entity: {} } },

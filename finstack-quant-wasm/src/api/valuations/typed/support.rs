@@ -234,42 +234,6 @@ pub(crate) fn market_dependencies(instrument: &dyn Instrument) -> Js {
     to_js_value(&instrument.market_dependencies().map_err(to_js_err)?)
 }
 
-/// Every standard option Greek that applies to a typed instrument, as a JS
-/// object whose keys keep the Rust `STANDARD_OPTION_GREEKS` order.
-///
-/// Shared by the `greeks` methods of the option classes; non-finite Greeks are
-/// rejected by Rust rather than serialized.
-pub(crate) fn option_greeks(
-    instrument: Box<dyn Instrument>,
-    market_json: &str,
-    as_of: &str,
-    model: Option<&str>,
-    extras: Option<&JsValue>,
-) -> Js {
-    let extras: finstack_quant_valuations::pricer::PriceExtras =
-        crate::utils::input::opt_from_js_json(extras, "extras")?.unwrap_or_default();
-    let instrument = finstack_quant_valuations::pricer::ParsedInstrument::from_instrument(
-        instrument,
-        extras
-            .metric_pricing_overrides_json()
-            .map_err(to_js_err)?
-            .as_deref(),
-        extras.instrument_pricing_overrides.as_ref(),
-    )
-    .map_err(to_js_err)?;
-    let market = super::super::pricing::parse_market_text(market_json)?;
-    let pairs = finstack_quant_valuations::pricer::present_standard_option_greeks(
-        &instrument,
-        &market,
-        as_of,
-        model.unwrap_or("default"),
-        extras.pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
-    )
-    .map_err(to_js_err)?;
-    let ordered: indexmap::IndexMap<&'static str, f64> = pairs.into_iter().collect();
-    to_js_value(&ordered)
-}
-
 /// Shared, consumable state of a fluent builder.
 ///
 /// Every setter returns a new JavaScript handle on the same staged Rust

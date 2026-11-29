@@ -18,7 +18,7 @@ import datetime as dt
 from typing import Any
 
 from . import charts, format as fmt
-from .document import KPI, Section, TearSheet, _resolve_sections
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
 from .statements_common import _section_variance, parse_statement, pl_matrix_table
 from .theme import INSTITUTIONAL, Theme
 
@@ -38,10 +38,10 @@ _PL_ROWS: list[tuple[str, str, Any]] = [
     ("EBITDA", "ebitda", fmt.money),
     ("EBIT", "ebit", fmt.money),
     ("Net Income", "net_income", fmt.money),
-    ("Gross Margin", "gross_margin", lambda v: fmt.pct(v * 100 if v is not None else None)),
-    ("EBITDA Margin", "ebitda_margin", lambda v: fmt.pct(v * 100 if v is not None else None)),
-    ("Net Margin", "net_margin", lambda v: fmt.pct(v * 100 if v is not None else None)),
-    ("Revenue Growth", "revenue_growth", lambda v: fmt.pct(v * 100 if v is not None else None, signed=True)),
+    ("Gross Margin", "gross_margin", fmt._decimal_pct),
+    ("EBITDA Margin", "ebitda_margin", fmt._decimal_pct),
+    ("Net Margin", "net_margin", fmt._decimal_pct),
+    ("Revenue Growth", "revenue_growth", lambda v: fmt._decimal_pct(v, signed=True)),
 ]
 
 
@@ -69,7 +69,7 @@ def _section_margins(view: Any, periods: list[str], theme: Theme) -> Section | N
     if all(v is None for v in (*gm, *em)):
         return None
     gm_svg = charts.line_chart(list(periods), gm, theme=theme, y_pct=True, color=theme.ink)
-    em_svg = charts.line_chart(list(periods), em, theme=theme, y_pct=True, color="#3a5a82")
+    em_svg = charts.line_chart(list(periods), em, theme=theme, y_pct=True, color=theme.secondary)
     return Section("Margins", f'<div class="grid2"><div>{gm_svg}</div><div>{em_svg}</div></div>')
 
 
@@ -129,16 +129,17 @@ def statement_tearsheet(
     view = parse_statement(results)
     pers = periods if periods is not None else view.periods()
 
-    secs: list[Section] = []
-    if "summary" in wanted:
-        rows = _summary_rows(view, line_items)
-        secs.append(Section("Income Statement", pl_matrix_table(view, rows, pers)))
-    if "trend" in wanted:
-        secs.append(_section_trend(view, pers, theme))
-    if "margins" in wanted and (s := _section_margins(view, pers, theme)) is not None:
-        secs.append(s)
-    if "variance" in wanted and (s := _section_variance(variance)) is not None:
-        secs.append(s)
+    secs = _render_sections(
+        wanted,
+        {
+            "summary": lambda: Section(
+                "Income Statement", pl_matrix_table(view, _summary_rows(view, line_items), pers)
+            ),
+            "trend": lambda: _section_trend(view, pers, theme),
+            "margins": lambda: _section_margins(view, pers, theme),
+            "variance": lambda: _section_variance(variance),
+        },
+    )
 
     latest = pers[-1] if pers else None
 
@@ -151,7 +152,7 @@ def statement_tearsheet(
         kpis = [
             KPI("Revenue", fmt.money(_latest("revenue")), ""),
             KPI("EBITDA", fmt.money(_latest("ebitda")), ""),
-            KPI("EBITDA Margin", fmt.pct(v * 100 if (v := _latest("ebitda_margin")) is not None else None), ""),
+            KPI("EBITDA Margin", fmt._decimal_pct(_latest("ebitda_margin")), ""),
             KPI("Net Income", fmt.money(net_income), fmt.sign_class(net_income)),
         ]
 

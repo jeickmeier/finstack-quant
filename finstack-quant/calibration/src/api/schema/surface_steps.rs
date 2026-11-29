@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct VolSurfaceParams {
     /// Identifier for the volatility surface being built.
+    #[serde(default)]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub vol_surface_id: String,
     /// Base date for the surface.
     #[cfg_attr(
@@ -61,6 +63,8 @@ pub struct VolSurfaceParams {
 #[serde(deny_unknown_fields)]
 pub struct SwaptionVolParams {
     /// Identifier for the volatility surface.
+    #[serde(default)]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub vol_surface_id: String,
     /// Base date for the calibration.
     #[cfg_attr(
@@ -341,6 +345,8 @@ pub struct CapFloorHullWhiteStepParams {
 #[serde(deny_unknown_fields)]
 pub struct SviSurfaceParams {
     /// Identifier for the volatility surface being built.
+    #[serde(default)]
+    #[cfg_attr(feature = "json-schema", schemars(!default))]
     pub vol_surface_id: String,
     /// Base date for the surface.
     #[cfg_attr(

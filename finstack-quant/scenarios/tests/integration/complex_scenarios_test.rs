@@ -11,7 +11,7 @@ use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::money::fx::SimpleFxProvider;
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec,
-    TimeRollMode,
+    TimeRollMode, compose_scenarios,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
@@ -404,7 +404,7 @@ fn test_three_scenario_composition() {
         resolution_mode: Default::default(),
     };
 
-    let composed = ScenarioSpec::compose(vec![s3, s1, s2]).expect("compose should succeed"); // Intentionally out of order
+    let composed = compose_scenarios(vec![s3, s1, s2]).expect("compose should succeed"); // Intentionally out of order
 
     assert_eq!(composed.operations.len(), 3);
 

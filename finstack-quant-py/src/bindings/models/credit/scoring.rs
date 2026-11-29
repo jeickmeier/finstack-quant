@@ -55,22 +55,21 @@ macro_rules! scoring_input {
                 })
             }
 
+        }
+
+        py_getters!($py_type |s| {
             $(
                 #[doc = pydoc!(
                     "finstack_quant.models.credit.scoring",
                     concat!($name, ".", stringify!($field))
                 )]
-                #[getter]
-                fn $field(&self) -> f64 {
-                    self.inner.$field
-                }
+                $field -> f64 = s.inner.$field;
             )+
-
+        });
+        crate::bindings::macros::serde_repr!(
             #[doc = pydoc!("finstack_quant.models.credit.scoring", concat!($name, ".__repr__"))]
-            fn __repr__(&self) -> String {
-                crate::bindings::repr_support::repr_from_serde($name, &self.inner)
-            }
-        }
+            $py_type, $name
+        );
 
         wire_methods!(
             $py_type,
@@ -175,20 +174,18 @@ py_getters!(PyScoringResult |s| {
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.score")]
     score -> f64 = s.inner.score;
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.zone")]
-    zone -> PyResult<String> = finstack_quant_core::wire::serde_label(&s.inner.zone).map_err(core_to_py);
+    zone -> PyResult<String> = crate::bindings::extract::label(&s.inner.zone);
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.implied_pd")]
     implied_pd -> Option<f64> = s.inner.implied_pd;
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.model")]
     model -> String = s.inner.model.clone();
 });
 
-#[pymethods]
-impl PyScoringResult {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ScoringResult", &self.inner)
-    }
-}
+    PyScoringResult,
+    "ScoringResult"
+);
 
 impl PyScoringResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -226,13 +223,11 @@ pub(crate) struct PyCreditScoreReport {
     pub(crate) inner: CreditScoreReport,
 }
 
-#[pymethods]
-impl PyCreditScoreReport {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "CreditScoreReport.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CreditScoreReport", &self.inner)
-    }
-}
+    PyCreditScoreReport,
+    "CreditScoreReport"
+);
 
 py_getters!(PyCreditScoreReport |s| {
     #[doc = pydoc!("finstack_quant.models.credit.scoring", "CreditScoreReport.result")]
@@ -326,11 +321,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

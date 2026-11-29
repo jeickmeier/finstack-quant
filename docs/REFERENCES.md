@@ -998,7 +998,7 @@ and implementation and validation evidence.
 ### Almgren Chriss 2000
 
 - Almgren, R., and Chriss, N. "Optimal Execution of Portfolio Transactions."
-  Permanent and temporary impact decomposition used by `almgren_chriss_impact`.
+  Permanent and temporary impact decomposition used by `AlmgrenChrissModel::estimate_cost`.
 
 <a id="kyle-1985"></a>
 

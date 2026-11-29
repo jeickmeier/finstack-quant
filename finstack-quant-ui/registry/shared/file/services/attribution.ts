@@ -1,5 +1,6 @@
 import type { attribution } from "finstack-quant-wasm";
-import { serializeHost } from "@/lib/finstack/codec.mjs";
+import type { attribution as attributionWire } from "finstack-quant-wasm/types";
+import { LosslessNumber, parse } from "lossless-json";
 import type { AttributionApi } from "../finstack-contract";
 import type { ServiceContext } from "./context";
 /** attribution facade members this slice reads. */
@@ -13,6 +14,14 @@ export type AttributionNative = {
     | "pnlAttributionResidualWithinTolerance"
   >;
 };
+
+/** Decode a market already canonicalized by Rust, preserving wide integers. */
+function marketState(json: string): attributionWire.MarketContextState {
+  return parse(json, null, (token) =>
+    new LosslessNumber(token).valueOf(),
+  ) as attributionWire.MarketContextState;
+}
+
 /** AttributionApi over the attribution facade namespace and the shared market cache. */
 export function createAttributionService(
   native: AttributionNative,
@@ -22,10 +31,11 @@ export function createAttributionService(
   return {
     attributePnlMany(request) {
       return context.result(() => {
-        // Canonical market texts are spliced into the Rust AttributionInputs,
-        // never parsed; every other field passes through unchanged.
-        const fields = serializeHost(request.inputs).slice(1);
-        const inputs = `{"market_t0":${context.market(request.marketT0Json).json},"market_t1":${context.market(request.marketT1Json).json}${fields === "}" ? "" : ","}${fields}`;
+        const inputs: attributionWire.AttributionInputs = {
+          ...request.inputs,
+          market_t0: marketState(context.market(request.marketT0Json).json),
+          market_t1: marketState(context.market(request.marketT1Json).json),
+        };
         // finstack-compose: Rust's own text, check and shares per returned attribution
         return api
           .attributePnlMany(inputs, [...request.instrumentJsons])

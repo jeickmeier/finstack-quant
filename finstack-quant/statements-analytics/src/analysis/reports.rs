@@ -441,15 +441,14 @@ fn credit_assessment_period_index(
 /// Structured credit assessment: leverage, interest coverage, and free cash
 /// flow at a `period` plus a per-period series for trend display.
 ///
-/// This is the structured counterpart of [`CreditAssessmentReport`]; both share
-/// the same TTM computation so the numbers always agree.
+/// Use [`Self::to_text`] to render the computed point without evaluating it again.
 ///
 /// # Examples
 ///
 /// ```rust
 /// # use finstack_quant_statements::evaluator::StatementResult;
 /// # use finstack_quant_core::dates::{Period, PeriodCalendar, PeriodId, PeriodPlan};
-/// # use finstack_quant_statements_analytics::analysis::CreditAssessment;
+/// # use finstack_quant_statements_analytics::analysis::credit_assessment;
 /// let q4 = PeriodId::quarter(2025, 4)?;
 /// let mut results = StatementResult::new();
 /// let period = Period {
@@ -460,10 +459,10 @@ fn credit_assessment_period_index(
 /// };
 /// results.periods = Some(PeriodPlan::try_new(PeriodCalendar::Gregorian, vec![period])?);
 /// results.set_scalar("total_debt", q4, 300.0)?;
-/// let assessment = CreditAssessment::compute(&results, q4)?;
+/// let assessment = credit_assessment(&results, q4)?;
 /// assert_eq!(assessment.period, "2025Q4");
 /// // A period the results do not contain is an error, not a null assessment.
-/// assert!(CreditAssessment::compute(&results, PeriodId::annual(2025).expect("valid annual period")).is_err());
+/// assert!(credit_assessment(&results, PeriodId::annual(2025).expect("valid annual period")).is_err());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -482,126 +481,112 @@ pub struct CreditAssessment {
 }
 
 impl CreditAssessment {
-    /// Compute a structured credit assessment from statement results.
+    /// Export the per-period credit metrics, from oldest to newest.
     ///
-    /// The series spans every period of [`StatementResult::periods`] up to and
-    /// including `period`, in timeline order. Ratios are unavailable for incompatible node types
-    /// or currencies, incomplete trailing years, or non-positive denominators.
-    /// Windows step through the results' period plan in its own calendar
-    /// ([`finstack_quant_core::dates::ltm_window`]); a daily plan needs every
-    /// calendar day of the trailing year, leap days included.
-    ///
-    /// # Arguments
-    ///
-    /// * `results` - Evaluated statement values with monetary/scalar metadata
-    ///   preserved so ratios only compare like units and currencies.
-    /// * `period` - Inclusive reporting period ending each trailing-year window.
-    ///   It must be one of [`StatementResult::periods`], in the model's own
-    ///   frequency: `2025` is the annual period, not
-    ///   the last quarter of a quarterly model.
-    ///
-    /// # Errors
-    ///
-    /// Returns an invalid-input error when `period` is not one of
-    /// [`StatementResult::periods`], so an unknown or wrong-frequency period never yields an
-    /// all-null assessment or a series truncated at a foreign period, and
-    /// a trailing-window error when a ratio requires a window on a weekly plan.
-    pub fn compute(
-        results: &StatementResult,
-        period: PeriodId,
-    ) -> finstack_quant_statements::Result<Self> {
-        let index = credit_assessment_period_index(results, period)?;
-        let mut series = Vec::with_capacity(index + 1);
-        for entry in &results.get_periods()[..index] {
-            series.push(CreditAssessmentPoint::compute(results, entry.id)?);
+    /// Unavailable or nonfinite metrics are represented as null.
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        let numeric = |name, field: fn(&CreditAssessmentPoint) -> Option<f64>| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(
+                    self.series
+                        .iter()
+                        .map(|point| field(point).filter(|value| value.is_finite()))
+                        .collect(),
+                ),
+            )
+        };
+        TableEnvelope {
+            row_count: self.series.len(),
+            columns: vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::NullableString(
+                        self.series
+                            .iter()
+                            .map(|point| Some(point.period.clone()))
+                            .collect(),
+                    ),
+                ),
+                numeric("leverage_ratio", |point| point.leverage_ratio),
+                numeric("interest_coverage", |point| point.interest_coverage),
+                numeric("free_cash_flow", |point| point.free_cash_flow),
+            ],
+            metadata: Default::default(),
         }
-        let point = CreditAssessmentPoint::compute(results, period)?;
-        series.push(point.clone());
-
-        Ok(Self {
-            period: point.period,
-            leverage_ratio: point.leverage_ratio,
-            interest_coverage: point.interest_coverage,
-            free_cash_flow: point.free_cash_flow,
-            series,
-        })
     }
 }
 
-/// Credit assessment report.
+/// Compute a structured credit assessment from statement results.
 ///
-/// # Examples
+/// The series spans every period of [`StatementResult::periods`] up to and
+/// including `period`, in timeline order. Ratios are unavailable for incompatible node types
+/// or currencies, incomplete trailing years, or non-positive denominators.
+/// Windows step through the results' period plan in its own calendar
+/// ([`finstack_quant_core::dates::ltm_window`]); a daily plan needs every
+/// calendar day of the trailing year, leap days included.
 ///
-/// ```rust
-/// # use finstack_quant_statements::builder::ModelBuilder;
-/// # use finstack_quant_statements::evaluator::Evaluator;
-/// # use finstack_quant_statements_analytics::analysis::CreditAssessmentReport;
-/// # use finstack_quant_core::dates::PeriodId;
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// # let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-/// # let model = {
-/// #     let mut model_builder = ModelBuilder::new("demo");
-/// #     model_builder.periods("2025Q1..Q2", None)?;
-/// #     model_builder.compute("revenue", "100000")?;
-/// #     model_builder.build()?
-/// # };
-/// # let mut evaluator = Evaluator::new();
-/// # let results = evaluator.evaluate(&model)?;
-/// let report = CreditAssessmentReport::new(&results, period)?;
-/// println!("{report}");
-/// # Ok(())
-/// # }
-/// ```
-pub struct CreditAssessmentReport {
-    point: CreditAssessmentPoint,
-}
-
-impl CreditAssessmentReport {
-    /// Compute the credit assessment of `results` at `period`.
-    ///
-    /// # Arguments
-    ///
-    /// * `results` - Evaluated statements with a period plan used for
-    ///   trailing-twelve-month windows.
-    /// * `period` - Reporting period in the results' own plan and frequency.
-    ///   Point-in-time `total_debt` and `free_cash_flow` are read here, and
-    ///   trailing-twelve-month windows end here.
-    ///
-    /// # Errors
-    ///
-    /// Returns an invalid-input error when the results have no period plan
-    /// or `period` is absent from the plan. Propagates a trailing-window
-    /// error when a ratio requires a window on a weekly plan.
-    pub fn new(
-        results: &StatementResult,
-        period: PeriodId,
-    ) -> finstack_quant_statements::Result<Self> {
-        credit_assessment_period_index(results, period)?;
-        let point = CreditAssessmentPoint::compute(results, period)?;
-        Ok(Self { point })
+/// # Arguments
+///
+/// * `results` - Evaluated statement values with monetary/scalar metadata
+///   preserved so ratios only compare like units and currencies.
+/// * `period` - Inclusive reporting period ending each trailing-year window.
+///   It must be one of [`StatementResult::periods`], in the model's own
+///   frequency: `2025` is the annual period, not
+///   the last quarter of a quarterly model.
+///
+/// # Errors
+///
+/// Returns an invalid-input error when `period` is not one of
+/// [`StatementResult::periods`], so an unknown or wrong-frequency period never yields an
+/// all-null assessment or a series truncated at a foreign period, and
+/// a trailing-window error when a ratio requires a window on a weekly plan.
+pub fn credit_assessment(
+    results: &StatementResult,
+    period: PeriodId,
+) -> finstack_quant_statements::Result<CreditAssessment> {
+    let index = credit_assessment_period_index(results, period)?;
+    let mut series = Vec::with_capacity(index + 1);
+    for entry in &results.get_periods()[..index] {
+        series.push(CreditAssessmentPoint::compute(results, entry.id)?);
     }
+    let point = CreditAssessmentPoint::compute(results, period)?;
+    series.push(point.clone());
+
+    Ok(CreditAssessment {
+        period: point.period,
+        leverage_ratio: point.leverage_ratio,
+        interest_coverage: point.interest_coverage,
+        free_cash_flow: point.free_cash_flow,
+        series,
+    })
 }
 
-impl fmt::Display for CreditAssessmentReport {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut output = format!("Credit Assessment as of {}\n\n", self.point.period);
+impl CreditAssessment {
+    /// Format the available assessment-period metrics as a plain-text report.
+    ///
+    /// Ratios are displayed as multiples and free cash flow in millions.
+    /// Unavailable values are omitted.
+    pub fn to_text(&self) -> String {
+        let mut output = format!("Credit Assessment as of {}\n\n", self.period);
 
-        if let Some(leverage) = self.point.leverage_ratio {
+        if let Some(leverage) = self.leverage_ratio {
             output.push_str(&format!("Total Debt / TTM EBITDA:    {:.2}x\n", leverage));
         }
 
-        if let Some(coverage) = self.point.interest_coverage {
+        if let Some(coverage) = self.interest_coverage {
             output.push_str(&format!("TTM EBITDA / TTM Interest:  {:.2}x\n", coverage));
         }
 
-        if let Some(fcf) = self.point.free_cash_flow {
+        if let Some(fcf) = self.free_cash_flow {
             output.push_str(&format!(
                 "Free Cash Flow:             ${:.2}M\n",
                 fcf / 1_000_000.0
             ));
         }
 
-        formatter.write_str(&output)
+        output
     }
 }
 
@@ -744,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn credit_assessment_compute_matches_report_scalars() {
+    fn credit_assessment_formats_the_computed_point() {
         let mut results = StatementResult::new();
         for (quarter, ebitda) in [(1, 10.0), (2, 20.0), (3, 30.0), (4, 40.0)] {
             results
@@ -772,18 +757,29 @@ mod tests {
             .set_scalar("free_cash_flow", period, 2_500_000.0)
             .expect("finite");
         record_periods(&mut results);
-        let assessment = CreditAssessment::compute(&results, period).expect("known period");
-        let report = CreditAssessmentReport::new(&results, period).expect("known period");
+        let assessment = credit_assessment(&results, period).expect("known period");
 
         assert_eq!(assessment.period, period.to_string());
         assert_eq!(assessment.leverage_ratio, Some(3.0));
         assert_eq!(assessment.interest_coverage, Some(10.0));
         assert_eq!(assessment.free_cash_flow, Some(2_500_000.0));
-        assert_eq!(assessment.series.last(), Some(&report.point));
-        assert!(
-            report
-                .to_string()
-                .contains("Free Cash Flow:             $2.50M")
+        assert_eq!(
+            assessment.series.last(),
+            Some(&CreditAssessmentPoint {
+                period: assessment.period.clone(),
+                leverage_ratio: assessment.leverage_ratio,
+                interest_coverage: assessment.interest_coverage,
+                free_cash_flow: assessment.free_cash_flow,
+            }),
+        );
+        assert_eq!(
+            assessment.to_text(),
+            concat!(
+                "Credit Assessment as of 2025Q4\n\n",
+                "Total Debt / TTM EBITDA:    3.00x\n",
+                "TTM EBITDA / TTM Interest:  10.00x\n",
+                "Free Cash Flow:             $2.50M\n",
+            ),
         );
     }
 
@@ -796,13 +792,9 @@ mod tests {
             (&results, PeriodId::annual(2025).expect("year")),
             (&empty, PeriodId::quarter(2025, 1).expect("quarter")),
         ] {
-            let structured_error = CreditAssessment::compute(results, period).expect_err("absent");
-            let text_error = CreditAssessmentReport::new(results, period)
-                .err()
-                .expect("absent");
-            assert_eq!(structured_error.to_string(), text_error.to_string());
+            let error = credit_assessment(results, period).expect_err("absent");
             assert!(
-                text_error
+                error
                     .to_string()
                     .contains("not a period of the statement results")
             );
@@ -830,7 +822,7 @@ mod tests {
             .expect("finite");
 
         record_periods(&mut results);
-        let assessment = CreditAssessment::compute(
+        let assessment = credit_assessment(
             &results,
             PeriodId::quarter(2025, 4).expect("valid period fixture"),
         )
@@ -910,14 +902,14 @@ mod tests {
             .expect("finite");
 
         record_periods(&mut results);
-        let report = CreditAssessmentReport::new(
+        let report = credit_assessment(
             &results,
             PeriodId::quarter(2025, 4).expect("valid period fixture"),
         )
         .expect("valid window");
 
-        assert_eq!(report.point.leverage_ratio, Some(3.0));
-        assert_eq!(report.point.interest_coverage, Some(10.0));
+        assert_eq!(report.leverage_ratio, Some(3.0));
+        assert_eq!(report.interest_coverage, Some(10.0));
     }
 
     #[test]
@@ -933,7 +925,7 @@ mod tests {
         let at: PeriodId = "FY2025Q2".parse().expect("fiscal quarter");
         results.set_scalar("total_debt", at, 4.0).expect("finite");
         record_periods(&mut results);
-        let assessment = CreditAssessment::compute(&results, at).expect("known period");
+        let assessment = credit_assessment(&results, at).expect("known period");
         assert_eq!(assessment.leverage_ratio, Some(1.0));
         assert_eq!(assessment.interest_coverage, Some(2.0));
         results
@@ -942,7 +934,7 @@ mod tests {
             .expect("ebitda")
             .swap_remove(&"FY2024Q4".parse::<PeriodId>().expect("quarter"));
         assert_eq!(
-            CreditAssessment::compute(&results, at)
+            credit_assessment(&results, at)
                 .expect("known period")
                 .leverage_ratio,
             None
@@ -977,7 +969,7 @@ mod tests {
                 .set_scalar("total_debt", at, f64::from(days))
                 .expect("finite");
             assert_eq!(
-                CreditAssessment::compute(&results, at)
+                credit_assessment(&results, at)
                     .expect("known period")
                     .leverage_ratio,
                 Some(1.0)
@@ -990,7 +982,7 @@ mod tests {
                 .expect("ebitda")
                 .swap_remove(&PeriodId::day(year, 1).expect("day"));
             assert_eq!(
-                CreditAssessment::compute(&results, at)
+                credit_assessment(&results, at)
                     .expect("known period")
                     .leverage_ratio,
                 None

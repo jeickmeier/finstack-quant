@@ -9,12 +9,16 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{extract_date_iso, py_to_date};
+use crate::bindings::date_utils::{date_to_py, extract_date_iso, py_to_date};
 use crate::bindings::extract::extract_instrument;
+use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{serde_repr, wire_methods};
+use crate::bindings::models::factor::credit::PyCreditFactorModel;
 use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
-use finstack_quant_attribution::{AttributionEnvelope, AttributionInputs};
-use finstack_quant_core::market_data::context::MarketContextState;
+use finstack_quant_attribution::{AttributionEnvelope, AttributionInputs, AttributionSpec};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::pricer::ParsedInstrument;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -37,67 +41,167 @@ pub(super) struct PyAttributionInputs {
     inner: AttributionInputs,
 }
 
-crate::bindings::macros::serde_repr!(PyAttributionInputs, "AttributionInputs");
+serde_repr!(PyAttributionInputs, "AttributionInputs");
+wire_methods!(
+    PyAttributionInputs,
+    AttributionInputs,
+    "AttributionInputs",
+    module = "finstack_quant.attribution._entry",
+    to_dict
+);
 
 #[pymethods]
 impl PyAttributionInputs {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "AttributionInputs.__init__")]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.__init__")]
     #[new]
-    #[pyo3(signature = (market_t0, market_t1, as_of_t0, as_of_t1, method, *, config=None))]
-    fn new(
-        market_t0: PyRef<'_, PyMarketContext>,
-        market_t1: PyRef<'_, PyMarketContext>,
-        as_of_t0: &Bound<'_, PyAny>,
-        as_of_t1: &Bound<'_, PyAny>,
-        method: &Bound<'_, PyAny>,
-        config: Option<&Bound<'_, PyAny>>,
+    #[pyo3(
+        signature = (market_t0, market_t1, as_of_t0, as_of_t1, method, **options),
+        text_signature = "(market_t0, market_t1, as_of_t0, as_of_t1, method, *, config=None, model_params_t0=None, credit_factor_model=None, credit_factor_detail_options=None, full_cross_attribution=False)"
+    )]
+    fn new<'py>(
+        market_t0: &Bound<'py, PyMarketContext>,
+        market_t1: &Bound<'py, PyMarketContext>,
+        as_of_t0: &Bound<'py, PyAny>,
+        as_of_t1: &Bound<'py, PyAny>,
+        method: &Bound<'py, PyAny>,
+        options: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Self> {
         let py = method.py();
-        Ok(Self {
-            inner: AttributionInputs {
-                market_t0: MarketContextState::try_from(&market_t0.inner).map_err(core_to_py)?,
-                market_t1: MarketContextState::try_from(&market_t1.inner).map_err(core_to_py)?,
-                as_of_t0: py_to_date(as_of_t0)?,
-                as_of_t1: py_to_date(as_of_t1)?,
-                method: py_to_serde(py, method, "AttributionMethod")?,
-                config: config
-                    .map(|value| py_to_serde(py, value, "AttributionConfig"))
-                    .transpose()?,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
-            },
-        })
+        let fields = match options {
+            Some(options) => options.copy()?,
+            None => PyDict::new(py),
+        };
+        if fields
+            .get_item("credit_factor_detail_options")?
+            .is_some_and(|value| value.is_none())
+        {
+            fields.del_item("credit_factor_detail_options")?;
+        }
+        fields.set_item("market_t0", market_t0)?;
+        fields.set_item("market_t1", market_t1)?;
+        fields.set_item("as_of_t0", extract_date_iso(as_of_t0)?)?;
+        fields.set_item("as_of_t1", extract_date_iso(as_of_t1)?)?;
+        fields.set_item("method", method)?;
+        let inner = py_to_serde(py, fields.as_any(), "AttributionInputs")?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.market_t0")]
+    fn market_t0(&self) -> PyResult<PyMarketContext> {
+        MarketContext::try_from(self.inner.market_t0.clone())
+            .map(PyMarketContext::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.market_t1")]
+    fn market_t1(&self) -> PyResult<PyMarketContext> {
+        MarketContext::try_from(self.inner.market_t1.clone())
+            .map(PyMarketContext::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.as_of_t0")]
+    fn as_of_t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        date_to_py(py, self.inner.as_of_t0)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.as_of_t1")]
+    fn as_of_t1<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        date_to_py(py, self.inner.as_of_t1)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.method")]
+    fn method<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.method)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.config")]
+    fn config<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.config)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.model_params_t0")]
+    fn model_params_t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.model_params_t0)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.credit_factor_model")]
+    fn credit_factor_model(&self) -> Option<PyCreditFactorModel> {
+        self.inner
+            .credit_factor_model
+            .as_deref()
+            .cloned()
+            .map(PyCreditFactorModel::from_inner)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.credit_factor_detail_options")]
+    fn credit_factor_detail_options<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serde_to_py(py, &self.inner.credit_factor_detail_options)
+    }
+
+    #[getter]
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.full_cross_attribution")]
+    fn full_cross_attribution(&self) -> bool {
+        self.inner.full_cross_attribution
     }
 }
 
-fn attribution_inputs(py: Python<'_>, inputs: &Bound<'_, PyAny>) -> PyResult<AttributionInputs> {
-    if let Ok(typed) = inputs.cast::<PyAttributionInputs>() {
-        return Ok(typed.borrow().inner.clone());
+#[doc = pydoc!("finstack_quant.attribution._entry", "AttributionEnvelope")]
+#[pyclass(
+    name = "AttributionEnvelope",
+    module = "finstack_quant.attribution",
+    frozen,
+    skip_from_py_object
+)]
+pub(super) struct PyAttributionEnvelope {
+    inner: AttributionEnvelope,
+}
+
+serde_repr!(PyAttributionEnvelope, "AttributionEnvelope");
+wire_methods!(
+    PyAttributionEnvelope,
+    AttributionEnvelope,
+    "AttributionEnvelope",
+    module = "finstack_quant.attribution._entry",
+    rust_json
+);
+
+#[pymethods]
+impl PyAttributionEnvelope {
+    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionEnvelope.__init__")]
+    #[new]
+    fn new(instrument: &Bound<'_, PyAny>, inputs: &PyAttributionInputs) -> PyResult<Self> {
+        let instrument = extract_instrument(instrument)?
+            .into_instrument_json()
+            .map_err(core_to_py)?;
+        Ok(Self {
+            inner: AttributionEnvelope::new(AttributionSpec {
+                instrument,
+                inputs: inputs.inner.clone(),
+            }),
+        })
     }
-    let Ok(fields) = inputs.cast::<PyDict>() else {
-        return py_to_serde(py, inputs, "AttributionInputs");
-    };
-    let normalized = fields.copy()?;
-    for key in ["as_of_t0", "as_of_t1"] {
-        if let Some(date) = fields.get_item(key)? {
-            normalized.set_item(key, extract_date_iso(&date)?)?;
-        }
-    }
-    py_to_serde(py, normalized.as_any(), "AttributionInputs")
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "attribute_pnl")]
 #[pyfunction]
 #[pyo3(signature = (instrument, inputs))]
-pub(crate) fn attribute_pnl(
+pub(super) fn attribute_pnl(
     py: Python<'_>,
     instrument: &Bound<'_, PyAny>,
-    inputs: &Bound<'_, PyAny>,
+    inputs: &PyAttributionInputs,
 ) -> PyResult<PyPnlAttribution> {
     let instrument = prepare_instrument(instrument)?;
-    let inputs = attribution_inputs(py, inputs)?;
+    let inputs = &inputs.inner;
     // Execution turns a Rust panic into `Error::Internal` so it
     // surfaces as a catchable `RuntimeError` rather than a
     // `pyo3_runtime.PanicException` (a `BaseException`).
@@ -112,67 +216,23 @@ pub(crate) fn attribute_pnl(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "attribute_pnl_many")]
 #[pyfunction]
 #[pyo3(signature = (inputs, instruments))]
-pub(crate) fn attribute_pnl_many(
+pub(super) fn attribute_pnl_many(
     py: Python<'_>,
-    inputs: &Bound<'_, PyAny>,
+    inputs: &PyAttributionInputs,
     instruments: Vec<Bound<'_, PyAny>>,
 ) -> PyResult<PyArrowTable> {
     let payloads = instruments
         .iter()
         .map(prepare_instrument)
         .collect::<PyResult<Vec<_>>>()?;
-    let inputs = attribution_inputs(py, inputs)?;
+    let inputs = &inputs.inner;
     let attributions = py
-        .detach(|| finstack_quant_attribution::attribute_pnl_many(&inputs, payloads))
+        .detach(|| finstack_quant_attribution::attribute_pnl_many(inputs, payloads))
         .map_err(core_to_py)?;
     wide_attribution_table(&attributions)
 }
 
-/// Headline P&L bridge: ``value(T₁) − value(T₀)`` in one currency.
-///
-/// The cheapest attribution entry point — two repricings, no factor loop.
-/// FX conversion into ``target_currency`` uses ``market_t0`` for the T₀ value
-/// and ``market_t1`` for the T₁ value. Use ``attribute_pnl`` when the
-/// factor decomposition matters.
-///
-/// Parameters
-/// ----------
-/// instrument : Bond | InterestRateSwap | ... | dict
-///     Typed instrument wrapper or canonical instrument envelope dict.
-/// market_t0 : MarketContext
-///     Opening market state.
-/// market_t1 : MarketContext
-///     Closing market state.
-/// as_of_t0 : datetime.date | datetime.datetime | pandas.Timestamp | str
-///     Opening valuation date.
-/// as_of_t1 : datetime.date | datetime.datetime | pandas.Timestamp | str
-///     Closing valuation date.
-/// target_currency : Currency | str
-///     ISO-4217 currency the P&L is reported in.
-///
-/// Returns
-/// -------
-/// Money
-///     ``value(T₁) − value(T₀)`` in ``target_currency``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the instrument envelope, a date, or the currency is
-///     malformed, or pricing fails validation.
-/// KeyError
-///     If a curve or FX rate needed for pricing or conversion is missing.
-/// RuntimeError
-///     If a pricer's solver fails to converge.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.attribution import pnl_bridge
-/// >>> try:
-/// ...     pnl_bridge("{}", "{}", "{}", "2025-01-15", "2025-01-16", "USD")
-/// ... except ValueError as exc:
-/// ...     "instrument envelope" in str(exc)
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "pnl_bridge")]
 #[pyfunction]
 #[pyo3(signature = (instrument, market_t0, market_t1, as_of_t0, as_of_t1, target_currency))]
 pub(crate) fn pnl_bridge(
@@ -208,102 +268,20 @@ pub(crate) fn pnl_bridge(
     Ok(PyMoney::from_inner(pnl))
 }
 
-/// Run attribution from a full JSON ``AttributionEnvelope``.
-///
-/// Returns the typed envelope; use its ``to_json()`` method for canonical JSON.
-/// Most users should prefer ``attribute_pnl``, which accepts separate
-/// arguments.
-///
-/// Parameters
-/// ----------
-/// spec_json : str
-///     JSON-serialized ``AttributionEnvelope`` (schema
-///     ``finstack_quant.attribution/1``).
-///
-/// Returns
-/// -------
-/// AttributionResultEnvelope
-///     The attribution plus its result-policy audit stamp.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``spec_json`` is malformed or fails schema validation, or the
-///     attribution fails validation / pricing.
-/// KeyError
-///     If a required curve, market item, calendar, or FX leg is missing.
-/// RuntimeError
-///     If the engine reports an internal failure.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "attribute_pnl_envelope")]
 #[pyfunction]
-#[pyo3(text_signature = "(spec_json)")]
-pub(crate) fn attribute_pnl_envelope(
+pub(super) fn attribute_pnl_envelope(
     py: Python<'_>,
-    spec_json: &str,
+    envelope: &PyAttributionEnvelope,
 ) -> PyResult<PyAttributionResultEnvelope> {
-    let envelope = AttributionEnvelope::from_json(spec_json).map_err(core_to_py)?;
-    let inner = py.detach(|| envelope.execute()).map_err(core_to_py)?;
+    let envelope = &envelope.inner;
+    let inner = py
+        .detach(|| finstack_quant_attribution::attribute_pnl_envelope(envelope))
+        .map_err(core_to_py)?;
     Ok(PyAttributionResultEnvelope { inner })
 }
 
-/// Compute single-period return contribution attribution.
-///
-/// Parameters
-/// ----------
-/// spec : dict | pandas.DataFrame
-///     The return-contribution specification. A ``dict``
-///     carries ``as_of``, ``positions``, optional ``factors`` and
-///     ``weighting`` exactly as the wire schema (``as_of`` may be a
-///     ``datetime.date`` in the dict form). A ``DataFrame`` is one position
-///     per row with columns ``id`` (or the index), exactly one of
-///     ``market_value`` / ``weight``, ``return``, optional
-///     ``benchmark_weight`` / ``benchmark_return``, and any number of
-///     ``group:<dimension>`` label columns; missing optional cells may be
-///     ``NaN``.
-/// as_of : datetime.date | str, optional
-///     Attribution date label, set as the spec's ``as_of`` field for every
-///     form. Required with a ``DataFrame`` spec (which has no other place
-///     for it).
-/// weighting : str, optional
-///     ``"gross"`` or ``"net_market_value"`` for market-value positions, set
-///     as the spec's ``weighting`` field for every form; when neither the
-///     keyword nor the spec gives it, the wire default ``"gross"`` applies.
-/// factors : list[dict], optional
-///     Factor rows ``{"factor", "exposure", "factor_return"}``, set as the
-///     spec's ``factors`` field for every form.
-///
-/// A keyword that duplicates a field the dict spec already carries
-/// raises ``ValueError``; pass each field once.
-///
-/// Returns
-/// -------
-/// ReturnContributionResult
-///     Typed result. Use ``.to_json()`` for the wire form,
-///     ``.to_pandas()`` / ``.to_polars()`` / ``.to_arrow()`` for per-instrument rows,
-///     ``.to_group_table()`` / ``.to_factor_table()`` for the other blocks, and
-///     ``.to_series()`` for contributions indexed by instrument id.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the spec is malformed, ``as_of`` is missing for a DataFrame, a
-///     keyword duplicates a spec field, ``weighting`` or ``factors`` is
-///     invalid,
-///     numeric inputs or derived weights, contributions, or aggregates are non-finite,
-///     positions are empty, weighting modes are mixed, or benchmark inputs
-///     are incomplete, or a Brinson group has zero net weight but nonzero
-///     return contribution. Split offsetting long/short positions into distinct groups.
-/// TypeError
-///     If ``spec`` is none of ``dict``, ``str``, ``pandas.DataFrame``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.attribution import attribute_return_contribution
-/// >>> spec = {
-/// ...     "as_of": "2026-01-02",
-/// ...     "positions": [{"id": "A", "market_value": 100.0, "return": 0.02}],
-/// ... }
-/// >>> attribute_return_contribution(spec).portfolio_return
-/// 0.02
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "attribute_return_contribution")]
 #[pyfunction]
 #[pyo3(signature = (spec, as_of=None, weighting=None, factors=None))]
 pub(crate) fn attribute_return_contribution(
@@ -314,75 +292,25 @@ pub(crate) fn attribute_return_contribution(
     factors: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyReturnContributionResult> {
     let spec = extract_return_contribution_spec(py, spec, as_of, weighting, factors)?;
-    let inner =
-        finstack_quant_attribution::attribute_return_contribution(&spec).map_err(core_to_py)?;
+    let inner = py
+        .detach(|| finstack_quant_attribution::attribute_return_contribution(&spec))
+        .map_err(core_to_py)?;
     Ok(PyReturnContributionResult { inner })
 }
 
-/// Validate an attribution specification JSON.
-///
-/// Deserializes the input against the ``AttributionEnvelope`` schema,
-/// checks the ``schema`` version tag (the same gate ``execute`` applies, so
-/// a payload that validates here cannot later be rejected at execution),
-/// and returns the canonical (re-serialized) JSON.
-///
-/// Parameters
-/// ----------
-/// json : str
-///     JSON-serialized ``AttributionEnvelope``.
-///
-/// Returns
-/// -------
-/// str
-///     Canonical compact JSON.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``json`` is malformed or violates the envelope schema.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "validate_attribution_json")]
 #[pyfunction]
 pub(crate) fn validate_attribution_json(json: &str) -> PyResult<String> {
     finstack_quant_attribution::validate_attribution_json(json).map_err(core_to_py)
 }
 
-/// Validate a return contribution specification JSON.
-///
-/// Parameters
-/// ----------
-/// spec_json : str
-///     JSON-serialized return contribution specification.
-///
-/// Returns
-/// -------
-/// str
-///     Canonical compact JSON.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``spec_json`` is malformed or violates the weighting / benchmark
-///     invariants, or a derived weight, contribution, or aggregate is non-finite.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "validate_return_contribution_json")]
 #[pyfunction]
 pub(crate) fn validate_return_contribution_json(spec_json: &str) -> PyResult<String> {
     finstack_quant_attribution::validate_return_contribution_json(spec_json).map_err(core_to_py)
 }
 
-/// Return the default waterfall factor ordering.
-///
-/// Returns
-/// -------
-/// list[str]
-///     Canonical snake-case factor tokens in the default waterfall order
-///     (``carry``, ``rates_curves``, ``credit_curves``, ``inflation_curves``,
-///     ``correlations``, ``fx``, ``volatility``, ``model_parameters``,
-///     ``market_scalars``); pass a prefix or reordering as the ``method``
-///     key ``{"waterfall": [...]}`` of the ``attribute_pnl`` inputs.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.attribution import default_waterfall_order
-/// >>> default_waterfall_order()[:2]
-/// ['carry', 'rates_curves']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "default_waterfall_order")]
 #[pyfunction]
 pub(crate) fn default_waterfall_order() -> Vec<String> {
     finstack_quant_attribution::default_waterfall_order()
@@ -391,20 +319,7 @@ pub(crate) fn default_waterfall_order() -> Vec<String> {
         .collect()
 }
 
-/// Return the default metric ids used by metrics-based attribution.
-///
-/// Returns
-/// -------
-/// list[str]
-///     Canonical snake-case metric ids (``theta``, ``dv01``, ``cs01``,
-///     ``bucketed_cs01``, ``vega``, ...) — the same tokens accepted by
-///     ``config={"metrics": [...]}`` and ``PnlAttribution.required_metrics()``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.attribution import default_attribution_metrics
-/// >>> default_attribution_metrics()[:3]
-/// ['theta', 'dv01', 'cs01']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "default_attribution_metrics")]
 #[pyfunction]
 pub(crate) fn default_attribution_metrics() -> Vec<String> {
     finstack_quant_attribution::default_attribution_metrics()

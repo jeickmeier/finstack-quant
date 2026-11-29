@@ -1,20 +1,19 @@
 //! Portfolio historical VaR / expected shortfall by full revaluation.
 //!
 //! Mirrors `finstack-quant-py/src/bindings/valuations/var.rs`: binds
-//! `finstack_quant_valuations::metrics::risk::var_calculator::calculate_var`,
+//! `finstack_quant_valuations::pricer::calculate_var`,
 //! returning the `VarResult` plain object.
 
 use crate::api::valuations::pricing::parse_market;
-use crate::utils::input::{from_js_json, js_opt_string, json_text};
+use crate::utils::input::{from_js_json, js_opt_string, json_text, opt_from_js_json};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_valuations::metrics::risk::{MarketHistory, VarConfig};
-use finstack_quant_valuations::pricer::PricingDispatch;
+use finstack_quant_valuations::metrics::risk::MarketHistory;
 use wasm_bindgen::prelude::*;
 
 /// Historical VaR and expected shortfall of a list of instruments.
 ///
-/// Mirrors Rust `metrics::risk::calculate_var`: every instrument
+/// Mirrors Rust `pricer::calculate_var`: every instrument
 /// is repriced under every `historyJson` scenario, the per-scenario P&Ls are
 /// summed across instruments, and VaR / ES are read off that single portfolio
 /// distribution (R type-7 linear-interpolated quantile), so offsetting
@@ -54,24 +53,16 @@ pub fn calculate_var(
     let market = parse_market(&market_json)?;
     let history: MarketHistory = from_js_json(&history_json, "historyJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let config: VarConfig = match config.as_ref() {
-        Some(value) if !(value.is_null() || value.is_undefined()) => from_js_json(value, "config")?,
-        _ => VarConfig::default(),
-    };
+    let config = opt_from_js_json(config.as_ref(), "config")?;
     let model = js_opt_string(model.as_ref(), "model")?;
-    let dispatch = PricingDispatch::from_model(
-        model.as_deref().unwrap_or("default"),
-        finstack_quant_valuations::pricer::STANDARD.shared_pricers(),
-    )
-    .map_err(to_js_err)?;
     let refs: Vec<_> = parsed.iter().map(|p| p.as_ref()).collect();
-    let result = finstack_quant_valuations::metrics::risk::var_calculator::calculate_var(
+    let result = finstack_quant_valuations::pricer::calculate_var(
         &refs,
         &market,
         &history,
         as_of,
-        &config,
-        dispatch,
+        config,
+        model.as_deref(),
         finstack_quant_calibration::recalibration::pricing_options().recalibration_provider,
     )
     .map_err(to_js_err)?;

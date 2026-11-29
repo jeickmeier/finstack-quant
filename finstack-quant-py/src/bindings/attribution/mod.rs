@@ -4,19 +4,20 @@
 //! for interactive exploration from Python.
 
 mod entry;
-pub(crate) mod pnl_attribution;
+pub(super) mod pnl_attribution;
 mod result_envelope;
 mod return_contribution;
 mod schema;
 
-pub(crate) use pnl_attribution::PyPnlAttribution;
-pub(crate) use result_envelope::PyAttributionResultEnvelope;
-pub(crate) use return_contribution::PyReturnContributionResult;
+use pnl_attribution::PyPnlAttribution;
+use result_envelope::PyAttributionResultEnvelope;
+use return_contribution::PyReturnContributionResult;
 
 use entry::{
-    PyAttributionInputs, attribute_pnl, attribute_pnl_envelope, attribute_pnl_many,
-    attribute_return_contribution, default_attribution_metrics, default_waterfall_order,
-    pnl_bridge, validate_attribution_json, validate_return_contribution_json,
+    PyAttributionEnvelope, PyAttributionInputs, attribute_pnl, attribute_pnl_envelope,
+    attribute_pnl_many, attribute_return_contribution, default_attribution_metrics,
+    default_waterfall_order, pnl_bridge, validate_attribution_json,
+    validate_return_contribution_json,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -24,7 +25,11 @@ use pyo3::types::PyList;
 /// Register the attribution submodule.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "attribution")?;
-    m.setattr("__doc__", "P&L attribution across multiple methodologies.")?;
+    m.setattr(
+        "__doc__",
+        crate::bindings::pydoc::pydoc!("finstack_quant.attribution", "__module__"),
+    )?;
+    m.add_class::<PyAttributionEnvelope>()?;
     m.add_class::<PyAttributionInputs>()?;
     m.add_class::<PyAttributionResultEnvelope>()?;
     m.add_class::<PyPnlAttribution>()?;
@@ -46,6 +51,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(
         py,
         [
+            "AttributionEnvelope",
             "AttributionInputs",
             "AttributionResultEnvelope",
             "PnlAttribution",
@@ -63,10 +69,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

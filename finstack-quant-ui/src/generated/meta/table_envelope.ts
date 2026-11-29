@@ -77,6 +77,54 @@ export default [
     "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/1/properties/values/items"
   },
   {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/10",
+    "description": "Non-null civil calendar date column, encoded as ISO dates in JSON."
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/10/properties/type",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/10/properties/type",
+    "const": "date"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/10/properties/values",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/10/properties/values"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/10/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/10/properties/values/items",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/11",
+    "description": "Nullable civil calendar date column, with missing dates represented by `None`."
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/11/properties/type",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/11/properties/type",
+    "const": "nullable_date"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/11/properties/values",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/11/properties/values"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/11/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/11/properties/values/items"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/11/properties/values/items/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/11/properties/values/items/anyOf/0",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/11/properties/values/items/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/11/properties/values/items/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_1ae146054330a667eefc/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/2",
     "description": "Non-null floating-point column."
@@ -212,6 +260,24 @@ export default [
     "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/8/properties/values/items"
   },
   {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/9",
+    "description": "Nullable boolean column. A missing flag is distinct from `false`."
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/9/properties/type",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/9/properties/type",
+    "const": "nullable_boolean"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/9/properties/values",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/9/properties/values"
+  },
+  {
+    "path": "#/$defs/d_1ae146054330a667eefc/oneOf/9/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumnData/oneOf/9/properties/values/items"
+  },
+  {
     "path": "#/$defs/d_29b848ae6d2c610b175e",
     "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/TableColumn",
     "description": "A single named column in a [`TableEnvelope`]."
@@ -288,6 +354,12 @@ export default [
     "description": "A non-finite value, written as its sentinel string.",
     "ref": "#/$defs/NonFiniteSentinel",
     "resolvedRef": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/NonFiniteSentinel"
+  },
+  {
+    "path": "#/$defs/d_8c81b1d50bed4b295dc1",
+    "source": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json#/$defs/DateWire",
+    "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+    "format": "date"
   },
   {
     "path": "#/$defs/d_bc00f88f44950a08d00d",

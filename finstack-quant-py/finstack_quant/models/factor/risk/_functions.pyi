@@ -54,6 +54,65 @@ class RiskMeasure(_FactoryOnly):
     """
 
     @staticmethod
+    def from_json(json: str) -> RiskMeasure:
+        """Restore a variance, volatility, VaR or expected shortfall election from canonical JSON.
+
+        VaR and expected shortfall require a confidence strictly between 0.5 and 1.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        RiskMeasure
+            Restored a variance, volatility, VaR or expected shortfall election with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor.risk import RiskMeasure
+        >>> RiskMeasure.from_json('"volatility"').to_json()
+        '"volatility"'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a variance, volatility, VaR or expected shortfall election using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
     def variance() -> RiskMeasure:
         """Select covariance-based portfolio variance.
 

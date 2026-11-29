@@ -477,6 +477,15 @@ class CovenantType(_FactoryOnly):
 
     def __eq__(self, other: object) -> bool: ...
     def __str__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class CovenantConsequence(_FactoryOnly):
     """
@@ -693,6 +702,15 @@ class CovenantConsequence(_FactoryOnly):
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class SpringingCondition:
     """
@@ -813,6 +831,15 @@ class SpringingCondition:
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class Covenant:
     """
@@ -1096,6 +1123,15 @@ class Covenant:
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ThresholdSchedule:
     """
@@ -1214,6 +1250,15 @@ class ThresholdSchedule:
 
     def __len__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class CovenantWaiver:
     """
@@ -1227,7 +1272,7 @@ class CovenantWaiver:
     Examples
     --------
     >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, CovenantWaiver, covenant_template
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.lbo_standard(4.5, 2.0, 1.1, 50.0)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.lbo_standard(4.5, 2.0, 1.1, 50.0)))
     >>> waiver = CovenantWaiver("max_debt_ebitda", "2026-01-01", "2026-12-31", amended_threshold=6.0)
     >>> _ = engine.add_waiver(waiver)
     >>> metrics = {"debt_to_ebitda": 5.0, "interest_coverage": 3.0, "fixed_charge_coverage": 1.5, "capex": 10.0}
@@ -1379,6 +1424,15 @@ class CovenantWaiver:
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class CovenantSpec:
     """
@@ -1392,7 +1446,7 @@ class CovenantSpec:
     >>> spec = CovenantSpec(cov, "debt_to_ebitda").with_threshold_schedule(
     ...     ThresholdSchedule([("2026-01-01", 6.5), ("2027-01-01", 6.0)])
     ... )
-    >>> engine = CovenantEngine.from_specs([spec])
+    >>> engine = CovenantEngine([spec])
     >>> engine.evaluate({"debt_to_ebitda": 6.2}, "2025-12-31")["max_leverage"].threshold
     7.0
     >>> engine.evaluate({"debt_to_ebitda": 6.2}, "2026-03-31")["max_leverage"].threshold
@@ -1487,7 +1541,8 @@ class CovenantSpec:
         Raises
         ------
         ValueError
-            If ``json`` is malformed or carries unknown fields.
+            If ``json`` is malformed, carries unknown fields, or contains
+            invalid covenant terms or metric identifiers.
 
         Examples
         --------
@@ -1552,3 +1607,12 @@ class CovenantSpec:
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

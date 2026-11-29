@@ -3,27 +3,15 @@
 use std::collections::BTreeMap;
 
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::dataframe_utils::is_bool_scalar;
 use crate::bindings::macros::{label_enum, typed_or_label, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, type_error, value_error};
 use finstack_quant_core::config::{FinstackConfig, RoundingMode, ToleranceConfig};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 
-/// Rounding mode for monetary and rate calculations.
-///
-/// Enum-style class with class-level constants for each supported mode:
-/// ``BANKERS`` (exact midpoint to even), ``MIDPOINT_AWAY_FROM_ZERO`` (exact
-/// midpoint away from zero; other fractions to nearest),
-/// ``TOWARD_ZERO``, ``FLOOR`` and ``CEIL``. Wherever a rounding mode is
-/// accepted, its exact lowercase name (``"bankers"``, ``"midpoint_away_from_zero"``,
-/// ``"toward_zero"``, ``"floor"``, ``"ceil"``) may be passed instead.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.config import RoundingMode
-/// >>> RoundingMode.from_name("bankers") == RoundingMode.BANKERS
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "RoundingMode")]
 #[pyclass(
     module = "finstack_quant.core.config",
     name = "RoundingMode",
@@ -52,38 +40,22 @@ typed_or_label!(
     |label| label.parse().map_err(core_to_py)
 );
 
-label_enum!(PyRoundingMode, RoundingMode, "RoundingMode", from_name, {
-    /// Banker's rounding (ties to even).
+label_enum!(PyRoundingMode, RoundingMode, "RoundingMode", module = "finstack_quant.core.config", from_name, {
     BANKERS => Bankers,
-    /// Round halves away from zero.
     MIDPOINT_AWAY_FROM_ZERO => MidpointAwayFromZero,
-    /// Round toward zero (truncate).
     TOWARD_ZERO => TowardZero,
-    /// Round toward negative infinity.
     FLOOR => Floor,
-    /// Round toward positive infinity.
     CEIL => Ceil,
 });
-wire_methods!(PyRoundingMode, RoundingMode, "RoundingMode", json_only);
+wire_methods!(
+    PyRoundingMode,
+    RoundingMode,
+    "RoundingMode",
+    module = "finstack_quant.core.config",
+    json_only
+);
 
-/// Numerical tolerance settings for generic floating-point comparisons.
-///
-/// Parameters
-/// ----------
-/// generic_epsilon : float | None
-///     Epsilon for generic floating-point comparisons; library default when
-///     ``None``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a supplied epsilon is non-finite or not strictly positive.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.config import ToleranceConfig
-/// >>> ToleranceConfig(generic_epsilon=1e-9).generic_epsilon
-/// 1e-09
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "ToleranceConfig")]
 #[pyclass(
     module = "finstack_quant.core.config",
     name = "ToleranceConfig",
@@ -105,10 +77,7 @@ impl PyToleranceConfig {
 
 #[pymethods]
 impl PyToleranceConfig {
-    /// Create tolerance settings, optionally overriding the default epsilon.
-    ///
-    /// Raises ``ValueError`` if a supplied epsilon is non-finite or not
-    /// strictly positive.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "ToleranceConfig.__init__")]
     #[new]
     #[pyo3(signature = (generic_epsilon=None))]
     #[pyo3(text_signature = "(generic_epsilon=None)")]
@@ -119,13 +88,6 @@ impl PyToleranceConfig {
             .map_err(core_to_py)
     }
 
-    /// Epsilon used for generic floating-point comparisons.
-    #[getter]
-    fn generic_epsilon(&self) -> f64 {
-        self.inner.generic_epsilon
-    }
-
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "ToleranceConfig(generic_epsilon={:?})",
@@ -134,33 +96,19 @@ impl PyToleranceConfig {
     }
 }
 
-wire_methods!(PyToleranceConfig, ToleranceConfig, "ToleranceConfig");
+crate::bindings::macros::py_getters!(PyToleranceConfig |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "ToleranceConfig.generic_epsilon")]
+    generic_epsilon -> f64 = s.inner.generic_epsilon;
+});
 
-/// Top-level library configuration: rounding policy, per-currency scale
-/// overrides, comparison tolerances and versioned extensions.
-///
-/// Parameters
-/// ----------
-/// rounding_mode : RoundingMode | str | None
-///     Explicitly selected rounding mode (object or exact lowercase name);
-///     ``None`` selects no mode. There is no default financial mode, so an
-///     ingest scale override without a mode makes configured construction
-///     raise ``ValueError``.
-/// tolerances : ToleranceConfig | None
-///     Tolerance override; library default when ``None``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If *rounding_mode* is a string that is not a recognised mode name.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.config import FinstackConfig
-/// >>> cfg = FinstackConfig(rounding_mode="floor")
-/// >>> cfg.set_output_scale("JPY", 2)
-/// >>> (cfg.rounding_mode.name, cfg.output_scale("JPY"), cfg.output_scale_overrides())
-/// ('floor', 2, {'JPY': 2})
+wire_methods!(
+    PyToleranceConfig,
+    ToleranceConfig,
+    "ToleranceConfig",
+    module = "finstack_quant.core.config"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig")]
 #[pyclass(
     module = "finstack_quant.core.config",
     name = "FinstackConfig",
@@ -172,10 +120,16 @@ pub struct PyFinstackConfig {
     pub(crate) inner: FinstackConfig,
 }
 
+fn extract_scale(scale: &Bound<'_, PyAny>) -> PyResult<u32> {
+    if is_bool_scalar(scale) {
+        return Err(type_error("scale must be an integer, not bool"));
+    }
+    u32::try_from(scale.extract::<i64>()?).map_err(|_| value_error("scale must be in 0..=28"))
+}
+
 #[pymethods]
 impl PyFinstackConfig {
-    /// Create a configuration, optionally overriding the rounding mode
-    /// (``RoundingMode`` or its lowercase name) and tolerances.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.__init__")]
     #[new]
     #[pyo3(signature = (rounding_mode=None, tolerances=None))]
     #[pyo3(text_signature = "(rounding_mode=None, tolerances=None)")]
@@ -193,60 +147,16 @@ impl PyFinstackConfig {
         Ok(Self { inner })
     }
 
-    /// Explicitly selected rounding mode, or ``None`` when none was selected.
-    #[getter]
-    fn rounding_mode(&self) -> Option<PyRoundingMode> {
-        self.inner.rounding.mode.map(PyRoundingMode::from_inner)
-    }
-
-    /// Comparison tolerances.
-    #[getter]
-    fn tolerances(&self) -> PyToleranceConfig {
-        PyToleranceConfig::from_inner(self.inner.tolerances)
-    }
-
-    /// Effective output decimal scale for ``currency`` (``Currency`` or ISO code).
-    ///
-    /// Falls back to the currency's ISO-4217 minor units when no override is set.
-    #[pyo3(text_signature = "(self, currency)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.output_scale")]
+    #[pyo3(text_signature = "($self, currency)")]
     fn output_scale(&self, currency: &Bound<'_, PyAny>) -> PyResult<u32> {
         Ok(self.inner.output_scale(extract_currency(currency)?))
     }
 
-    /// Configured ingest decimal scale for ``currency`` (``Currency`` or ISO code).
-    ///
-    /// ``None`` when no override is set, which means no ingest rounding.
-    #[pyo3(text_signature = "(self, currency)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.ingest_scale")]
+    #[pyo3(text_signature = "($self, currency)")]
     fn ingest_scale(&self, currency: &Bound<'_, PyAny>) -> PyResult<Option<u32>> {
         Ok(self.inner.ingest_scale(extract_currency(currency)?))
-    }
-
-    /// Override the output decimal scale for ``currency`` within ``0..=28``.
-    ///
-    /// Raises ``ValueError`` for an unknown currency or unsupported scale,
-    /// leaving the configuration unchanged.
-    #[pyo3(text_signature = "(self, currency, scale)")]
-    fn set_output_scale(&mut self, currency: &Bound<'_, PyAny>, scale: u32) -> PyResult<()> {
-        let ccy = extract_currency(currency)?;
-        self.inner
-            .rounding
-            .output_scale
-            .set_scale(ccy, scale)
-            .map_err(core_to_py)
-    }
-
-    /// Override the ingest decimal scale for ``currency`` within ``0..=28``.
-    ///
-    /// Raises ``ValueError`` for an unknown currency or unsupported scale,
-    /// leaving the configuration unchanged.
-    #[pyo3(text_signature = "(self, currency, scale)")]
-    fn set_ingest_scale(&mut self, currency: &Bound<'_, PyAny>, scale: u32) -> PyResult<()> {
-        let ccy = extract_currency(currency)?;
-        self.inner
-            .rounding
-            .ingest_scale
-            .set_scale(ccy, scale)
-            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.with_rounding_mode")]
@@ -260,9 +170,12 @@ impl PyFinstackConfig {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.with_output_scale")]
-    fn with_output_scale(&self, currency: &Bound<'_, PyAny>, scale: i64) -> PyResult<Self> {
-        let scale = u32::try_from(scale)
-            .map_err(|_| crate::errors::value_error("scale must be in 0..=28"))?;
+    fn with_output_scale(
+        &self,
+        currency: &Bound<'_, PyAny>,
+        scale: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let scale = extract_scale(scale)?;
         self.inner
             .with_output_scale(extract_currency(currency)?, scale)
             .map(|inner| Self { inner })
@@ -270,9 +183,12 @@ impl PyFinstackConfig {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.with_ingest_scale")]
-    fn with_ingest_scale(&self, currency: &Bound<'_, PyAny>, scale: i64) -> PyResult<Self> {
-        let scale = u32::try_from(scale)
-            .map_err(|_| crate::errors::value_error("scale must be in 0..=28"))?;
+    fn with_ingest_scale(
+        &self,
+        currency: &Bound<'_, PyAny>,
+        scale: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let scale = extract_scale(scale)?;
         self.inner
             .with_ingest_scale(extract_currency(currency)?, scale)
             .map(|inner| Self { inner })
@@ -291,32 +207,28 @@ impl PyFinstackConfig {
             .map_err(core_to_py)
     }
 
-    /// Explicit output-scale overrides as ``{iso_code: scale}``.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.output_scale_overrides")]
+    #[pyo3(text_signature = "($self)")]
     fn output_scale_overrides(&self) -> BTreeMap<String, u32> {
         self.inner
-            .rounding
-            .output_scale
-            .get_overrides()
+            .output_scale_overrides()
             .iter()
             .map(|(ccy, scale)| (ccy.to_string(), *scale))
             .collect()
     }
 
-    /// Explicit ingest-scale overrides as ``{iso_code: scale}``.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.ingest_scale_overrides")]
+    #[pyo3(text_signature = "($self)")]
     fn ingest_scale_overrides(&self) -> BTreeMap<String, u32> {
         self.inner
-            .rounding
-            .ingest_scale
-            .get_overrides()
+            .ingest_scale_overrides()
             .iter()
             .map(|(ccy, scale)| (ccy.to_string(), *scale))
             .collect()
     }
 
-    /// Set a versioned registry/config extension from native Python JSON data. Strings are stored literally.
-    #[pyo3(text_signature = "(self, key, value)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.set_extension")]
+    #[pyo3(text_signature = "($self, key, value)")]
     fn set_extension(
         &mut self,
         py: Python<'_>,
@@ -324,40 +236,34 @@ impl PyFinstackConfig {
         value: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         let value = py_to_serde::<serde_json::Value>(py, value, "config extension")?;
-        self.inner
-            .extensions
-            .insert(key, value)
-            .map_err(core_to_py)?;
-        Ok(())
+        self.inner.set_extension(key, value).map_err(core_to_py)
     }
 
-    /// Remove a versioned registry/config extension.
-    #[pyo3(text_signature = "(self, key)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.remove_extension")]
+    #[pyo3(text_signature = "($self, key)")]
     fn remove_extension(&mut self, key: &str) -> bool {
-        self.inner.extensions.remove(key).is_some()
+        self.inner.remove_extension(key)
     }
 
-    /// Return configured extension keys.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.extension_keys")]
+    #[pyo3(text_signature = "($self)")]
     fn extension_keys(&self) -> Vec<String> {
-        self.inner.extensions.keys().map(str::to_string).collect()
+        self.inner.extension_keys().map(str::to_string).collect()
     }
 
-    /// Return one extension as native Python data, or `None` if absent.
-    #[pyo3(text_signature = "(self, key)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.get_extension")]
+    #[pyo3(text_signature = "($self, key)")]
     fn get_extension<'py>(
         &self,
         py: Python<'py>,
         key: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
-            .extensions
-            .get(key)
+            .get_extension(key)
             .map(|value| crate::bindings::json_bridge::serde_to_py(py, value))
             .transpose()
     }
 
-    /// Canonical Rust structural equality (including numeric signed-zero equality).
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         let Ok(rhs) = other.extract::<PyRef<'_, PyFinstackConfig>>() else {
             return Ok(false);
@@ -365,7 +271,6 @@ impl PyFinstackConfig {
         Ok(self.inner == rhs.inner)
     }
 
-    /// Return ``repr(self)`` showing the rounding mode and override counts.
     fn __repr__(&self) -> String {
         format!(
             "FinstackConfig(rounding_mode={:?}, output_scale_overrides={}, ingest_scale_overrides={}, extensions={})",
@@ -377,14 +282,26 @@ impl PyFinstackConfig {
     }
 }
 
-wire_methods!(PyFinstackConfig, FinstackConfig, "FinstackConfig");
+crate::bindings::macros::py_getters!(PyFinstackConfig |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.rounding_mode")]
+    rounding_mode -> Option<PyRoundingMode> = s.inner.rounding_mode().map(PyRoundingMode::from_inner);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.tolerances")]
+    tolerances -> PyToleranceConfig = PyToleranceConfig::from_inner(s.inner.tolerances);
+});
+
+wire_methods!(
+    PyFinstackConfig,
+    FinstackConfig,
+    "FinstackConfig",
+    module = "finstack_quant.core.config"
+);
 
 /// Register the `finstack_quant.core.config` submodule.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "config")?;
     m.setattr(
         "__doc__",
-        "Configuration types from finstack-quant-core (rounding, tolerances, FinstackConfig).",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "__module__"),
     )?;
 
     m.add_class::<PyRoundingMode>()?;
@@ -393,11 +310,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(py, ["FinstackConfig", "RoundingMode", "ToleranceConfig"])?;
     m.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

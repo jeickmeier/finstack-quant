@@ -186,6 +186,7 @@ def test_charts_escape_hostile_labels() -> None:
     # renders caller-supplied labels into attributes and <title> text.
     hostile = 'A & B <y> "q"'
     svgs = [
+        charts.line_chart([f"2025 {hostile}"], [1.0], theme=INSTITUTIONAL),
         charts.bar_chart([hostile, "ok"], [1.0, 2.0], theme=INSTITUTIONAL),
         charts.tornado_chart([(hostile, -5.0, 7.0)], theme=INSTITUTIONAL),
         charts.waterfall_chart([hostile, "ok"], [3.0, -1.0], theme=INSTITUTIONAL),
@@ -206,3 +207,11 @@ def test_nice_ticks_terminates_on_a_range_below_float_resolution() -> None:
     ticks = nice_ticks(0.0511681719253465, 0.051168171925346506)
     assert 2 <= len(ticks) <= 8
     assert ticks[0] <= 0.0511681719253465 <= ticks[-1]
+
+
+def test_nice_ticks_expands_a_large_constant() -> None:
+    value = 1e20
+    ticks = charts.nice_ticks(value, value)
+    assert 2 <= len(ticks) <= 8
+    assert ticks[0] <= value <= ticks[-1]
+    assert ticks[0] < ticks[-1]

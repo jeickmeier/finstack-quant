@@ -48,6 +48,7 @@ from finstack_quant.valuations.instruments import (
     PremiumLegSpec,
     ProtectionLegSpec,
     price_instrument,
+    standard_option_greeks,
 )
 
 USD = Currency("USD")
@@ -203,17 +204,16 @@ class TestCreditDefaultSwap:
         with pytest.raises(ValueError, match="isda_na"):
             CreditDefaultSwap.builder().convention("snac")
 
-    def test_builder_repr_is_python_style(self) -> None:
+    def test_builder_repr_reports_consumption(self) -> None:
         builder = CreditDefaultSwap.builder().id("CDS-R").notional(Money(1_000_000.0, USD)).side("pay")
-        text = repr(builder)
-        assert text.startswith('CreditDefaultSwapBuilder(id="CDS-R", notional=Money(')
-        assert 'side="pay"' in text
+        assert repr(builder) == "CreditDefaultSwapBuilder(consumed=False)"
 
-    def test_instrument_repr_carries_economics(self) -> None:
-        text = repr(CreditDefaultSwap.example())
-        assert 'side="pay"' in text
-        assert "coupon_bp=100" in text
-        assert "datetime.date(2029, 3, 20)" in text
+    def test_instrument_repr_identifies_the_swap(self) -> None:
+        swap = CreditDefaultSwap.example()
+        assert repr(swap).startswith(f'CreditDefaultSwap(id="{swap.id}",')
+        assert swap.side == "pay"
+        assert swap.premium_leg.coupon_bp == 100
+        assert swap.premium_leg.end == datetime.date(2029, 3, 20)
 
     def test_iso_string_dates_and_margin_spec_dict(self) -> None:
         premium, protection = _cds_legs()
@@ -442,32 +442,15 @@ class TestConvertibleBond:
     @pytest.mark.parametrize(
         "invalid", [math.nan, math.inf, -math.inf], ids=["nan", "positive_infinity", "negative_infinity"]
     )
-    def test_typed_conversion_preserves_nonfinite_terms_for_rust_validation(self, field: str, invalid: float) -> None:
-        spec = ConversionSpec(
-            ratio=invalid if field == "ratio" else 20.0,
-            price=invalid if field == "price" else 50.0,
-            policy="voluntary",
-            anti_dilution="none",
-            dividend_adjustment="none",
-        )
-        assert not math.isfinite(getattr(spec, field))
-        # Typed terms must reach Rust unchanged: a JSON round-trip would turn
-        # the non-finite optional term into None and incorrectly derive it.
-        builder = (
-            ConvertibleBond
-            .builder()
-            .id("CONV-NONFINITE")
-            .notional(Money(1_000.0, USD))
-            .issue_date("2024-01-15")
-            .maturity("2029-01-15")
-            .discount_curve_id("USD-OIS")
-            .conversion(spec)
-            .cashflow_spec(ConvertibleBond.example().cashflow_spec)
-            .spot_id("ACME")
-            .vol_surface_id("ACME-VOL")
-        )
+    def test_typed_conversion_rejects_nonfinite_terms_at_construction(self, field: str, invalid: float) -> None:
         with pytest.raises(ValueError, match=f"conversion {field}"):
-            builder.build()
+            ConversionSpec(
+                ratio=invalid if field == "ratio" else 20.0,
+                price=invalid if field == "price" else 50.0,
+                policy="voluntary",
+                anti_dilution="none",
+                dividend_adjustment="none",
+            )
 
     def test_conversion_policy_has_explicit_label_and_dict_forms(self) -> None:
         terms = {"anti_dilution": "none", "dividend_adjustment": "none"}
@@ -554,7 +537,8 @@ class TestEquityOption:
         market = _equity_market()
         result = price_instrument(option, market, "2024-01-15")
         assert result.price > 0.0
-        greeks = option.greeks(market, "2024-01-15")
+        greeks = standard_option_greeks(option, market, "2024-01-15")
+        assert greeks == standard_option_greeks(json.loads(option.to_json()), market, "2024-01-15")
         # Greeks are quantity-scaled; per-unit delta lies in (0, 1) for a call.
         assert 0.0 < greeks["delta"] / option.quantity < 1.0
         assert price_instrument(option, market, "2024-01-15", metrics=["delta"])["delta"] == pytest.approx(
@@ -570,7 +554,7 @@ class TestEquityOption:
         option = EquityOption.example()
         market = _equity_market()
         config = FinstackConfig(rounding_mode="floor")
-        config.set_output_scale("USD", 0)
+        config = config.with_output_scale("USD", 0)
         extras = PriceExtras(
             config=config,
             metric_pricing_overrides={"theta_period": {"count": 1, "unit": "months"}},
@@ -578,7 +562,7 @@ class TestEquityOption:
         assert extras.config.output_scale("USD") == 0
 
         theta = price_instrument(option, market, "2024-01-15", metrics=["theta"], extras=extras)["theta"]
-        greeks = option.greeks(market, "2024-01-15", extras=extras)
+        greeks = standard_option_greeks(option, market, "2024-01-15", extras=extras)
         assert theta == pytest.approx(greeks["theta"])
         assert theta != pytest.approx(price_instrument(option, market, "2024-01-15", metrics=["theta"])["theta"])
 
@@ -658,10 +642,11 @@ class TestEquityOption:
             .spot_id("AAPL")
             .vol_surface_id("AAPL-VOL")
         )
-        assert "day_count=DayCount(" in repr(builder)
+        assert repr(builder) == "EquityOptionBuilder(consumed=False)"
         option = builder.build()
         assert option.day_count == DayCount.ACT_360
-        assert "strike=200.0" in repr(option)
+        assert option.strike == 200.0
+        assert repr(option).startswith('EquityOption(id="EQ-R",')
 
 
 class TestFxForward:
@@ -736,7 +721,7 @@ class TestFxOption:
         market = _fx_market()
         result = price_instrument(opt, market, "2025-01-15")
         assert result.price > 0.0
-        greeks = opt.greeks(market, "2025-01-15")
+        greeks = standard_option_greeks(opt, market, "2025-01-15")
         # Greeks are quantity-scaled; per-unit delta lies in (0, 1) for a call.
         assert 0.0 < greeks["delta"] / opt.notional.amount < 1.0
         assert opt.implied_vol(market, "2025-01-15", result.price) == pytest.approx(0.1, abs=2e-3)
@@ -764,7 +749,7 @@ class TestFxOption:
         )
         assert opt.day_count == DayCount.ACT_360
         assert opt.attributes.get_meta("book") == "fx"
-        assert 'option_type="put"' in repr(opt)
+        assert opt.option_type == "put"
 
     def test_attributes_take_the_rust_serde_dict(self) -> None:
         """``.attributes`` deserializes the ``to_dict()`` form; flat dicts are rejected (VALA-005)."""

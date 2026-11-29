@@ -10,10 +10,12 @@ mod forecast;
 mod report;
 mod spec;
 
-pub(crate) use engine::{PyCovenantBreach, PyCovenantEngine, dated_reports_table};
-pub(crate) use forecast::{PyCovenantForecast, PyCovenantForecastConfig, PyFutureBreach};
-pub(crate) use report::PyCovenantReport;
-pub(crate) use spec::{
+use engine::PyCovenantBreach;
+pub(super) use engine::PyCovenantEngine;
+use forecast::PyCovenantForecast;
+pub(super) use forecast::{PyCovenantForecastConfig, PyFutureBreach};
+use report::PyCovenantReport;
+use spec::{
     PyCovenant, PyCovenantConsequence, PyCovenantSpec, PyCovenantType, PyCovenantWaiver,
     PySpringingCondition, PyThresholdSchedule,
 };
@@ -31,8 +33,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "covenants")?;
     m.setattr(
         "__doc__",
-        "Typed covenant definitions, the CovenantEngine evaluator, CovenantTemplate packages, \
-         DataFrame-backed breach forecasting, and the JSON validators.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.covenants", "__module__"),
     )?;
 
     m.add_class::<PyCovenant>()?;
@@ -86,11 +87,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

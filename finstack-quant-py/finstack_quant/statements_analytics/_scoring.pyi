@@ -63,6 +63,188 @@ class StatementScoringMapping:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize this StatementScoringMapping to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> StatementScoringMapping:
+        """Read a StatementScoringMapping from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        StatementScoringMapping
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the StatementScoringMapping contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import StatementScoringMapping
+        >>> try:
+        ...     StatementScoringMapping.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def total_assets(self) -> str:
+        """Return the node supplying closing total assets in statement currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The exact statement key for the same-currency closing assets denominator.
+        """
+        ...
+
+    @property
+    def total_liabilities(self) -> str:
+        """Return the node supplying closing total liabilities in statement currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The exact statement key for same-currency liabilities at the selected close.
+        """
+        ...
+
+    @property
+    def working_capital(self) -> str | None:
+        """Return the closing net working capital node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact key of the closing net working capital observation for the Altman ratios.
+        """
+        ...
+
+    @property
+    def retained_earnings(self) -> str | None:
+        """Return the closing retained earnings node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact statement key for accumulated earnings at the selected year close.
+        """
+        ...
+
+    @property
+    def ebit(self) -> str | None:
+        """Return the node supplying full-year EBIT, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact period-flow key for earnings before interest and taxes in the Altman
+            ratios.
+        """
+        ...
+
+    @property
+    def sales(self) -> str | None:
+        """Return the node supplying full-year sales, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact period-flow key for annual sales in the applicable Altman ratios.
+        """
+        ...
+
+    @property
+    def book_equity(self) -> str | None:
+        """Return the closing book equity node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact statement key for closing book equity used by the applicable Altman
+            variants.
+        """
+        ...
+
+    @property
+    def current_assets(self) -> str | None:
+        """Return the closing current assets node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact statement key for closing current assets used in the Zmijewski ratios.
+        """
+        ...
+
+    @property
+    def current_liabilities(self) -> str | None:
+        """Return the closing current liabilities node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact statement key for closing current liabilities used in the Zmijewski
+            ratios.
+        """
+        ...
+
+    @property
+    def net_income(self) -> str | None:
+        """Return the node supplying full-year net income, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact period-flow key for earnings after interest and tax used by Zmijewski.
+        """
+        ...
+
 class CreditScoringModel(_FactoryOnly):
     """Choose a native score and any matching non-statement observation.
 
@@ -177,6 +359,55 @@ class CreditScoringModel(_FactoryOnly):
         >>> isinstance(CreditScoringModel.zmijewski(), CreditScoringModel)
         True
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this CreditScoringModel to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CreditScoringModel:
+        """Read a CreditScoringModel from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        CreditScoringModel
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the CreditScoringModel contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditScoringModel
+        >>> try:
+        ...     CreditScoringModel.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
         ...
 
 def score_statement(

@@ -115,53 +115,6 @@ macro_rules! to_builder_method {
     };
 }
 
-/// Expose the complete selected-model Greek bundle (`greeks(...)`) on an option class.
-#[rustfmt::skip]
-macro_rules! option_greeks_bundle {
-    ($rust_name:ident, $js_name:literal) => {
-        #[wasm_bindgen(js_class = $js_name)]
-        impl $rust_name {
-            /// Compute every Greek that applies to this instrument as a JavaScript object.
-            /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-            /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-            /// @param model - Optional pricing-model identifier; omit to use the instrument's default model.
-            /// @param extras - Optional pricing configuration and overrides accepted by `price`.
-            /// @returns Map of Greek name to value, with keys in the Rust
-            /// `STANDARD_OPTION_GREEKS` order (`delta`, `gamma`, `vega`, `theta`, `rho`, …);
-            /// only the Greeks that apply to the instrument are present.
-            ///
-            /// # Errors
-            ///
-            /// Throws a JavaScript exception if the instrument or market JSON,
-            /// `asOf`, or `model` is invalid; required market data is missing;
-            /// pricing fails; a returned Greek is non-finite; or the result cannot
-            /// be converted to a JavaScript value.
-            #[wasm_bindgen(unchecked_return_type = "Record<string, number>")]
-            pub fn greeks(
-                &self,
-                #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
-                market_json: JsValue,
-                #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-                #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<
-                    JsValue,
-                >,
-                #[wasm_bindgen(unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null")]
-                extras: Option<JsValue>,
-            ) -> Result<JsValue, JsValue> {
-                let market_json = $crate::utils::input::json_text(&market_json, "marketJson")?;
-                let as_of = $crate::utils::input::js_string(&as_of, "asOf")?;
-                let model = $crate::utils::input::js_opt_string(model.as_ref(), "model")?;
-                $crate::api::valuations::typed::option_greeks(
-                    Box::new(self.inner.clone()),
-                    &market_json,
-                    &as_of,
-                    model.as_deref(),
-                    extras.as_ref(),
-                )
-            }
-        }
-    };
-}
 /// `price` for a typed instrument class.
 // rustfmt cannot lay out attributed parameters inside a macro body: it keeps
 // re-indenting them on every run, so this macro keeps its hand layout.

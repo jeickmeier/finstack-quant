@@ -2,9 +2,8 @@
 
 Each constructor takes its fields as keywords and Rust reads them as one
 mapping, so the Rust struct owns defaults and rejects unknown keywords. The
-pinned ``to_json()`` values in ``data/keyword_dataclass_golden.json`` were
-captured from the earlier positional constructors with the same inputs: the
-keyword path must reproduce them byte for byte.
+keyword path must reproduce the canonical Rust JSON pinned in
+``data/keyword_dataclass_golden.json`` byte for byte.
 """
 
 from __future__ import annotations
@@ -68,34 +67,6 @@ GOLDEN: dict[str, str] = json.loads((Path(__file__).parent / "data" / "keyword_d
 USD = Currency("USD")
 START, END = dt.date(2024, 1, 15), dt.date(2029, 1, 15)
 MAT = dt.date(2029, 1, 15)
-TRANCHE_GETTERS = [
-    "index_name",
-    "series",
-    "attach_pct",
-    "detach_pct",
-    "notional",
-    "maturity",
-    "coupon_bp",
-    "realized_loss",
-]
-EXPOSURE_GETTERS = [
-    "id",
-    "ead",
-    "lgd",
-    "eir",
-    "remaining_maturity_years",
-    "current_pd",
-    "origination_pd",
-    "days_past_due",
-    "undrawn",
-    "ccf",
-    "current_rating",
-    "origination_rating",
-    "previous_stage",
-    "consecutive_performing_periods",
-    "ead_schedule",
-    "segments",
-]
 
 
 def _pool() -> AssetPool:
@@ -122,7 +93,7 @@ def _tranches() -> TrancheStructure:
         .attach_pct(0.0)
         .detach_pct(100.0)
         .seniority("senior")
-        .original_balance(Money(72_000_000.0, USD))
+        .balance(Money(72_000_000.0, USD))
         .coupon({"fixed": {"rate": 0.05}})
         .maturity(dt.date(2031, 1, 15))
         .build()
@@ -578,8 +549,6 @@ CASES: dict[str, Any] = {
         lgd=0.45,
         eir=0.06,
         remaining_maturity_years=3.0,
-        current_pd=0.02,
-        origination_pd=0.015,
     ),
     "Exposure.full": lambda: Exposure(
         id="rev",
@@ -587,8 +556,6 @@ CASES: dict[str, Any] = {
         lgd=0.4,
         eir=0.05,
         remaining_maturity_years=2.5,
-        current_pd=0.03,
-        origination_pd=0.02,
         days_past_due=35,
         undrawn=250_000.0,
         ccf=0.5,
@@ -628,21 +595,9 @@ CASES: dict[str, Any] = {
 }
 
 
-def _wire(value: Any) -> str:
-    if hasattr(value, "to_json"):
-        return value.to_json()
-    if isinstance(value, Exposure):
-        # ``Exposure`` carries getters only; pin each getter's text form.
-        rows = [(name, str(getattr(value, name))) for name in EXPOSURE_GETTERS]
-        rows.append(("qualitative_flags", value.qualitative_flags.to_json()))
-        return repr(rows)
-    # ``CdsTrancheParams`` carries getters only; pin each getter's text form.
-    return repr([(name, str(getattr(value, name))) for name in TRANCHE_GETTERS])
-
-
 @pytest.mark.parametrize("key", sorted(CASES))
-def test_keyword_constructor_matches_the_positional_golden(key: str) -> None:
-    assert _wire(CASES[key]()) == GOLDEN[key]
+def test_keyword_constructor_matches_the_wire_golden(key: str) -> None:
+    assert CASES[key]().to_json() == GOLDEN[key]
 
 
 def test_every_golden_entry_is_pinned() -> None:
@@ -657,7 +612,7 @@ def test_every_golden_entry_is_pinned() -> None:
         lambda: FixedLegSpec("USD-OIS", "0.04", Tenor.semi_annual(), DayCount.THIRTY_360, START, END),
         lambda: NodeSpec("revenue", NodeType.value()),
         lambda: ThreeStatementMapping("cash", "re", "ni", ["assets"], ["liabilities"], ["equity"]),
-        lambda: Exposure("loan", 1_000_000.0, 0.45, 0.06, 3.0, 0.02, 0.015),
+        lambda: Exposure("loan", 1_000_000.0, 0.45, 0.06, 3.0),
         lambda: LeaseSpec("lease_a", "2025Q1", 100.0),
     ],
 )
@@ -697,8 +652,6 @@ def test_positional_fields_are_rejected(build: Any) -> None:
             lgd=0.45,
             eir=0.06,
             remaining_maturity=3.0,
-            current_pd=0.02,
-            origination_pd=0.015,
         ),
     ],
 )
@@ -721,11 +674,6 @@ def test_decimal_fields_normalize_python_values_and_keep_exact_wire_strings() ->
     fields["rate"] = 0.04
     with pytest.raises(ValueError, match="floating point"):
         FixedLegSpec.from_json(json.dumps(fields))
-
-
-def test_exposure_requires_both_staging_pds() -> None:
-    with pytest.raises(ValueError, match="missing field `origination_pd`"):
-        Exposure(id="loan", ead=1.0, lgd=0.45, eir=0.06, remaining_maturity_years=3.0, current_pd=0.02)
 
 
 def test_staging_config_still_validates_its_thresholds() -> None:

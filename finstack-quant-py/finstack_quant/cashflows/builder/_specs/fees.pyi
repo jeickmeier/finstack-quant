@@ -8,6 +8,7 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
+from finstack_quant.core.types import Bps, Rate
 
 class FeeAccrualBasis(_FactoryOnly):
     """
@@ -27,6 +28,16 @@ class FeeAccrualBasis(_FactoryOnly):
     """Sample the outstanding balance at accrual-period start (default)."""
     TIME_WEIGHTED_AVERAGE: FeeAccrualBasis
     """Time-weighted average outstanding over the accrual period."""
+
+    def __reduce__(self) -> tuple[object, tuple[type[FeeAccrualBasis], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[FeeAccrualBasis], str]]
+            ``getattr``, followed by ``FeeAccrualBasis`` and the name of this variant's class constant.
+        """
+        ...
 
 class FeeBase(_FactoryOnly):
     """
@@ -228,7 +239,7 @@ class FeeSpec(_FactoryOnly):
     def periodic_bp(
         *,
         base: FeeBase | str | dict[str, Any],
-        bp: Decimal | str,
+        bp: Decimal | Rate | Bps | float | str,
         frequency: Tenor,
         day_count: DayCount | str,
         calendar_id: str,
@@ -246,9 +257,10 @@ class FeeSpec(_FactoryOnly):
         ----------
         base : FeeBase | str | dict
             Economic balance the fee accrues against (drawn or undrawn).
-        bp : decimal.Decimal | str
-            Fee quote in basis points per annum, as an exact decimal
-            (``"25"``); a ``float`` is rejected.
+        bp : decimal.Decimal | Rate | Bps | float | str
+            Fee quote in basis points per annum. A ``Rate`` is converted
+            from decimal rate units. Use ``Decimal`` or a numeric string
+            such as ``"25.125"`` for exact precision.
         frequency : Tenor
             Accrual and payment frequency for the fee schedule.
         day_count : DayCount | str
@@ -271,11 +283,11 @@ class FeeSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If a positional argument is passed, or a value is not
-            JSON-encodable (neither a wire value nor a typed wrapper).
+            If a positional argument is passed, *bp* is a boolean, or a
+            value is neither a wire value nor a typed wrapper.
         ValueError
-            If a required field is missing, a keyword is unknown, *bp* is not
-            an exact-decimal string, or a label is invalid.
+            If a required field is missing, a keyword is unknown, *bp* cannot
+            be represented as a decimal, or a label is invalid.
 
         Examples
         --------

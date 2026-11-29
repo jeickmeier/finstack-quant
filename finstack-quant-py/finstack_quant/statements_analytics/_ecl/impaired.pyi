@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from decimal import Decimal
-from datetime import date
+import datetime
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.statements_analytics import ImpairedEclOutcome
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
-from typing import Any, Literal, ClassVar, NotRequired, TypedDict
+from typing import Any
 import pandas as pd
 import polars as pl
-from finstack_quant.statements_analytics._ecl.staging import Stage
 
 class ImpairedExposure:
     """Carry the sourced and dated exposure for an impaired recovery assessment.
@@ -37,7 +38,7 @@ class ImpairedExposure:
         exposure_id: str,
         carrying_amount_source: str,
         carrying_amount: Money,
-        reporting_date: date | str,
+        reporting_date: datetime.date | str,
         effective_interest_rate: Decimal | str,
         recovery_day_count: str,
     ) -> None:
@@ -65,6 +66,136 @@ class ImpairedExposure:
         """
         ...
 
+    @property
+    def exposure_id(self) -> str:
+        """Return the reporting population exposure identifier.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Approved identifier for this credit-impaired exposure.
+        """
+        ...
+
+    @property
+    def carrying_amount_source(self) -> str:
+        """Return the source of the carrying amount.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Approved ledger or carrying-value observation identifier.
+        """
+        ...
+
+    @property
+    def carrying_amount(self) -> Money:
+        """Return the carrying amount at the reporting cut.
+
+        This property does not raise.
+
+        Returns
+        -------
+        Money
+            Nonnegative amount in the reporting currency.
+        """
+        ...
+
+    @property
+    def reporting_date(self) -> datetime.date:
+        """Return the measurement and discount base date.
+
+        Returns
+        -------
+        date
+            Effective date of the carrying amount.
+
+        Raises
+        ------
+        ValueError
+            If this date is outside the range supported by Python.
+        """
+        ...
+
+    @property
+    def effective_interest_rate(self) -> Decimal:
+        """Return the original effective interest rate.
+
+        This property does not raise.
+
+        Returns
+        -------
+        Decimal
+            Exact annual effective discount rate in decimal units, above -1.
+        """
+        ...
+
+    @property
+    def recovery_day_count(self) -> DayCount:
+        """Return the clock for discounting the recovery.
+
+        This property does not raise.
+
+        Returns
+        -------
+        DayCount
+            Year-fraction convention applied from the reporting date to the recovery date.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the sourced carrying exposure in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``ImpairedExposure.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ImpairedExposure:
+        """Load the sourced carrying exposure from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``ImpairedExposure`` and their native units.
+
+        Returns
+        -------
+        ImpairedExposure
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import ImpairedExposure
+        >>> try:
+        ...     ImpairedExposure.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
+        ...
+
 class RecoveryEvidence:
     """Sourced cash recovery with one expected receipt date.
 
@@ -75,7 +206,7 @@ class RecoveryEvidence:
     >>> recovery = RecoveryEvidence(source_id="workout", amount=Money(88, "USD"), date="2026-01-01")
     """
 
-    def __init__(self, *, source_id: str, amount: Money, date: date | str) -> None:
+    def __init__(self, *, source_id: str, amount: Money, date: datetime.date | str) -> None:
         """Record projected recovery cash on the carrying exposure's basis.
 
         Parameters
@@ -92,6 +223,97 @@ class RecoveryEvidence:
         ValueError
             If the input cannot be decoded as the native recovery.
         """
+        ...
+
+    @property
+    def source_id(self) -> str:
+        """Return the source of the expected recovery.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Approved recovery estimate or cash-recovery record identifier.
+        """
+        ...
+
+    @property
+    def amount(self) -> Money:
+        """Return the expected recovery cash.
+
+        This property does not raise.
+
+        Returns
+        -------
+        Money
+            Nonnegative projected recovery in the exposure currency.
+        """
+        ...
+
+    @property
+    def date(self) -> datetime.date:
+        """Return the expected receipt date.
+
+        Returns
+        -------
+        date
+            Date on which the recovery cash is expected to be received.
+
+        Raises
+        ------
+        ValueError
+            If this date is outside the range supported by Python.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the approved recovery evidence in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``RecoveryEvidence.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> RecoveryEvidence:
+        """Load the approved recovery evidence from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``RecoveryEvidence`` and their native units.
+
+        Returns
+        -------
+        RecoveryEvidence
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import RecoveryEvidence
+        >>> try:
+        ...     RecoveryEvidence.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
         ...
 
 class ImpairedEclResult(_FactoryOnly):
@@ -229,6 +451,110 @@ class ImpairedEclResult(_FactoryOnly):
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
 
+    @property
+    def exposure(self) -> ImpairedExposure:
+        """Return the carrying basis used for this measurement.
+
+        This property does not raise.
+
+        Returns
+        -------
+        ImpairedExposure
+            Dated carrying exposure, reporting currency and original rate policy.
+        """
+        ...
+
+    @property
+    def recovery(self) -> RecoveryEvidence:
+        """Return the recovery used for this measurement.
+
+        This property does not raise.
+
+        Returns
+        -------
+        RecoveryEvidence
+            Approved expected recovery cash, its source and projected receipt date.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export the one-row recovery bridge as an Arrow table.
+
+        Returns
+        -------
+        ArrowTable
+            Exposure and recovery identifiers, ISO dates, time in years and
+            the discount factor. Cash amounts and the annual effective rate
+            are exact decimal strings. All cash uses the stated currency.
+
+        Raises
+        ------
+        ValueError
+            If the source record contains mixed currency amounts or an
+            invalid recovery day-count representation.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export the one-row recovery bridge as a pandas DataFrame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Exposure and recovery identifiers, ISO dates, time in years and
+            the discount factor. Cash amounts and the annual effective rate
+            are exact decimal strings. All cash uses the stated currency.
+
+        Raises
+        ------
+        ValueError
+            If the source record contains mixed currency amounts or an
+            invalid recovery day-count representation.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export the one-row recovery bridge as a Polars DataFrame.
+
+        Returns
+        -------
+        polars.DataFrame
+            Exposure and recovery identifiers, ISO dates, time in years and
+            the discount factor. Cash amounts and the annual effective rate
+            are exact decimal strings. All cash uses the stated currency.
+
+        Raises
+        ------
+        ValueError
+            If the source record contains mixed currency amounts or an
+            invalid recovery day-count representation.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export the one-row recovery bridge as a PyArrow table.
+
+        Returns
+        -------
+        pyarrow.Table
+            Exposure and recovery identifiers, ISO dates, time in years and
+            the discount factor. Cash amounts and the annual effective rate
+            are exact decimal strings. All cash uses the stated currency.
+
+        Raises
+        ------
+        ValueError
+            If the source record contains mixed currency amounts or an
+            invalid recovery day-count representation.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
 def compute_impaired_ecl(exposure: ImpairedExposure, recovery: RecoveryEvidence) -> ImpairedEclResult:
     """Discount an approved Stage 3 recovery and reconcile the credit allowance.
 
@@ -268,14 +594,6 @@ def compute_impaired_ecl(exposure: ImpairedExposure, recovery: RecoveryEvidence)
     """
     ...
 
-class _ImpairedEclOutcome(TypedDict):
-    id: str
-    weight: str
-    status: Literal["measured", "unavailable", "zero_weight"]
-    result: NotRequired[dict[str, Any]]
-    weighted_allowance: NotRequired[dict[str, str]]
-    reason: NotRequired[str]
-
 class ImpairedEclScenario:
     """A named recovery scenario with an exact probability.
 
@@ -309,6 +627,94 @@ class ImpairedEclScenario:
         ValueError
             If weight cannot be read as an exact decimal probability.
         """
+        ...
+
+    @property
+    def id(self) -> str:
+        """Return the authored scenario identifier.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Unique name used to identify the scenario in weighted results.
+        """
+        ...
+
+    @property
+    def weight(self) -> Decimal:
+        """Return the scenario probability without normalization.
+
+        This property does not raise.
+
+        Returns
+        -------
+        Decimal
+            Exact decimal probability between zero and one.
+        """
+        ...
+
+    @property
+    def recovery(self) -> RecoveryEvidence | None:
+        """Return the recovery evidence elected for this scenario.
+
+        This property does not raise.
+
+        Returns
+        -------
+        RecoveryEvidence | None
+            Dated expected recovery, or None when none was provided.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the authored recovery scenario in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``ImpairedEclScenario.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ImpairedEclScenario:
+        """Load the authored recovery scenario from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``ImpairedEclScenario`` and their native units.
+
+        Returns
+        -------
+        ImpairedEclScenario
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import ImpairedEclScenario
+        >>> try:
+        ...     ImpairedEclScenario.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
         ...
 
 class WeightedImpairedEclResult(_FactoryOnly):
@@ -355,12 +761,12 @@ class WeightedImpairedEclResult(_FactoryOnly):
         ...
 
     @property
-    def outcomes(self) -> list[_ImpairedEclOutcome]:
+    def outcomes(self) -> list[ImpairedEclOutcome]:
         """Get measured recoveries and unavailable scenarios in request order.
 
         Returns
         -------
-        list[_ImpairedEclOutcome]
+        list[ImpairedEclOutcome]
             Scenario labels, exact decimal probabilities and status, with
             measured evidence and currency amounts when available.
 
@@ -369,6 +775,68 @@ class WeightedImpairedEclResult(_FactoryOnly):
         ValueError
             If scenario evidence cannot be converted to native Python values.
         """
+        ...
+
+    @property
+    def exposure(self) -> ImpairedExposure:
+        """Return the common carrying basis for all scenarios.
+
+        This property does not raise.
+
+        Returns
+        -------
+        ImpairedExposure
+            Sourced exposure with the reporting date and original discount policy.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the weighted allowance and coverage evidence in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``WeightedImpairedEclResult.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> WeightedImpairedEclResult:
+        """Load the weighted allowance and coverage evidence from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of ``WeightedImpairedEclResult`` and their native units.
+
+        Returns
+        -------
+        WeightedImpairedEclResult
+            The value decoded from the native wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field cannot be decoded.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import WeightedImpairedEclResult
+        >>> try:
+        ...     WeightedImpairedEclResult.from_json("null")
+        ... except ValueError:
+        ...     print("A record is required")
+        A record is required
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
         ...
 
 def compute_impaired_ecl_weighted(

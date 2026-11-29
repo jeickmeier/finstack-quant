@@ -346,6 +346,165 @@
       ],
       "type": "object"
     },
+    "CorporateCreditRequest": {
+      "additionalProperties": false,
+      "description": "One borrowing's elected periods, credit measures and source evidence.",
+      "properties": {
+        "borrowing_id": {
+          "description": "Identifier of the borrowing in the model's capital structure.",
+          "type": "string"
+        },
+        "cash_fees_node": {
+          "description": "Borrowing-scoped cash fees for the fee-inclusive DSCR.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cfads_node": {
+          "description": "Same-currency CFADS numerator required by each requested DSCR.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "earnings_node": {
+          "description": "Same-currency earnings numerator required for interest coverage.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "measures": {
+          "description": "Unique verified credit measures in report order.",
+          "items": {
+            "$ref": "#/$defs/CreditMeasure"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Unique reporting periods in the statement run, in display order.",
+          "items": {
+            "$ref": "#/$defs/PeriodId"
+          },
+          "type": "array"
+        },
+        "recognized_interest_node": {
+          "description": "Borrowing-scoped recognized interest including PIK for interest coverage.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reference_values": {
+          "default": [],
+          "description": "Dated, borrowing-scoped valuations for the elected collateral or enterprise basis.",
+          "items": {
+            "$ref": "#/$defs/CreditReferenceValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "borrowing_id",
+        "periods",
+        "measures"
+      ],
+      "type": "object"
+    },
+    "CorporateDcfRequest": {
+      "additionalProperties": false,
+      "description": "A complete point-in-time corporate valuation request.",
+      "properties": {
+        "cut": {
+          "$ref": "#/$defs/StatementValuationCut",
+          "description": "Explicit effective valuation date, observation cutoff and currency."
+        },
+        "inputs": {
+          "$ref": "#/$defs/DcfInputs",
+          "description": "WACC, terminal method and explicitly named operating cashflow."
+        },
+        "options": {
+          "$ref": "#/$defs/DcfOptions",
+          "description": "Additional equity bridge, dilution and timing assumptions."
+        },
+        "projection": {
+          "$ref": "#/$defs/DcfProjection",
+          "description": "Projection selection and normalized annual terminal basis."
+        }
+      },
+      "required": [
+        "cut",
+        "inputs",
+        "projection",
+        "options"
+      ],
+      "type": "object"
+    },
+    "CreditMeasure": {
+      "description": "Ratio measured on the selected borrowing and verified statement period.",
+      "oneOf": [
+        {
+          "const": "cash_dscr",
+          "description": "Cash flow available for debt service divided by scheduled cash interest and principal due.",
+          "type": "string"
+        },
+        {
+          "const": "cash_and_pik_dscr",
+          "description": "Cash flow available for debt service divided by scheduled debt service and recognized PIK.",
+          "type": "string"
+        },
+        {
+          "const": "cash_dscr_with_fees",
+          "description": "Cash flow available for debt service divided by scheduled debt service and selected cash fees.",
+          "type": "string"
+        },
+        {
+          "const": "interest_coverage",
+          "description": "Elected earnings divided by separately evidenced recognized interest including PIK.",
+          "type": "string"
+        },
+        {
+          "const": "loan_to_value",
+          "description": "Closing economic face divided by a matched positive collateral valuation.",
+          "type": "string"
+        },
+        {
+          "const": "debt_to_enterprise_value",
+          "description": "Closing economic face divided by an explicitly elected enterprise valuation at the same cut.",
+          "type": "string"
+        }
+      ]
+    },
+    "CreditReferenceValue": {
+      "additionalProperties": false,
+      "description": "Identified collateral or enterprise value matched to a particular closing date and debt scope.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Positive value of the specified collateral or enterprise in reporting currency."
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Reported calendar close matched to an exact model period."
+        },
+        "measure": {
+          "$ref": "#/$defs/CreditMeasure",
+          "description": "Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value."
+        },
+        "source_id": {
+          "description": "Identifier of the underlying valuation and its direct scope evidence.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "measure",
+        "date",
+        "amount",
+        "source_id"
+      ],
+      "type": "object"
+    },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
       "oneOf": [
@@ -1180,10 +1339,192 @@
       ],
       "type": "object"
     },
+    "DcfInputs": {
+      "additionalProperties": false,
+      "description": "Headline DCF assumptions of [`evaluate_dcf`](crate::analysis::evaluate_dcf): discount rate, terminal value,\ncash-flow node and optional net-debt override.\n\nThe serde form is the host input of `evaluate_dcf`: `wacc` and\n`terminal_value` are required, `ufcf_node` defaults to\n[`DEFAULT_UFCF_NODE`] and `net_debt_override` to `None`; an unknown field\nis rejected. For example\n`{\"wacc\": 0.10, \"terminal_value\": {\"type\": \"gordon_growth\", \"stable_growth_rate\": 0.02}}`.",
+      "properties": {
+        "net_debt_override": {
+          "default": null,
+          "description": "Flat net-debt amount in model currency used instead of the\nmodel-derived equity bridge; `None` (the default) derives net debt\nfrom the model's debt and cash.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "terminal_value": {
+          "$ref": "#/$defs/TerminalValueSpec",
+          "description": "Terminal-value convention applied after the explicit forecast period."
+        },
+        "ufcf_node": {
+          "default": "ufcf",
+          "description": "Node id containing monetary unlevered free cash flow for forecast\nperiods (default [`DEFAULT_UFCF_NODE`], `\"ufcf\"`).",
+          "type": "string"
+        },
+        "wacc": {
+          "description": "Weighted average cost of capital as a decimal (`0.10` means `10%`).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "wacc",
+        "terminal_value"
+      ],
+      "type": "object"
+    },
+    "DcfOptions": {
+      "additionalProperties": false,
+      "description": "Optional configuration for DCF valuation beyond the core WACC/terminal parameters.\n\nPercentage-style inputs use decimal form, so `0.10` means `10%`.\nEvery field is optional. Missing fields take their defaults and unknown\nfields are rejected. Elect a stable-growth ceiling in [`DcfProjection`].",
+      "properties": {
+        "equity_bridge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EquityBridge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Structured equity bridge; when `Some` it is used as-is and the model's\ndebt/cash (and any net-debt override) are not consulted."
+        },
+        "exit_multiple_metric_node": {
+          "default": null,
+          "description": "Statement flow node whose complete trailing calendar year supplies the\n[`TerminalValueSpec::ExitMultiple`] metric (default: `None`).\n\nWhen `Some`, sum contiguous actual and forecast periods over the year ending\nat the last forecast boundary. Values must be finite and monetary. Missing\nhistory or a partial boundary requires an explicit annual metric. When `None`, the\nspec's explicit `terminal_metric` is used. Ignored for Gordon\nGrowth and H-Model terminals.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mid_year_convention": {
+          "default": false,
+          "description": "Enable mid-year discounting convention (default: false).",
+          "type": "boolean"
+        },
+        "shares_outstanding": {
+          "default": null,
+          "description": "Basic shares outstanding for per-share value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "valuation_discounts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValuationDiscounts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Private company valuation discounts (DLOM, DLOC).\n\nDiscounts apply after the DCF EV-to-equity bridge. The reported DCF\nenterprise value remains pre-discount and will not reconcile to\ndiscounted equity value plus net debt when discounts are present."
+        }
+      },
+      "type": "object"
+    },
+    "DcfProjection": {
+      "additionalProperties": false,
+      "description": "Authored terminal horizon and optional normalized annual FCFF election.",
+      "properties": {
+        "forward_remainder_node": {
+          "description": "Exact monetary node for the forward portion of the one forecast period\nstraddling the cut. Its modeled receipt is the end of that period.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "normalized_annual_fcff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalFcffBasis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required for a growth terminal and absent for an exit multiple."
+        },
+        "stable_growth_ceiling": {
+          "description": "Elected maximum annual stable growth as a decimal rate; absent means no ceiling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "terminal_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Terminal value is discounted to the same cut on its own ACT/365.25 tenor."
+        }
+      },
+      "required": [
+        "terminal_date"
+      ],
+      "type": "object"
+    },
     "DecimalWire": {
       "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
+    },
+    "EquityBridge": {
+      "additionalProperties": false,
+      "description": "Structured equity bridge for converting Enterprise Value to Equity Value.\n\nStandard professional bridge:\n```text\nEquity = EV - Total Debt + Cash - Preferred Equity - Minority Interest\n         + Non-Operating Assets + Σ(other adjustments)\n```\n\nEvery [`DiscountedCashFlow`] carries one; a flat net-debt deduction is\nwritten as `EquityBridge { total_debt, cash, ..Default::default() }`.",
+      "properties": {
+        "cash": {
+          "default": 0.0,
+          "description": "Cash and cash equivalents.",
+          "format": "double",
+          "type": "number"
+        },
+        "minority_interest": {
+          "default": 0.0,
+          "description": "Non-controlling (minority) interests.",
+          "format": "double",
+          "type": "number"
+        },
+        "non_operating_assets": {
+          "default": 0.0,
+          "description": "Non-operating assets (excess cash, investments, real estate, etc.).",
+          "format": "double",
+          "type": "number"
+        },
+        "other_adjustments": {
+          "description": "Named adjustments (e.g., unfunded pension, contingent liabilities).\nPositive values increase equity; negative values decrease it.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "preferred_equity": {
+          "default": 0.0,
+          "description": "Preferred stock at liquidation preference.",
+          "format": "double",
+          "type": "number"
+        },
+        "total_debt": {
+          "default": 0.0,
+          "description": "Total interest-bearing debt.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
     },
     "FormulaCheckMode": {
       "description": "How a formula check judges its formula.",
@@ -1337,6 +1678,10 @@
       ],
       "type": "object"
     },
+    "PeriodId": {
+      "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
+      "type": "string"
+    },
     "PeriodScope": {
       "description": "Scope that determines which periods a check applies to.",
       "oneOf": [
@@ -1449,6 +1794,68 @@
         }
       ]
     },
+    "StatementValuationCut": {
+      "additionalProperties": false,
+      "description": "Explicit timing basis for a point-in-time corporate valuation.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective calendar date from which projected cash receipts are discounted."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Single reporting currency shared by authored cashflows, bridges and the model."
+        },
+        "observed_through": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Latest publication date eligible for the statement run, inclusive."
+        }
+      },
+      "required": [
+        "as_of",
+        "observed_through",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "TerminalFcffBasis": {
+      "description": "Explicit source of normalized annual FCFF for a perpetual-growth terminal.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Same-currency annualized FCFF authored directly for the terminal date.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed FCFF per year, measured on a nominal currency basis."
+            },
+            "kind": {
+              "const": "authored",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sum the complete 12 months of additive forecast FCFF at the horizon.",
+          "properties": {
+            "kind": {
+              "const": "trailing_additive",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "TerminalValueSpec": {
       "description": "Terminal value calculation method for DCF.",
       "oneOf": [
@@ -1530,33 +1937,44 @@
           "type": "object"
         }
       ]
+    },
+    "ValuationDiscounts": {
+      "additionalProperties": false,
+      "description": "Valuation discounts for private company equity.\n\nApplied multiplicatively after the equity bridge:\n```text\nFMV = Equity Value × (1 - DLOC) × (1 - DLOM) × (1 - other_discount)\n```\n\nThe enterprise value reported by a DCF remains pre-discount. When discounts\nare present, `enterprise_value - net_debt` reconciles to pre-discount\nequity value, not to the discounted fair-market equity value.",
+      "properties": {
+        "dloc": {
+          "description": "Discount for Lack of Control (0.0–1.0, e.g., 0.20 for 20%).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dlom": {
+          "description": "Discount for Lack of Marketability (0.0–1.0, e.g., 0.25 for 25%).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "other_discount": {
+          "description": "Additional discount (0.0–1.0).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis_options.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Optional DCF, coverage, check-suite, valuation-date and LTV settings of the corporate analysis pipeline.",
+  "description": "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.",
   "properties": {
-    "as_of": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/DateWire"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Valuation date (ISO `YYYY-MM-DD`); required when a market context is\nsupplied."
-    },
-    "cfads_node": {
-      "default": null,
-      "description": "Statement node supplying cash flow available for debt service; `None`\nleaves DSCR out of the credit metrics.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "check_suite": {
       "anyOf": [
         {
@@ -1567,53 +1985,39 @@
         }
       ],
       "default": null,
-      "description": "Check suite run against the statement evaluation. DCF and\ncapital-structure analyses require one that includes the `non_finite`\nbuilt-in check."
+      "description": "Checks used by the statement evaluator. DCF, credit, and capital-structure\nevaluation require a suite including the built-in non-finite check."
     },
-    "interest_coverage_node": {
-      "default": null,
-      "description": "Statement node used as the interest-coverage numerator; `None` uses\n`\"ebitda\"`.",
-      "type": [
-        "string",
-        "null"
-      ]
+    "credit": {
+      "default": [],
+      "description": "Explicit borrowing-scoped credit requests. Empty omits credit analysis.",
+      "items": {
+        "$ref": "#/$defs/CorporateCreditRequest"
+      },
+      "type": "array"
     },
-    "ltv_value_node": {
-      "default": null,
-      "description": "Same-date monetary collateral value for each LTV observation.\nOmitting the node leaves LTV unavailable.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "net_debt_override": {
-      "default": null,
-      "description": "Flat net debt in model currency used instead of the model-derived\nequity bridge; only read when `wacc` is set.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
-    },
-    "terminal_value": {
+    "cut": {
       "anyOf": [
         {
-          "$ref": "#/$defs/TerminalValueSpec"
+          "$ref": "#/$defs/StatementValuationCut"
         },
         {
           "type": "null"
         }
       ],
       "default": null,
-      "description": "Terminal-value method for the DCF; required when `wacc` is set and\nignored otherwise."
+      "description": "Optional explicit cut for statement and credit analysis. If a DCF is also\nsupplied, this cut must equal the DCF request's cut."
     },
-    "wacc": {
+    "dcf": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CorporateDcfRequest"
+        },
+        {
+          "type": "null"
+        }
+      ],
       "default": null,
-      "description": "Weighted average cost of capital as a decimal (`0.10` = 10%). Setting it\nenables the DCF equity valuation and requires `terminal_value`.",
-      "format": "double",
-      "type": [
-        "number",
-        "null"
-      ]
+      "description": "Optional dated equity valuation request. Its cut applies to the entire run."
     }
   },
   "title": "CorporateAnalysisOptions",

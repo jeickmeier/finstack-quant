@@ -178,7 +178,8 @@ impl Pricer for RevolvingCreditPricer {
 
             ModelKey::MonteCarloThreeFactor => {
                 // For MC, we ensure we're using the MC path
-                let enhanced = Self::price_with_paths(facility, market, as_of)
+                let enhanced = facility
+                    .price_with_paths(market, as_of)
                     .map_err(|e| PricingError::from_core(e, ctx.clone()))?;
                 enhanced.mc_result.estimate.mean
             }
@@ -618,7 +619,8 @@ mod tests {
             .try_insert(disc_curve)
             .expect("insert market curve");
 
-        let result = RevolvingCreditPricer::price_with_paths(&facility, &market, start)
+        let result = facility
+            .price_with_paths(&market, start)
             .expect("should price");
 
         assert_eq!(result.mc_result.estimate.num_paths, 8);
@@ -740,7 +742,8 @@ mod tests {
             .try_insert(disc)
             .expect("insert market curve");
 
-        let result = RevolvingCreditPricer::price_with_paths(&facility, &market, start)
+        let result = facility
+            .price_with_paths(&market, start)
             .expect("should price");
         let path = result.path_results[0]
             .path_data
@@ -867,9 +870,11 @@ mod tests {
             .try_insert(disc_curve)
             .expect("insert market curve");
 
-        let r1 = RevolvingCreditPricer::price_with_paths(&make_facility(), &market, start)
+        let r1 = make_facility()
+            .price_with_paths(&market, start)
             .expect("first run should price");
-        let r2 = RevolvingCreditPricer::price_with_paths(&make_facility(), &market, start)
+        let r2 = make_facility()
+            .price_with_paths(&market, start)
             .expect("second run should price");
 
         assert_eq!(r1.path_results.len(), r2.path_results.len());
@@ -987,23 +992,20 @@ mod tests {
             .try_insert(hz)
             .expect("insert market curve");
 
-        let pv_default =
-            RevolvingCreditPricer::price_with_paths(&make_facility(None), &market, start)
-                .expect("default-config pricing")
-                .mc_result
-                .estimate
-                .mean
-                .amount();
-        let pv_zero_corr = RevolvingCreditPricer::price_with_paths(
-            &make_facility(Some(zero_corr_config)),
-            &market,
-            start,
-        )
-        .expect("zero-corr pricing")
-        .mc_result
-        .estimate
-        .mean
-        .amount();
+        let pv_default = make_facility(None)
+            .price_with_paths(&market, start)
+            .expect("default-config pricing")
+            .mc_result
+            .estimate
+            .mean
+            .amount();
+        let pv_zero_corr = make_facility(Some(zero_corr_config))
+            .price_with_paths(&market, start)
+            .expect("zero-corr pricing")
+            .mc_result
+            .estimate
+            .mean
+            .amount();
 
         // Adverse selection increases expected drawn exposure at default, so
         // the lender's PV must be strictly lower under the default config.
@@ -1087,11 +1089,13 @@ mod tests {
         let alt_facility = seed_test_facility(overrides.with_mc_seed_scenario("alt"))
             .expect("relabelled facility");
 
-        let base = RevolvingCreditPricer::price_with_paths(&base_facility, &market, start)
+        let base = base_facility
+            .price_with_paths(&market, start)
             .expect("base")
             .mc_result
             .estimate;
-        let alt = RevolvingCreditPricer::price_with_paths(&alt_facility, &market, start)
+        let alt = alt_facility
+            .price_with_paths(&market, start)
             .expect("relabelled")
             .mc_result
             .estimate;
@@ -1141,7 +1145,8 @@ mod tests {
                 .with_mc_antithetic(true),
         )
         .expect("facility");
-        let result = RevolvingCreditPricer::price_with_paths(&facility, &seed_test_market(), start)
+        let result = facility
+            .price_with_paths(&seed_test_market(), start)
             .expect("antithetic price");
         assert_eq!(result.path_results.len(), 32);
         assert_eq!(result.mc_result.estimate.num_paths, 16);

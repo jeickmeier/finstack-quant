@@ -142,6 +142,7 @@ pub(crate) mod return_contribution;
 #[cfg(feature = "json-schema")]
 pub mod schema;
 pub(crate) mod spec;
+mod tables;
 pub(crate) mod target_currency;
 pub(crate) mod taylor;
 pub(crate) mod waterfall;
@@ -174,8 +175,8 @@ pub use return_contribution::{
 };
 pub use spec::{
     AttributionConfig, AttributionEnvelope, AttributionInputs, AttributionResult,
-    AttributionResultEnvelope, AttributionSchema, AttributionSpec, attribute_pnl_many,
-    default_attribution_metrics, validate_attribution_json,
+    AttributionResultEnvelope, AttributionSchema, AttributionSpec, attribute_pnl_envelope,
+    attribute_pnl_many, default_attribution_metrics, validate_attribution_json,
 };
 pub use target_currency::translate_to_target_currency;
 pub use taylor::engine::TaylorAttributionConfig;

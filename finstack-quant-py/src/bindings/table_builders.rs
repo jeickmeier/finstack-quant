@@ -17,15 +17,15 @@ use arrow::array::{
 use arrow::datatypes::{DataType, DecimalType, Field, Schema};
 use arrow::record_batch::{RecordBatch, RecordBatchOptions};
 use arrow::util::display::{ArrayFormatter, FormatOptions};
+use finstack_quant_core::table::{JsonColumnKind, TableEnvelope};
 use numpy::PyArray1;
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
-use crate::errors::value_error;
+use crate::errors::{type_error, value_error};
 
 /// Julian day number of `1970-01-01` (`time::Date::from_julian_day`).
 const UNIX_EPOCH_JULIAN_DAY: i32 = 2_440_588;
@@ -206,194 +206,38 @@ impl TableBuilder {
     }
 }
 
-#[derive(Clone, Copy)]
-enum SerdeColumnKind {
-    Utf8,
-    Float64,
-    Int64,
-    UInt32,
-    Boolean,
-}
-
-fn parse_serde_column_kind(dtype: &str) -> PyResult<SerdeColumnKind> {
+fn parse_serde_column_kind(dtype: &str) -> PyResult<JsonColumnKind> {
     match dtype {
-        "str" | "string" => Ok(SerdeColumnKind::Utf8),
-        "float64" | "Float64" => Ok(SerdeColumnKind::Float64),
-        "int64" | "Int64" => Ok(SerdeColumnKind::Int64),
-        "uint32" | "UInt32" => Ok(SerdeColumnKind::UInt32),
-        "bool" | "boolean" => Ok(SerdeColumnKind::Boolean),
+        "str" | "string" => Ok(JsonColumnKind::Utf8),
+        "float64" | "Float64" => Ok(JsonColumnKind::Float64),
+        "int64" | "Int64" => Ok(JsonColumnKind::Int64),
+        "uint32" | "UInt32" => Ok(JsonColumnKind::UInt32),
+        "bool" | "boolean" => Ok(JsonColumnKind::Boolean),
         other => Err(value_error(format!(
             "unsupported column dtype '{other}' in serde_rows_to_arrow_table"
         ))),
     }
 }
 
-fn infer_column_kind(
-    maps: &[serde_json::Map<String, serde_json::Value>],
-    key: &str,
-) -> SerdeColumnKind {
-    let mut saw_bool = false;
-    let mut saw_int = false;
-    let mut saw_float = false;
-    let mut saw_other = false;
-
-    for map in maps {
-        let Some(val) = map.get(key) else {
-            continue;
-        };
-        match val {
-            serde_json::Value::Null => {}
-            serde_json::Value::Bool(_) => saw_bool = true,
-            serde_json::Value::Number(num) => {
-                if num.is_i64() || num.is_u64() {
-                    saw_int = true;
-                } else {
-                    saw_float = true;
-                }
-            }
-            _ => saw_other = true,
-        }
-    }
-
-    if saw_other {
-        SerdeColumnKind::Utf8
-    } else if saw_bool && !saw_int && !saw_float {
-        SerdeColumnKind::Boolean
-    } else if saw_int && !saw_bool && !saw_float {
-        SerdeColumnKind::Int64
-    } else if !saw_bool && (saw_int || saw_float) {
-        SerdeColumnKind::Float64
-    } else if !saw_bool && !saw_int && !saw_float {
-        // All-null columns stay Float64 to match pandas / numpy numeric expectations.
-        SerdeColumnKind::Float64
-    } else {
-        SerdeColumnKind::Utf8
-    }
-}
-
-fn push_serde_column(
-    builder: TableBuilder,
-    maps: &[serde_json::Map<String, serde_json::Value>],
-    name: &str,
-    kind: SerdeColumnKind,
-) -> PyResult<TableBuilder> {
-    match kind {
-        SerdeColumnKind::Utf8 => {
-            let mut vals = Vec::with_capacity(maps.len());
-            for map in maps {
-                let cell = match map.get(name) {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(serde_json::Value::String(s)) => Some(s.clone()),
-                    Some(other) => Some(other.to_string()),
-                };
-                vals.push(cell);
-            }
-            builder.nullable_utf8(name, vals)
-        }
-        SerdeColumnKind::Float64 => {
-            let mut vals = Vec::with_capacity(maps.len());
-            for map in maps {
-                let cell = match map.get(name) {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(v) => Some(v.as_f64().ok_or_else(|| {
-                        value_error(format!("column '{name}' expected float or null, got {v}"))
-                    })?),
-                };
-                vals.push(cell);
-            }
-            builder.nullable_f64(name, vals)
-        }
-        SerdeColumnKind::Int64 => {
-            let mut vals = Vec::with_capacity(maps.len());
-            for map in maps {
-                let cell = match map.get(name) {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(v) => Some(
-                        v.as_i64()
-                            .or_else(|| v.as_u64().and_then(|u| i64::try_from(u).ok()))
-                            .ok_or_else(|| {
-                                value_error(format!(
-                                    "column '{name}' expected int64 or null, got {v}"
-                                ))
-                            })?,
-                    ),
-                };
-                vals.push(cell);
-            }
-            builder.nullable_i64(name, vals)
-        }
-        SerdeColumnKind::UInt32 => {
-            let mut vals = Vec::with_capacity(maps.len());
-            for map in maps {
-                let cell = match map.get(name) {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(v) => Some(v.as_u64().and_then(|u| u32::try_from(u).ok()).ok_or_else(
-                        || value_error(format!("column '{name}' expected uint32 or null, got {v}")),
-                    )?),
-                };
-                vals.push(cell);
-            }
-            builder.nullable_u32(name, vals)
-        }
-        SerdeColumnKind::Boolean => {
-            let mut vals = Vec::with_capacity(maps.len());
-            for map in maps {
-                let cell = match map.get(name) {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(v) => Some(v.as_bool().ok_or_else(|| {
-                        value_error(format!("column '{name}' expected bool or null, got {v}"))
-                    })?),
-                };
-                vals.push(cell);
-            }
-            builder.nullable_bool(name, vals)
-        }
-    }
-}
-
-/// Build an Arrow [`PyArrowTable`] from serializable row objects and an
-/// authoritative column schema, preserving declared column order and empty dtypes.
+/// Build an Arrow table with the declared column order and empty-table types.
 ///
-/// Any extra keys emitted by rows that are not listed in `columns` are appended
-/// after the declared columns in deterministic first-seen order with inferred
-/// Arrow types.
+/// Additional keys follow the native JSON row projection rules.
 pub(crate) fn serde_rows_to_arrow_table<T: serde::Serialize>(
     rows: &[T],
     columns: &[(&str, &str)],
 ) -> PyResult<PyArrowTable> {
-    let mut maps = Vec::with_capacity(rows.len());
-    for row in rows {
-        let value = serde_json::to_value(row).map_err(crate::errors::display_to_py)?;
-        let serde_json::Value::Object(map) = value else {
-            return Err(value_error(
-                "serde_rows_to_arrow_table expected each row to serialize as a JSON object",
-            ));
-        };
-        maps.push(map);
-    }
-
-    let mut builder = TableBuilder::new();
-    let mut seen: HashSet<String> = HashSet::with_capacity(columns.len());
-    for &(name, dtype) in columns {
-        let kind = parse_serde_column_kind(dtype)?;
-        builder = push_serde_column(builder, &maps, name, kind)?;
-        seen.insert(name.to_string());
-    }
-
-    let mut extra_keys: Vec<String> = Vec::new();
-    for map in &maps {
-        for key in map.keys() {
-            if seen.insert(key.clone()) {
-                extra_keys.push(key.clone());
-            }
-        }
-    }
-    for key in &extra_keys {
-        let kind = infer_column_kind(&maps, key);
-        builder = push_serde_column(builder, &maps, key, kind)?;
-    }
-
-    builder.build()
+    let rows = rows
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(crate::errors::display_to_py)?;
+    let columns = columns
+        .iter()
+        .map(|(name, dtype)| Ok((*name, parse_serde_column_kind(dtype)?)))
+        .collect::<PyResult<Vec<_>>>()?;
+    let table =
+        TableEnvelope::from_json_rows(&rows, &columns).map_err(crate::errors::core_to_py)?;
+    PyArrowTable::from_envelope(&table)
 }
 
 /// Build a single-row Arrow [`PyArrowTable`] from a serializable object and an
@@ -500,13 +344,17 @@ fn column_to_py_list<'py>(py: Python<'py>, column: &ArrayRef) -> PyResult<Bound<
         DataType::Decimal256(_, scale) => {
             decimal_array_to_py_list(py, downcast::<Decimal256Array>(column)?, *scale)
         }
-        other => Err(PyTypeError::new_err(format!(
+        other => Err(type_error(format!(
             "native Arrow export does not support {other}; use to_pyarrow()"
         ))),
     }
 }
 
-fn column_to_pandas<'py>(py: Python<'py>, column: &ArrayRef) -> PyResult<Bound<'py, PyAny>> {
+fn column_to_pandas<'py>(
+    py: Python<'py>,
+    column: &ArrayRef,
+    dates_as_datetime: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     let values = column_to_py_list(py, column)?;
     let nullable = column.null_count() != 0;
     let dtype = match (column.data_type(), nullable) {
@@ -531,6 +379,7 @@ fn column_to_pandas<'py>(py: Python<'py>, column: &ArrayRef) -> PyResult<Bound<'
         (DataType::UInt64, true) => "UInt64",
         (DataType::Boolean, false) => "bool",
         (DataType::Boolean, true) => "boolean",
+        (DataType::Date32 | DataType::Date64, _) if dates_as_datetime => "datetime64[us]",
         _ => "object",
     };
 
@@ -569,6 +418,7 @@ fn require_unique_columns(batch: &RecordBatch) -> PyResult<()> {
 pub(crate) fn record_batch_to_pandas<'py>(
     py: Python<'py>,
     batch: &RecordBatch,
+    dates_as_datetime: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let data = PyDict::new(py);
     if batch.num_columns() == 0 {
@@ -581,7 +431,7 @@ pub(crate) fn record_batch_to_pandas<'py>(
         return pandas_dataframe(py)?.call((data,), Some(&kwargs));
     }
     for (position, column) in batch.columns().iter().enumerate() {
-        data.set_item(position, column_to_pandas(py, column)?)?;
+        data.set_item(position, column_to_pandas(py, column, dates_as_datetime)?)?;
     }
     let frame = pandas_dataframe(py)?.call1((data,))?;
     let schema = batch.schema();

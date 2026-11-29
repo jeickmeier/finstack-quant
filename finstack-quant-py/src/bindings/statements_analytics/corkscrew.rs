@@ -9,33 +9,15 @@
 //! - [`PyCorkscrewReport`] — validation report (status, message, structured data, warnings, errors).
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::extract::{label, parse_label};
+use crate::bindings::macros::{label_enum, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use finstack_quant_statements_analytics::extensions as rust_corkscrew;
 use pyo3::prelude::*;
 
-/// Column schema for [`PyCorkscrewReport`] summary tabular exports.
-const SUMMARY_COLUMNS: [(&str, &str); 5] = [
-    ("status", "str"),
-    ("message", "str"),
-    ("account_count", "int64"),
-    ("warning_count", "int64"),
-    ("error_count", "int64"),
-];
-
-/// Column schema for [`PyCorkscrewReport::to_validations_table`].
-const VALIDATION_COLUMNS: [(&str, &str); 5] = [
-    ("account", "str"),
-    ("type", "str"),
-    ("periods_validated", "int64"),
-    ("max_error", "float64"),
-    ("is_valid", "bool"),
-];
-
-/// Account type label: ``"asset"``, ``"liability"``, or ``"equity"``.
+#[doc = pydoc!("finstack_quant.statements_analytics._corkscrew", "AccountType")]
 #[pyclass(
     name = "AccountType",
     module = "finstack_quant.statements_analytics",
@@ -44,62 +26,36 @@ const VALIDATION_COLUMNS: [(&str, &str); 5] = [
     frozen,
     from_py_object
 )]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PyAccountType {
-    Asset,
-    Liability,
-    Equity,
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PyAccountType {
+    pub(crate) inner: rust_corkscrew::AccountType,
 }
+
+label_enum!(
+    PyAccountType,
+    rust_corkscrew::AccountType,
+    "AccountType",
+    module = "finstack_quant.statements_analytics._corkscrew",
+    variants = constants,
+    repr = |inner, _name| Ok(format!("AccountType.{}", label(inner)?)),
+    from_str(value) => parse_label(value, "account type"),
+    {
+        ASSET as "Asset" => Asset,
+        LIABILITY as "Liability" => Liability,
+        EQUITY as "Equity" => Equity,
+    }
+);
 
 #[pymethods]
 impl PyAccountType {
-    /// Parse an exact snake_case identifier (``"asset"``, ``"liability"``, or ``"equity"``).
-    #[staticmethod]
-    fn from_str(value: &str) -> PyResult<Self> {
-        finstack_quant_core::wire::serde_parse::<Self>(value).map_err(crate::errors::core_to_py)
-    }
-
-    /// String identifier used in JSON (``"asset"``, ``"liability"``, ``"equity"``).
+    #[doc = pydoc!("finstack_quant.statements_analytics._corkscrew", "AccountType.value")]
     #[getter]
     fn value(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(self).map_err(crate::errors::core_to_py)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "AccountType.{}",
-            self.value().unwrap_or_else(|_| "?".to_string())
-        )
+        label(&self.inner)
     }
 }
 
-impl PyAccountType {
-    fn to_rust(self) -> PyResult<rust_corkscrew::AccountType> {
-        crate::bindings::statements_analytics::enum_convert(&self)
-    }
-
-    fn from_rust(value: rust_corkscrew::AccountType) -> PyResult<Self> {
-        crate::bindings::statements_analytics::enum_convert(&value)
-    }
-}
-
-/// Configuration for a single corkscrew account.
-///
-/// Parameters
-/// ----------
-/// node_id : str
-///     Node id for the balance account.
-/// account_type : AccountType
-///     Classifier (asset, liability, equity).
-/// changes : list[str]
-///     Node ids representing increases (or signed net changes) added to
-///     the balance.
-/// decreases : list[str]
-///     Node ids representing positive decreases (repayments, outflows,
-///     disposals) subtracted from the balance. Default empty.
-/// beginning_balance_node : str | None
-///     Optional override node for the beginning balance.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount")]
 #[pyclass(
     name = "CorkscrewAccount",
     module = "finstack_quant.statements_analytics",
@@ -112,6 +68,7 @@ pub struct PyCorkscrewAccount {
 
 #[pymethods]
 impl PyCorkscrewAccount {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.__init__")]
     #[new]
     #[pyo3(signature = (node_id, account_type, changes=Vec::new(), decreases=Vec::new(), beginning_balance_node=None))]
     fn new(
@@ -120,51 +77,45 @@ impl PyCorkscrewAccount {
         changes: Vec<String>,
         decreases: Vec<String>,
         beginning_balance_node: Option<&str>,
-    ) -> PyResult<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             inner: rust_corkscrew::CorkscrewAccount {
                 node_id: node_id.to_string(),
-                account_type: account_type.to_rust()?,
+                account_type: account_type.inner,
                 changes,
                 decreases,
                 beginning_balance_node: beginning_balance_node.map(str::to_string),
             },
-        })
+        }
     }
 
-    /// Node id of the balance account being rolled forward.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.node_id")]
     #[getter]
     fn node_id(&self) -> &str {
         &self.inner.node_id
     }
 
-    /// Balance-sheet classifier: asset, liability, or equity.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.account_type")]
     #[getter]
-    fn account_type(&self) -> PyResult<PyAccountType> {
-        PyAccountType::from_rust(self.inner.account_type)
+    fn account_type(&self) -> PyAccountType {
+        PyAccountType {
+            inner: self.inner.account_type,
+        }
     }
 
-    /// Node ids of the period increases (or signed net changes) added to
-    /// the balance.
-    ///
-    /// Identity: ``expected = prev + Σ changes − Σ decreases`` (or
-    /// ``beginning + Σ changes − Σ decreases``). Prefer
-    /// :meth:`decreases` for positive outflows so roll-forward decrease
-    /// nodes do not need to be negated.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.changes")]
     #[getter]
     fn changes(&self) -> Vec<String> {
         self.inner.changes.clone()
     }
 
-    /// Node ids of positive decreases (repayments, outflows, disposals)
-    /// subtracted from the balance.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.decreases")]
     #[getter]
     fn decreases(&self) -> Vec<String> {
         self.inner.decreases.clone()
     }
 
-    /// Node id overriding the beginning balance, or ``None`` to use the
-    /// account's own prior-period closing balance.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.beginning_balance_node")]
     #[getter]
     fn beginning_balance_node(&self) -> Option<&str> {
         self.inner.beginning_balance_node.as_deref()
@@ -183,19 +134,11 @@ impl PyCorkscrewAccount {
 wire_methods!(
     PyCorkscrewAccount,
     rust_corkscrew::CorkscrewAccount,
-    "CorkscrewAccount"
+    "CorkscrewAccount",
+    module = "finstack_quant.statements_analytics._corkscrew"
 );
 
-/// Configuration for corkscrew (roll-forward) validation.
-///
-/// Parameters
-/// ----------
-/// accounts : list[CorkscrewAccount]
-///     Balance accounts to validate.
-/// tolerance : float
-///     Absolute roll-forward tolerance (default ``0.01``).
-/// fail_on_error : bool
-///     If ``True``, treat any roll-forward violation as fatal.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig")]
 #[pyclass(
     name = "CorkscrewConfig",
     module = "finstack_quant.statements_analytics",
@@ -208,6 +151,7 @@ pub struct PyCorkscrewConfig {
 
 #[pymethods]
 impl PyCorkscrewConfig {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.__init__")]
     #[new]
     #[pyo3(signature = (accounts=Vec::new(), tolerance=0.01, fail_on_error=false))]
     fn new(accounts: Vec<PyCorkscrewAccount>, tolerance: f64, fail_on_error: bool) -> Self {
@@ -220,7 +164,7 @@ impl PyCorkscrewConfig {
         }
     }
 
-    /// Balance accounts validated by this configuration, in configured order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.accounts")]
     #[getter]
     fn accounts(&self) -> Vec<PyCorkscrewAccount> {
         self.inner
@@ -231,17 +175,13 @@ impl PyCorkscrewConfig {
             .collect()
     }
 
-    /// Absolute roll-forward tolerance, in the balance node's own units.
-    ///
-    /// A period is flagged when
-    /// ``abs(closing - (opening + sum(changes) - sum(decreases))) > tolerance``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.tolerance")]
     #[getter]
     fn tolerance(&self) -> f64 {
         self.inner.tolerance
     }
 
-    /// When ``True``, any roll-forward violation is fatal (reported as an
-    /// error) rather than a warning.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.fail_on_error")]
     #[getter]
     fn fail_on_error(&self) -> bool {
         self.inner.fail_on_error
@@ -260,10 +200,11 @@ impl PyCorkscrewConfig {
 wire_methods!(
     PyCorkscrewConfig,
     rust_corkscrew::CorkscrewConfig,
-    "CorkscrewConfig"
+    "CorkscrewConfig",
+    module = "finstack_quant.statements_analytics._corkscrew"
 );
 
-/// Report produced by [`PyCorkscrewExtension.execute`].
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport")]
 #[pyclass(
     name = "CorkscrewReport",
     module = "finstack_quant.statements_analytics",
@@ -282,46 +223,37 @@ impl PyCorkscrewReport {
         crate::bindings::extract::label(&self.inner.status)
     }
 
-    /// Human-readable summary of the validation run.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.message")]
     #[getter]
     fn message(&self) -> &str {
         &self.inner.message
     }
 
-    /// Non-fatal warnings, including roll-forward breaks reported when
-    /// ``fail_on_error`` is ``False``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.warnings")]
     #[getter]
     fn warnings(&self) -> Vec<String> {
         self.inner.warnings.clone()
     }
 
-    /// Roll-forward violations treated as fatal (``fail_on_error=True``) plus
-    /// any structural failure. A non-empty list means ``status`` is
-    /// ``"failed"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.errors")]
     #[getter]
     fn errors(&self) -> Vec<String> {
         self.inner.errors.clone()
     }
 
-    /// Structured data payload as a dict (per-account validations).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.data")]
     #[getter]
     fn data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.data)
     }
 
-    /// Export the per-account roll-forward validations as an ``ArrowTable``.
-    ///
-    /// Columns: ``account``, ``type``, ``periods_validated``, ``max_error``,
-    /// ``is_valid``. One row per validated account, in configured order; a
-    /// report with no validations still carries the full column schema.
-    ///
-    /// ``type`` is the account classifier (``"asset"``, ``"liability"``,
-    /// ``"equity"``), ``periods_validated`` is a count of model periods, and
-    /// ``max_error`` is the largest absolute roll-forward break across those
-    /// periods, in the balance node's own units. ``is_valid`` is ``False``
-    /// when ``max_error`` exceeded the configured tolerance.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.to_validations_table")]
     fn to_validations_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.validations(), &VALIDATION_COLUMNS)
+        let table = self
+            .inner
+            .to_validations_table()
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -337,32 +269,14 @@ impl PyCorkscrewReport {
 wire_methods!(
     PyCorkscrewReport,
     rust_corkscrew::CorkscrewReport,
-    "CorkscrewReport"
+    "CorkscrewReport",
+    module = "finstack_quant.statements_analytics._corkscrew"
 );
 
 impl PyCorkscrewReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let row = serde_json::json!({
-            "status": self.status()?,
-            "message": self.inner.message,
-            "account_count": self.validations().len(),
-            "warning_count": self.inner.warnings.len(),
-            "error_count": self.inner.errors.len(),
-        });
-        serde_rows_to_arrow_table(&[row], &SUMMARY_COLUMNS)
-    }
-
-    /// Per-account validation records from the structured `data` payload.
-    ///
-    /// An absent or non-array `validations` entry yields an empty slice, so
-    /// the table builders degrade to a zero-row table rather than raising.
-    fn validations(&self) -> Vec<serde_json::Value> {
-        self.inner
-            .data
-            .get("validations")
-            .and_then(serde_json::Value::as_array)
-            .cloned()
-            .unwrap_or_default()
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -372,10 +286,11 @@ tabular_methods!(
     module = "finstack_quant.statements_analytics._corkscrew"
 );
 
-/// Corkscrew extension for balance-sheet roll-forward validation.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension")]
 #[pyclass(
     name = "CorkscrewExtension",
     module = "finstack_quant.statements_analytics",
+    frozen,
     skip_from_py_object
 )]
 pub struct PyCorkscrewExtension {
@@ -384,7 +299,12 @@ pub struct PyCorkscrewExtension {
 
 #[pymethods]
 impl PyCorkscrewExtension {
-    /// Construct an extension with its configuration.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.__repr__")]
+    fn __repr__(&self) -> String {
+        crate::bindings::repr_support::repr_from_serde("CorkscrewExtension", self.inner.config())
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.__init__")]
     #[new]
     fn new(config: PyCorkscrewConfig) -> Self {
         Self {
@@ -392,14 +312,14 @@ impl PyCorkscrewExtension {
         }
     }
 
-    /// Return the current configuration.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.config")]
     fn config(&self) -> PyCorkscrewConfig {
         PyCorkscrewConfig {
             inner: self.inner.config().clone(),
         }
     }
 
-    /// Run the corkscrew validation against a model and pre-computed statement results.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewExtension.execute")]
     fn execute(
         &self,
         model: PyRef<'_, PyFinancialModelSpec>,

@@ -1,8 +1,9 @@
-"""Each per-kind ``CalibrationStep`` method takes a dict of wire fields or that kind's params class."""
+"""Calibration steps use typed native parameters across all supported kinds."""
 
 from __future__ import annotations
 
 import json
+import pickle
 from typing import Any
 
 import pytest
@@ -12,7 +13,7 @@ from finstack_quant.calibration import CalibrationStep, DiscountCurveParams
 
 BASE_DATE = "2026-05-08"
 
-# Per-kind method, its params class, and one valid set of fields.
+# Step kind, its params class, and one valid field set.
 KINDS: list[tuple[str, str, dict[str, Any]]] = [
     ("discount", "DiscountCurveParams", {"curve_id": "USD-OIS", "currency": "USD", "base_date": BASE_DATE}),
     (
@@ -124,33 +125,27 @@ def _wire(step: CalibrationStep) -> dict[str, Any]:
 def test_the_cases_cover_every_params_class() -> None:
     exported = {name for name in dir(calibration) if name.endswith("Params")}
     assert {class_name for _, class_name, _ in KINDS} == exported
-    assert all(callable(getattr(CalibrationStep, kind)) for kind in KIND_IDS)
+    assert all(not hasattr(CalibrationStep, kind) for kind in KIND_IDS)
 
 
 @pytest.mark.parametrize(("kind", "class_name", "fields"), KINDS, ids=KIND_IDS)
-def test_dict_factory_and_typed_constructor_build_the_same_step(
-    kind: str, class_name: str, fields: dict[str, Any]
-) -> None:
-    typed = getattr(calibration, class_name)(**fields)
-    build = getattr(CalibrationStep, kind)
-
-    from_dict = _wire(build("step", fields))
-    assert from_dict["kind"] == kind
-    assert _wire(CalibrationStep("step", typed)) == from_dict
-    assert _wire(CalibrationStep("step", typed, "other-quotes")) == _wire(build("step", fields, "other-quotes"))
+def test_typed_step_parameters_roundtrip(kind: str, class_name: str, fields: dict[str, Any]) -> None:
+    cls = getattr(calibration, class_name)
+    params = cls(**fields)
+    step = CalibrationStep("step", params)
+    assert _wire(step) == {"id": "step", "quote_set": "step", "kind": kind, **params.to_dict()}
+    assert _wire(CalibrationStep("step", params, "other-quotes"))["quote_set"] == "other-quotes"
+    assert cls.from_json(params.to_json()).to_dict() == params.to_dict()
+    assert pickle.loads(pickle.dumps(params)).to_dict() == params.to_dict()  # noqa: S301
 
 
-@pytest.mark.parametrize(("kind", "class_name", "fields"), KINDS, ids=KIND_IDS)
-def test_named_factories_accept_only_dictionaries(kind: str, class_name: str, fields: dict[str, Any]) -> None:
-    typed = getattr(calibration, class_name)(**fields)
+def test_omitted_output_identifier_uses_step_id_but_remains_required_on_wire() -> None:
+    params = DiscountCurveParams(currency="USD", base_date=BASE_DATE)
 
-    with pytest.raises(TypeError, match="dict"):
-        getattr(CalibrationStep, kind)("step", typed)
-
-
-def test_only_the_dict_form_takes_an_omitted_identifier_from_the_step_id() -> None:
-    fields = {"currency": "USD", "base_date": BASE_DATE}
-
-    assert _wire(CalibrationStep.discount("USD-OIS", fields))["curve_id"] == "USD-OIS"
+    wire = _wire(CalibrationStep("USD-OIS", params))
+    assert wire.pop("curve_id") == "USD-OIS"
+    assert params.to_dict()["curve_id"] == ""
     with pytest.raises(ValueError, match="missing field `curve_id`"):
-        DiscountCurveParams(**fields)
+        CalibrationStep.from_json(json.dumps(wire))
+    with pytest.raises(TypeError, match="native calibration step"):
+        CalibrationStep("USD-OIS", {"currency": "USD", "base_date": BASE_DATE})

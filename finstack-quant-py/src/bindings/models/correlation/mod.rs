@@ -57,6 +57,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(
         py,
         [
+            "MAX_PORTFOLIO_LOSS_PATHS",
             "Copula",
             "CopulaSpec",
             "CorrelatedBernoulli",
@@ -66,7 +67,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LatentMultiFactor",
             "LatentSingleFactor",
             "LatentTwoFactor",
-            "MAX_PORTFOLIO_LOSS_PATHS",
             "PortfolioLossConfig",
             "PortfolioLossResult",
             "RecoveryModel",
@@ -81,11 +81,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

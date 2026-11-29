@@ -1469,7 +1469,6 @@
       "method": "parallel",
       "asOfT0": "2025-01-01",
       "asOfT1": "2025-01-01",
-      "ok": true,
       "attribution": {
         "total_pnl": {
           "amount": "-4895.6576932258",
@@ -1707,7 +1706,6 @@
       },
       "asOfT0": "2025-01-01",
       "asOfT1": "2025-01-01",
-      "ok": true,
       "attribution": {
         "total_pnl": {
           "amount": "-4895.6576932258",
@@ -2099,7 +2097,6 @@
       "method": "metrics_based",
       "asOfT0": "2025-01-01",
       "asOfT1": "2025-01-01",
-      "ok": true,
       "attribution": {
         "total_pnl": {
           "amount": "-4895.6576932258",
@@ -2432,7 +2429,6 @@
       },
       "asOfT0": "2025-01-01",
       "asOfT1": "2025-02-03",
-      "ok": true,
       "attribution": {
         "total_pnl": {
           "amount": "2375.0231369696",

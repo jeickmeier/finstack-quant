@@ -77,7 +77,7 @@ fn spec_rejects_unknown_metrics() {
     };
 
     let envelope = AttributionEnvelope::new(spec);
-    let result = envelope.execute();
+    let result = finstack_quant_attribution::attribute_pnl_envelope(&envelope);
     assert!(
         result.is_err(),
         "Unknown metrics should trigger validation error"

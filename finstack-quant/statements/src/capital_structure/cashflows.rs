@@ -751,6 +751,11 @@ fn flows_table<'a>(
 }
 
 impl CapitalStructureCashflows {
+    /// Instrument identifiers in the cashflow schedule's insertion order.
+    pub fn instrument_ids(&self) -> impl Iterator<Item = &str> {
+        self.by_instrument.keys().map(String::as_str)
+    }
+
     /// Periods covered by these cashflows, in ascending order: every period
     /// any instrument has a breakdown for, whether or not that period could
     /// be consolidated.

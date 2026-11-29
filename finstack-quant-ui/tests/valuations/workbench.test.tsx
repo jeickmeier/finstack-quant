@@ -637,7 +637,13 @@ it(
       ],
     ]);
     const [expected] = native.attributePnlMany(
-      `{"as_of_t0":"${t0!.asOf}","as_of_t1":"${t1!.asOf}","market_t0":${t0!.marketJson},"market_t1":${t1!.marketJson},"method":"parallel"}`,
+      {
+        as_of_t0: t0!.asOf,
+        as_of_t1: t1!.asOf,
+        market_t0: JSON.parse(t0!.marketJson),
+        market_t1: JSON.parse(t1!.marketJson),
+        method: "parallel",
+      },
       [t1!.instrumentJson],
     );
     const report = within(results).getByRole("region", {

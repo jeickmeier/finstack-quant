@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import pickle
 from typing import TYPE_CHECKING, ClassVar
 
 import pytest
@@ -15,11 +16,39 @@ if TYPE_CHECKING:
     from finstack_quant.cashflows.builder import CashFlowBuilder, CashFlowSchedule
 
 
+def test_cashflow_enums_pickle_through_class_constants() -> None:
+    from finstack_quant.cashflows.accrual import AccrualMethod
+    from finstack_quant.cashflows.builder import (
+        FeeAccrualBasis,
+        OvernightIndexConstraintApplication,
+        PrincipalExchange,
+        RollRule,
+    )
+    from finstack_quant.core.cashflow import CFKind
+
+    for cls in (
+        AccrualMethod,
+        CFKind,
+        FeeAccrualBasis,
+        OvernightIndexConstraintApplication,
+        PrincipalExchange,
+        RollRule,
+    ):
+        constants = {name: value for name, value in vars(cls).items() if isinstance(value, cls)}
+        assert constants
+        for name, value in constants.items():
+            reduce = value.__reduce__()
+            assert reduce == (getattr, (cls, name))
+            if cls is not CFKind:
+                assert str(value) == repr(value) == f"{cls.__name__}.{name}"
+            assert pickle.loads(pickle.dumps(value)) is value  # noqa: S301 - locally generated pickle
+
+
 class TestPrimitives:
     def test_cfkind_classattrs_parse_and_display(self) -> None:
         from finstack_quant.core.cashflow import CFKind
 
-        assert CFKind.parse("fixed") == CFKind.FIXED
+        assert CFKind.from_name("fixed") == CFKind.FIXED
         assert CFKind.FLOATING.name == "floating"
         assert str(CFKind.AMORTIZATION) == "amortization"
         assert CFKind.PIK != CFKind.FIXED
@@ -27,16 +56,16 @@ class TestPrimitives:
         assert not CFKind.FEE.is_coupon()
         assert CFKind.NOTIONAL.is_principal_like()
         assert not CFKind.FIXED.is_principal_like()
-        assert CFKind.parse("lc_fee") == CFKind.LC_FEE
-        assert CFKind.parse("fronting_fee") == CFKind.FRONTING_FEE
-        assert CFKind.parse("pre_payment") == CFKind.PRE_PAYMENT
+        assert CFKind.from_name("lc_fee") == CFKind.LC_FEE
+        assert CFKind.from_name("fronting_fee") == CFKind.FRONTING_FEE
+        assert CFKind.from_name("pre_payment") == CFKind.PRE_PAYMENT
         assert CFKind.PRE_PAYMENT.name == "pre_payment"
         with pytest.raises(ValueError, match="unknown cashflow kind"):
-            CFKind.parse("amort")
+            CFKind.from_name("amort")
         with pytest.raises(ValueError, match="unknown cashflow kind"):
-            CFKind.parse("prepayment")
+            CFKind.from_name("prepayment")
         with pytest.raises(ValueError, match="unknown cashflow kind"):
-            CFKind.parse("not_a_kind")
+            CFKind.from_name("not_a_kind")
 
     def test_cashflow_construction_getters_and_validate(self) -> None:
         from finstack_quant.core.cashflow import CashFlow, CFKind
@@ -74,7 +103,7 @@ class TestPrimitives:
         assert CFKind.AMORTIZATION.is_cash_settlement()
         assert not CFKind.PIK.is_cash_settlement()
         assert not CFKind.DEFAULTED_NOTIONAL.is_cash_settlement()
-        assert not CFKind.parse("pik").is_cash_settlement()
+        assert not CFKind.from_name("pik").is_cash_settlement()
 
 
 class TestBuilderSpecs:
@@ -216,8 +245,11 @@ class TestBuilderSpecs:
         assert hash(scale_a) == hash(scale_b)
 
     def test_fee_spec_factories(self) -> None:
+        from decimal import Decimal
+
         from finstack_quant.cashflows.builder import FeeAccrualBasis, FeeBase, FeeSpec
         from finstack_quant.core.dates import DayCount, Tenor
+        from finstack_quant.core.types import Rate
 
         # Fieldless variant: class-attribute singleton (consistent with
         # RollRule.NONE / CouponType.CASH), not a snake_case staticmethod.
@@ -226,28 +258,38 @@ class TestBuilderSpecs:
         assert fixed is not None
         periodic = FeeSpec.periodic_bp(
             base=FeeBase.undrawn(commitment=Money(10_000_000.0, "USD")),
-            bp="50",
+            bp=Rate(0.0025125),
             frequency=Tenor.quarterly(),
             day_count=DayCount.ACT_360,
             business_day_convention="modified_following",
             calendar_id="weekends_only",
             accrual_basis=FeeAccrualBasis.TIME_WEIGHTED_AVERAGE,
         )
-        assert periodic is not None
+        assert periodic.bp == Decimal("25.125")
 
     def test_floating_rate_spec_validate(self) -> None:
         from decimal import Decimal
 
         from finstack_quant.cashflows.builder import FloatingRateSpec
+        from finstack_quant.core.types import Bps, Rate
 
         spec = FloatingRateSpec(
             index_id="USD-SOFR-3M",
             forward_curve_id="USD-SOFR-3M",
             spread_bp=Decimal("200"),
             reset_frequency=Tenor.parse("3M"),
-            index_floor_bp=Decimal("0"),
+            gearing=1.25,
+            index_floor_bp=Bps(0),
+            index_cap_bp=100.125,
+            all_in_floor_bp=Rate(0.0025125),
+            all_in_cap_bp=None,
         )
         spec.validate()
+        assert spec.gearing == Decimal("1.25")
+        assert spec.index_floor_bp == Decimal(0)
+        assert spec.index_cap_bp == Decimal("100.125")
+        assert spec.all_in_floor_bp == Decimal("25.125")
+        assert spec.all_in_cap_bp is None
         with pytest.raises(ValueError, match="index_floor_bp"):
             FloatingRateSpec(
                 index_id="USD-SOFR-3M",
@@ -460,14 +502,14 @@ class TestBuilderSpecs:
 
         # Log-linear factors give piecewise-flat instantaneous forwards: 0.1%
         # to t = 0.05, a 0.01y bridge at their 15.05% average, then 30%.
-        curve = ForwardCurve({
-            "id": "USD-SOFR-3M",
-            "base_date": dt.date(2025, 1, 1),
-            "knots": [(0.05, math.exp(-0.00005)), (0.06, math.exp(-0.001555)), (1.0, math.exp(-0.283555))],
-            "interp": "log_linear",
-            "extrapolation": "extend",
-            "day_count": "act_360",
-        })
+        curve = ForwardCurve(
+            id="USD-SOFR-3M",
+            base_date=dt.date(2025, 1, 1),
+            knots=[(0.05, math.exp(-0.00005)), (0.06, math.exp(-0.001555)), (1.0, math.exp(-0.283555))],
+            interp="log_linear",
+            extrapolation="extend",
+            day_count="act_360",
+        )
         market = MarketContext().insert(curve)
 
         def build_schedule(overnight_index_constraints: object | None) -> CashFlowSchedule:
@@ -1906,3 +1948,54 @@ def test_recovery_rate_rejects_zero_seasoning() -> None:
 
     with pytest.raises(ValueError, match="seasoning_months"):
         RecoveryModelSpec(0.4, 6).recovery_rate(0)
+
+
+def test_serde_backed_cashflow_values_round_trip() -> None:
+    from decimal import Decimal
+
+    from finstack_quant.cashflows import ScheduleBuildOpts
+    from finstack_quant.cashflows.builder import (
+        CashFlowMeta,
+        CouponType,
+        FloatingLegCompounding,
+        FloatingRateFallback,
+    )
+    from finstack_quant.cashflows.fixings import ProjectedFixing
+
+    fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-03-04", 0.0325)
+    opts = ScheduleBuildOpts(
+        notional_hint=Money.from_decimal(Decimal("100.00000000000001"), "USD"),
+        meta=CashFlowMeta(projected_fixings=[fixing]),
+    )
+    values = (
+        fixing,
+        ProjectedFixing("FIXING:USD-SOFR", "2025-03-04"),
+        opts,
+        ScheduleBuildOpts(),
+        CouponType.split("0.1234567890123456789", "0.8765432109876543211"),
+        FloatingLegCompounding.compounded_with_observation_shift(2),
+        FloatingRateFallback.fixed_rate("0.0325000000000000001"),
+    )
+    for value in values:
+        restored = pickle.loads(pickle.dumps(value))  # noqa: S301
+        assert type(restored) is type(value)
+        assert restored.to_json() == value.to_json()
+    restored_opts = ScheduleBuildOpts.from_json(opts.to_json())
+    assert restored_opts.notional_hint is not None
+    assert restored_opts.notional_hint.amount_decimal == Decimal("100.00000000000001")
+    assert restored_opts.meta.projected_fixings[0].value == pytest.approx(0.0325)
+
+
+def test_nonfinite_projected_fixing_cannot_be_saved_as_absent() -> None:
+    from finstack_quant.cashflows import ScheduleBuildOpts
+    from finstack_quant.cashflows.builder import CashFlowMeta
+    from finstack_quant.cashflows.fixings import ProjectedFixing
+
+    fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-03-04", float("nan"))
+    with pytest.raises(ValueError, match="projected fixing value must be finite"):
+        fixing.to_json()
+    opts = ScheduleBuildOpts(meta=CashFlowMeta(projected_fixings=[fixing]))
+    with pytest.raises(ValueError, match="projected fixing value must be finite"):
+        opts.to_json()
+    with pytest.raises(ValueError, match="unknown field"):
+        ProjectedFixing.from_json('{"series_id":"FIXING:X","date":"2025-03-04","unknown":true}')

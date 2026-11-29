@@ -15,9 +15,8 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._checks import CreditMapping, ThreeStatementMapping
-from finstack_quant.statements_analytics._credit_context import CreditContextMetrics
 from finstack_quant.statements_analytics._typed.results import TornadoEntry
-from finstack_quant.statements_analytics._valuation.corporate import evaluate_dcf, wacc
+from finstack_quant.statements_analytics._valuation.corporate import wacc
 from finstack_quant.statements_analytics._valuation.sensitivity import CorporateValuationResult
 
 class TerminalValueSpec(_FactoryOnly):
@@ -178,6 +177,16 @@ class TerminalValueSpec(_FactoryOnly):
         Traceback (most recent call last):
         ValueError: ...
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class EquityBridge:
     """
@@ -347,6 +356,16 @@ class EquityBridge:
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ValuationDiscounts:
     """
     Equity-level valuation discounts (DLOM, DLOC, other).
@@ -442,12 +461,13 @@ class ValuationDiscounts:
         Returns
         -------
         ValuationDiscounts
-            Deserialize from canonical JSON (unknown fields are rejected).
+            Validated discount assumptions.
 
         Raises
         ------
         ValueError
-            If ``json`` is not a valid ``ValuationDiscounts`` document.
+            If ``json`` is not a valid ``ValuationDiscounts`` document or a
+            discount lies outside the decimal fraction range ``[0, 1]``.
 
         Examples
         --------
@@ -456,6 +476,16 @@ class ValuationDiscounts:
         Traceback (most recent call last):
         ValueError: ...
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class DcfInputs:
     """Authored operating cash-flow and terminal-value assumptions for a DCF.
@@ -492,6 +522,109 @@ class DcfInputs:
         ------
         ValueError
             For an invalid WACC, empty cash-flow node, or nonfinite net debt.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this DcfInputs to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfInputs:
+        """Read a DcfInputs from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DcfInputs
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DcfInputs contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfInputs
+        >>> try:
+        ...     DcfInputs.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def wacc(self) -> float:
+        """Return the annual WACC as a decimal rate.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        float
+            An annual discount rate expressed as a fraction, such as 0.10 for 10 percent.
+        """
+        ...
+
+    @property
+    def terminal_value(self) -> TerminalValueSpec:
+        """Return the elected terminal valuation assumptions.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        TerminalValueSpec
+            The typed inputs for Gordon growth, an exit multiple, or the H model.
+        """
+        ...
+
+    @property
+    def ufcf_node(self) -> str:
+        """Return the statement node supplying unlevered free cash flow.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The case-sensitive identifier of the operating cash-flow stream projected for
+            enterprise value.
+        """
+        ...
+
+    @property
+    def net_debt_override(self) -> float | None:
+        """Return the explicit net debt in transaction currency units, or None.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        float | None
+            An authored amount in base currency units. None delegates to the elected equity
+            bridge inputs.
         """
         ...
 
@@ -536,6 +669,122 @@ class DcfOptions:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize this DcfOptions to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfOptions:
+        """Read a DcfOptions from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DcfOptions
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DcfOptions contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfOptions
+        >>> try:
+        ...     DcfOptions.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def mid_year_convention(self) -> bool:
+        """Return whether forecast flows use mid-year discounting.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        bool
+            True applies the mid-year timing convention to forecast cash flows.
+        """
+        ...
+
+    @property
+    def equity_bridge(self) -> EquityBridge | None:
+        """Return the authored equity bridge, or None when using model debt and cash.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        EquityBridge | None
+            An explicit enterprise-to-equity adjustment. None leaves the bridge to the other
+            elected net-debt inputs.
+        """
+        ...
+
+    @property
+    def shares_outstanding(self) -> float | None:
+        """Return the number of basic shares, or None if per-share value was not requested.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        float | None
+            The basic share count used as the denominator of a per-share result.
+        """
+        ...
+
+    @property
+    def valuation_discounts(self) -> ValuationDiscounts | None:
+        """Return authored equity valuation discounts, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        ValuationDiscounts | None
+            Equity discount assumptions applied after the enterprise-to-equity bridge.
+        """
+        ...
+
+    @property
+    def exit_multiple_metric_node(self) -> str | None:
+        """Return the trailing annual statement metric node for the exit multiple, or None.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The source for the annualized terminal metric. None uses the metric authored with
+            the exit multiple.
+        """
+        ...
+
 class StatementValuationCut:
     """Statement information cutoff and effective valuation date in one currency.
 
@@ -569,6 +818,100 @@ class StatementValuationCut:
             For an invalid date or currency.
         TypeError
             For an input outside the supported host types.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this StatementValuationCut to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> StatementValuationCut:
+        """Read a StatementValuationCut from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        StatementValuationCut
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the StatementValuationCut contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import StatementValuationCut
+        >>> try:
+        ...     StatementValuationCut.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def currency(self) -> Currency:
+        """Return the transaction reporting currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Currency
+            The ISO currency applied to admitted cash flows and the reported valuation.
+        """
+        ...
+
+    @property
+    def as_of(self) -> datetime.date:
+        """Return the valuation date.
+
+        Returns
+        -------
+        datetime.date
+            The calendar day on which the valuation inputs are priced.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
+        """
+        ...
+
+    @property
+    def observed_through(self) -> datetime.date:
+        """Return the inclusive publication cutoff used to admit actuals.
+
+        Returns
+        -------
+        datetime.date
+            The last admissible date of actual statement publications.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
         """
         ...
 
@@ -610,6 +953,111 @@ class DcfProjection:
         ------
         ValueError
             For an invalid terminal date.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this DcfProjection to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfProjection:
+        """Read a DcfProjection from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        DcfProjection
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the DcfProjection contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfProjection
+        >>> try:
+        ...     DcfProjection.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def normalized_annual_fcff(self) -> TerminalFcffBasis | None:
+        """Return the elected basis for normalized annual free cash flow, or None.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        TerminalFcffBasis | None
+            The authored annual monetary basis or trailing additive convention selected for
+            terminal cash flow.
+        """
+        ...
+
+    @property
+    def forward_remainder_node(self) -> str | None:
+        """Return the residual forecast cash-flow node, or None if no remainder was authored.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The cell series containing an explicitly authored remainder to the terminal date.
+        """
+        ...
+
+    @property
+    def stable_growth_ceiling(self) -> float | None:
+        """Return the elected ceiling on the perpetual growth rate as a decimal rate, or None.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        float | None
+            An optional annual decimal fraction that caps perpetual growth in this projection.
+        """
+        ...
+
+    @property
+    def terminal_date(self) -> datetime.date:
+        """Return the date anchoring the terminal value.
+
+        Returns
+        -------
+        datetime.date
+            The calendar date on which the terminal valuation is anchored.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
         """
         ...
 
@@ -667,6 +1115,55 @@ class TerminalFcffBasis(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize this TerminalFcffBasis to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> TerminalFcffBasis:
+        """Read a TerminalFcffBasis from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        TerminalFcffBasis
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the TerminalFcffBasis contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import TerminalFcffBasis
+        >>> try:
+        ...     TerminalFcffBasis.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
 class CorporateDcfRequest:
     """Complete corporate DCF terms on an explicitly selected valuation cut.
 
@@ -708,7 +1205,108 @@ class CorporateDcfRequest:
         """
         ...
 
-def evaluate_corporate_dcf(
+    def to_json(self) -> str:
+        """Serialize this CorporateDcfRequest to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CorporateDcfRequest:
+        """Read a CorporateDcfRequest from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        CorporateDcfRequest
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the CorporateDcfRequest contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CorporateDcfRequest
+        >>> try:
+        ...     CorporateDcfRequest.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def cut(self) -> StatementValuationCut:
+        """Return the valuation date, observation cutoff and reporting currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        StatementValuationCut
+            The dated model cut selects the last admissible actuals.
+        """
+        ...
+
+    @property
+    def inputs(self) -> DcfInputs:
+        """Return the authored cost of capital and terminal assumptions.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        DcfInputs
+            The discount rate, terminal convention, and the free cash flow node identity.
+        """
+        ...
+
+    @property
+    def projection(self) -> DcfProjection:
+        """Return the explicit terminal date and projection assumptions.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        DcfProjection
+            The terminal date and any authored annual cash flow basis or remaining flow node.
+        """
+        ...
+
+    @property
+    def options(self) -> DcfOptions:
+        """Return the effective valuation options with native defaults applied.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        DcfOptions
+            The effective equity bridge, discount timing, and reporting settings.
+        """
+        ...
+
+def evaluate_dcf(
     model: FinancialModelSpec,
     request: CorporateDcfRequest,
     market: MarketContext | None = None,
@@ -742,7 +1340,7 @@ def evaluate_corporate_dcf(
     >>> from finstack_quant.statements import ModelBuilder
     >>> from finstack_quant.statements_analytics import CorporateDcfRequest, DcfInputs, DcfProjection
     >>> from finstack_quant.statements_analytics import StatementValuationCut, TerminalFcffBasis, TerminalValueSpec
-    >>> from finstack_quant.statements_analytics import evaluate_corporate_dcf
+    >>> from finstack_quant.statements_analytics import evaluate_dcf
     >>> builder = ModelBuilder("qualified-dcf")
     >>> _ = builder.periods("2025..2025")
     >>> _ = builder.source_snapshot("forecast-2024-12-31")
@@ -755,7 +1353,7 @@ def evaluate_corporate_dcf(
     ...         terminal_date="2026-01-01", normalized_annual_fcff=TerminalFcffBasis.authored(Money(100, "USD"))
     ...     ),
     ... )
-    >>> round(evaluate_corporate_dcf(builder.build(), request).enterprise_value.amount, 2)
+    >>> round(evaluate_dcf(builder.build(), request).enterprise_value.amount, 2)
     1249.78
     """
     ...

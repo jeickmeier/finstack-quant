@@ -80,6 +80,66 @@ class ScheduleBuildOpts:
         ...
 
     def __repr__(self) -> str: ...
+    def to_json(self) -> str:
+        """Serialize the options used to stamp a constructed cashflow schedule.
+
+        Returns
+        -------
+        str
+            Compact JSON with the schedule metadata and, when provided, the
+            currency and exact decimal amount of the notional hint.
+
+        Raises
+        ------
+        ValueError
+            If an observation in the metadata holds a non-finite fixing value.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ScheduleBuildOpts:
+        """Restore the schedule metadata and optional notional from JSON.
+
+        Parameters
+        ----------
+        json : str
+            An options object containing metadata and an optional exact-decimal
+            money value. Omitted fields use default metadata and no notional hint.
+
+        Returns
+        -------
+        ScheduleBuildOpts
+            Schedule build options passed to the dated- or classified-flow
+            constructors.
+
+        Raises
+        ------
+        ValueError
+            If a field is unknown, a nested value cannot be decoded, or JSON is malformed.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows import ScheduleBuildOpts
+        >>> options = ScheduleBuildOpts.from_json("{}")
+        >>> options.notional_hint is None
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and its wire input.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's ``from_json`` function and a tuple holding the serialized value.
+
+        Raises
+        ------
+        ValueError
+            If an observation in the metadata holds a non-finite fixing value.
+        """
+        ...
 
 def build_cashflow_schedule(
     spec: CashflowScheduleBuildSpec,

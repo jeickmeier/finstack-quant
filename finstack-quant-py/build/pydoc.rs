@@ -19,11 +19,12 @@
 //! - raw strings (`r"""`) are taken verbatim; a backslash in a non-raw
 //!   docstring is rejected, so no escape decoding can drift from Python's;
 //! - the text is normalised exactly as `inspect.cleandoc` does;
-//! - a qualified name documented twice in one stub with different text is
-//!   ambiguous: no file is written for it (using it fails to compile) and it is
-//!   listed in `pydoc/AMBIGUOUS.txt`.
+//! - a property's getter supplies its docstring. Setter and deleter docs are
+//!   ignored;
+//! - a qualified name documented twice in one stub with different text fails
+//!   the build.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -57,22 +58,36 @@ type Docs = BTreeMap<String, String>;
 /// # Panics
 ///
 /// Panics (failing the build) when a stub cannot be read or tokenized, a
-/// non-raw docstring contains a backslash, or two keys of one module differ only
-/// in case (they would collide on case-insensitive file systems).
+/// non-raw docstring contains a backslash, one key has conflicting docstrings,
+/// or two keys of one module differ only in case.
 pub fn generate(package_root: &Path, out_dir: &Path) {
     let mut stubs = Vec::new();
     collect_stubs(package_root, &mut stubs);
     stubs.sort();
 
+    // Cargo watches directories recursively, including additions. The built
+    // extension lives in the package root, so watch its stub files individually.
+    // Adding a top-level namespace also changes the package's export stub.
+    let watched: BTreeSet<_> = stubs
+        .iter()
+        .map(|stub| {
+            stub.ancestors()
+                .take_while(|path| *path != package_root)
+                .last()
+                .expect("stub must descend from the package root")
+        })
+        .collect();
+    for path in watched {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+
     let mut files: BTreeMap<PathBuf, String> = BTreeMap::new();
-    let mut ambiguous = Vec::new();
     let out_root = out_dir.join("pydoc");
     for stub in &stubs {
-        println!("cargo:rerun-if-changed={}", stub.display());
         let module = module_name(package_root, stub);
         let source = fs::read_to_string(stub)
             .unwrap_or_else(|err| panic!("cannot read {}: {err}", stub.display()));
-        let (docs, duplicates) =
+        let docs =
             extract(&source).unwrap_or_else(|err| panic!("cannot parse {}: {err}", stub.display()));
         let mut lowered = BTreeSet::new();
         for key in docs.keys() {
@@ -82,14 +97,10 @@ pub fn generate(package_root: &Path, out_dir: &Path) {
                 stub.display()
             );
         }
-        for key in duplicates {
-            ambiguous.push(format!("{module}:{key}"));
-        }
         for (key, text) in docs {
             files.insert(out_root.join(&module).join(format!("{key}.txt")), text);
         }
     }
-    files.insert(out_root.join("AMBIGUOUS.txt"), ambiguous.join("\n"));
     sync_dir(&out_root, &files);
 }
 
@@ -136,15 +147,8 @@ fn module_name(package_root: &Path, stub: &Path) -> String {
 /// ones, so unchanged docstrings keep their mtime and a removed docstring stops
 /// resolving.
 fn sync_dir(root: &Path, files: &BTreeMap<PathBuf, String>) {
-    let mut existing = Vec::new();
     if root.exists() {
-        collect_files(root, &mut existing);
-    }
-    for path in existing {
-        if !files.contains_key(&path) {
-            fs::remove_file(&path)
-                .unwrap_or_else(|err| panic!("cannot remove {}: {err}", path.display()));
-        }
+        remove_stale(root, files);
     }
     for (path, text) in files {
         if fs::read_to_string(path).is_ok_and(|current| &current == text) {
@@ -158,42 +162,39 @@ fn sync_dir(root: &Path, files: &BTreeMap<PathBuf, String>) {
     }
 }
 
-/// Recursively collect every file under `dir`.
-fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+/// Remove stale files and empty descendants. Return whether this directory is empty.
+fn remove_stale(dir: &Path, files: &BTreeMap<PathBuf, String>) -> bool {
     let entries =
         fs::read_dir(dir).unwrap_or_else(|err| panic!("cannot list {}: {err}", dir.display()));
+    let mut empty = true;
     for entry in entries {
         let path = entry.expect("readable directory entry").path();
         if path.is_dir() {
-            collect_files(&path, out);
+            if remove_stale(&path, files) {
+                fs::remove_dir(&path)
+                    .unwrap_or_else(|err| panic!("cannot remove {}: {err}", path.display()));
+            } else {
+                empty = false;
+            }
+        } else if files.contains_key(&path) {
+            empty = false;
         } else {
-            out.push(path);
+            fs::remove_file(&path)
+                .unwrap_or_else(|err| panic!("cannot remove {}: {err}", path.display()));
         }
     }
+    empty
 }
 
-/// Extract the docstrings of one stub.
-///
-/// Returns the unambiguous docstrings and the qualified names documented more
-/// than once with different text (which are dropped from the map).
-fn extract(source: &str) -> Result<(Docs, Vec<String>), String> {
+/// Extract the docstrings of one stub, rejecting conflicting docs for the same key.
+fn extract(source: &str) -> Result<Docs, String> {
     let lines = tokenize(source)?;
     let mut docs = Docs::new();
-    let mut duplicates = BTreeSet::new();
-    let mut record = |key: String, text: String| match docs.get(&key) {
-        Some(existing) if *existing != text => {
-            duplicates.insert(key);
-        }
-        Some(_) => {}
-        None => {
-            docs.insert(key, text);
-        }
-    };
 
     if let Some(first) = lines.first()
         && let Some(text) = docstring(first)?
     {
-        record("__module__".to_string(), text);
+        docs.insert("__module__".to_string(), text);
     }
 
     // Enclosing scopes: (header indent, class qualified name, or `None` inside a function).
@@ -216,20 +217,42 @@ fn extract(source: &str) -> Result<(Docs, Vec<String>), String> {
         };
         if opens_block
             && !in_function
+            && !is_property_writer(&lines[..index], line.indent)
             && let Some(next) = lines.get(index + 1)
             && next.indent > line.indent
             && let Some(text) = docstring(next)?
         {
-            record(qualified.clone(), text);
+            match docs.entry(qualified.clone()) {
+                Entry::Occupied(existing) if existing.get() != &text => {
+                    return Err(format!("conflicting docstrings for {qualified}"));
+                }
+                Entry::Occupied(_) => {}
+                Entry::Vacant(entry) => {
+                    entry.insert(text);
+                }
+            }
         }
         if opens_block {
             scopes.push((line.indent, is_class.then_some(qualified)));
         }
     }
-    for key in &duplicates {
-        docs.remove(key);
-    }
-    Ok((docs, duplicates.into_iter().collect()))
+    Ok(docs)
+}
+
+/// Check whether this definition has a property setter or deleter decorator.
+fn is_property_writer(previous: &[Line], indent: usize) -> bool {
+    previous
+        .iter()
+        .rev()
+        .take_while(|line| {
+            line.indent == indent && matches!(line.tokens.first(), Some(Token::Op('@')))
+        })
+        .any(|line| {
+            matches!(
+                line.tokens.as_slice(),
+                [.., Token::Op('.'), Token::Name(name)] if name == "setter" || name == "deleter"
+            )
+        })
 }
 
 /// `Some((is_class, name))` when the line is a `def`/`async def`/`class` header.

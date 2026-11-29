@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// `ValueWeight` and `NotionalWeight` are normalized portfolio shares, whereas
 /// `UnitScaling` is a direct multiplier on current quantity for existing
 /// positions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum WeightingScheme {
@@ -32,6 +32,7 @@ pub enum WeightingScheme {
     /// implied quantity would be undefined.
     /// Held existing positions retain their exact current quantity, including
     /// holdings with zero or negligible PV.
+    #[default]
     ValueWeight,
 
     /// `w_i` is share of signed deal notional; still normalized so `∑ w_i = 1`
@@ -137,7 +138,7 @@ impl PerPositionMetric {
 }
 
 /// How to handle missing metrics for a position.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum MissingMetricPolicy {

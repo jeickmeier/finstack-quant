@@ -65,11 +65,10 @@ use crate::{
     analysis::CreditContextSpec, analysis::CreditScoringModel, analysis::DcfDistributionResult,
     analysis::DcfInputs, analysis::DcfOptions, analysis::DcfProjection,
     analysis::DcfSensitivityGridResult, analysis::DcfSensitivityGridSpec,
-    analysis::DcfSensitivityResult, analysis::DcfSensitivityShocks, analysis::DcfShockReport,
-    analysis::DependencyTree, analysis::DepreciationReconciliation,
-    analysis::DividendReconciliation, analysis::EclConfig, analysis::EclScenario,
-    analysis::EclScenarioOutcome, analysis::EffectiveTaxRateCheck, analysis::Explanation,
-    analysis::Exposure, analysis::FcfSignCheck, analysis::ForecastMetrics,
+    analysis::DcfSensitivityShocks, analysis::DcfShockReport, analysis::DependencyTree,
+    analysis::DepreciationReconciliation, analysis::DividendReconciliation, analysis::EclConfig,
+    analysis::EclScenario, analysis::EclScenarioOutcome, analysis::EffectiveTaxRateCheck,
+    analysis::Explanation, analysis::Exposure, analysis::FcfSignCheck, analysis::ForecastMetrics,
     analysis::GoalSeekResult, analysis::GoalSeekSpec, analysis::GrowthRateConsistency,
     analysis::ImpairedEclResult, analysis::ImpairedEclScenario, analysis::ImpairedExposure,
     analysis::InterestExpenseReconciliation, analysis::LboDebtFunding, analysis::LboEarnings,
@@ -83,10 +82,11 @@ use crate::{
     analysis::StageResult, analysis::StatementCovenantAssessment,
     analysis::StatementCovenantForecast, analysis::StatementCovenantSpec,
     analysis::StatementScoringMapping, analysis::StatementValuationCut,
-    analysis::TerminalFcffBasis, analysis::TrendCheck, analysis::VarianceConfig,
-    analysis::WaccInputs, analysis::WeightedEclResult, analysis::WeightedImpairedEclResult,
-    analysis::WorkingCapitalConsistency, extensions::CorkscrewConfig, extensions::CorkscrewReport,
-    extensions::ScorecardConfig, extensions::ScorecardReport, templates::real_estate::LeaseSpec,
+    analysis::TerminalFcffBasis, analysis::TornadoEntry, analysis::TrendCheck,
+    analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
+    analysis::WeightedImpairedEclResult, analysis::WorkingCapitalConsistency,
+    extensions::CorkscrewConfig, extensions::CorkscrewReport, extensions::ScorecardConfig,
+    extensions::ScorecardReport, templates::real_estate::LeaseSpec,
     templates::real_estate::ManagementFeeSpec, templates::real_estate::PropertyTemplateNodes,
 };
 
@@ -169,7 +169,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statements_analytics",
         "corporate_analysis_options",
         Input,
-        "Optional DCF, coverage, check-suite, valuation-date and LTV settings of the corporate analysis pipeline."
+        "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -362,14 +362,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "dcf_options",
         Input,
         "Optional configuration for DCF valuation beyond the core WACC/terminal parameters."
-    )
-    .with_packager(package_schema),
-    finstack_quant_core::schema_artifact!(
-        DcfSensitivityResult,
-        "statements_analytics",
-        "dcf_sensitivity_result",
-        Output,
-        "Enterprise-value tornado for the headline DCF assumptions."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(
@@ -706,6 +698,14 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "stage_result",
         Output,
         "IFRS 9 stage classification with its ordered trigger audit trail."
+    )
+    .with_packager(package_schema),
+    finstack_quant_core::schema_artifact!(
+        TornadoEntry,
+        "statements_analytics",
+        "tornado_entry",
+        Output,
+        "Downside and upside metric impacts for one sensitivity parameter."
     )
     .with_packager(package_schema),
     finstack_quant_core::schema_artifact!(

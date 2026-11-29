@@ -291,6 +291,7 @@ pub(crate) fn emit_fixed_coupons_on(
                     CashFlowAccrual::from_nominal_dates(
                         accrual_start,
                         accrual_end,
+                        spec.schedule.day_count,
                         None,
                         context,
                         nominal_dates,

@@ -45,14 +45,12 @@ fn scenario_spec_examples() -> finstack_quant_core::Result<Vec<serde_json::Value
 
 /// Structural diagnostics for the same valid curve shock as the input example.
 fn scenario_validation_report_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    finstack_quant_core::schema::example(&crate::validate_scenario_spec(&example_scenario_spec()))
+    finstack_quant_core::schema::example(&example_scenario_spec().validation_report())
 }
 
 /// The metadata of the built-in 2008 global-financial-crisis template.
 fn template_metadata_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let registry = crate::templates::TemplateRegistry::embedded_builtins()?;
-    let metadata = registry
-        .list()
+    let metadata = crate::list_builtin_template_metadata()?
         .into_iter()
         .find(|metadata| metadata.id == "gfc_2008")
         .ok_or_else(|| {

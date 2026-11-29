@@ -44,6 +44,8 @@ export const composite = {
    * strictly increasing observations that end on `asOf`.
    */
   initialize: wasm.initializeComposite,
+  marketDependencies: wasm.compositeMarketDependencies,
+  defaultModel: wasm.compositeDefaultModel,
   /**
    * Return a distinct resolved state and primitive deltas from an explicit rebalance.
    *

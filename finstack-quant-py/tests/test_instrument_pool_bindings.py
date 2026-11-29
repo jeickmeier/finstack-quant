@@ -50,7 +50,7 @@ def tranches(senior: float, equity: float) -> TrancheStructure:
         .attach_pct(0.0)
         .detach_pct(10.0)
         .seniority("equity")
-        .original_balance(Money(equity, Currency("USD")))
+        .balance(Money(equity, Currency("USD")))
         .coupon({"fixed": {"rate": 0.0}})
         .maturity(MATURITY)
         .build()
@@ -62,7 +62,7 @@ def tranches(senior: float, equity: float) -> TrancheStructure:
         .attach_pct(10.0)
         .detach_pct(100.0)
         .seniority("senior")
-        .original_balance(Money(senior, Currency("USD")))
+        .balance(Money(senior, Currency("USD")))
         .coupon({"fixed": {"rate": 0.05}})
         .maturity(MATURITY)
         .build()
@@ -117,7 +117,7 @@ def test_pool_accessors_report_the_collateral_and_reserve() -> None:
             bonds=[Bond.example()],
             revolvers=[RevolvingCredit.example()],
             call_exercise={"policy": "refinancing_incentive", "threshold_bp": 50.0},
-            put_exercise="first_put",
+            put_exercise=" first_put ",
             overrides=[{"id": "US912828XG33", "call": {"policy": "first_call"}}],
         )
         .with_reserve(
@@ -154,8 +154,11 @@ def test_reinvestment_incentive_put_policy_round_trips_through_the_pool() -> Non
     assert collateral is not None
     assert collateral["put_exercise"] == policy
     assert AssetPool.from_json(pool.to_json()).instruments["put_exercise"] == policy
+    empty_pool = AssetPool("P", "clo", Currency("USD"))
     with pytest.raises(ValueError, match="put_exercise"):
-        AssetPool("P", "clo", Currency("USD")).with_instruments(put_exercise={"policy": "reinvestment_incentive"})
+        empty_pool.with_instruments(put_exercise={"policy": "reinvestment_incentive"})
+    with pytest.raises(ValueError, match="put_exercise"):
+        empty_pool.with_instruments(put_exercise="reinvestment_incentive")
 
 
 def test_deterministic_pool_prices_and_reports_the_reserve_path() -> None:

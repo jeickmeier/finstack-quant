@@ -14,7 +14,7 @@ True
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import datetime as dt
 import os
@@ -43,6 +43,10 @@ def _resolve_sections(
     if unknown:
         raise ValueError(f"unknown section(s): {sorted(unknown)}; {valid_label}: {valid_sections}")
     return wanted
+
+
+def _render_sections(wanted: list[str], builders: Mapping[str, Callable[[], Section | None]]) -> list[Section]:
+    return [section for name in dict.fromkeys(wanted) if name in builders and (section := builders[name]()) is not None]
 
 
 _SCOPE = "fq-ts"
@@ -157,8 +161,7 @@ class Section:
         >>> 'class="neg"' in section.body
         True
         """
-        if hasattr(df, "to_pandas") and not hasattr(df, "iterrows"):
-            df = df.to_pandas()
+        df = fmt._as_pandas(df)
         selected = df if columns is None else df.loc[:, columns]
         if not selected.columns.is_unique:
             raise ValueError("Report table columns must have unique labels")

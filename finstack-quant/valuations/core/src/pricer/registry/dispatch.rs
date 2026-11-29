@@ -138,7 +138,7 @@ impl PricingDispatch {
     /// Select the dispatch for a host-supplied model key.
     ///
     /// This is the model argument of the host historical-VaR entry points
-    /// (Rust `metrics::risk::calculate_var`): `"default"` keeps each
+    /// (Rust `valuations::pricer::calculate_var`): `"default"` keeps each
     /// instrument's canonical default path, any other key reprices every
     /// instrument through that model in `registry`.
     ///

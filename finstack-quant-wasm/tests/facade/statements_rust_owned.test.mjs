@@ -73,6 +73,7 @@ function dcfModel() {
   });
   return {
     id: 'dcf',
+    source_snapshot: 'qualified-dcf-forecast',
     schema_version: 1,
     meta: { currency: 'USD' },
     periods: { calendar: 'gregorian', periods: [annual(2025), annual(2026)] },
@@ -123,27 +124,22 @@ test('goalSeek requires an explicit update election and valid bounded search', (
   );
 });
 
-test('dcfSensitivity takes the Rust DcfOptions, including exit_multiple_metric_node', () => {
-  const explicitMetric = sa.dcfSensitivity(dcfModel(), 0.1, EXIT_MULTIPLE, 'ufcf', 0.0);
-  const byNode = sa.dcfSensitivity(dcfModel(), 0.1, EXIT_MULTIPLE, 'ufcf', 0.0, {
-    exit_multiple_metric_node: 'ebitda',
+test('dated DCF takes the Rust DcfOptions, including exit_multiple_metric_node', () => {
+  const model = dcfModel();
+  const request = {
+    cut: { as_of: '2025-01-01', observed_through: '2025-01-01', currency: 'USD' },
+    inputs: { wacc: 0.1, terminal_value: EXIT_MULTIPLE, net_debt_override: 0.0 },
+    projection: { terminal_date: '2026-12-31' },
+    options: {},
+  };
+  const explicitMetric = sa.evaluateDcf(model, request);
+  const byNode = sa.evaluateDcf(model, {
+    ...request,
+    options: { exit_multiple_metric_node: 'ebitda' },
   });
-  assert.notEqual(
-    byNode.baseline_enterprise_value.amount,
-    explicitMetric.baseline_enterprise_value.amount
-  );
-  // Omitted ufcfNode is the Rust DEFAULT_UFCF_NODE ("ufcf").
-  const defaulted = sa.dcfSensitivity(dcfModel(), 0.1, EXIT_MULTIPLE, null, 0.0, {
-    exit_multiple_metric_node: 'ebitda',
-  });
-  assert.deepEqual(defaulted, byNode);
-  // A relative exit-multiple bump is reachable through the options document.
-  const relative = sa.dcfSensitivity(dcfModel(), 0.1, EXIT_MULTIPLE, 'ufcf', 0.0, {
-    exit_multiple_bump: { relative: 0.1 },
-  });
-  assert.ok(relative.entries.length > 0);
+  assert.notEqual(byNode.enterprise_value.amount, explicitMetric.enterprise_value.amount);
   assert.throws(
-    () => sa.dcfSensitivity(dcfModel(), 0.1, EXIT_MULTIPLE, 'ufcf', 0.0, { exit_multiple: 1 }),
+    () => sa.evaluateDcf(model, { ...request, options: { exit_multiple: 1 } }),
     (e) => e.kind === 'validation' && /exit_multiple/.test(e.message)
   );
 });
@@ -221,12 +217,19 @@ test('capital-structure validators run the Rust validate()', () => {
 
 test('computeMultiple treats a null metric as missing', () => {
   assert.equal(
-    sa.computeMultiple({ enterprise_value: 8500, ebitda: 1000, revenue: null }, 'ev_ebitda'),
+    sa.computeMultiple(
+      { id: 'subject', enterprise_value: 8500, ebitda: 1000, revenue: null },
+      'ev_ebitda'
+    ),
     8.5
   );
   assert.equal(
-    sa.computeMultiple({ enterprise_value: 8500, ebitda: null }, 'ev_ebitda'),
+    sa.computeMultiple({ id: 'subject', enterprise_value: 8500, ebitda: null }, 'ev_ebitda'),
     undefined
+  );
+  assert.throws(
+    () => sa.computeMultiple({ enterprise_value: 8500, ebitda: 1000 }, 'ev_ebitda'),
+    (error) => error.kind === 'validation' && /id/.test(error.message)
   );
 });
 

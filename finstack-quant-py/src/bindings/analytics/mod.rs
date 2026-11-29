@@ -21,7 +21,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "analytics")?;
     m.setattr(
         "__doc__",
-        "Performance analytics centred on the Performance class.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.analytics", "__module__"),
     )?;
     m.add(
         "AnalyticsError",
@@ -59,11 +59,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from finstack_quant.statements_analytics import (
+    CompanyMetrics,
     compute_multiple,
     percentile_rank,
     regression_fair_value,
@@ -42,8 +43,10 @@ def _company(cid: str, custom: dict[str, float] | None = None, **metrics: float)
 
 class TestCompsBindings:
     def test_compute_multiple(self) -> None:
-        metrics = {"enterprise_value": 8_500.0, "ebitda": 1_000.0}
+        metrics = CompanyMetrics("subject", {"enterprise_value": 8_500.0, "ebitda": 1_000.0})
         assert compute_multiple(metrics, "ev_ebitda") == pytest.approx(8.5)
+        with pytest.raises(TypeError, match="company_metrics"):
+            compute_multiple({"enterprise_value": 8_500.0, "ebitda": 1_000.0}, "ev_ebitda")  # type: ignore[arg-type]
 
     def test_regression_fair_value(self) -> None:
         result = regression_fair_value([1.0, 2.0, 3.0, 4.0], [3.0, 5.0, 7.0, 9.0], 3.0, 10.0)
@@ -215,5 +218,5 @@ class TestCompsBindings:
             )
 
     def test_none_metric_treated_as_missing(self) -> None:
-        metrics = {"enterprise_value": 8_500.0, "ebitda": 1_000.0, "revenue": None}
+        metrics = CompanyMetrics("subject", {"enterprise_value": 8_500.0, "ebitda": 1_000.0, "revenue": None})
         assert compute_multiple(metrics, "ev_ebitda") == pytest.approx(8.5)

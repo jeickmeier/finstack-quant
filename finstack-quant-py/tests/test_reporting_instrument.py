@@ -268,7 +268,7 @@ def test_instrument_tearsheet_unknown_section_raises_before_the_definition_is_re
 
     assert str(exc_info.value) == (
         "unknown section(s): ['aaa', 'zzz']; valid: "
-        "['definition', 'valuation', 'keyrate', 'cashflows', 'schedule', 'payoff', 'survival', 'covenants']"
+        "['definition', 'valuation', 'survival', 'keyrate', 'payoff', 'cashflows', 'schedule', 'covenants']"
     )
 
 
@@ -398,6 +398,35 @@ def test_cashflow_blocks_from_dataframe() -> None:
     assert schedule[-1]["Rate"] == "—"
 
 
+def test_instrument_schedule_reports_missing_values_and_preserves_section_order() -> None:
+    import datetime as dt
+
+    import pandas as pd
+
+    frame = pd.DataFrame({
+        "date": [dt.date(2027, 3, 15)],
+        "kind": ["fixed"],
+        "amount": [200.0],
+        "currency": ["USD"],
+        "native_pv": pd.array([None], dtype="Float64"),
+    })
+    sheet = ins.instrument_tearsheet(_fake_bond_result(), cashflows=frame, sections=["schedule", "valuation"])
+    assert [section.title for section in sheet.sections] == ["Cashflow Schedule", "Valuation & Analytics"]
+    assert '<td class="">·</td>' in sheet.sections[0].body
+    assert '<td class="">0 USD</td>' not in sheet.sections[0].body
+
+    with pytest.raises(ValueError, match="cashflow ladder requires an amount and native PV"):
+        ins.instrument_tearsheet(_fake_bond_result(), cashflows=frame, sections=["cashflows"])
+
+
+def test_incomplete_instrument_definition_omits_missing_numeric_terms() -> None:
+    option = {"type": "equity_option", "spec": {"option_type": "call"}}
+    terms = dict(term for column in ins._definition_terms(option) for term in column)
+    assert terms["Strike"] == terms["Quantity"] == "·"
+    sheet = ins.instrument_tearsheet(_fake_bond_result(), definition=option, sections=["payoff", "definition"])
+    assert [section.title for section in sheet.sections] == ["Definition"]
+
+
 def test_multicurrency_report_uses_native_pvs_for_envelopes_and_frames() -> None:
     from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
 
@@ -410,7 +439,10 @@ def test_multicurrency_report_uses_native_pvs_for_envelopes_and_frames() -> None
     envelope = InstrumentCashflowEnvelope.from_json(json.dumps(payload))
     result = _fake_bond_result()
 
-    with patch.object(ins, "calendar_year_ladder", side_effect=AssertionError("typed envelope has its own ladder")):
+    with patch(
+        "finstack_quant.cashflows.aggregation.calendar_year_ladder",
+        side_effect=AssertionError("typed envelope has its own ladder"),
+    ):
         typed = ins.instrument_tearsheet(result, cashflows=envelope, sections=["cashflows", "schedule"])
     tabular = ins.instrument_tearsheet(result, cashflows=envelope.to_pandas(), sections=["cashflows", "schedule"])
 

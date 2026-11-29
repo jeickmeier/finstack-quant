@@ -157,11 +157,12 @@ def test_schedule_builder_fluent_setter_preserves_exceptions() -> None:
 
 
 def test_fiscal_week_stepping_includes_week_53() -> None:
-    fiscal = {"fiscal": {"start_month": 10, "start_day": 1}}
+    fiscal = FiscalConfig(10, 1)
     week_52 = PeriodId.parse("FY2025W52")
 
     week_53 = week_52.shift(1, fiscal)
     assert str(week_53) == "FY2025W53"
+    assert week_53 == week_52.shift(1, {"fiscal": {"start_month": 10, "start_day": 1}})
     assert week_53.is_fiscal
     assert PeriodId.parse(str(week_53)) == week_53
     assert str(week_53.shift(1, fiscal)) == "FY2026W01"

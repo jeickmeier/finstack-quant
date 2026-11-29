@@ -46,33 +46,47 @@ pub enum CouponType {
 }
 
 impl CouponType {
-    /// Returns (cash_fraction, pik_fraction) as Decimal values.
-    pub(crate) fn split_parts(self) -> finstack_quant_core::Result<(Decimal, Decimal)> {
+    /// Return the decimal share paid in cash: one for cash, zero for PIK, and
+    /// the quoted cash share for a split. Reading a quote does not validate it.
+    pub fn get_cash_fraction(self) -> Decimal {
+        self.fractions().0
+    }
+
+    /// Return the decimal share capitalized as principal: zero for cash, one
+    /// for PIK, and the quoted PIK share for a split. Reading a quote does not validate it.
+    pub fn get_pik_fraction(self) -> Decimal {
+        self.fractions().1
+    }
+
+    fn fractions(self) -> (Decimal, Decimal) {
         match self {
-            CouponType::Cash => Ok((Decimal::ONE, Decimal::ZERO)),
-            CouponType::Pik => Ok((Decimal::ZERO, Decimal::ONE)),
-            CouponType::Split {
+            Self::Cash => (Decimal::ONE, Decimal::ZERO),
+            Self::Pik => (Decimal::ZERO, Decimal::ONE),
+            Self::Split {
                 cash_fraction,
                 pik_fraction,
-            } => {
-                if cash_fraction < Decimal::ZERO
-                    || cash_fraction > Decimal::ONE
-                    || pik_fraction < Decimal::ZERO
-                    || pik_fraction > Decimal::ONE
-                {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "cash and PIK fractions must lie in [0, 1]".to_string(),
-                    ));
-                }
-                if cash_fraction + pik_fraction == Decimal::ONE {
-                    Ok((cash_fraction, pik_fraction))
-                } else {
-                    Err(finstack_quant_core::Error::Validation(
-                        "cash and PIK fractions must sum to one".to_string(),
-                    ))
-                }
-            }
+            } => (cash_fraction, pik_fraction),
         }
+    }
+
+    /// Returns the validated decimal cash and PIK shares for schedule generation.
+    pub(crate) fn split_parts(self) -> finstack_quant_core::Result<(Decimal, Decimal)> {
+        let (cash_fraction, pik_fraction) = self.fractions();
+        if cash_fraction < Decimal::ZERO
+            || cash_fraction > Decimal::ONE
+            || pik_fraction < Decimal::ZERO
+            || pik_fraction > Decimal::ONE
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "cash and PIK fractions must lie in [0, 1]".to_string(),
+            ));
+        }
+        if cash_fraction + pik_fraction != Decimal::ONE {
+            return Err(finstack_quant_core::Error::Validation(
+                "cash and PIK fractions must sum to one".to_string(),
+            ));
+        }
+        Ok((cash_fraction, pik_fraction))
     }
 }
 

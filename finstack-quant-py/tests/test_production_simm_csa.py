@@ -5,6 +5,7 @@ import math
 
 import pytest
 
+from finstack_quant.core.money import Money
 from finstack_quant.margin import CsaSpec, FrtbSbaEngine, FrtbSensitivities, SimmCalculator, SimmSensitivities
 
 
@@ -59,7 +60,14 @@ def test_curvature_scales_expiries_before_netting() -> None:
 
 
 def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:
-    csa = CsaSpec.usd_regulatory().with_im("simm", 40, 10_000.0, 1_500.0, True)
+    im_params = {
+        "methodology": "simm",
+        "mpor_days": 40,
+        "threshold": Money(10_000, "USD"),
+        "mta": Money(1500, "USD"),
+        "segregated": True,
+    }
+    csa = CsaSpec.usd_regulatory().to_builder().im_params(im_params).build()
     result = csa.apply_im_terms(24_000.0, 13_000.0)
     assert result.gross_initial_margin == 24_000.0
     assert result.required_collateral == 14_000.0
@@ -68,7 +76,7 @@ def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:
     assert result.segregated
     assert result.currency == "USD"
     # IM is already MPOR-adjusted. Applying contract terms must not scale it again.
-    boundary = csa.with_im("simm", 40, 10_000.0, 1_000.0, False)
+    boundary = csa.to_builder().im_params(im_params | {"mta": Money(1000, "USD"), "segregated": False}).build()
     assert boundary.apply_im_terms(24_000.0, 13_000.0).transfer == 1_000.0
     returned = boundary.apply_im_terms(24_000.0, 16_000.0)
     assert returned.transfer == -2_000.0
@@ -81,15 +89,21 @@ def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:
 
 
 @pytest.mark.parametrize(
-    ("methodology", "mpor_days", "expected"),
+    ("methodology", "mpor_days", "segregated"),
     [("simm", 10, True), ("schedule", 10, True), ("clearing_house", 5, False), ("haircut", 2, False)],
 )
-def test_with_im_omitted_segregated_uses_registry_default(methodology: str, mpor_days: int, expected: bool) -> None:
-    """MSAF-003: an omitted ``segregated`` keeps the Rust registry default for the methodology."""
-    csa = CsaSpec.usd_regulatory().with_im(methodology, mpor_days, 0.0, 0.0)
-    assert csa.im_segregated is expected
-    assert CsaSpec.usd_regulatory().with_im(methodology, mpor_days, 0.0, 0.0, not expected).im_segregated is (
-        not expected
+def test_csa_builder_preserves_im_segregation(methodology: str, mpor_days: int, segregated: bool) -> None:
+    terms = {
+        "methodology": methodology,
+        "mpor_days": mpor_days,
+        "threshold": Money(0, "USD"),
+        "mta": Money(0, "USD"),
+        "segregated": segregated,
+    }
+    original = CsaSpec.usd_regulatory()
+    assert original.to_builder().im_params(terms).build().im_segregated is segregated
+    assert (
+        original.to_builder().im_params(terms | {"segregated": not segregated}).build().im_segregated is not segregated
     )
 
 

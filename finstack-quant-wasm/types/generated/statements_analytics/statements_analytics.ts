@@ -368,6 +368,55 @@ export type CompositeExclusion = "no_dimensions" | "no_usable_dimension" | "non_
  */
 export type CorkscrewStatus = "success" | "failed";
 /**
+ * Ratio measured on the selected borrowing and verified statement period.
+ */
+export type CreditMeasure =
+  | "cash_dscr"
+  | "cash_and_pik_dscr"
+  | "cash_dscr_with_fees"
+  | "interest_coverage"
+  | "loan_to_value"
+  | "debt_to_enterprise_value";
+/**
+ * Typed result for one measure and period, retaining reasons for missing or zero debt service.
+ */
+export type CreditMeasureValue =
+  | {
+      /**
+       * Positive denominator in reporting currency.
+       */
+      denominator: Money;
+      /**
+       * Signed numerator in reporting currency.
+       */
+      numerator: Money;
+      /**
+       * Unitless ratio, where 1.5 represents 1.5x or 150%.
+       */
+      ratio: number;
+      status: "measured";
+    }
+  | {
+      status: "inapplicable";
+    }
+  | {
+      /**
+       * Specific input or exposure admission evidence that is missing.
+       */
+      reason: string;
+      status: "unavailable";
+    };
+/**
+ * Which explicit observations an evaluation may read.
+ *
+ * On the wire: `"full_snapshot"`, or `{"through": "2025-04-25"}`.
+ */
+export type ObservationCutoff =
+  | "full_snapshot"
+  | {
+      through: DateWire;
+    };
+/**
  * Terminal value calculation method for DCF.
  */
 export type TerminalValueSpec =
@@ -408,20 +457,6 @@ export type TerminalValueSpec =
       stable_growth_rate: number;
       type: "h_model";
       [k: string]: unknown;
-    };
-/**
- * Exit-multiple sensitivity shock shape.
- *
- * Absolute bumps are in multiple-turn units (e.g. `Absolute(1.0)` is
- * ±1.0x). Relative bumps are decimal fractions of the base multiple
- * (e.g. `Relative(0.10)` is ±10%).
- */
-export type ExitMultipleBump =
-  | {
-      absolute: number;
-    }
-  | {
-      relative: number;
     };
 /**
  * Explicit source of normalized annual FCFF for a perpetual-growth terminal.
@@ -655,55 +690,6 @@ export type CovenantStatementUnit =
        */
       currency: Currency;
       kind: "money";
-    };
-/**
- * The measure to calculate for an identified borrowing and reporting period.
- */
-export type CreditMeasure =
-  | "cash_dscr"
-  | "cash_and_pik_dscr"
-  | "cash_dscr_with_fees"
-  | "interest_coverage"
-  | "loan_to_value"
-  | "debt_to_enterprise_value";
-/**
- * Typed result for one measure and period, retaining reasons for missing or zero debt service.
- */
-export type CreditMeasureValue =
-  | {
-      /**
-       * Positive denominator in reporting currency.
-       */
-      denominator: Money;
-      /**
-       * Signed numerator in reporting currency.
-       */
-      numerator: Money;
-      /**
-       * Unitless ratio, where 1.5 represents 1.5x or 150%.
-       */
-      ratio: number;
-      status: "measured";
-    }
-  | {
-      status: "inapplicable";
-    }
-  | {
-      /**
-       * Specific input or exposure admission evidence that is missing.
-       */
-      reason: string;
-      status: "unavailable";
-    };
-/**
- * Which explicit observations an evaluation may read.
- *
- * On the wire: `"full_snapshot"`, or `{"through": "2025-04-25"}`.
- */
-export type ObservationCutoff =
-  | "full_snapshot"
-  | {
-      through: DateWire;
     };
 /**
  * Elected statistical credit model and any matching market-equity observation.
@@ -2677,92 +2663,174 @@ export interface CorkscrewReport {
  */
 export interface CorporateAnalysis {
   /**
-   * Per-instrument coverage and leverage metrics.
+   * Verified credit reports in requested borrowing order.
    */
   credit: {
-    [k: string]: CreditContextMetrics;
+    [k: string]: CreditContextReport;
   };
   /**
-   * Equity valuation result (if DCF was configured)
+   * Equity valuation when requested.
    */
   equity?: CorporateValuationResult | null;
   /**
-   * Full statement evaluation (all nodes, all periods)
+   * Statement evaluation used by every reported result.
    */
   statement: statements.StatementResult;
   [k: string]: unknown;
 }
 /**
- * Per-instrument credit context metrics derived from statement data.
- *
- * Ratios are plain scalars: `2.0` means `2.0x` coverage and `0.40` means
- * `40%` loan-to-value.
- *
- * DSCR is reported in three flavours, all using cash flow available for debt
- * service (`cfads_node`) rather than EBITDA:
- *
- * - [`CreditContextMetrics::dscr`] / [`CreditContextMetrics::dscr_min`]:
- *   CFADS divided by cash interest plus principal.
- * - [`CreditContextMetrics::dscr_total`] /
- *   [`CreditContextMetrics::dscr_total_min`]: CFADS divided by total interest
- *   (cash plus PIK) and principal.
- * - [`CreditContextMetrics::dscr_incl_fees`] /
- *   [`CreditContextMetrics::dscr_incl_fees_min`]: CFADS divided by cash
- *   interest, principal, and fees.
- *
- * Interest coverage uses a separate `interest_coverage_node`, normally EBITDA
- * or EBIT, so changing the DSCR numerator cannot silently redefine interest
- * coverage.
+ * Dated credit measurements and coverage for an identified borrowing.
  */
-export interface CreditContextMetrics {
+export interface CreditContextReport {
   /**
-   * Cash DSCR by period: `CFADS / (interest_cash + principal)`.
+   * Borrowing whose obligations and balance were measured.
    */
-  dscr: [PeriodId, number][];
+  borrowing_id: string;
   /**
-   * Fee-inclusive cash DSCR by period:
-   * `CFADS / (interest_cash + principal + fees)`.
+   * Coverage counts and minima in requested measure order.
    */
-  dscr_incl_fees: [PeriodId, number][];
+  coverage: CreditMeasureCoverage[];
   /**
-   * Minimum fee-inclusive cash DSCR across all periods.
+   * Same currency for all reported monetary operands.
    */
-  dscr_incl_fees_min?: number | null;
+  currency: Currency;
   /**
-   * Minimum cash DSCR across all periods.
+   * All elected period and measure pairs, including unavailable rows.
    */
-  dscr_min?: number | null;
+  rows: CreditMeasureRow[];
   /**
-   * Total DSCR by period: `CFADS / (interest_total + principal)`.
+   * Verified statement run that produced both cash flows and period metadata.
    */
-  dscr_total: [PeriodId, number][];
+  run: RunProvenance;
+}
+/**
+ * Coverage summary for one elected measure.
+ */
+export interface CreditMeasureCoverage {
   /**
-   * Minimum total DSCR across all periods.
+   * Minimum of the eligible path, present only when every applicable period is measured.
    */
-  dscr_total_min?: number | null;
+  full_path_minimum?: number | null;
   /**
-   * Interest coverage by period:
-   * `interest_coverage_node_value / interest_expense_total`.
+   * Number of verified periods where the measure had zero debt service.
    */
-  interest_coverage: [PeriodId, number][];
+  inapplicable: number;
   /**
-   * Minimum interest coverage across all periods.
+   * Elected measure summarized.
    */
-  interest_coverage_min?: number | null;
+  measure: CreditMeasure;
   /**
-   * LTV by period: current debt face divided by the selected same-date collateral value.
-   * A missing value leaves LTV unavailable for that period.
+   * Number of measured periods.
    */
-  ltv: [PeriodId, number][];
+  measured: number;
   /**
-   * Periods requested but excluded from one or more coverage series.
-   *
-   * Missing cashflows, missing numerator values, and non-positive
-   * denominators exclude a period. Non-finite and cross-currency inputs are
-   * errors rather than skipped observations.
+   * Minimum among the available observed periods.
    */
-  skipped_periods?: PeriodId[];
-  [k: string]: unknown;
+  observed_minimum?: number | null;
+  /**
+   * Number of requested periods where applicable coverage could not be verified.
+   */
+  unavailable: number;
+}
+/**
+ * Per-period calculation evidence for one of the elected credit measures.
+ */
+export interface CreditMeasureRow {
+  /**
+   * Contractual reporting date that closes the period.
+   */
+  date: DateWire;
+  /**
+   * Elected measure for this row.
+   */
+  measure: CreditMeasure;
+  /**
+   * Elected reporting period.
+   */
+  period: PeriodId;
+  /**
+   * Source valuation identifier for a collateral or enterprise denominator.
+   */
+  reference_source_id?: string | null;
+  /**
+   * Ratio, absence or explicit inapplicability.
+   */
+  value: CreditMeasureValue;
+}
+/**
+ * What a result was evaluated from.
+ *
+ * A consumer that is handed a result checks this against the model, period
+ * plan and run it expects before trusting the cells.
+ */
+export interface RunProvenance {
+  /**
+   * The random stream of every stochastic forecast node in a single run,
+   * in model node order: enough to replay its draws.
+   */
+  forecast_streams?: ForecastStream[];
+  /**
+   * Canonical snapshot hash of the market held for an explicitly priced run.
+   * Absent if the supplied provider cannot furnish a coherent capture.
+   */
+  market_content_hash?: string | null;
+  /**
+   * Canonical content hash of the evaluated model
+   * ([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).
+   */
+  model_content_hash: string;
+  /**
+   * Identifier of the evaluated model.
+   */
+  model_id: string;
+  /**
+   * Observations the run was allowed to read.
+   */
+  observation_cutoff: ObservationCutoff;
+  /**
+   * Identity of this evaluation run: the canonical content hash of the
+   * fields above, including the market snapshot identity when it was supplied.
+   */
+  run_id: string;
+  /**
+   * Identity of the source snapshot the model's observations came from.
+   */
+  source_snapshot?: string | null;
+  /**
+   * Valuation date the capital structure was priced at, when the run used
+   * a market.
+   */
+  valuation_date?: DateWire | null;
+}
+/**
+ * Replay provenance of one stochastic forecast node in a single run.
+ *
+ * The generator is the shared PCG64 started at `state` on stream `stream`
+ * (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
+ * versioned key: the key version, the configured seed, the node and the
+ * single-run mode. Unsigned 64-bit values are decimal strings in JSON.
+ */
+export interface ForecastStream {
+  /**
+   * The stochastic forecast node.
+   */
+  node_id: string;
+  /**
+   * The forecast method's exact configured seed.
+   */
+  seed: string;
+  /**
+   * Effective PCG64 starting state.
+   */
+  state: string;
+  /**
+   * Effective PCG64 stream selector.
+   */
+  stream: string;
+  /**
+   * Version of the mapping from the key to the stream.
+   */
+  stream_version: number;
 }
 /**
  * Corporate valuation result containing DCF outputs.
@@ -2942,53 +3010,105 @@ export interface DcfPeriodRow {
   present_value: number;
 }
 /**
- * Optional DCF, coverage, check-suite, valuation-date and LTV settings of the corporate analysis pipeline.
+ * Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.
  */
 export interface CorporateAnalysisOptions {
   /**
-   * Valuation date (ISO `YYYY-MM-DD`); required when a market context is
-   * supplied.
-   */
-  as_of?: DateWire | null;
-  /**
-   * Statement node supplying cash flow available for debt service; `None`
-   * leaves DSCR out of the credit metrics.
-   */
-  cfads_node?: string | null;
-  /**
-   * Check suite run against the statement evaluation. DCF and
-   * capital-structure analyses require one that includes the `non_finite`
-   * built-in check.
+   * Checks used by the statement evaluator. DCF, credit, and capital-structure
+   * evaluation require a suite including the built-in non-finite check.
    */
   check_suite?: CheckSuiteSpec | null;
   /**
-   * Statement node used as the interest-coverage numerator; `None` uses
-   * `"ebitda"`.
+   * Explicit borrowing-scoped credit requests. Empty omits credit analysis.
    */
-  interest_coverage_node?: string | null;
+  credit?: CorporateCreditRequest[];
   /**
-   * Same-date monetary collateral value for each LTV observation.
-   * Omitting the node leaves LTV unavailable.
+   * Optional explicit cut for statement and credit analysis. If a DCF is also
+   * supplied, this cut must equal the DCF request's cut.
    */
-  ltv_value_node?: string | null;
+  cut?: StatementValuationCut | null;
   /**
-   * Flat net debt in model currency used instead of the model-derived
-   * equity bridge; only read when `wacc` is set.
+   * Optional dated equity valuation request. Its cut applies to the entire run.
    */
-  net_debt_override?: number | null;
-  /**
-   * Terminal-value method for the DCF; required when `wacc` is set and
-   * ignored otherwise.
-   */
-  terminal_value?: TerminalValueSpec | null;
-  /**
-   * Weighted average cost of capital as a decimal (`0.10` = 10%). Setting it
-   * enables the DCF equity valuation and requires `terminal_value`.
-   */
-  wacc?: number | null;
+  dcf?: CorporateDcfRequest | null;
 }
 /**
- * Named cash-flow and terminal assumptions on an explicit statement valuation cut.
+ * One borrowing's elected periods, credit measures and source evidence.
+ */
+export interface CorporateCreditRequest {
+  /**
+   * Identifier of the borrowing in the model's capital structure.
+   */
+  borrowing_id: string;
+  /**
+   * Borrowing-scoped cash fees for the fee-inclusive DSCR.
+   */
+  cash_fees_node?: string | null;
+  /**
+   * Same-currency CFADS numerator required by each requested DSCR.
+   */
+  cfads_node?: string | null;
+  /**
+   * Same-currency earnings numerator required for interest coverage.
+   */
+  earnings_node?: string | null;
+  /**
+   * Unique verified credit measures in report order.
+   */
+  measures: CreditMeasure[];
+  /**
+   * Unique reporting periods in the statement run, in display order.
+   */
+  periods: PeriodId[];
+  /**
+   * Borrowing-scoped recognized interest including PIK for interest coverage.
+   */
+  recognized_interest_node?: string | null;
+  /**
+   * Dated, borrowing-scoped valuations for the elected collateral or enterprise basis.
+   */
+  reference_values?: CreditReferenceValue[];
+}
+/**
+ * Identified collateral or enterprise value matched to a particular closing date and debt scope.
+ */
+export interface CreditReferenceValue {
+  /**
+   * Positive value of the specified collateral or enterprise in reporting currency.
+   */
+  amount: Money;
+  /**
+   * Reported calendar close matched to an exact model period.
+   */
+  date: DateWire;
+  /**
+   * Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value.
+   */
+  measure: CreditMeasure;
+  /**
+   * Identifier of the underlying valuation and its direct scope evidence.
+   */
+  source_id: string;
+}
+/**
+ * Explicit timing basis for a point-in-time corporate valuation.
+ */
+export interface StatementValuationCut {
+  /**
+   * Effective calendar date from which projected cash receipts are discounted.
+   */
+  as_of: DateWire;
+  /**
+   * Single reporting currency shared by authored cashflows, bridges and the model.
+   */
+  currency: Currency;
+  /**
+   * Latest publication date eligible for the statement run, inclusive.
+   */
+  observed_through: DateWire;
+}
+/**
+ * A complete point-in-time corporate valuation request.
  */
 export interface CorporateDcfRequest {
   /**
@@ -3007,23 +3127,6 @@ export interface CorporateDcfRequest {
    * Projection selection and normalized annual terminal basis.
    */
   projection: DcfProjection;
-}
-/**
- * Explicit timing basis for a point-in-time corporate valuation.
- */
-export interface StatementValuationCut {
-  /**
-   * Effective calendar date from which projected cash receipts are discounted.
-   */
-  as_of: DateWire;
-  /**
-   * Single reporting currency shared by authored cashflows, bridges and the model.
-   */
-  currency: Currency;
-  /**
-   * Latest publication date eligible for the statement run, inclusive.
-   */
-  observed_through: DateWire;
 }
 /**
  * Headline DCF assumptions of [`evaluate_dcf`](crate::analysis::evaluate_dcf): discount rate, terminal value,
@@ -3060,12 +3163,8 @@ export interface DcfInputs {
  * Optional configuration for DCF valuation beyond the core WACC/terminal parameters.
  *
  * Percentage-style inputs use decimal form, so `0.10` means `10%`.
- * [`Default`] caps perpetual stable growth at 5%.
- *
- * The serde form is the host input for DCF options: every field is optional
- * and a missing field takes its [`Default`] value, while an unknown field is
- * rejected. For example `{"exit_multiple_bump": {"relative": 0.10}}` keeps
- * every other default and shocks the exit multiple by ±10%.
+ * Every field is optional. Missing fields take their defaults and unknown
+ * fields are rejected. Elect a stable-growth ceiling in [`DcfProjection`].
  */
 export interface DcfOptions {
   /**
@@ -3073,14 +3172,6 @@ export interface DcfOptions {
    * debt/cash (and any net-debt override) are not consulted.
    */
   equity_bridge?: EquityBridge | null;
-  /**
-   * Exit-multiple sensitivity bump (default: `ExitMultipleBump::Absolute(1.0)`).
-   *
-   * Use `ExitMultipleBump::Relative` for a proportional shock,
-   * e.g. `Relative(0.10)` for ±10% of the base multiple. Absolute
-   * bumps are clamped at zero on the downside.
-   */
-  exit_multiple_bump?: ExitMultipleBump;
   /**
    * Statement flow node whose complete trailing calendar year supplies the
    * [`TerminalValueSpec::ExitMultiple`] metric (default: `None`).
@@ -3092,15 +3183,6 @@ export interface DcfOptions {
    * Growth and H-Model terminals.
    */
   exit_multiple_metric_node?: string | null;
-  /**
-   * Maximum perpetual stable growth rate accepted by Gordon Growth and the
-   * H-Model (default `0.05` = 5%).
-   *
-   * This is a policy ceiling, not merely the mathematical `g < WACC`
-   * constraint. Set it to the valuation's defensible long-run nominal
-   * economy or risk-free growth assumption.
-   */
-  max_stable_growth_rate?: number;
   /**
    * Enable mid-year discounting convention (default: false).
    */
@@ -3117,25 +3199,6 @@ export interface DcfOptions {
    * discounted equity value plus net debt when discounts are present.
    */
   valuation_discounts?: ValuationDiscounts | null;
-  /**
-   * Minimum spread between WACC-down and the Gordon / H-Model growth
-   * rate in the terminal-value formula (default `0.005` = 50 bp).
-   *
-   * When `wacc - bump < growth + epsilon`, the down-shock is clamped
-   * to `growth + epsilon` so the `1/(wacc - g)` denominator stays
-   * well defined. The clamp is reported in the trace so the caller
-   * knows the bump was shortened.
-   */
-  wacc_denominator_epsilon?: number;
-  /**
-   * WACC sensitivity bump, in decimal (default `0.01` = ±100 bp).
-   *
-   * The down-shock is clamped so the terminal-value denominator
-   * `wacc - g` cannot collapse (the resulting EV would blow up and
-   * obscure the true sensitivity). See
-   * [`DcfOptions::wacc_denominator_epsilon`].
-   */
-  wacc_sensitivity_bump?: number;
 }
 /**
  * Valuation discounts for private company equity.
@@ -3534,160 +3597,6 @@ export interface CreditAssessmentPoint {
   [k: string]: unknown;
 }
 /**
- * Borrower credit observations and available minima on selected periods.
- */
-export interface CreditContextReport {
-  /**
-   * Borrowing whose obligations and balance were measured.
-   */
-  borrowing_id: string;
-  /**
-   * Coverage counts and minima in requested measure order.
-   */
-  coverage: CreditMeasureCoverage[];
-  /**
-   * Same currency for all reported monetary operands.
-   */
-  currency: Currency;
-  /**
-   * All elected period and measure pairs, including unavailable rows.
-   */
-  rows: CreditMeasureRow[];
-  /**
-   * Verified statement run that produced both cash flows and period metadata.
-   */
-  run: RunProvenance;
-}
-/**
- * Coverage summary for one elected measure.
- */
-export interface CreditMeasureCoverage {
-  /**
-   * Minimum of the eligible path, present only when every applicable period is measured.
-   */
-  full_path_minimum?: number | null;
-  /**
-   * Number of verified periods where the measure had zero debt service.
-   */
-  inapplicable: number;
-  /**
-   * Elected measure summarized.
-   */
-  measure: CreditMeasure;
-  /**
-   * Number of measured periods.
-   */
-  measured: number;
-  /**
-   * Minimum among the available observed periods.
-   */
-  observed_minimum?: number | null;
-  /**
-   * Number of requested periods where applicable coverage could not be verified.
-   */
-  unavailable: number;
-}
-/**
- * Per-period calculation evidence for one of the elected credit measures.
- */
-export interface CreditMeasureRow {
-  /**
-   * Contractual reporting date that closes the period.
-   */
-  date: DateWire;
-  /**
-   * Elected measure for this row.
-   */
-  measure: CreditMeasure;
-  /**
-   * Elected reporting period.
-   */
-  period: PeriodId;
-  /**
-   * Source valuation identifier for a collateral or enterprise denominator.
-   */
-  reference_source_id?: string | null;
-  /**
-   * Ratio, absence or explicit inapplicability.
-   */
-  value: CreditMeasureValue;
-}
-/**
- * What a result was evaluated from.
- *
- * A consumer that is handed a result checks this against the model, period
- * plan and run it expects before trusting the cells.
- */
-export interface RunProvenance {
-  /**
-   * The random stream of every stochastic forecast node in a single run,
-   * in model node order: enough to replay its draws.
-   */
-  forecast_streams?: ForecastStream[];
-  /**
-   * Canonical snapshot hash of the market held for an explicitly priced run.
-   * Absent if the supplied provider cannot furnish a coherent capture.
-   */
-  market_content_hash?: string | null;
-  /**
-   * Canonical content hash of the evaluated model
-   * ([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).
-   */
-  model_content_hash: string;
-  /**
-   * Identifier of the evaluated model.
-   */
-  model_id: string;
-  /**
-   * Observations the run was allowed to read.
-   */
-  observation_cutoff: ObservationCutoff;
-  /**
-   * Identity of this evaluation run: the canonical content hash of the
-   * fields above, including the market snapshot identity when it was supplied.
-   */
-  run_id: string;
-  /**
-   * Identity of the source snapshot the model's observations came from.
-   */
-  source_snapshot?: string | null;
-  /**
-   * Valuation date the capital structure was priced at, when the run used
-   * a market.
-   */
-  valuation_date?: DateWire | null;
-}
-/**
- * Replay provenance of one stochastic forecast node in a single run.
- *
- * The generator is the shared PCG64 started at `state` on stream `stream`
- * (`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the
- * versioned key: the key version, the configured seed, the node and the
- * single-run mode. Unsigned 64-bit values are decimal strings in JSON.
- */
-export interface ForecastStream {
-  /**
-   * The stochastic forecast node.
-   */
-  node_id: string;
-  /**
-   * The forecast method's exact configured seed.
-   */
-  seed: string;
-  /**
-   * Effective PCG64 starting state.
-   */
-  state: string;
-  /**
-   * Effective PCG64 stream selector.
-   */
-  stream: string;
-  /**
-   * Version of the mapping from the key to the stream.
-   */
-  stream_version: number;
-}
-/**
  * Explicit same-run borrowing, ratio selections and reference valuations.
  */
 export interface CreditContextSpec {
@@ -3731,27 +3640,6 @@ export interface CreditContextSpec {
    * Expected statement and capital run identity.
    */
   run_id: string;
-}
-/**
- * Identified collateral or enterprise value matched to a particular closing date and debt scope.
- */
-export interface CreditReferenceValue {
-  /**
-   * Positive value of the specified collateral or enterprise in reporting currency.
-   */
-  amount: Money;
-  /**
-   * Reported calendar close matched to an exact model period.
-   */
-  date: DateWire;
-  /**
-   * Basis supported by the evidence. Use LoanToValue for collateral and DebtToEnterpriseValue for enterprise value.
-   */
-  measure: CreditMeasure;
-  /**
-   * Identifier of the underlying valuation and its direct scope evidence.
-   */
-  source_id: string;
 }
 /**
  * Maps node IDs for credit underwriting analysis.
@@ -3935,63 +3823,6 @@ export interface DcfSensitivityPair {
    * Canonical name of the parameter changed by this pair.
    */
   parameter_id: string;
-}
-/**
- * Enterprise-value tornado for the headline DCF assumptions.
- */
-export interface DcfSensitivityResult {
-  /**
-   * Unshocked enterprise value the tornado deltas are measured against.
-   */
-  baseline_enterprise_value: Money;
-  /**
-   * Tornado entries sorted by descending absolute swing (`NaN` last).
-   *
-   * `downside` and `upside` are enterprise-value **deltas** versus
-   * `baseline_enterprise_value`, following the convention of
-   * [`crate::analysis::generate_tornado_entries`]: `downside` is the
-   * impact with the parameter at its shocked minimum and `upside` the
-   * impact at its shocked maximum. A lower WACC raises enterprise value,
-   * so the WACC entry's `downside` is typically positive.
-   */
-  entries: TornadoEntry[];
-  /**
-   * Effective up-shocked terminal growth rate, when a growth-perpetuity
-   * terminal value is in use (`None` for exit-multiple terminal values).
-   */
-  terminal_growth_up?: number | null;
-  /**
-   * `true` when the terminal-growth up-shock was shortened by the clamp.
-   */
-  terminal_growth_up_clamped: boolean;
-  /**
-   * Effective down-shocked WACC after the growth-denominator clamp.
-   */
-  wacc_down: number;
-  /**
-   * `true` when the WACC down-shock was shortened by the clamp.
-   */
-  wacc_down_clamped: boolean;
-  [k: string]: unknown;
-}
-/**
- * Entry in a tornado chart representing one parameter's impact on a metric.
- */
-export interface TornadoEntry {
-  /**
-   * Downside impact (metric change when parameter is at its minimum).
-   */
-  downside: number;
-  /**
-   * Parameter identifier: `node@period` for statement sensitivities, or
-   * the shocked assumption name for DCF sensitivities.
-   */
-  parameter_id: string;
-  /**
-   * Upside impact (metric change when parameter is at its maximum).
-   */
-  upside: number;
-  [k: string]: unknown;
 }
 /**
  * Independent WACC and terminal value assumption shocks.
@@ -6730,6 +6561,24 @@ export interface StatementScoringMapping {
    * Closing net working capital used by the Altman models.
    */
   working_capital?: string | null;
+}
+/**
+ * Downside and upside metric impacts for one sensitivity parameter.
+ */
+export interface TornadoEntry {
+  /**
+   * Downside impact (metric change when parameter is at its minimum).
+   */
+  downside: number;
+  /**
+   * Statement sensitivity parameter identifier in `node@period` form.
+   */
+  parameter_id: string;
+  /**
+   * Upside impact (metric change when parameter is at its maximum).
+   */
+  upside: number;
+  [k: string]: unknown;
 }
 /**
  * Flags a metric that has been deteriorating for `lookback_periods` consecutive periods.

@@ -258,7 +258,7 @@ Tistaert (2007); Lord & Kahl (2010).
 ## Implied volatility (`implied_vol.rs`)
 
 `bs_implied_vol(spot, strike, r, q, t, price, OptionType)` and
-`black76_implied_vol(forward, strike, df, t, price, OptionType)`.
+`volatility::implied_vol_black(price / df, forward, strike, t, is_call)` with the undiscounted premium.
 
 1. Reject non-finite inputs, non-positive `spot`/`strike`/`price`, and
    any target at or below intrinsic (an arbitrage violation).
@@ -374,7 +374,7 @@ assert!(heston > 0.0 && heston < spot);
 
 Both hosts (Python `finstack_quant.models`, WASM `models` namespace) bind
 `bs_price`, `vanilla_expiry_payoff`, `bs_greeks` (default
-`DEFAULT_THETA_DAYS_PER_YEAR`), `bs_implied_vol`, `black76_implied_vol`,
+`DEFAULT_THETA_DAYS_PER_YEAR`), `bs_implied_vol`,
 `black76_price`, `black76_greeks`, `bachelier_price`, `bachelier_greeks`,
 `black_shifted_price`, `black_shifted_vega`, `barrier_option_price`,
 `asian_option_price`, `lookback_option_price`, `quanto_option_price` and

@@ -49,9 +49,7 @@ def test_scenario_spec_exposes_resolution_mode() -> None:
         resolution_mode="cumulative",
     )
     assert spec.resolution_mode == "cumulative"
-    # Rust `wire::serde_parse` owns the message: it names the bad value and
-    # lists the serde variants.
-    with pytest.raises(ValueError, match=r'invalid value "nope".*most_specific_wins'):
+    with pytest.raises(ValueError, match=r"invalid resolution_mode 'nope'.*most_specific_wins.*cumulative"):
         ScenarioSpec("bad", [], resolution_mode="nope")
 
 
@@ -118,5 +116,5 @@ def test_node_shock_match_mode_defaults_to_interpolate() -> None:
     assert '"match_mode":"interpolate"' in vol_default.to_json()
     assert curve_default == OperationSpec.curve_node_bp("discount", "USD-OIS", [("5Y", 10.0)], match_mode="interpolate")
     assert vol_default == OperationSpec.vol_index_node_pts("VIX", [("1M", 2.0)], match_mode="interpolate")
-    assert 'defaults to ``"interpolate"``' in (OperationSpec.curve_node_bp.__doc__ or "")
-    assert 'defaults to ``"interpolate"``' in (OperationSpec.vol_index_node_pts.__doc__ or "")
+    assert 'defaults to ``"interpolate"``' in (OperationSpec.curve_node_bp.__doc__ or "").casefold()
+    assert 'defaults to ``"interpolate"``' in (OperationSpec.vol_index_node_pts.__doc__ or "").casefold()

@@ -156,7 +156,7 @@ fn example_csa_spec() -> finstack_quant_core::Result<CsaSpec> {
         )?,
         im_params: None,
         eligible_collateral: Default::default(),
-        call_timing: registry.defaults.timing.standard.clone(),
+        call_timing: registry.defaults.timing._standard.clone(),
         collateral_curve_id: "USD-OIS".into(),
     })
 }

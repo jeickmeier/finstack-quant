@@ -27,16 +27,13 @@ pub(crate) mod valuation;
 
 use pyo3::prelude::*;
 use pyo3::types::PyList;
-mod convert;
-
-pub(crate) use convert::{enum_convert, py_bool, py_opt_str};
 
 /// Register the `statements_analytics` submodule on the parent module.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "statements_analytics")?;
     m.setattr(
         "__doc__",
-        "Statement analysis: sensitivity, variance, scenarios, backtesting, goal seek, DCF/LBO, corporate analysis, reports, check suites, introspection, comparable-company analysis, ECL, corkscrew/scorecard extensions, and roll-forward/vintage/real-estate templates.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics", "__module__"),
     )?;
 
     analysis::register(py, &m)?;
@@ -75,7 +72,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "CorporateValuationResult",
             "CreditContextSpec",
             "CreditContextReport",
-            "CreditContextMetrics",
             "CreditMeasureRow",
             "evaluate_credit_context",
             "StatementScoringMapping",
@@ -86,7 +82,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "CreditAssessmentPoint",
             "CreditMapping",
             "CreditScorecardExtension",
-            "DcfSensitivityResult",
             "DependencyTracer",
             "DependencyTree",
             "DimensionScore",
@@ -157,7 +152,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "add_property_operating_statement",
             "add_rent_roll",
             "add_roll_forward",
-            "add_roll_forward_with_opening",
             "add_vintage_buildup",
             "backtest_forecast",
             "capital_structure_summary",
@@ -166,14 +160,11 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "compute_ecl_weighted",
             "compute_multiple",
             "credit_assessment",
-            "credit_assessment_report_text",
-            "dcf_sensitivity",
             "StatementCovenantSpec",
             "StatementCovenantAssessment",
             "StatementCovenantForecast",
             "assess_statement_covenants",
             "forecast_statement_covenants",
-            "evaluate_covenants",
             "DcfInputs",
             "DcfOptions",
             "StatementValuationCut",
@@ -182,7 +173,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "CorporateDcfRequest",
             "DcfSensitivityGridSpec",
             "DcfSensitivityGridResult",
-            "evaluate_corporate_dcf",
+            "DcfSensitivityEndpoint",
+            "DcfSensitivityPair",
+            "DcfShockReport",
             "evaluate_dcf_from_results",
             "dcf_sensitivity_grid",
             "dcf_sensitivity_on_results",
@@ -198,9 +191,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LboResult",
             "evaluate_lbo",
             "evaluate_scenario_set",
-            "evaluate_scenario_set_with_market",
             "explain_formula",
-            "forecast_breaches",
             "generate_tornado_entries",
             "goal_seek",
             "peer_stats",
@@ -225,11 +216,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

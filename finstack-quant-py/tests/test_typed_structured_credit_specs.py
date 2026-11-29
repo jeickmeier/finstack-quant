@@ -7,6 +7,7 @@ inputs without JSON.
 from __future__ import annotations
 
 import datetime
+import json
 import pickle
 
 import pytest
@@ -83,7 +84,7 @@ def test_typed_specs_validate_their_inputs() -> None:
         PrepaymentPenalty.step_down([])
     with pytest.raises(ValueError, match="appraisal_reduction_pct"):
         SpecialServicingSpec(140.0)
-    with pytest.raises(ValueError, match="invalid scope: unknown variant `country`"):
+    with pytest.raises(ValueError, match="invalid scope 'country': unknown variant `country`"):
         ConcentrationLimit("country", 20.0)
     with pytest.raises(ValueError, match="advance rate"):
         AdvanceRate("commercial_mortgage", 1.5)
@@ -93,6 +94,30 @@ def test_typed_specs_validate_their_inputs() -> None:
         AmortizationEvent.cumulative_loss(-1.0)
     with pytest.raises(ValueError, match="max_cumulative_loss"):
         AmortizationEvent.cumulative_loss(4.0)
+
+
+@pytest.mark.parametrize("instrument", [AssetBackedFacility, StructuredCredit])
+@pytest.mark.parametrize(
+    ("name", "spec"),
+    [
+        ("prepayment_spec", PrepaymentModelSpec.constant_cpr(0.10)),
+        ("default_spec", DefaultModelSpec.constant_cdr(0.02)),
+        ("recovery_spec", RecoveryModelSpec(0.4, 12)),
+    ],
+)
+def test_credit_model_setters_accept_wrappers_and_wire_values(
+    instrument: type[AssetBackedFacility] | type[StructuredCredit],
+    name: str,
+    spec: DefaultModelSpec | PrepaymentModelSpec | RecoveryModelSpec,
+) -> None:
+    """Both builders accept the same native and wire forms for each component."""
+    builder = instrument.builder()
+    set_spec = getattr(builder, name)
+
+    assert set_spec(spec) is builder
+    assert set_spec(json.loads(spec.to_json())) is builder
+    with pytest.raises(ValueError, match=name):
+        set_spec({"invalid": True})
 
 
 def test_typed_constructors_require_the_fields_rust_requires() -> None:
@@ -165,7 +190,7 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .attach_pct(30.0)
         .detach_pct(100.0)
         .seniority("senior")
-        .original_balance(usd(8_400_000.0))
+        .balance(usd(8_400_000.0))
         .coupon({"fixed": {"rate": 0.05}})
         .maturity(MATURITY)
         .build(),
@@ -175,7 +200,7 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .attach_pct(0.0)
         .detach_pct(30.0)
         .seniority("equity")
-        .original_balance(usd(3_600_000.0))
+        .balance(usd(3_600_000.0))
         .coupon({"fixed": {"rate": 0.0}})
         .maturity(MATURITY)
         .build(),

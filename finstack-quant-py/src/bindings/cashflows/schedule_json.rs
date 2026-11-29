@@ -2,7 +2,7 @@
 
 use super::aggregation;
 use super::builder::schedule::{PyCashFlowMeta, PyCashFlowSchedule};
-use crate::bindings::macros::py_getters;
+use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::CashFlowMeta;
 use finstack_quant_cashflows::{CashflowScheduleBuildSpec, ScheduleBuildOpts};
@@ -78,6 +78,13 @@ pub struct PyScheduleBuildOpts {
     pub(crate) inner: ScheduleBuildOpts,
 }
 
+wire_methods!(
+    PyScheduleBuildOpts,
+    ScheduleBuildOpts,
+    "ScheduleBuildOpts",
+    module = "finstack_quant.cashflows._schedule_json"
+);
+
 #[pymethods]
 impl PyScheduleBuildOpts {
     #[doc = pydoc!("finstack_quant.cashflows._schedule_json", "ScheduleBuildOpts.__init__")]
@@ -95,7 +102,6 @@ impl PyScheduleBuildOpts {
         }
     }
 
-    /// Python-style summary.
     fn __repr__(&self) -> String {
         let hint = self.inner.notional_hint.map_or_else(
             || "None".to_string(),
@@ -103,7 +109,10 @@ impl PyScheduleBuildOpts {
         );
         format!(
             "ScheduleBuildOpts(notional_hint={hint}, meta={})",
-            crate::bindings::repr_support::repr_from_serde("CashFlowMeta", &self.inner.meta)
+            crate::bindings::repr_support::repr_id_first_from_serde(
+                "CashFlowMeta",
+                &self.inner.meta
+            )
         )
     }
 }

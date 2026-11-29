@@ -14,7 +14,7 @@ from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Rate
-from finstack_quant.valuations import ValuationResult, schema
+from finstack_quant.valuations import ValuationResult, VarResult, calculate_var, schema
 from finstack_quant.valuations.instruments import (
     Bond,
     CdsOption,
@@ -26,15 +26,11 @@ from finstack_quant.valuations.instruments import (
     MetricPricingOverrides,
     PriceExtras,
     TermLoan,
-    VarResult,
-    calculate_var,
     instrument_cashflows,
     instrument_envelope_from_spec,
     metric_metadata,
-    pretty_instrument_json,
     price_instrument,
     validate_instrument_json,
-    validate_typed_instrument_json,
 )
 from tests.tests_typed_helpers import projection_curve
 
@@ -328,11 +324,13 @@ def test_price_instrument_keyword_and_typed_options() -> None:
 
     with pytest.raises(ValueError, match=r"Invalid tenor"):
         MetricPricingOverrides(theta_period="soon")
-    with pytest.raises(ValueError, match=r"theta_day_basis: expected"):
+    with pytest.raises(ValueError, match=r"invalid theta_day_basis 'nope'.*expected.*calendar_365.*trading_252"):
         MetricPricingOverrides(theta_day_basis="nope")
     with pytest.raises(ValueError, match=r"MetricPricingOverrides"):
         MetricPricingOverrides.from_json('{"theta_period": "1W"}')  # schema-rejection-test: retired string form
-    with pytest.raises(ValueError, match=r"bond_risk_basis: expected"):
+    with pytest.raises(
+        ValueError, match=r"invalid bond_risk_basis 'nope'.*expected.*bullet_discountable.*callable_oas"
+    ):
         MetricPricingOverrides(bond_risk_basis="nope")
 
 
@@ -395,7 +393,11 @@ def test_instrument_cashflows_accepts_typed_instrument_and_date() -> None:
     assert isinstance(frame, pd.DataFrame)
     assert len(frame) > 0
     assert str(frame["date"].dtype).startswith("datetime64")
-    assert envelope.to_arrow().num_rows == len(frame)
+    arrow = envelope.to_arrow()
+    assert arrow.num_rows == len(frame)
+    assert ("date", "Date32", False) in arrow.schema()
+    assert ("reset_date", "Date32", True) in arrow.schema()
+    assert arrow.to_dict()["reset_date"] == [None] * len(frame)
     assert envelope.to_polars().height == len(frame)
     assert pickle.loads(pickle.dumps(envelope)).to_json() == envelope.to_json()  # noqa: S301
     assert envelope.total_pv == pytest.approx(price_instrument(_bond(), _market(), AS_OF).price, abs=0.01)
@@ -748,7 +750,7 @@ def test_instrument_envelope_from_spec_wraps_and_validates_bare_spec() -> None:
 
 
 def test_instrument_envelope_dict_is_accepted_by_instrument_entry_points() -> None:
-    """FUP-003: the returned dict prices and validates without ``json.dumps``."""
+    """The generated envelope dict goes directly into pricing and domain validation."""
     bond = _bond()
     envelope = instrument_envelope_from_spec("bond", bond.to_dict())
     assert isinstance(envelope, dict)
@@ -760,10 +762,12 @@ def test_instrument_envelope_dict_is_accepted_by_instrument_entry_points() -> No
 
     canonical = validate_instrument_json(envelope)
     assert json.loads(canonical) == envelope
-    assert validate_typed_instrument_json("bond", envelope) == canonical
-    assert json.loads(pretty_instrument_json(envelope)) == envelope
-    assert json.loads(schema.validate_instrument_envelope_json(envelope)) == envelope
-    assert json.loads(schema.validate_instrument_type_json("bond", envelope)) == envelope
+    assert validate_instrument_json(envelope, type_tag="bond") == canonical
+    with pytest.raises(ValueError, match="expected instrument type `term_loan`, got `bond`"):
+        validate_instrument_json(envelope, type_tag="term_loan")
+    payload = json.dumps(envelope)
+    assert json.loads(schema.validate("instrument.schema.json", payload)) == []
+    assert json.loads(schema.validate("bond.schema.json", payload)) == []
     assert instrument_cashflows(envelope, _market(), AS_OF, "discounting").to_json() == (
         instrument_cashflows(bond, _market(), AS_OF, "discounting").to_json()
     )

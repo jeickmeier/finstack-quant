@@ -40,7 +40,7 @@ const specs = [
     },
   },
 ];
-// The worker's ScenariosApi: validateScenarioSpec, then applyMarketScenario.
+// The worker's ScenariosApi: parseScenarioSpec, then applyMarketScenario.
 const canonical = (spec) =>
   JSON.stringify(native.parseScenarioSpec(JSON.stringify(spec)));
 function apply(scenarioJson) {

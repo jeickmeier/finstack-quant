@@ -15,9 +15,17 @@ import rolledQ2 from "../../src/fixtures/statements/roll-forward-2025Q2.json";
 import reportedQ4 from "../../src/fixtures/statements/analyst-reported-2025Q4.json";
 import covenantEngine from "../../src/fixtures/covenants/analyst-covenants.json";
 import covenantSeries from "../../src/fixtures/covenants/analyst-covenant-series.json";
+import {
+  cutoff,
+  evaluatedObservations,
+  forecastSpecJson,
+  specJson,
+} from "../covenants/observations.mjs";
 import { StatementsWorkbench } from "@/components/finstack/statements/blocks/statements-workbench/statements-workbench";
 import { reportStatementCell } from "@/components/finstack/statements/components/statement-grid/projection";
 import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack";
+import type { EvaluateDcfRequest } from "@/workers/finstack-contract";
+import type { statements_analytics as wire } from "finstack-quant-wasm/types";
 import waccCases from "./wacc/cases.json";
 import capitalStructure from "./capital-structure/cases.json";
 import { budget } from "../shared/budget";
@@ -101,7 +109,6 @@ beforeEach(() => {
       case "diffStatementScenarios":
         return arg.pairs.map((pair: { baseline: string; comparison: string }) =>
           native.scenarioDiff(
-            arg.scenarioSetJson,
             arg.resultsJson,
             pair.baseline,
             pair.comparison,
@@ -117,28 +124,37 @@ beforeEach(() => {
           arg.lineItems,
           arg.periods,
         );
-      case "evaluateDcf":
-        return native.evaluateDcf(
-          arg.modelJson,
-          {
-            wacc: arg.wacc,
-            terminal_value: arg.terminalValue,
-            ufcf_node: arg.ufcfNode,
-            net_debt_override: arg.netDebtOverride,
-          },
-          arg.optionsJson,
-          arg.marketJson,
-          arg.asOf,
-        );
-      case "dcfSensitivity":
-        return native.dcfSensitivity(
-          arg.modelJson,
-          arg.wacc,
-          arg.terminalValue,
-          arg.ufcfNode,
-          arg.netDebtOverride,
-          arg.optionsJson,
-        );
+      case "evaluateDcf": {
+        const evaluator = new native.Evaluator();
+        const market = new native.MarketContext();
+        try {
+          const { as_of, observed_through } = arg.request.cut;
+          const results = evaluator.evaluateWithMarket(
+            arg.modelJson,
+            arg.marketJson ?? market.toJson(),
+            as_of,
+            observed_through,
+          );
+          const valuation = native.evaluateDcfFromResults(
+            arg.modelJson,
+            results,
+            arg.request,
+          );
+          const sensitivity = arg.shocks && {
+            ok: true,
+            value: native.dcfSensitivityOnResults(
+              arg.modelJson,
+              results,
+              arg.request,
+              arg.shocks,
+            ),
+          };
+          return { valuation, sensitivity };
+        } finally {
+          evaluator.free();
+          market.free();
+        }
+      }
       case "evaluateLbo":
         return native.evaluateLbo(arg.modelJson, arg.requestJson);
       case "capitalStructureSummary":
@@ -193,20 +209,41 @@ beforeEach(() => {
         return native.covenantTemplate(arg);
       case "validateCovenantEngine":
         return native.validateCovenantEngineJson(arg);
-      case "evaluateCovenants": {
+      case "assessStatementCovenants": {
         const engine = native.CovenantEngine.fromJson(arg.engineJson);
         try {
-          return native.evaluateCovenants(engine, arg.resultsJson);
+          const { observed_through: observedThrough } = JSON.parse(
+            arg.specJson,
+          );
+          return native.assessStatementCovenants(
+            engine,
+            arg.modelJson,
+            evaluatedObservations(
+              arg.modelJson,
+              arg.asOf ?? observedThrough,
+              observedThrough,
+            ),
+            arg.specJson,
+          );
         } finally {
           engine.free();
         }
       }
-      case "forecastBreaches": {
+      case "forecastStatementCovenants": {
         const engine = native.CovenantEngine.fromJson(arg.engineJson);
         try {
-          return native.statementsAnalyticsForecastBreaches(
+          const { observed_through: observedThrough } = JSON.parse(
+            arg.specJson,
+          );
+          return native.forecastStatementCovenants(
             engine,
-            arg.resultsJson,
+            arg.modelJson,
+            evaluatedObservations(
+              arg.modelJson,
+              arg.asOf ?? observedThrough,
+              observedThrough,
+            ),
+            arg.specJson,
             arg.configJson,
           );
         } finally {
@@ -838,36 +875,67 @@ it("values the current model with a native DCF, tornado and LBO in Valuation", a
     within(form).getByRole("textbox", { name: "Stable growth rate" }),
     { target: { value: "0.02" } },
   );
+  for (const [label, value] of [
+    ["Valuation date", "2025-04-01"],
+    ["Observed through", "2025-04-01"],
+    ["Currency", "USD"],
+    ["Terminal date", "2025-12-31"],
+  ] as const)
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  fireEvent.click(
+    within(form).getByRole("checkbox", { name: "Price sensitivity shocks" }),
+  );
+  for (const label of [
+    "WACC low shock distance",
+    "WACC high shock distance",
+    "Terminal low shock distance",
+    "Terminal high shock distance",
+  ])
+    fireEvent.change(within(form).getByRole("textbox", { name: label }), {
+      target: { value: "0.01" },
+    });
   const value = within(form).getByRole("button", { name: "Value" });
   await waitFor(() => {
     fireEvent.click(value);
     expect(lastCall("evaluateDcf")).toBeDefined();
   });
-  const modelJson = lastCall("evaluateDcf").modelJson;
-  const terminalValue = { type: "gordon_growth", stable_growth_rate: 0.02 };
-  expect(lastCall("evaluateDcf")).toEqual({
-    modelJson,
-    wacc: 0.1,
-    terminalValue,
-    marketJson: undefined,
-    asOf: undefined,
+  const { modelJson, request, shocks }: EvaluateDcfRequest =
+    lastCall("evaluateDcf");
+  expect(modelJson).toBe(canonicalModel());
+  expect(request).toEqual({
+    cut: {
+      as_of: "2025-04-01",
+      observed_through: "2025-04-01",
+      currency: "USD",
+    },
+    inputs: {
+      wacc: 0.1,
+      terminal_value: { type: "gordon_growth", stable_growth_rate: 0.02 },
+    },
+    projection: {
+      terminal_date: "2025-12-31",
+      normalized_annual_fcff: { kind: "trailing_additive" },
+    },
+    options: {},
   });
-  expect(lastCall("dcfSensitivity")).toEqual({
-    modelJson,
-    wacc: 0.1,
-    terminalValue,
+  expect(shocks).toEqual({
+    wacc: { low: "0.01", high: "0.01" },
+    terminal: {
+      parameter: "stable_growth",
+      shocks: { low: "0.01", high: "0.01" },
+    },
   });
+  const valuation: wire.CorporateValuationResult = native.evaluateDcf(
+    modelJson,
+    request,
+  );
   const report = await screen.findByRole("region", { name: "DCF valuation" });
-  const expected = native.evaluateDcf(modelJson, {
-    wacc: 0.1,
-    terminal_value: terminalValue,
-  });
   await waitFor(() =>
     expect(
       within(report)
         .getByRole("region", { name: "Enterprise value" })
         .querySelector("p")!.textContent,
-    ).toBe(formatRawMoney(expected.enterprise_value)),
+    ).toBe(formatRawMoney(valuation.enterprise_value)),
   );
   expect(
     await within(report).findByRole("table", {
@@ -1184,12 +1252,14 @@ it("simulates the current model in the Monte Carlo tab only once a config is sub
   ).toBeTruthy();
 });
 
-it("tests the host covenant engine on open in the Covenants tab and returns Rust's not_found for a template the model lacks", async () => {
+it("assesses and forecasts the elected dates and rejects a mismatched template", async () => {
   render(
     <FinstackQueryProvider>
       <StatementsWorkbench
         defaultModelJson={JSON.stringify(model)}
         defaultCovenantEngineJson={JSON.stringify(covenantEngine)}
+        defaultCovenantAssessmentSpecJson={specJson}
+        defaultCovenantForecastSpecJson={forecastSpecJson}
       />
     </FinstackQueryProvider>,
   );
@@ -1202,23 +1272,34 @@ it("tests the host covenant engine on open in the Covenants tab and returns Rust
     [...header.querySelectorAll("th")].slice(1).map((cell) => cell.textContent),
   ).toEqual(covenantSeries.map((row) => row.as_of));
   // The engine is tested against the workbench's own canonical model and result.
-  const evaluated = lastCall("evaluateCovenants");
+  const evaluated = lastCall("assessStatementCovenants");
   expect(JSON.parse(evaluated.engineJson)).toEqual(covenantEngine);
-  expect(Object.keys(JSON.parse(evaluated.resultsJson).cells)).toContain(
-    "leverage",
+  expect(JSON.parse(evaluated.specJson).observed_through).toBe(cutoff);
+  expect(JSON.parse(evaluated.modelJson).source_snapshot).toBe(
+    model.source_snapshot,
   );
   // The breach forecast waits for a submitted config; the analyst engine
   // passes every date, so Rust's deterministic default forecasts none.
   const breaches = screen.getByRole("region", {
     name: "Covenant breach forecast",
   });
-  expect(lastCall("forecastBreaches")).toBeUndefined();
+  expect(lastCall("forecastStatementCovenants")).toBeUndefined();
   const forecast = within(breaches).getByRole("button", { name: "Forecast" });
+  await userEvent.click(
+    within(breaches).getByRole("button", { name: /Add reference date/i }),
+  );
+  const referenceDate = within(breaches).getByLabelText(/Reference Date/i, {
+    selector: "input",
+  });
+  fireEvent.change(referenceDate, { target: { value: cutoff } });
   await waitFor(async () => {
     await userEvent.click(forecast);
-    expect(lastCall("forecastBreaches")).toBeDefined();
+    expect(lastCall("forecastStatementCovenants")).toBeDefined();
   });
-  expect(JSON.parse(lastCall("forecastBreaches").configJson)).toEqual({});
+  expect(
+    JSON.parse(lastCall("forecastStatementCovenants").configJson)
+      .reference_date,
+  ).toBe(cutoff);
   expect(
     await within(breaches).findByText("Rust forecast no breaches"),
   ).toBeTruthy();
@@ -1243,12 +1324,16 @@ it("tests the host covenant engine on open in the Covenants tab and returns Rust
   await waitFor(async () => {
     await userEvent.click(use);
     expect(
-      JSON.parse(lastCall("evaluateCovenants").engineJson).specs[0].metric_id,
+      JSON.parse(lastCall("assessStatementCovenants").engineJson).specs[0]
+        .metric_id,
     ).toBe("total_leverage");
   });
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "metric 'total_leverage' in period 2024Q1",
-  );
+  const alerts = await screen.findAllByRole("alert");
+  expect(
+    alerts.some((alert) =>
+      alert.textContent?.includes("Unknown selected covenant"),
+    ),
+  ).toBe(true);
 });
 it("rolls reported quarters up to native annual values with editable methods", async () => {
   render(
@@ -1509,7 +1594,6 @@ it(
       name: "Δ scenario_2 vs base",
     });
     const [delta] = native.scenarioDiff(
-      setJson,
       results,
       "base",
       "scenario_2",

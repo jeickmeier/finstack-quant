@@ -296,7 +296,6 @@ ignore = [
 "**/test_*.py" = ["S101"]
 "**/*_test.py" = ["S101"]
 "finstack-quant-py/tests/**/*.py" = ["S101", "S110", "S102", "C901", "PLR0915", "D100", "D101", "D102", "D103", "RUF001"]
-"finstack-quant-py/finstack_quant/statements/__init__.py" = ["F821"]
 "finstack-quant-py/benches/**/*.py" = ["PLR0915"]
 "finstack-quant-py/benchmarks/**/*.py" = ["T201", "D100", "D101", "D102", "D103", "ANN", "S101"]
 "scripts/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112", "PTH", "G004", "TRY401"]
@@ -383,10 +382,9 @@ allowed-unresolved-imports = [
     "finstack_quant.finstack_quant",
 ]
 
-# __init__.py files bridge the native Rust extension (finstack_quant.finstack_quant)
-# whose submodule attributes ty cannot introspect statically.
+# The Python package root resolves its attributes lazily from the compiled extension.
 [[tool.ty.overrides]]
-include = ["finstack-quant-py/finstack_quant/__init__.py", "finstack-quant-py/finstack_quant/*/__init__.py"]
+include = ["finstack-quant-py/finstack_quant/__init__.py"]
 [tool.ty.overrides.rules]
 unresolved-attribute = "ignore"
 

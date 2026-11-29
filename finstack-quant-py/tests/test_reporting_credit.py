@@ -9,7 +9,7 @@ import pytest
 from finstack_quant import statements
 from finstack_quant.reporting import credit_tearsheet
 from finstack_quant.reporting.document import TearSheet
-from finstack_quant.statements_analytics import credit_assessment
+from finstack_quant.statements_analytics import CreditContextReport, credit_assessment
 
 
 def _results() -> Any:
@@ -30,7 +30,39 @@ def _assessment(results: Any) -> Any:
     return credit_assessment(results, "2025Q4")
 
 
-_COVERAGE = [{"instrument": "TLB", "dscr": 1.8, "interest_coverage": 3.2, "ltv": 0.55}]
+def _coverage(results: Any) -> dict[str, CreditContextReport]:
+    report = CreditContextReport.from_json(
+        json.dumps({
+            "borrowing_id": "TLB",
+            "run": results.provenance,
+            "currency": "USD",
+            "rows": [
+                {
+                    "period": "2025Q4",
+                    "date": "2025-12-31",
+                    "measure": "loan_to_value",
+                    "reference_source_id": "dated-collateral",
+                    "value": {
+                        "status": "measured",
+                        "numerator": {"amount": "55", "currency": "USD"},
+                        "denominator": {"amount": "100", "currency": "USD"},
+                        "ratio": 0.55,
+                    },
+                },
+                {
+                    "period": "2025Q4",
+                    "date": "2025-12-31",
+                    "measure": "cash_dscr",
+                    "reference_source_id": None,
+                    "value": {"status": "unavailable", "reason": "Contractual principal due unavailable"},
+                },
+            ],
+            "coverage": [],
+        })
+    )
+    return {"TLB": report}
+
+
 _COVENANTS = [
     {"covenant": "Max Leverage", "threshold": 4.0, "current": 3.0, "headroom": 1.0, "status": "Pass"},
     {"covenant": "Min Coverage", "threshold": 2.0, "current": 1.5, "headroom": -0.5, "status": "Breach"},
@@ -40,7 +72,7 @@ _COVENANTS = [
 def test_credit_tearsheet_renders_all_sections() -> None:
     res = _results()
     ts = credit_tearsheet(
-        _assessment(res), results=res, coverage=_COVERAGE, covenants=_COVENANTS, generated=dt.date(2026, 6, 22)
+        _assessment(res), results=res, coverage=_coverage(res), covenants=_COVENANTS, generated=dt.date(2026, 6, 22)
     )
     assert isinstance(ts, TearSheet)
     html = ts.to_html()
@@ -50,6 +82,7 @@ def test_credit_tearsheet_renders_all_sections() -> None:
     assert "Per-Instrument Coverage" in html
     assert "TLB" in html
     assert "55.0%" in html
+    assert "Contractual principal due unavailable" in html
     assert "Covenant Compliance" in html
     assert "Max Leverage" in html
     assert "EBITDA Build" in html
@@ -88,11 +121,9 @@ def test_credit_tearsheet_tolerates_bad_rows() -> None:
     res = _results()
     asmt = json.loads(_assessment(res).to_json())
     asmt["series"] = [*asmt["series"], None, "bad"]  # malformed series points
-    html = credit_tearsheet(
-        asmt, results=res, coverage=[None, "bad"], covenants=[None], generated=dt.date(2026, 6, 22)
-    ).to_html()
+    html = credit_tearsheet(asmt, results=res, covenants=[None], generated=dt.date(2026, 6, 22)).to_html()
     assert "Leverage &amp; Coverage" in html  # valid series points still render
-    assert "Per-Instrument Coverage" not in html  # all coverage rows bad -> skipped
+    assert "Per-Instrument Coverage" not in html  # no borrowing reports were selected
     assert "Covenant Compliance" not in html  # all covenant rows bad -> skipped
 
 
@@ -125,3 +156,21 @@ def test_credit_tearsheet_accepts_polars_covenants() -> None:
     assert "Covenant Compliance" in html
     assert "Max Leverage" in html
     assert "Min Coverage" in html
+
+
+def test_credit_tearsheet_honors_section_order_and_requires_one_covenant_snapshot() -> None:
+    import pandas as pd
+
+    dated = [
+        {**_COVENANTS[0], "as_of": "2025-12-31"},
+        {**_COVENANTS[1], "as_of": "2025-12-31"},
+    ]
+    res = _results()
+    sections = ["covenants", "ratios"]
+    sheet = credit_tearsheet(_assessment(res), covenants=pd.DataFrame(dated), sections=sections)
+    assert [section.title for section in sheet.sections] == ["Covenant Compliance", "Leverage & Coverage"]
+
+    with pytest.raises(ValueError, match="one as-of date"):
+        credit_tearsheet(
+            _assessment(res), covenants=pd.DataFrame([dated[0], {**dated[1], "as_of": "2026-01-01"}]), sections=sections
+        )

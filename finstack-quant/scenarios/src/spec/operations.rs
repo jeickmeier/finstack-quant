@@ -665,46 +665,6 @@ impl OperationSpec {
         }
     }
 
-    /// Expand one parallel basis-point shift into one
-    /// [`OperationSpec::CurveParallelBp`] per curve identifier.
-    ///
-    /// # Arguments
-    ///
-    /// * `curve_kind` - Curve family every generated operation targets.
-    /// * `curve_ids` - Curve identifiers, one operation each, in the given order.
-    /// * `bp` - Additive rate shift in basis points (1 bp is 0.0001).
-    /// * `discount_curve_id` - Optional discount curve used when re-bootstrapping
-    ///   ParCDS quotes; copied onto every generated operation.
-    ///
-    /// # Errors
-    /// Rejects a commodity curve kind or another invalid operation input.
-    pub fn parallel_bp_many<I, S>(
-        curve_kind: CurveKind,
-        curve_ids: I,
-        bp: f64,
-        discount_curve_id: Option<CurveId>,
-    ) -> crate::error::Result<Vec<Self>>
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<CurveId>,
-    {
-        check_rate_curve_kind(curve_kind)?;
-        check_finite(bp, "bp")?;
-        curve_ids
-            .into_iter()
-            .map(|curve_id| {
-                let op = Self::CurveParallelBp {
-                    curve_kind,
-                    curve_id: curve_id.into(),
-                    discount_curve_id: discount_curve_id.clone(),
-                    bp,
-                };
-                op.validate()?;
-                Ok(op)
-            })
-            .collect()
-    }
-
     /// Wire name of this operation: the serde `kind` tag.
     ///
     /// # Returns
@@ -763,6 +723,46 @@ impl OperationSpec {
                 | Self::PrepayDefaultCorrelationPts { .. }
         )
     }
+}
+
+/// Expand one parallel basis-point shift into one
+/// [`OperationSpec::CurveParallelBp`] per curve identifier.
+///
+/// # Arguments
+///
+/// * `curve_kind` - Curve family every generated operation targets.
+/// * `curve_ids` - Curve identifiers, one operation each, in the given order.
+/// * `bp` - Additive rate shift in basis points (1 bp is 0.0001).
+/// * `discount_curve_id` - Optional discount curve used when re-bootstrapping
+///   ParCDS quotes; copied onto every generated operation.
+///
+/// # Errors
+/// Rejects a commodity curve kind or another invalid operation input.
+pub fn parallel_bp_many<I, S>(
+    curve_kind: CurveKind,
+    curve_ids: I,
+    bp: f64,
+    discount_curve_id: Option<CurveId>,
+) -> crate::error::Result<Vec<OperationSpec>>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<CurveId>,
+{
+    check_rate_curve_kind(curve_kind)?;
+    check_finite(bp, "bp")?;
+    curve_ids
+        .into_iter()
+        .map(|curve_id| {
+            let op = OperationSpec::CurveParallelBp {
+                curve_kind,
+                curve_id: curve_id.into(),
+                discount_curve_id: discount_curve_id.clone(),
+                bp,
+            };
+            op.validate()?;
+            Ok(op)
+        })
+        .collect()
 }
 
 fn default_true() -> bool {

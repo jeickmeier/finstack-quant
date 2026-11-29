@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use finstack_quant_core::dates::{Date, PeriodId};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ use crate::forward::{
     forecast_breaches_generic, forecast_covenant_generic,
 };
 use crate::metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
-use crate::report::CovenantReport;
+use crate::report::{CovenantReport, CovenantReportColumns};
 use finstack_quant_core::InputError;
 
 /// Covenant metric values observed (or projected) on one date.
@@ -51,6 +52,39 @@ pub struct DatedCovenantReports {
     pub as_of: Date,
     /// Reports keyed by stable covenant instance key, in engine order.
     pub reports: IndexMap<String, CovenantReport>,
+}
+
+impl DatedCovenantReports {
+    /// Export one row per test date and covenant, preserving series and engine order.
+    ///
+    /// # Arguments
+    /// * `series` - Dated covenant reports in their existing evaluation order.
+    ///   Dates are emitted as ISO calendar strings. An empty series returns the
+    ///   standard schema with no rows.
+    ///
+    /// # Errors
+    /// Returns a validation error if the columns cannot form a table.
+    pub fn to_table(series: &[Self]) -> Result<TableEnvelope> {
+        let capacity = series.iter().map(|dated| dated.reports.len()).sum();
+        let mut dates = Vec::with_capacity(capacity);
+        let mut keys = Vec::with_capacity(capacity);
+        let mut columns = CovenantReportColumns::with_capacity(capacity);
+        for dated in series {
+            let as_of = dated.as_of.to_string();
+            for (key, report) in &dated.reports {
+                dates.push(as_of.clone());
+                keys.push(key.clone());
+                columns.push(report);
+            }
+        }
+        columns.finish(
+            vec![
+                TableColumn::new("as_of", TableColumnData::String(dates)),
+                TableColumn::new("covenant", TableColumnData::String(keys)),
+            ],
+            None,
+        )
+    }
 }
 
 /// Dated metric observations exposed as a [`ModelTimeSeries`].
@@ -278,7 +312,7 @@ pub fn forecast_breaches(
 /// };
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let mut engine = CovenantEngine::new();
+/// let mut engine = CovenantEngine::default();
 /// engine.add_spec(CovenantSpec::with_metric(
 ///     Covenant::new(
 ///         CovenantType::MaxDebtToEbitda { threshold: 4.5 },
@@ -463,7 +497,7 @@ mod tests {
     #[test]
     fn stochastic_series_forecast_requires_a_reference_date() {
         let series = DatedMetricSeries::new(vec![row(Month::March, 31, 4.3)]).unwrap();
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         engine.add_spec(leverage_spec());
         let config = CovenantForecastConfig {
             stochastic: true,
@@ -493,7 +527,7 @@ mod tests {
     #[test]
     fn forecast_and_series_evaluation_agree_on_the_breach_date() {
         let rows = vec![row(Month::March, 31, 4.0), row(Month::June, 30, 4.8)];
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         engine.add_spec(leverage_spec());
 
         let series = DatedMetricSeries::new(rows.clone()).unwrap();
@@ -517,7 +551,7 @@ mod tests {
 
     #[test]
     fn series_evaluation_fails_on_a_missing_metric() {
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         engine.add_spec(leverage_spec());
         let rows = [DatedMetrics {
             date: date(Month::March, 31),

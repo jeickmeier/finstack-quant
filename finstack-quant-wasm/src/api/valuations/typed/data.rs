@@ -926,25 +926,6 @@ tranche_preset!(
 // Instrument JSON helpers
 // ---------------------------------------------------------------------------
 
-/// Validate a canonical envelope for one exact instrument type.
-///
-/// Mirrors Rust `pricer::validate_typed_instrument_json`.
-/// @param typeTag - Canonical instrument discriminator expected by the caller, e.g. `"bond"`.
-/// @param json - Canonical v1 instrument envelope (JSON string or plain object).
-/// @returns The canonical envelope JSON.
-/// @throws Error - Throws with kind `validation` if `json` is malformed, fails instrument validation, or carries another instrument type.
-#[wasm_bindgen(js_name = validateTypedInstrumentJson)]
-pub fn validate_typed_instrument_json(
-    #[wasm_bindgen(js_name = "typeTag", unchecked_param_type = "string")] type_tag: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
-) -> Result<String, JsValue> {
-    finstack_quant_valuations::pricer::validate_typed_instrument_json(
-        &js_string(&type_tag, "typeTag")?,
-        &crate::utils::input::json_text(&json, "json")?,
-    )
-    .map_err(to_js_err)
-}
-
 /// Wrap a bare instrument spec in the canonical envelope after validating it.
 ///
 /// Mirrors Rust `pricer::instrument_envelope_from_spec`. This is the
@@ -967,21 +948,4 @@ pub fn instrument_envelope_from_spec(
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&envelope)
-}
-
-/// Pretty-print a canonical instrument envelope.
-///
-/// Mirrors Rust `pricer::pretty_instrument_json`: validates the envelope and
-/// re-serializes it with indentation.
-/// @param json - Canonical v1 instrument envelope (JSON string or plain object).
-/// @returns Indented canonical envelope JSON.
-/// @throws Error - Throws with kind `validation` if `json` is malformed or fails instrument validation.
-#[wasm_bindgen(js_name = prettyInstrumentJson)]
-pub fn pretty_instrument_json(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
-) -> Result<String, JsValue> {
-    finstack_quant_valuations::pricer::pretty_instrument_json(&crate::utils::input::json_text(
-        &json, "json",
-    )?)
-    .map_err(to_js_err)
 }

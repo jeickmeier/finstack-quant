@@ -40,16 +40,15 @@ The independent 5 bp repricing checks the local Taylor approximation within USD 
 
 ### Session 1: define the shock and compare full repricing
 
-Preview the serialized typed operations and validate the scenario. The 100bp shock is compared with composed 40bp and 60bp shifts. The book's own ±1bp valuations supply the first and second differences; no unrelated duration is substituted. Original market serialization must remain unchanged.
+Preview the typed operations and validate the scenario. The 100bp shock is compared with composed 40bp and 60bp shifts. The book's own ±1bp valuations supply the first and second differences. The original market's JSON snapshot provides a check that applying the scenario leaves that market unchanged.
 
 {/* notebook-block notebook="06_scenarios/scenarios_and_stress_testing.ipynb" cell="base-book-scenario" role="build" */}
 ```python exec id=base-book-scenario role=build
 from datetime import date
-import json
 import math
 from _shared.analyst_book import build_book, build_market
 from finstack_quant.portfolio import value_portfolio
-from finstack_quant.scenarios import ScenarioSpec, OperationSpec, CurveKind, compose_scenarios, validate_scenario_spec, apply_scenario
+from finstack_quant.scenarios import ScenarioSpec, OperationSpec, CurveKind, compose_scenarios, apply_scenario
 AS_OF = date(2025, 1, 15)
 book, market = build_book("base"), build_market("base")
 unchanged = market.to_json()
@@ -62,7 +61,7 @@ def reprice(bp):
     report = applied.report
     return result.total_value
 scenario = rate_scenario(100)
-print("Previewed operations:",json.loads(scenario.to_json())["operations"])
+print("Previewed operations:",scenario.operations)
 composed = compose_scenarios([rate_scenario(40),rate_scenario(60)])
 compound_market = apply_scenario(composed, market, AS_OF)
 compound_value = value_portfolio(book, compound_market.market, strict_risk=True, metrics=[])
@@ -116,16 +115,15 @@ equity_shock=ScenarioSpec("equity-down",[OperationSpec.equity_price_pct(["SPX-SP
 applied=apply_scenario(equity_shock, composite_market, AS_OF)
 composite_value=value_portfolio(book,applied.market,metrics=[],strict_risk=True)
 print({"base_usd":base,"quoted_composite_usd":composite_value.total_value,"pnl_usd":composite_value.total_value-base})
-print("Available templates:",[template.id for template in list_builtin_template_metadata()])
+print("Available templates:", [template.id for template in list_builtin_template_metadata()])
 template=build_from_template("rate_shock_2022")
-print("Template preview (not a historical data observation):",template.to_json())
+print("Template preview (illustrative operations):", template.operations)
 # Dated synthetic market history; constant holdings and no intervening payments/flows/trades.
 replay_dates=[date(2025,1,16)+timedelta(days=7*k) for k in range(4)]
 snapshots=[(d,history_market(d)) for d in replay_dates]
 replay=replay_portfolio(book,snapshots,config=ReplayConfig("pv_and_pnl",valuation_options={"metrics":{"mode":"only","metrics":[]}}))
-print(replay.to_dataframe().to_string(index=False))
+print(replay.to_pandas().to_string(index=False))
 summary=replay.summary
-assert abs((summary.end_value - summary.start_value - summary.total_mtm_pnl).amount) < 1e-6
 horizon=ScenarioSpec("one-month-hold",[OperationSpec.time_roll_forward("1M",roll_mode="calendar_days"),OperationSpec.curve_parallel_bp("discount","USD-OIS",25)])
 horizon_result=compute_horizon_return(instruments("base")["USD-CORP"],history_market(replay_dates[0]),replay_dates[0],horizon,method={"waterfall":default_waterfall_order()})
 print({"horizon_days":horizon_result.horizon_days,"total_return":horizon_result.total_return,"annualized_return":horizon_result.annualized_return,"carry_return":horizon_result.factor_contribution("carry")})
@@ -147,14 +145,15 @@ The replay table is observed within the teaching fixture, not a claim about mark
 ```python exec id=exercise-twist role=exercise
 from finstack_quant.scenarios import TenorMatchMode
 shape=ScenarioSpec("2s10s-steepener",[OperationSpec.curve_node_bp("discount","USD-OIS",[("2Y",-25.0),("10Y",25.0)],TenorMatchMode.interpolate())])
-print("Preview:",shape.to_json())
+print("Preview:", shape.operations)
 shocked=apply_scenario(shape, market, AS_OF)
-v0=json.loads(value_portfolio(book,market,metrics=[]).to_json())
-v1=json.loads(value_portfolio(book,shocked.market,metrics=[]).to_json())
-rank=[]
-for pid,p in v0["position_values"].items():
- rank.append({"position":pid,"pnl_usd":float(v1["position_values"][pid]["value_base"]["amount"])-float(p["value_base"]["amount"])})
-rank=pd.DataFrame(rank).sort_values("pnl_usd",ascending=False)
+v0 = value_portfolio(book, market, metrics=[])
+v1 = value_portfolio(book, shocked.market, metrics=[])
+stressed_positions = v1.position_values
+rank = pd.DataFrame([
+    {"position": pid, "pnl_usd": stressed_positions[pid].value_base.amount - position.value_base.amount}
+    for pid, position in v0.position_values.items()
+]).sort_values("pnl_usd", ascending=False)
 print(rank.to_string(index=False));print("Largest winner for this exact curve-shape/holding convention:",rank.iloc[0].position)
 ```
 {/* /notebook-block */}

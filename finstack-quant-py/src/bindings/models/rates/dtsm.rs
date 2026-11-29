@@ -159,86 +159,24 @@ impl PyYieldPanel {
     #[pyo3(text_signature = "(df, *, date_col=None)")]
     fn from_dataframe(df: &Bound<'_, PyAny>, date_col: Option<&str>) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            arrow_to_pyarrow_table, extract_dataframe_panel, has_arrow_c_stream,
-            is_polars_dataframe, is_polars_date_dtype, pandas_column_names, require_polars_module,
-            resolve_arrow_date_col, resolve_pandas_date_col_idx, resolve_polars_date_col,
-            table_column_names,
+            extract_optional_dated_panel, extract_pandas_panel, has_arrow_c_stream,
+            is_pandas_dataframe, is_polars_dataframe, materialize_arrow_input, table_column_names,
         };
         let py = df.py();
-        if is_polars_dataframe(df)? {
-            let pl = require_polars_module(py)?;
-            let cols: Vec<String> = df.getattr("columns")?.extract()?;
-            let mut has_auto_date = date_col.is_some();
-            if !has_auto_date {
-                let mut date_matches = 0usize;
-                for col in &cols {
-                    let dtype = df.get_item(col)?.getattr("dtype")?;
-                    if is_polars_date_dtype(&pl, &dtype)? {
-                        date_matches += 1;
-                    }
-                }
-                if date_matches > 1 {
-                    let _ = resolve_polars_date_col(&pl, df, &cols, None)?;
-                }
-                has_auto_date = date_matches == 1;
-            }
-            if has_auto_date {
-                let panel = extract_dataframe_panel(
-                    df,
-                    date_col,
-                    "YieldPanel.from_dataframe expects a DataFrame with tenor columns",
-                )?;
-                return panel_to_yield_panel(panel);
-            }
-            return undated_frame_to_yield_panel(&cols, df);
+        if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
+            let table = materialize_arrow_input(df)?;
+            return match extract_optional_dated_panel(&table, date_col)? {
+                Some(panel) => panel_to_yield_panel(panel),
+                None => undated_frame_to_yield_panel(&table_column_names(&table)?, &table),
+            };
         }
-        if has_arrow_c_stream(df)? {
-            let tbl = arrow_to_pyarrow_table(py, df)?;
-            let pa_types = py.import("pyarrow")?.getattr("types")?;
-            let cols = table_column_names(&tbl)?;
-            let mut has_date = date_col.is_some();
-            if !has_date {
-                let mut date_matches = 0usize;
-                for col in &cols {
-                    let dtype = tbl.call_method1("column", (col,))?.getattr("type")?;
-                    let is_d: bool = pa_types.call_method1("is_date", (&dtype,))?.extract()?;
-                    let is_ts: bool = pa_types
-                        .call_method1("is_timestamp", (&dtype,))?
-                        .extract()?;
-                    if is_d || is_ts {
-                        date_matches += 1;
-                    }
-                }
-                if date_matches > 1 {
-                    let _ = resolve_arrow_date_col(&pa_types, &tbl, &cols, None)?;
-                }
-                has_date = date_matches == 1;
-            }
-            if has_date {
-                let panel = extract_dataframe_panel(
-                    &tbl,
-                    date_col,
-                    "YieldPanel.from_dataframe expects a DataFrame with tenor columns",
-                )?;
-                return panel_to_yield_panel(panel);
-            }
-            return undated_frame_to_yield_panel(&cols, &tbl);
-        }
-        let df_type = py.import("pandas")?.getattr("DataFrame")?;
-        if !df.is_instance(&df_type)? {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
+        if !is_pandas_dataframe(df)? {
+            return Err(crate::errors::type_error(
                 "YieldPanel.from_dataframe expects a pandas DataFrame, Polars DataFrame, or Arrow table with tenor columns",
             ));
         }
-        if let Some(date_name) = date_col {
-            let names = pandas_column_names(df)?;
-            let _ = resolve_pandas_date_col_idx(&names, date_name)?;
-            let panel = extract_dataframe_panel(
-                df,
-                Some(date_name),
-                "YieldPanel.from_dataframe expects a DataFrame with tenor columns",
-            )?;
-            return panel_to_yield_panel(panel);
+        if date_col.is_some() {
+            return panel_to_yield_panel(extract_pandas_panel(df, date_col)?);
         }
         let columns: Vec<Bound<'_, PyAny>> =
             df.getattr("columns")?.call_method0("tolist")?.extract()?;
@@ -508,7 +446,7 @@ impl PyDieboldLi {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.extract_factors")]
-    #[pyo3(text_signature = "(self, panel)")]
+    #[pyo3(text_signature = "($self, panel)")]
     fn extract_factors(&self, py: Python<'_>, panel: PyYieldPanel) -> PyResult<Self> {
         let model = self.inner.clone();
         py.detach(|| model.extract_factors(&panel.inner))
@@ -525,7 +463,7 @@ impl PyDieboldLi {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.fit")]
-    #[pyo3(text_signature = "(self, panel)")]
+    #[pyo3(text_signature = "($self, panel)")]
     fn fit(&self, py: Python<'_>, panel: PyYieldPanel) -> PyResult<Self> {
         let model = self.inner.clone();
         py.detach(|| model.fit(&panel.inner))
@@ -534,7 +472,7 @@ impl PyDieboldLi {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.forecast")]
-    #[pyo3(text_signature = "(self, horizon)")]
+    #[pyo3(text_signature = "($self, horizon)")]
     fn forecast(&self, py: Python<'_>, horizon: usize) -> PyResult<PyYieldForecast> {
         py.detach(|| self.inner.forecast(horizon))
             .map(PyYieldForecast::from_inner)
@@ -608,12 +546,7 @@ impl PyYieldForecast {
     }
 }
 
-#[pymethods]
-impl PyYieldForecast {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("YieldForecast", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyYieldForecast, "YieldForecast");
 
 py_getters!(PyYieldForecast |s| {
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.horizon")]
@@ -680,7 +613,7 @@ impl PyYieldPca {
 impl PyYieldPca {
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.fit")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, panel)")]
+    #[pyo3(text_signature = "($cls, panel)")]
     fn fit(_cls: &Bound<'_, PyType>, py: Python<'_>, panel: PyYieldPanel) -> PyResult<Self> {
         py.detach(|| YieldPca::fit(&panel.inner))
             .map(Self::from_inner)
@@ -689,7 +622,7 @@ impl PyYieldPca {
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.fit_yield_changes")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, yield_changes)")]
+    #[pyo3(text_signature = "($cls, yield_changes)")]
     fn fit_yield_changes(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
@@ -701,7 +634,7 @@ impl PyYieldPca {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.loading")]
-    #[pyo3(text_signature = "(self, k)")]
+    #[pyo3(text_signature = "($self, k)")]
     fn loading(&self, k: usize) -> PyResult<Vec<f64>> {
         self.inner
             .loading(k)
@@ -710,19 +643,19 @@ impl PyYieldPca {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.components_for_threshold")]
-    #[pyo3(text_signature = "(self, threshold)")]
+    #[pyo3(text_signature = "($self, threshold)")]
     fn components_for_threshold(&self, threshold: f64) -> usize {
         self.inner.components_for_threshold(threshold)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.scenario")]
-    #[pyo3(text_signature = "(self, shocks)")]
+    #[pyo3(text_signature = "($self, shocks)")]
     fn scenario(&self, shocks: Vec<f64>) -> PyResult<Vec<f64>> {
         self.inner.scenario(&shocks).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.apply_scenario")]
-    #[pyo3(text_signature = "(self, base_yields, shocks)")]
+    #[pyo3(text_signature = "($self, base_yields, shocks)")]
     fn apply_scenario(&self, base_yields: Vec<f64>, shocks: Vec<f64>) -> PyResult<Vec<f64>> {
         self.inner
             .apply_scenario(&base_yields, &shocks)
@@ -730,7 +663,7 @@ impl PyYieldPca {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.reconstruct")]
-    #[pyo3(text_signature = "(self, num_components)")]
+    #[pyo3(text_signature = "($self, num_components)")]
     fn reconstruct(&self, num_components: usize) -> PyResult<Vec<Vec<f64>>> {
         self.inner
             .reconstruct(num_components)
@@ -739,18 +672,12 @@ impl PyYieldPca {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.truncated")]
-    #[pyo3(text_signature = "(self, n_components)")]
+    #[pyo3(text_signature = "($self, n_components)")]
     fn truncated(&self, n_components: usize) -> PyResult<PyYieldPcaView> {
         self.inner
             .truncated(n_components)
             .map(PyYieldPcaView::from_inner)
             .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        loadings_pandas(py, self.to_arrow_table()?)
     }
 
     fn __repr__(&self) -> String {
@@ -799,7 +726,7 @@ tabular_methods!(
     PyYieldPca,
     "YieldPca",
     module = "finstack_quant.models.rates.dtsm",
-    custom_pandas
+    unnamed_index = "tenor"
 );
 wire_methods!(
     PyYieldPca,
@@ -816,14 +743,6 @@ fn loadings_table(loadings: &[Vec<f64>], tenors: &[f64]) -> PyResult<PyArrowTabl
         builder = builder.f64(label, column)?;
     }
     builder.build()
-}
-
-fn loadings_pandas<'py>(py: Python<'py>, table: PyArrowTable) -> PyResult<Bound<'py, PyAny>> {
-    let bound = Bound::new(py, table)?;
-    let frame = PyArrowTable::to_pandas(&bound, py)?;
-    frame
-        .call_method1("set_index", ("tenor",))?
-        .call_method1("rename_axis", (py.None(),))
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView")]
@@ -847,12 +766,6 @@ impl PyYieldPcaView {
 
 #[pymethods]
 impl PyYieldPcaView {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        loadings_pandas(py, self.to_arrow_table()?)
-    }
-
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.to_scores_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_scores_table(&self) -> PyResult<PyArrowTable> {
@@ -911,7 +824,7 @@ tabular_methods!(
     PyYieldPcaView,
     "YieldPcaView",
     module = "finstack_quant.models.rates.dtsm",
-    custom_pandas
+    unnamed_index = "tenor"
 );
 wire_methods!(
     PyYieldPcaView,
@@ -957,11 +870,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

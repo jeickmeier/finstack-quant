@@ -15,8 +15,8 @@
 //! | [`bachelier_price`], [`bachelier_greeks`] | finite; `normal_vol`, `expiry` >= 0; any-sign forward and strike |
 //! | [`black_shifted_price`], [`black_shifted_vega`] | finite; `forward + shift`, `strike + shift` > 0; `vol`, `expiry` >= 0 |
 //!
-//! Black-76 accepts the same `df` domain as its inverse
-//! [`super::implied_vol::black76_implied_vol`] (finite and strictly positive).
+//! Black-76 prices with a strictly positive finite discount factor. To
+//! invert, pass the unit forward premium to [`crate::volatility::implied_vol_black`].
 //!
 //! # References
 //!
@@ -135,7 +135,7 @@ fn validate_black_shifted(
 /// * `strike` - Strike in the same units as `forward`; finite and strictly positive.
 /// * `df` - Discount factor from valuation to expiry (or settlement), a finite
 ///   decimal strictly greater than zero; values above 1 (negative rates) are
-///   accepted. Same domain as [`super::implied_vol::black76_implied_vol`].
+///   accepted.
 /// * `vol` - Annualized lognormal (Black) volatility as a decimal; finite and
 ///   non-negative.
 /// * `expiry` - Time to expiry in years; finite and non-negative.
@@ -370,7 +370,7 @@ mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
 
     use super::*;
-    use crate::closed_form::black76_implied_vol;
+    use crate::volatility::implied_vol_black;
     use finstack_quant_core::Error;
 
     #[test]
@@ -391,14 +391,10 @@ mod tests {
         for df in [0.0, -0.95, f64::NAN, f64::INFINITY] {
             let err = black76_price(100.0, 100.0, df, 0.2, 1.0, OptionType::Call).unwrap_err();
             assert!(matches!(err, Error::Validation(_)), "df={df}: {err:?}");
-            assert!(
-                black76_implied_vol(100.0, 100.0, df, 1.0, 7.5, OptionType::Call).is_err(),
-                "inverse must reject df={df} too"
-            );
         }
-        // df > 1 (negative rates) is accepted by both directions.
+        // df > 1 (negative rates) is valid for pricing.
         let price = black76_price(100.0, 100.0, 1.01, 0.2, 1.0, OptionType::Call).unwrap();
-        let vol = black76_implied_vol(100.0, 100.0, 1.01, 1.0, price, OptionType::Call).unwrap();
+        let vol = implied_vol_black(price / 1.01, 100.0, 100.0, 1.0, true).unwrap();
         assert!((vol - 0.2).abs() < 1e-10);
     }
 
@@ -406,7 +402,14 @@ mod tests {
     fn black76_price_round_trips_through_implied_vol() {
         for option_type in [OptionType::Call, OptionType::Put] {
             let price = black76_price(100.0, 110.0, 0.95, 0.3, 0.75, option_type).unwrap();
-            let vol = black76_implied_vol(100.0, 110.0, 0.95, 0.75, price, option_type).unwrap();
+            let vol = implied_vol_black(
+                price / 0.95,
+                100.0,
+                110.0,
+                0.75,
+                option_type == OptionType::Call,
+            )
+            .unwrap();
             assert!((vol - 0.3).abs() < 1e-10, "{option_type:?}: {vol}");
         }
     }

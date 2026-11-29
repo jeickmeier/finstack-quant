@@ -398,7 +398,7 @@
             },
             "seniority": {
               "$ref": "#/$defs/d_a299b05259471b8097a2",
-              "description": "Seniority of the debt."
+              "description": "Seniority of the debt. Authoring defaults to senior unsecured."
             }
           },
           "required": [
@@ -1187,7 +1187,7 @@
             },
             "model": {
               "$ref": "#/$defs/d_6c9770d18f3816b09440",
-              "description": "Nelson-Siegel variant (NS or NSS)."
+              "description": "Nelson-Siegel variant (NS or NSS). Authoring defaults to NS."
             }
           },
           "required": [

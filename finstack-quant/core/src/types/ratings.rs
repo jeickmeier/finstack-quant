@@ -435,12 +435,27 @@ const STATUS_ALIASES: [(&str, CreditRating); 6] = [
 impl core::str::FromStr for CreditRating {
     type Err = crate::Error;
 
-    /// Parses a canonical generic label, a Moody's-style long-term spelling
-    /// or an explicit status alias, after trimming outer whitespace, ASCII
-    /// case-insensitively. Anything else (`AAA+`, `C3`, `BBB2`, `SD`, bare
-    /// `Baa`, internal spaces, modifiers) is `InputError::InvalidRating`.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let upper = s.trim().to_ascii_uppercase();
+        Self::from_name(s)
+    }
+}
+
+impl CreditRating {
+    /// Parse a generic credit rating, an explicit Moody's spelling, or a status alias.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - S&P/Fitch label (such as `"BBB-"`), Moody's long-term label
+    ///   (such as `"Baa3"`), or an alias such as `"Unrated"` or `"Default"`.
+    ///   Outer whitespace and ASCII case are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::InputError::InvalidRating`] for unsupported labels,
+    /// including bare Moody's rating families, internal spaces in rated
+    /// labels, or rating modifiers.
+    pub fn from_name(name: &str) -> crate::Result<Self> {
+        let upper = name.trim().to_ascii_uppercase();
         LADDER
             .iter()
             .copied()
@@ -455,7 +470,7 @@ impl core::str::FromStr for CreditRating {
             })
             .ok_or_else(|| {
                 crate::InputError::InvalidRating {
-                    value: s.to_string(),
+                    value: name.to_string(),
                 }
                 .into()
             })

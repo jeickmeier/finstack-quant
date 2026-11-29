@@ -125,10 +125,26 @@ class TestFxOptionTyped:
 
     def test_delta_convention_getter_round_trips_into_setter(self) -> None:
         example = FxOption.example()
-        builder = FxOption.builder().delta_convention(example.delta_convention)
-        assert "'venue': 'generic_interbank'" in repr(builder)
-        json_builder = FxOption.builder().delta_convention(json.loads(json.dumps(example.delta_convention)))
-        assert "'kind': 'forward'" in repr(json_builder)
+        for convention in (example.delta_convention, json.loads(json.dumps(example.delta_convention))):
+            rebuilt = (
+                FxOption
+                .builder()
+                .id(example.id)
+                .spot_basis(example.spot_basis)
+                .delivery(example.delivery)
+                .base_currency(example.base_currency)
+                .quote_currency(example.quote_currency)
+                .strike(example.strike)
+                .option_type(example.option_type)
+                .expiry(example.expiry)
+                .notional(example.notional)
+                .domestic_discount_curve_id(example.domestic_discount_curve_id)
+                .foreign_discount_curve_id(example.foreign_discount_curve_id)
+                .vol_surface_id(example.vol_surface_id)
+                .delta_convention(convention)
+                .build()
+            )
+            assert rebuilt.delta_convention == example.delta_convention
         with pytest.raises(ValueError, match="invalid FxDeltaConvention: invalid type: string"):
             FxOption.builder().delta_convention(json.dumps(example.delta_convention))
 

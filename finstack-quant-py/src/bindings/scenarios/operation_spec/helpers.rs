@@ -30,19 +30,19 @@ typed_or_label!(
     pub(crate) fn extract_curve_kind -> CurveKind,
     PyCurveKind,
     "CurveKind or canonical string",
-    |label| crate::bindings::extract::parse_label(label)
+    |label| crate::bindings::extract::parse_label(label, "curve_kind")
 );
 typed_or_label!(
     pub(crate) fn extract_tenor_match_mode -> TenorMatchMode,
     PyTenorMatchMode,
     "TenorMatchMode or canonical string",
-    |label| crate::bindings::extract::parse_label(label)
+    |label| crate::bindings::extract::parse_label(label, "tenor_match_mode")
 );
 typed_or_label!(
     pub(crate) fn extract_time_roll_mode -> TimeRollMode,
     PyTimeRollMode,
     "TimeRollMode or canonical string",
-    |label| crate::bindings::extract::parse_label(label)
+    |label| crate::bindings::extract::parse_label(label, "time_roll_mode")
 );
 typed_or_label!(
     pub(super) fn extract_compounding -> Compounding,

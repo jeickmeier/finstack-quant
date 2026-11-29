@@ -14,9 +14,9 @@ use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::json_bridge::{deserialize_json_with_context, serialize_json_with_context};
 use crate::bindings::module_utils::opt_py_to_serde;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::bindings::valuations::convert::{
-    parse_typed_instrument_json, serialize_typed_instrument_json,
+use crate::bindings::repr_support::py_bool;
+use crate::bindings::valuations::instruments::macros::{
+    instrument_envelope_methods, instrument_trait_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
@@ -24,42 +24,13 @@ use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::composite::{
     CompositeHistoryRow, CompositeInstrument, CompositeLegSpec, CompositeMarketObservation,
     CompositeRebalanceResult, CompositeSpec, CompositeState, RebalanceRule, WeightingMethod,
-    history, history_from_spec,
+    history, history_from_spec, history_to_table,
 };
-use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
+use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::results::composite::CompositeExposureReport;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
-
-const COMPOSITE_TRADE_COLUMNS: &[(&str, &str)] = &[
-    ("instrument_id", "str"),
-    ("instrument_type", "str"),
-    ("quantity_delta", "float64"),
-];
-
-const COMPOSITE_AGGREGATE_COLUMNS: &[(&str, &str)] = &[
-    ("instrument_id", "str"),
-    ("instrument_type", "str"),
-    ("net_quantity", "float64"),
-    ("gross_quantity", "float64"),
-    ("net_value", "float64"),
-    ("gross_value", "float64"),
-    ("currency", "str"),
-];
-
-const COMPOSITE_HISTORY_COLUMNS: &[(&str, &str)] = &[
-    ("date", "str"),
-    ("value", "float64"),
-    ("cashflows", "float64"),
-    ("pnl", "float64"),
-    ("currency", "str"),
-    ("period_return", "float64"),
-    ("return_index", "float64"),
-    ("held_state_effective_date", "str"),
-    ("next_state_effective_date", "str"),
-    ("rebalance_trade_count", "int64"),
-];
 
 /// Accept a ``CompositeMarketObservation`` array as a Python list of dicts
 /// or ``None`` (no observations).
@@ -77,9 +48,7 @@ fn py_style_fields(value: &serde_json::Value) -> String {
     fn scalar(v: &serde_json::Value) -> String {
         match v {
             serde_json::Value::Null => "None".to_string(),
-            serde_json::Value::Bool(b) => {
-                crate::bindings::valuations::convert::bool_repr(*b).to_string()
-            }
+            serde_json::Value::Bool(b) => py_bool(*b).to_string(),
             serde_json::Value::Number(n) => n.to_string(),
             serde_json::Value::String(s) => format!("{s:?}").replace('"', "'"),
             other => other.to_string(),
@@ -128,7 +97,6 @@ impl PyCompositeLegSpec {
         )
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CompositeLegSpec(instrument_id='{}', instrument_type='{}', score={})",
@@ -140,10 +108,10 @@ impl PyCompositeLegSpec {
 }
 
 crate::bindings::macros::py_getters!(PyCompositeLegSpec |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeLegSpec.instrument_id")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeLegSpec.instrument_id")]
     instrument_id -> String = s.inner.instrument_id.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeLegSpec.score")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeLegSpec.score")]
     score -> f64 = s.inner.score;
 });
 
@@ -242,7 +210,6 @@ impl PyWeightingMethod {
         }
     }
 
-    /// Return ``repr(self)`` (``WeightingMethod(kind='dv01_neutral', anchor_leg_id='A', ...)``).
     fn __repr__(&self) -> String {
         let fields = serde_json::to_value(&self.inner)
             .map(|v| py_style_fields(&v))
@@ -276,10 +243,7 @@ impl PyRebalanceRule {
     #[doc = pydoc!("finstack_quant.valuations.composite", "RebalanceRule.dates")]
     #[staticmethod]
     fn dates(dates: Vec<Bound<'_, PyAny>>) -> PyResult<Self> {
-        let dates = dates
-            .iter()
-            .map(crate::bindings::date_utils::py_to_date)
-            .collect::<PyResult<Vec<_>>>()?;
+        let dates = crate::bindings::date_utils::dates_from_py(&dates)?;
         let inner = RebalanceRule::Dates { dates };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
@@ -303,16 +267,14 @@ impl PyRebalanceRule {
                 .transpose()?,
             frequency: crate::bindings::core::dates::tenor::extract_tenor(frequency)?,
             calendar_id: calendar_id.to_string(),
-            business_day_convention: super::convert::bdc_from_str(
-                business_day_convention,
-                "business_day_convention",
-            )?,
+            business_day_convention: business_day_convention
+                .parse()
+                .map_err(crate::errors::core_to_py)?,
         };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
-    /// Return ``repr(self)`` (``RebalanceRule(kind='manual')``).
     fn __repr__(&self) -> String {
         let fields = serde_json::to_value(&self.inner)
             .map(|v| py_style_fields(&v))
@@ -377,7 +339,6 @@ impl PyCompositeSpec {
             .collect()
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CompositeSpec(id='{}', reporting_currency='{}', capital={}, legs={}, weighting_method={}, rebalance_rule={})",
@@ -421,20 +382,20 @@ impl PyCompositeSpec {
 }
 
 crate::bindings::macros::py_getters!(PyCompositeSpec |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeSpec.id")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.id")]
     id -> String = s.inner.id.to_string();
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeSpec.reporting_currency")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.reporting_currency")]
     reporting_currency -> PyCurrency = PyCurrency::from_inner(s.inner.reporting_currency);
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeSpec.capital")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.capital")]
     capital -> PyMoney = PyMoney { inner: s.inner.capital };
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeSpec.weighting_method")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.weighting_method")]
     weighting_method -> PyWeightingMethod =
         PyWeightingMethod { inner: s.inner.weighting_method.clone() };
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeSpec.rebalance_rule")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeSpec.rebalance_rule")]
     rebalance_rule -> PyRebalanceRule = PyRebalanceRule { inner: s.inner.rebalance_rule.clone() };
 });
 
@@ -452,7 +413,6 @@ pub struct PyCompositeState {
 
 #[pymethods]
 impl PyCompositeState {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CompositeState(effective_date='{}', legs={})",
@@ -473,7 +433,7 @@ impl PyCompositeState {
 }
 
 crate::bindings::macros::py_getters!(PyCompositeState |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeState.effective_date")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeState.effective_date")]
     effective_date -> String = s.inner.effective_date.to_string();
 });
 
@@ -489,19 +449,22 @@ pub struct PyCompositeInstrument {
     pub(crate) inner: CompositeInstrument,
 }
 
+instrument_envelope_methods!(
+    PyCompositeInstrument(
+        "CompositeInstrument",
+        module = "finstack_quant.valuations.composite"
+    ),
+    no_builder,
+    context = "composite",
+);
+instrument_trait_methods!(
+    PyCompositeInstrument,
+    "CompositeInstrument",
+    module = "finstack_quant.valuations.composite"
+);
+
 #[pymethods]
 impl PyCompositeInstrument {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.from_json")]
-    #[staticmethod]
-    fn from_json(json: &str) -> PyResult<Self> {
-        parse_typed_instrument_json::<CompositeInstrument>(json).map(|inner| Self { inner })
-    }
-
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.to_json")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_typed_instrument_json(InstrumentJson::from(self.inner.clone()), "composite")
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.rebalance")]
     #[pyo3(signature = (market, as_of, history=None))]
     fn rebalance(
@@ -511,18 +474,19 @@ impl PyCompositeInstrument {
         as_of: &Bound<'_, PyAny>,
         history: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyCompositeRebalanceResult> {
-        let market = market.inner.clone();
+        let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let history = observations_from_py(py, history, "composite market history")?;
-        self.inner
-            .rebalance(
-                &market,
+        py.detach(|| {
+            self.inner.rebalance(
+                market,
                 as_of,
                 &history,
                 finstack_quant_calibration::recalibration::pricing_options(),
             )
-            .map(PyCompositeRebalanceResult::from_inner)
-            .map_err(core_to_py)
+        })
+        .map(PyCompositeRebalanceResult::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.primitive_exposures")]
@@ -533,7 +497,8 @@ impl PyCompositeInstrument {
         as_of: &Bound<'_, PyAny>,
         metrics: Option<Vec<String>>,
     ) -> PyResult<PyCompositeExposureReport> {
-        let market = market.inner.clone();
+        let py = market.py();
+        let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let metrics = metrics
             .unwrap_or_default()
@@ -541,15 +506,16 @@ impl PyCompositeInstrument {
             .map(MetricId::try_from)
             .collect::<Result<Vec<_>, _>>()
             .map_err(core_to_py)?;
-        self.inner
-            .primitive_exposures(
-                &market,
+        py.detach(|| {
+            self.inner.primitive_exposures(
+                market,
                 as_of,
                 &metrics,
                 finstack_quant_calibration::recalibration::pricing_options(),
             )
-            .map(PyCompositeExposureReport::from_inner)
-            .map_err(core_to_py)
+        })
+        .map(PyCompositeExposureReport::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.execution_trades")]
@@ -572,14 +538,13 @@ impl PyCompositeInstrument {
         &self,
         previous: Option<&PyCompositeInstrument>,
     ) -> PyResult<PyArrowTable> {
-        let trades = self
+        let table = self
             .inner
-            .execution_trades(previous.map(|value| &value.inner))
+            .execution_trades_table(previous.map(|value| &value.inner))
             .map_err(core_to_py)?;
-        serde_rows_to_arrow_table(&trades, COMPOSITE_TRADE_COLUMNS)
+        PyArrowTable::from_envelope(&table)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "CompositeInstrument(id='{}', effective_date='{}', legs={})",
@@ -590,16 +555,11 @@ impl PyCompositeInstrument {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyCompositeInstrument, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.__reduce__"));
-
 crate::bindings::macros::py_getters!(PyCompositeInstrument |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.id")]
-    id -> String = s.inner.spec.id.to_string();
-
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.spec")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.spec")]
     spec -> PyCompositeSpec = PyCompositeSpec { inner: s.inner.spec.clone() };
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.state")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.state")]
     state -> PyCompositeState = PyCompositeState { inner: s.inner.state.clone() };
 });
 
@@ -640,7 +600,8 @@ impl PyCompositeRebalanceResult {
 
 impl PyCompositeRebalanceResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.trades, COMPOSITE_TRADE_COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -651,7 +612,7 @@ crate::bindings::macros::tabular_methods!(
 );
 
 crate::bindings::macros::py_getters!(PyCompositeRebalanceResult |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeRebalanceResult.instrument")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeRebalanceResult.instrument")]
     instrument -> PyCompositeInstrument =
         PyCompositeInstrument { inner: s.inner.instrument.clone() };
 });
@@ -688,23 +649,8 @@ impl PyCompositeExposureReport {
 
 impl PyCompositeExposureReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
-            .inner
-            .aggregates
-            .iter()
-            .map(|aggregate| {
-                serde_json::json!({
-                    "instrument_id": aggregate.instrument_id.as_str(),
-                    "instrument_type": aggregate.instrument_type,
-                    "net_quantity": aggregate.net_quantity,
-                    "gross_quantity": aggregate.gross_quantity,
-                    "net_value": aggregate.net_value.amount(),
-                    "gross_value": aggregate.gross_value.amount(),
-                    "currency": aggregate.net_value.currency().to_string(),
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(&rows, COMPOSITE_AGGREGATE_COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -715,13 +661,13 @@ crate::bindings::macros::tabular_methods!(
 );
 
 crate::bindings::macros::py_getters!(PyCompositeExposureReport |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.reporting_currency")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.reporting_currency")]
     reporting_currency -> PyCurrency = PyCurrency::from_inner(s.inner.reporting_currency);
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.path_count")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.path_count")]
     path_count -> usize = s.inner.paths.len();
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.aggregate_count")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeExposureReport.aggregate_count")]
     aggregate_count -> usize = s.inner.aggregates.len();
 });
 
@@ -738,35 +684,25 @@ pub struct PyCompositeHistoryResult {
 }
 
 impl PyCompositeHistoryResult {
+    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
+        deserialize_json_with_context(json, "invalid composite history JSON")
+            .map(|inner| Self { inner })
+    }
+
+    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
+        serialize_json_with_context(&self.inner, "failed to serialize composite history")
+    }
+
     /// The zero-based row `index`, or a Python `IndexError` when it is out of range.
     fn history_row(&self, index: usize) -> PyResult<&CompositeHistoryRow> {
         self.inner.get(index).ok_or_else(|| {
-            pyo3::exceptions::PyIndexError::new_err(format!(
-                "history row index {index} is out of range"
-            ))
+            crate::errors::index_error(format!("history row index {index} is out of range"))
         })
     }
 
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
-            .inner
-            .iter()
-            .map(|row| {
-                serde_json::json!({
-                    "date": row.date.to_string(),
-                    "value": row.value.amount(),
-                    "cashflows": row.cashflows.amount(),
-                    "pnl": row.pnl.amount(),
-                    "currency": row.value.currency().to_string(),
-                    "period_return": row.period_return,
-                    "return_index": row.return_index,
-                    "held_state_effective_date": row.held_state_effective_date.to_string(),
-                    "next_state_effective_date": row.next_state_effective_date.map(|date| date.to_string()),
-                    "rebalance_trade_count": row.rebalance_trades.len(),
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(&rows, COMPOSITE_HISTORY_COLUMNS)
+        let table = history_to_table(&self.inner).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -778,23 +714,6 @@ crate::bindings::macros::tabular_methods!(
 
 #[pymethods]
 impl PyCompositeHistoryResult {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.from_json")]
-    #[staticmethod]
-    fn from_json(json: &str) -> PyResult<Self> {
-        deserialize_json_with_context(json, "invalid composite history JSON")
-            .map(|inner| Self { inner })
-    }
-
-    /// Return the number of chronological output rows.
-    ///
-    /// Returns
-    /// -------
-    /// int
-    ///     Count of dated history rows in chronological order.
-    ///
-    /// Notes
-    /// -----
-    /// This accessor does not raise; an empty result has length ``0``.
     fn __len__(&self) -> usize {
         self.inner.len()
     }
@@ -804,20 +723,21 @@ impl PyCompositeHistoryResult {
         serde_to_py(py, self.history_row(index)?)
     }
 
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.to_json")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json_with_context(&self.inner, "failed to serialize composite history")
-    }
-
     fn __repr__(&self) -> String {
         format!("CompositeHistoryResult(rows={})", self.inner.len())
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyCompositeHistoryResult, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.__reduce__"));
+crate::bindings::macros::wire_methods!(
+    PyCompositeHistoryResult,
+    "CompositeHistoryResult",
+    module = "finstack_quant.valuations.composite",
+    encode = encode_json,
+    decode = decode_json
+);
 
 crate::bindings::macros::py_getters!(PyCompositeHistoryResult |s| {
-    #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.dates")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.dates")]
     dates -> Vec<String> = s.inner.iter().map(|row| row.date.to_string()).collect();
 });
 
@@ -843,13 +763,15 @@ fn py_history_from_spec(
         .map(MetricId::try_from)
         .collect::<Result<Vec<_>, _>>()
         .map_err(core_to_py)?;
-    history_from_spec(
-        &spec.inner,
-        &warmup,
-        &observations,
-        &metrics,
-        finstack_quant_calibration::recalibration::pricing_options(),
-    )
+    py.detach(|| {
+        history_from_spec(
+            &spec.inner,
+            &warmup,
+            &observations,
+            &metrics,
+            finstack_quant_calibration::recalibration::pricing_options(),
+        )
+    })
     .map(|inner| PyCompositeHistoryResult { inner })
     .map_err(core_to_py)
 }
@@ -874,12 +796,14 @@ fn py_history(
         .map(MetricId::try_from)
         .collect::<Result<Vec<_>, _>>()
         .map_err(core_to_py)?;
-    history(
-        &instrument.inner,
-        &observations,
-        &metrics,
-        finstack_quant_calibration::recalibration::pricing_options(),
-    )
+    py.detach(|| {
+        history(
+            &instrument.inner,
+            &observations,
+            &metrics,
+            finstack_quant_calibration::recalibration::pricing_options(),
+        )
+    })
     .map(|inner| PyCompositeHistoryResult { inner })
     .map_err(core_to_py)
 }
@@ -887,7 +811,7 @@ fn py_history(
 pub(crate) const EXPORTS: &[&str] = &[
     "CompositeExposureReport",
     "CompositeHistoryResult",
-    "CompositeInstrument",
+    super::instruments::COMPOSITE_INSTRUMENT_NAME,
     "CompositeLegSpec",
     "CompositeRebalanceResult",
     "CompositeSpec",
@@ -910,18 +834,14 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     module.add_class::<PyRebalanceRule>()?;
     module.add_class::<PyCompositeSpec>()?;
     module.add_class::<PyCompositeState>()?;
-    module.add_class::<PyCompositeInstrument>()?;
+    super::instruments::register_composite_instrument(&module)?;
     module.add_class::<PyCompositeRebalanceResult>()?;
     module.add_class::<PyCompositeExposureReport>()?;
     module.add_class::<PyCompositeHistoryResult>()?;
     module.add_function(wrap_pyfunction!(py_history, &module)?)?;
     module.add_function(wrap_pyfunction!(py_history_from_spec, &module)?)?;
     module.setattr("__all__", PyList::new(py, EXPORTS)?)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )
+    crate::bindings::module_utils::attach_submodule(parent, &module)
 }
 
 crate::bindings::macros::wire_methods!(

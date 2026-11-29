@@ -372,7 +372,7 @@ def build_cases() -> dict[str, Any]:
     cases["equity"] = {
         "market": equity_market.to_json(),
         "price": option_price,
-        "greeks": option.greeks(equity_market, "2024-01-15"),
+        "greeks": ins.standard_option_greeks(option, equity_market, "2024-01-15"),
         "delta": _metric(option, equity_market, "2024-01-15", "delta"),
         "implied_vol": option.implied_vol(equity_market, "2024-01-15", option_price),
         "european": european.to_json(),
@@ -492,7 +492,7 @@ def build_cases() -> dict[str, Any]:
         .builder()
         .id("A")
         .seniority("senior")
-        .original_balance(Money(72_000_000.0, USD))
+        .balance(Money(72_000_000.0, USD))
         .coupon({"fixed": {"rate": 0.05}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
@@ -502,7 +502,7 @@ def build_cases() -> dict[str, Any]:
         .builder()
         .id("E")
         .seniority("equity")
-        .original_balance(Money(8_000_000.0, USD))
+        .balance(Money(8_000_000.0, USD))
         .coupon({"fixed": {"rate": 0.0}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
@@ -727,9 +727,7 @@ def test_unknown_tranche_is_a_lookup_miss() -> None:
 
 def test_tranche_builder_requires_both_points() -> None:
     builder = ins.Tranche.builder().id("A").seniority("senior").attach_pct(10.0)
-    builder = (
-        builder.original_balance(Money(1.0, USD)).coupon({"fixed": {"rate": 0.05}}).maturity(datetime.date(2031, 1, 15))
-    )
+    builder = builder.balance(Money(1.0, USD)).coupon({"fixed": {"rate": 0.05}}).maturity(datetime.date(2031, 1, 15))
     with pytest.raises(ValueError, match="attach_pct and detach_pct must be set together"):
         builder.build()
 

@@ -70,6 +70,7 @@ from _shared import analyst_tracks as tracks
 from finstack_quant.valuations.instruments import ConvertibleBond, convertible_spot_ladder, price_instrument
 AS_OF = date(2025, 1, 15)
 convert=tracks.credit_extension()["ANALYST-CONVERT"]
+base_convertible=ConvertibleBond.from_json(json.dumps(convert))
 credit_market=tracks.build_market("credit")
 ```
 {/* /notebook-block */}
@@ -77,9 +78,9 @@ credit_market=tracks.build_market("credit")
 <ExecutedOutput lesson="C5" block="convertible-setup" />
 {/* notebook-block notebook="02_pricing/instruments/convertible_bonds.ipynb" cell="convertible-regime-proof" role="build" */}
 ```python exec id=convertible-regime-proof role=build
-ladder=convertible_spot_ladder(ConvertibleBond.from_json(json.dumps(convert)),credit_market,AS_OF,[50.,100.,150.])
+ladder=convertible_spot_ladder(base_convertible,credit_market,AS_OF,[50.,100.,150.])
 regimes=[{"spot":row.spot,"pv_usd":row.price,"bond_floor":row.bond_floor} for row in ladder.rows]
-print(ladder.to_dataframe())
+print(ladder.to_pandas())
 ```
 {/* /notebook-block */}
 
@@ -100,7 +101,7 @@ floor_bond["spec"].update({"id":"CONVERT-FLOOR-BOND","notional":spec["notional"]
     "discount_curve_id":spec["discount_curve_id"],"credit_curve_id":spec["credit_curve_id"],"settlement_days":0})
 floor_payload=instrument_envelope(floor_bond)
 floor_value=price_instrument(floor_payload,credit_market,AS_OF,model="hazard_rate").value.amount
-floor_flows=instrument_cashflows(floor_payload,credit_market,AS_OF,model="hazard_rate").to_dataframe()
+floor_flows=instrument_cashflows(floor_payload,credit_market,AS_OF,model="hazard_rate").to_pandas()
 # The native floor snaps each coupon to the nearest tree step; the matched bond
 # discounts on exact payment dates. The residual is lattice timing, well under 1bp.
 lattice_timing_gap=regimes[1]["bond_floor"]-floor_value
@@ -264,11 +265,12 @@ The weighted-average conversion price uses the old shares plus the shares that t
 ```python exec id=c5-exercise-antidilution role=exercise
 dilution_event={"date":"2025-01-15","new_issue_price":80.,"new_shares_issued":100_000.,"shares_outstanding_before":1_000_000.}
 adjusted=[]
+conversion_terms=convert["instrument"]["spec"]["conversion"]
 for policy in ["none","weighted_average","full_ratchet"]:
-    p=deepcopy(convert);p["instrument"]["spec"]["conversion"].update({"anti_dilution":policy,"dilution_events":[dilution_event]})
-    instrument=ConvertibleBond.from_json(json.dumps(p))
+    terms=dict(conversion_terms,anti_dilution=policy,dilution_events=[dilution_event])
+    instrument=base_convertible.to_builder().conversion(terms).build()
     adjusted.append({"policy":policy,"effective_ratio":instrument.effective_conversion_ratio,
-        "pv_usd":price_instrument(p,credit_market,AS_OF,model="tree").value.amount})
+        "pv_usd":price_instrument(instrument,credit_market,AS_OF,model="tree").value.amount})
 wa_price=100.*(1_000_000+100_000*80/100)/(1_000_000+100_000)
 print(pd.DataFrame(adjusted))
 print("The event is already effective at valuation. Apply the contract's actual corporate-action terms once; a hypothetical future financing belongs in a scenario.")

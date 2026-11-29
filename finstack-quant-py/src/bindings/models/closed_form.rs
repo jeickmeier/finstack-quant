@@ -20,25 +20,26 @@
 //!   `heston_price` takes the option contract and Heston variance dynamics separately.
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
+use crate::bindings::dataframe_utils::{
+    extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
+};
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-use finstack_quant_core::wire::serde_parse;
 use finstack_quant_models::closed_form::{
     BsGreeks, DEFAULT_ASIAN_AVERAGING, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
     ForwardGreeks, HestonFourierSettings, OptionCalculation, OptionCalculationResult, OptionGreeks,
     asian_option_price, bachelier_greeks, bachelier_price, barrier_option_price,
-    black_shifted_price, black_shifted_vega, black76_greeks, black76_implied_vol, black76_price,
-    bs_greeks, bs_implied_vol, bs_price, heston_price, lookback_option_price, option_calculation,
+    black_shifted_price, black_shifted_vega, black76_greeks, black76_price, bs_greeks,
+    bs_implied_vol, bs_price, heston_price, lookback_option_price, option_calculation,
     quanto_option_price, vanilla_expiry_payoff,
 };
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
+use numpy::{IntoPyArray, PyArray1, PyArrayDescrMethods, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 
 /// Extract a typed market, or convert it from its canonical dictionary.
@@ -65,6 +66,13 @@ struct PyOptionMarketParams {
 }
 
 crate::bindings::macros::serde_repr!(PyOptionMarketParams, "OptionMarketParams");
+crate::bindings::macros::wire_methods!(
+    PyOptionMarketParams,
+    OptionMarketParams,
+    "OptionMarketParams",
+    module = "finstack_quant.models._closed_form",
+    validate = validate_allow_zero_vol
+);
 
 #[pymethods]
 impl PyOptionMarketParams {
@@ -87,7 +95,7 @@ impl PyOptionMarketParams {
             volatility,
             time_to_expiry,
             dividend_yield,
-            option_type: serde_parse(option_type).map_err(core_to_py)?,
+            option_type: crate::bindings::extract::parse_label(option_type, "option_type")?,
         };
         inner.validate_allow_zero_vol().map_err(core_to_py)?;
         Ok(Self { inner })
@@ -99,13 +107,12 @@ impl PyOptionMarketParams {
             inner: self.inner.contract(),
         }
     }
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.option_type")]
-    #[getter]
-    fn option_type(&self) -> String {
-        self.inner.option_type.to_string()
-    }
 }
+
+py_getters!(PyOptionMarketParams |s| {
+    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.option_type")]
+    option_type -> String = s.inner.option_type.to_string();
+});
 
 crate::bindings::macros::py_getters!(PyOptionMarketParams |market| {
     #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.spot")]
@@ -149,6 +156,13 @@ struct PyOptionContractParams {
 }
 
 crate::bindings::macros::serde_repr!(PyOptionContractParams, "OptionContractParams");
+crate::bindings::macros::wire_methods!(
+    PyOptionContractParams,
+    OptionContractParams,
+    "OptionContractParams",
+    module = "finstack_quant.models._closed_form",
+    validate
+);
 
 #[pymethods]
 impl PyOptionContractParams {
@@ -169,7 +183,7 @@ impl PyOptionContractParams {
             rate,
             time_to_expiry,
             dividend_yield,
-            option_type: serde_parse(option_type).map_err(core_to_py)?,
+            option_type: crate::bindings::extract::parse_label(option_type, "option_type")?,
         };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
@@ -180,13 +194,12 @@ impl PyOptionContractParams {
         let inner = self.inner.with_volatility(volatility).map_err(core_to_py)?;
         Ok(PyOptionMarketParams { inner })
     }
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.option_type")]
-    #[getter]
-    fn option_type(&self) -> String {
-        self.inner.option_type.to_string()
-    }
 }
+
+py_getters!(PyOptionContractParams |s| {
+    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.option_type")]
+    option_type -> String = s.inner.option_type.to_string();
+});
 
 crate::bindings::macros::py_getters!(PyOptionContractParams |market| {
     #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.spot")]
@@ -241,11 +254,9 @@ impl PyBsGreeks {
         let labels: Vec<String> = BS_GREEK_LABELS.iter().map(|s| (*s).to_string()).collect();
         Ok(PyLabeledSeries::from_f64("bs_greeks", labels, self.values())?.with_index_name("greek"))
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("BsGreeks", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyBsGreeks, "BsGreeks");
 
 py_getters!(PyBsGreeks |s| {
     #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.delta")]
@@ -331,11 +342,9 @@ impl PyForwardGreeks {
         let values = vec![self.inner.delta, self.inner.gamma, self.inner.vega];
         Ok(PyLabeledSeries::from_f64("forward_greeks", labels, values)?.with_index_name("greek"))
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("ForwardGreeks", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyForwardGreeks, "ForwardGreeks");
 
 py_getters!(PyForwardGreeks |s| {
     #[doc = pydoc!("finstack_quant.models._closed_form", "ForwardGreeks.delta")]
@@ -405,11 +414,9 @@ impl PyOptionCalculationResult {
             OptionGreeks::Forward(inner) => Ok(Py::new(py, PyForwardGreeks { inner })?.into_any()),
         }
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("OptionCalculationResult", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyOptionCalculationResult, "OptionCalculationResult");
 
 wire_methods!(
     PyOptionCalculationResult,
@@ -433,22 +440,20 @@ fn option_axis(obj: Option<&Bound<'_, PyAny>>, label: &str) -> PyResult<Option<V
     let Some(obj) = obj else {
         return Ok(None);
     };
-    if let Ok(value) = obj.extract::<f64>() {
+    if let Ok(array) = obj.cast::<PyUntypedArray>() {
+        if array.ndim() == 0 && matches!(array.dtype().kind(), b'f' | b'i' | b'u' | b'b') {
+            let value = extract_real_f64(&obj.call_method0("item")?, label)?;
+            return Ok(Some(vec![value]));
+        }
+        return extract_f64_vec(obj, label).map(Some);
+    }
+    if !is_pandas_series(obj)?
+        && !is_polars_series(obj)?
+        && let Ok(value) = extract_real_f64(obj, label)
+    {
         return Ok(Some(vec![value]));
     }
-    let py = obj.py();
-    let kwargs = pyo3::types::PyDict::new(py);
-    kwargs.set_item("dtype", "float64")?;
-    let array = py
-        .import("numpy")?
-        .getattr("asarray")?
-        .call((obj,), Some(&kwargs))?;
-    let array = array.extract::<PyReadonlyArray1<'_, f64>>().map_err(|_| {
-        crate::errors::value_error(format!(
-            "{label} must be a scalar or a one-dimensional array"
-        ))
-    })?;
-    Ok(Some(array.as_array().iter().copied().collect()))
+    extract_f64_vec(obj, label).map(Some)
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "bs_price_many")]
@@ -551,30 +556,6 @@ fn bs_implied_vol_wrapper(
         strike,
         rate,
         div_yield,
-        expiry,
-        price,
-        OptionType::from(is_call),
-    )
-    .map_err(core_to_py)
-}
-
-// black76_implied_vol
-
-#[doc = pydoc!("finstack_quant.models._closed_form", "black76_implied_vol")]
-#[pyfunction(name = "black76_implied_vol")]
-#[pyo3(signature = (forward, strike, df, expiry, price, is_call))]
-fn black76_implied_vol_wrapper(
-    forward: f64,
-    strike: f64,
-    df: f64,
-    expiry: f64,
-    price: f64,
-    is_call: bool,
-) -> PyResult<f64> {
-    black76_implied_vol(
-        forward,
-        strike,
-        df,
         expiry,
         price,
         OptionType::from(is_call),
@@ -717,9 +698,8 @@ fn asian_option_wrapper(
 ) -> PyResult<f64> {
     let market = option_market(market)?;
     let averaging = averaging
-        .map(serde_parse::<AveragingMethod>)
-        .transpose()
-        .map_err(core_to_py)?
+        .map(|method| crate::bindings::extract::parse_label::<AveragingMethod>(method, "averaging"))
+        .transpose()?
         .unwrap_or(DEFAULT_ASIAN_AVERAGING);
     asian_option_price(&market, num_fixings, averaging).map_err(core_to_py)
 }
@@ -784,11 +764,9 @@ impl PyHestonParams {
     fn satisfies_feller(&self) -> bool {
         self.inner.satisfies_feller()
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("HestonParams", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyHestonParams, "HestonParams");
 
 py_getters!(PyHestonParams |s| {
     #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams.v0")]
@@ -846,7 +824,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_greeks_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_implied_vol_wrapper, m)?)?;
-    m.add_function(wrap_pyfunction!(black76_implied_vol_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(black76_price_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(black76_greeks_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bachelier_price_wrapper, m)?)?;

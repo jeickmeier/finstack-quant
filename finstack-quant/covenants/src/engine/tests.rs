@@ -18,7 +18,7 @@ fn nan_springing_metric_is_rejected() {
         test: ThresholdTest::Minimum(0.35),
     });
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
 
     let metrics = HashMapMetricSource::from_pairs([
@@ -44,7 +44,7 @@ fn springing_condition_still_gates_on_finite_metrics() {
             test: ThresholdTest::Minimum(0.35),
         });
         let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-        let mut engine = CovenantEngine::new();
+        let mut engine = CovenantEngine::default();
         engine.add_spec(spec);
         let metrics = HashMapMetricSource::from_pairs([
             ("revolver_utilization", utilization),
@@ -71,7 +71,7 @@ fn max_leverage_passes_when_below_threshold() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -89,7 +89,7 @@ fn max_leverage_breaches_when_above_threshold() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -106,7 +106,7 @@ fn negative_ratio_treated_as_breach() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", -1.0)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -122,7 +122,7 @@ fn min_coverage_passes_when_above_threshold() {
         "min_interest_coverage",
     );
     let spec = CovenantSpec::with_metric(covenant, "interest_coverage");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("interest_coverage", 3.5)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -138,7 +138,7 @@ fn min_coverage_breaches_when_below_threshold() {
         "min_interest_coverage",
     );
     let spec = CovenantSpec::with_metric(covenant, "interest_coverage");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("interest_coverage", 1.5)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -155,7 +155,7 @@ fn inactive_covenant_auto_passes() {
     );
     covenant.is_active = false;
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 99.0)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -171,7 +171,7 @@ fn full_waiver_skips_evaluation() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     engine.add_waiver(CovenantWaiver {
         covenant_id: "max_debt_ebitda".to_string(),
@@ -194,7 +194,7 @@ fn amended_threshold_waiver_overrides_static() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     engine.add_waiver(CovenantWaiver {
         covenant_id: "max_debt_ebitda".to_string(),
@@ -218,7 +218,7 @@ fn headroom_positive_when_passing_max_covenant() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.0)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -236,7 +236,7 @@ fn headroom_negative_when_breaching_max_covenant() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
     let reports = engine.evaluate(&metrics, date(2024, 3, 31)).unwrap();
@@ -260,7 +260,7 @@ fn duplicate_instance_keys_rejected() {
     );
     let spec1 = CovenantSpec::with_metric(cov1, "debt_to_ebitda");
     let spec2 = CovenantSpec::with_metric(cov2, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec1);
     engine.add_spec(spec2);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.0)]);
@@ -282,7 +282,7 @@ fn labeled_covenants_coexist() {
     );
     let spec1 = CovenantSpec::with_metric(cov1, "debt_to_ebitda");
     let spec2 = CovenantSpec::with_metric(cov2, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec1);
     engine.add_spec(spec2);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
@@ -347,7 +347,7 @@ fn evaluate_and_track_records_breach() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
     let reports = engine
@@ -368,7 +368,7 @@ fn evaluate_and_track_cures_on_recovery() {
     )
     .with_cure_period(Some(90));
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]);
     engine
@@ -392,7 +392,7 @@ fn validate_rejects_negative_cure_period() {
     )
     .with_cure_period(Some(-1));
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     assert!(engine.validate().is_err());
 }
@@ -405,7 +405,7 @@ fn validate_rejects_overlapping_windows() {
         "max_debt_ebitda",
     );
     let spec = CovenantSpec::with_metric(covenant, "debt_to_ebitda");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_window(CovenantWindow {
         start: date(2024, 1, 1),
         end: date(2024, 6, 30),

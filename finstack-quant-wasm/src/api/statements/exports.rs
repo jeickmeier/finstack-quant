@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 /// Export every period of one evaluated node as dated cells.
 ///
 /// Free-function twin of Python `StatementResult.to_dated_schedule` (Rust
-/// `evaluator::node_to_dated_schedule`). Periods come from the result's own
+/// `StatementResult::to_dated_schedule`). Periods come from the result's own
 /// period plan in timeline order. A period without a value stays in the
 /// schedule with its status and reason. The dates are period anchors, not
 /// payment dates.
@@ -36,19 +36,16 @@ pub fn node_to_dated_schedule(
     let convention = js_string(&convention, "convention")?
         .parse()
         .map_err(to_js_err)?;
-    let rows = finstack_quant_statements::evaluator::node_to_dated_schedule(
-        &result,
-        &js_string(&node_id, "nodeId")?,
-        convention,
-    )
-    .map_err(to_js_err)?;
+    let rows = result
+        .to_dated_schedule(&js_string(&node_id, "nodeId")?, convention)
+        .map_err(to_js_err)?;
     crate::utils::to_js_value(&rows)
 }
 
 /// Read one monetary node as signed economic cash flows for pricing.
 ///
 /// Free-function twin of Python `StatementResult.to_pricing_flows` (Rust
-/// `evaluator::node_to_pricing_flows`). Every requested period must hold an
+/// `StatementResult::to_pricing_flows`). Every requested period must hold an
 /// exact amount in the expected currency. Positive means cash received: an
 /// `outflow_magnitude` node is negated once. No FX and no sign inference is
 /// applied.
@@ -77,12 +74,12 @@ pub fn node_to_pricing_flows(
         from_js_json(&result_json, "resultJson")?;
     let selection: finstack_quant_statements::evaluator::PricingFlowSelection =
         from_js_json(&selection, "selection")?;
-    let rows: Vec<(String, finstack_quant_core::money::Money)> =
-        finstack_quant_statements::evaluator::node_to_pricing_flows(&result, &selection)
-            .map_err(to_js_err)?
-            .into_iter()
-            .map(|(date, amount)| (crate::utils::date_to_iso(date), amount))
-            .collect();
+    let rows: Vec<(String, finstack_quant_core::money::Money)> = result
+        .to_pricing_flows(&selection)
+        .map_err(to_js_err)?
+        .into_iter()
+        .map(|(date, amount)| (crate::utils::date_to_iso(date), amount))
+        .collect();
     crate::utils::to_js_value(&rows)
 }
 

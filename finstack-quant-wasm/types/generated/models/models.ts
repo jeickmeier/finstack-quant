@@ -16,6 +16,10 @@ export type AdderVolSource =
   | "caller_supplied"
   | "default";
 /**
+ * Strike probes used for the fixed-forward-moneyness calendar check.
+ */
+export type CalendarProbeScope = "earlier_clamped" | "later_overlap";
+/**
  * Categorical severity of an arbitrage violation.
  *
  * Severity is a *function of magnitude relative to tolerance*, not of
@@ -30,6 +34,8 @@ export type ArbitrageSeverity = "negligible" | "minor" | "major" | "critical";
  */
 export type ArbitrageType =
   | "butterfly"
+  | "vertical_spread"
+  | "volatility_bounds"
   | "calendar_spread"
   | "local_vol_density"
   | "svi_moment_bound"
@@ -2148,6 +2154,10 @@ export interface AltmanZScoreInput {
  */
 export interface ArbitrageCheckConfig {
   /**
+   * Select the forward-moneyness probes for calendar checks.
+   */
+  calendar_probe_scope?: CalendarProbeScope;
+  /**
    * Run butterfly (strike convexity) check.
    */
   check_butterfly?: boolean;
@@ -2156,6 +2166,10 @@ export interface ArbitrageCheckConfig {
    */
   check_calendar_spread?: boolean;
   /**
+   * Check undiscounted Black call convexity and vertical-spread payoff bounds.
+   */
+  check_call_price_spreads?: boolean;
+  /**
    * Run Dupire local vol density check.
    */
   check_local_vol_density?: boolean;
@@ -2163,17 +2177,22 @@ export interface ArbitrageCheckConfig {
    * Optional per-expiry forward prices used by butterfly, calendar, and
    * local-vol density checks.
    *
-   * Required when any check is enabled. Supply one finite positive value
-   * to broadcast across expiries or one such value per expiry.
+   * Required for forward-dependent checks. Use one positive finite forward
+   * per expiry for call-price or overlap calendar checks. Other checks may
+   * broadcast one forward to every expiry.
    */
   forward_prices?: number[] | null;
+  /**
+   * When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.
+   */
+  max_volatility?: number | null;
   /**
    * Minimum severity to include in the report.
    * Violations below this severity are filtered out.
    */
   min_severity?: ArbitrageSeverity;
   /**
-   * Tolerance for all checks (total-variance units).
+   * Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
    */
   tolerance?: number;
 }
@@ -2202,7 +2221,7 @@ export interface ArbitrageReport {
    */
   violations: ArbitrageViolation[];
   /**
-   * Identifier of the volatility surface that was checked.
+   * Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.
    */
   vol_surface_id: string;
   [k: string]: unknown;
@@ -2220,7 +2239,9 @@ export interface ArbitrageViolation {
    */
   location: ViolationLocation;
   /**
-   * Magnitude of the violation in total-variance units.
+   * Magnitude in the units checked. For a SABR smile this is discounted premium;
+   * for a surface this is annual volatility, undiscounted premium, total variance,
+   * or the relevant density measure, according to the check.
    * For butterfly: the negative second derivative value.
    * For calendar spread: the variance decrease (w1 - w2) where w2 < w1.
    * For local vol density: the negative local variance value.
@@ -2255,65 +2276,10 @@ export interface ViolationLocation {
    */
   expiry: number;
   /**
-   * Strike or log-moneyness at which the violation occurs.
+   * Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
    */
   strike: number;
   [k: string]: unknown;
-}
-/**
- * Result of arbitrage validation, containing any violations found.
- */
-export interface ArbitrageValidationResult {
-  /**
-   * `true` when both violation lists are empty.
-   */
-  arbitrage_free: boolean;
-  /**
-   * Strikes where butterfly spread is negative (convexity violation)
-   */
-  butterfly_violations: ButterflyViolation[];
-  /**
-   * Pairs of strikes where call prices increase (monotonicity violation)
-   */
-  monotonicity_violations: MonotonicityViolation[];
-}
-/**
- * A butterfly spread violation at a specific strike.
- */
-export interface ButterflyViolation {
-  /**
-   * Butterfly spread value (negative indicates violation)
-   */
-  butterfly_value: number;
-  /**
-   * Severity as percentage of mid-strike price
-   */
-  severity_pct: number;
-  /**
-   * Strike at which the violation occurs
-   */
-  strike: number;
-}
-/**
- * A monotonicity violation between two strikes.
- */
-export interface MonotonicityViolation {
-  /**
-   * Call price at higher strike (should be lower)
-   */
-  price_high: number;
-  /**
-   * Call price at lower strike
-   */
-  price_low: number;
-  /**
-   * Higher strike
-   */
-  strike_high: number;
-  /**
-   * Lower strike
-   */
-  strike_low: number;
 }
 /**
  * Filters on instrument metadata.
@@ -5761,6 +5727,11 @@ export interface TailScenarioBreakdown {
    * Total portfolio P&L for this scenario.
    */
   portfolio_pnl: number;
+  /**
+   * Optional position order aligned with the per-position P&L. Standalone
+   * breakdowns preserve it when it was supplied or attached by the parent.
+   */
+  position_ids?: string[] | null;
   /**
    * Per-position P&L contributions, index-aligned to
    * [`StressAttribution::position_ids`]. Entry `i` is the P&L for

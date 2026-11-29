@@ -18,8 +18,8 @@ class CsaSpec(_FactoryOnly):
     Credit Support Annex specification (ISDA standard).
 
     Build from a registry preset (``usd_regulatory``, ``eur_regulatory``,
-    ``regulatory(currency, id, collateral_curve)``) then adjust legacy
-    bilateral terms with ``with_vm_threshold`` / ``with_im``. Every commercial
+    ``regulatory(currency, id, collateral_curve)``) then adjust
+    bilateral terms with :meth:`to_builder`. Every commercial
     term is readable through typed getters; amounts are floats in
     ``base_currency``.
 
@@ -208,48 +208,6 @@ class CsaSpec(_FactoryOnly):
         """
         ...
 
-    def with_vm_threshold(
-        self,
-        threshold: float,
-        mta: float,
-        rounding: float | None = None,
-        independent_amount: float | None = None,
-    ) -> CsaSpec:
-        """
-        Return a copy with bilateral (legacy, non-zero) VM threshold terms.
-
-        Parameters
-        ----------
-        threshold : float
-            VM threshold in ``base_currency`` below which no margin is
-            exchanged.
-        mta : float
-            Minimum transfer amount in ``base_currency``.
-        rounding : float | None, optional
-            Transfer rounding increment in ``base_currency``; ``None`` keeps
-            the Rust default of 10,000.
-        independent_amount : float | None, optional
-            Independent amount in ``base_currency``; ``None`` keeps zero.
-
-        Returns
-        -------
-        CsaSpec
-            Copy with the VM terms replaced; frequency and settlement lag are
-            unchanged.
-
-        Raises
-        ------
-        ValueError
-            If an amount is non-finite or outside the representable range.
-
-        Examples
-        --------
-        >>> csa = CsaSpec.usd_regulatory().with_vm_threshold(300_000.0, 50_000.0)
-        >>> (csa.vm_threshold, csa.vm_mta, csa.vm_rounding)
-        (300000.0, 50000.0, 10000.0)
-        """
-        ...
-
     def apply_im_terms(self, gross_initial_margin: float, current_collateral: float) -> ImCollateralResult:
         """Apply the allocated CSA threshold and MTA once to its one-way IM account.
 
@@ -272,56 +230,6 @@ class CsaSpec(_FactoryOnly):
         ------
         ValueError
             If amounts are negative or non-finite, CSA terms are invalid or IM is absent.
-        """
-        ...
-
-    def with_im(
-        self,
-        methodology: ImMethodology | str,
-        mpor_days: int,
-        threshold: float,
-        mta: float,
-        segregated: bool | None = None,
-    ) -> CsaSpec:
-        """
-        Return a copy with explicit initial-margin terms.
-
-        Parameters
-        ----------
-        methodology : ImMethodology | str
-            IM regime, as an ``ImMethodology`` or its lower-case wire label
-            (``"simm"``, ``"schedule"``, ``"haircut"``, ``"internal_model"``,
-            ``"clearing_house"``).
-        mpor_days : int
-            Margin period of risk in business days; must be positive.
-        threshold : float
-            IM threshold in ``base_currency``.
-        mta : float
-            IM minimum transfer amount in ``base_currency``.
-        segregated : bool | None, default None
-            Whether IM must be held with a third-party custodian. ``None``
-            keeps the margin-registry default for ``methodology`` (``True``
-            for SIMM and schedule IM, ``False`` for clearing-house and
-            haircut IM).
-
-        Returns
-        -------
-        CsaSpec
-            Copy with ``requires_im`` true and the IM terms replaced.
-
-        Raises
-        ------
-        ValueError
-            If ``mpor_days`` is zero, an amount is non-finite, or the
-            methodology label is unknown.
-
-        Examples
-        --------
-        >>> csa = CsaSpec.usd_regulatory().with_im("schedule", 5, 1_000_000.0, 0.0)
-        >>> (str(csa.im_methodology), csa.im_mpor_days, csa.im_threshold)
-        ('schedule', 5, 1000000.0)
-        >>> CsaSpec.usd_regulatory().with_im("clearing_house", 5, 0.0, 0.0).im_segregated
-        False
         """
         ...
 
@@ -1485,6 +1393,66 @@ class SimmCreditClassification(_FactoryOnly):
     """
 
     @staticmethod
+    def from_json(json: str) -> SimmCreditClassification:
+        """Restore a SIMM credit risk classification from canonical JSON.
+
+        A qualifying classification carries a sector. A non-qualifying one has no sector.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        SimmCreditClassification
+            Restored a SIMM credit risk classification with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import SimmCreditClassification
+        >>> classification = SimmCreditClassification.qualifying("financial")
+        >>> SimmCreditClassification.from_json(classification.to_json()).to_dict()["risk_class"]
+        'qualifying'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a SIMM credit risk classification using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
     def qualifying(sector: str) -> SimmCreditClassification:
         """Classify a credit-qualifying position by its SIMM sector.
 
@@ -1557,6 +1525,67 @@ class OtcMarginSpec(_FactoryOnly):
     >>> spec.to_dict()["csa"]["base_currency"]
     'USD'
     """
+
+    @staticmethod
+    def from_json(json: str) -> OtcMarginSpec:
+        """Restore contractual OTC margin terms from canonical JSON.
+
+        The loader validates CSA terms and their clearing-methodology compatibility.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        OtcMarginSpec
+            Restored contractual OTC margin terms with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import OtcMarginSpec
+        >>> from finstack_quant.margin import CsaSpec
+        >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory())
+        >>> OtcMarginSpec.from_json(spec.to_json()).to_dict()["csa"]["base_currency"]
+        'USD'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize contractual OTC margin terms using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @staticmethod
     def bilateral_simm(csa: CsaSpec) -> OtcMarginSpec:

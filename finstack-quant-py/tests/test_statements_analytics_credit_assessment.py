@@ -6,7 +6,7 @@ import pytest
 
 from finstack_quant import statements
 from finstack_quant.statements import StatementResult
-from finstack_quant.statements_analytics import credit_assessment, credit_assessment_report_text
+from finstack_quant.statements_analytics import credit_assessment
 
 
 def _results() -> StatementResult:
@@ -54,11 +54,11 @@ def test_credit_assessment_accepts_loaded_results_and_series_ascending() -> None
 def test_credit_assessment_text_uses_the_same_point_and_omits_incomplete_ratios() -> None:
     results = _results()
     assessment = credit_assessment(results, "2025Q4")
-    report = credit_assessment_report_text(results, "2025Q4")
+    report = assessment.to_text()
 
     assert f"Total Debt / TTM EBITDA:    {assessment.leverage_ratio:.2f}x" in report
     assert f"TTM EBITDA / TTM Interest:  {assessment.interest_coverage:.2f}x" in report
-    assert credit_assessment_report_text(results, "2025Q1") == "Credit Assessment as of 2025Q1\n\n"
+    assert credit_assessment(results, "2025Q1").to_text() == "Credit Assessment as of 2025Q1\n\n"
 
 
 @pytest.mark.parametrize("period", ["2030Q1", "2025"])
@@ -68,6 +68,5 @@ def test_credit_assessments_reject_period_outside_results_without_credit_nodes(p
     builder.value("revenue", [("2025Q1", 100.0)])
     results = statements.Evaluator().evaluate(builder.build())
 
-    for assessment in (credit_assessment, credit_assessment_report_text):
-        with pytest.raises(ValueError, match="not a period of the statement results"):
-            assessment(results, period)
+    with pytest.raises(ValueError, match="not a period of the statement results"):
+        credit_assessment(results, period)

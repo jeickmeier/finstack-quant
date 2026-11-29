@@ -1,11 +1,10 @@
 //! Python wrapper for `ValuationResult`.
 
-use super::convert;
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::display_to_py;
+use crate::errors::{core_to_py, display_to_py};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -21,34 +20,9 @@ pub(crate) struct PyValuationResult {
 }
 
 impl PyValuationResult {
-    fn wide_rows_arrow_table(
-        rows: &[finstack_quant_valuations::results::ValuationRow],
-    ) -> PyResult<PyArrowTable> {
-        let identity: [(&str, &str); 4] = [
-            ("instrument_id", "str"),
-            ("as_of_date", "str"),
-            ("pv", "float64"),
-            ("currency", "str"),
-        ];
-        serde_rows_to_arrow_table(rows, &identity)
-    }
-
-    fn long_rows_arrow_table(
-        rows: &[finstack_quant_valuations::results::ValuationLongRow],
-    ) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(
-            rows,
-            &[
-                ("metric", "str"),
-                ("curve", "str"),
-                ("bucket", "str"),
-                ("value", "float64"),
-            ],
-        )
-    }
-
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        Self::wide_rows_arrow_table(&[self.inner.to_row()])
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -86,34 +60,26 @@ impl PyValuationResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.get_metric")]
     #[pyo3(text_signature = "($self, key)")]
     fn get_metric(&self, key: &str) -> Option<f64> {
-        self.inner.metric_str(key)
+        self.inner.get_metric(key)
     }
 
-    /// ``result[key]``: scalar measure by key.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``key`` is not a measure of this result; the message lists the
-    ///     five closest keys present.
     fn __getitem__(&self, key: &str) -> PyResult<f64> {
-        self.inner.metric_str(key).ok_or_else(|| {
+        self.inner.get_metric(key).ok_or_else(|| {
             let closest = self.inner.closest_metric_keys(key, 5);
             let hint = if closest.is_empty() {
                 String::new()
             } else {
                 format!("; closest keys: {}", closest.join(", "))
             };
-            pyo3::exceptions::PyKeyError::new_err(format!(
+            crate::errors::key_error(format!(
                 "metric '{key}' is not on this result ({} measures){hint}",
                 self.inner.measures.len()
             ))
         })
     }
 
-    /// ``key in result``: whether a measure with this key (canonical wire form) is present.
     fn __contains__(&self, key: &str) -> bool {
-        self.inner.metric_str(key).is_some()
+        self.inner.get_metric(key).is_some()
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.metric_series")]
@@ -126,13 +92,15 @@ impl PyValuationResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.metric_series_table")]
     #[pyo3(text_signature = "($self, base)")]
     fn metric_series_table(&self, base: &str) -> PyResult<PyArrowTable> {
-        Self::long_rows_arrow_table(&self.inner.to_series_rows(base))
+        let table = self.inner.metric_series_table(base).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.to_long_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_long_table(&self) -> PyResult<PyArrowTable> {
-        Self::long_rows_arrow_table(&self.inner.to_long_rows())
+        let table = self.inner.to_long_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.metric_units")]
@@ -168,8 +136,11 @@ impl PyValuationResult {
     #[doc = pydoc!("finstack_quant.valuations._result", "ValuationResult.concat")]
     #[staticmethod]
     fn concat(results: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
-        let rows: Vec<_> = results.iter().map(|result| result.inner.to_row()).collect();
-        Self::wide_rows_arrow_table(&rows)
+        let table = finstack_quant_valuations::results::ValuationResult::concat(
+            results.iter().map(|result| &result.inner),
+        )
+        .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.meta")]
@@ -188,7 +159,8 @@ impl PyValuationResult {
             .transpose()
     }
 
-    /// Structural equality: two results are equal when their JSON documents match.
+    // Foreign operands compare unequal immediately. Compare persisted JSON values
+    // including metadata and propagate serialization errors.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         let Ok(other) = other.cast::<Self>() else {
             return Ok(false);
@@ -220,7 +192,7 @@ crate::bindings::macros::py_getters!(PyValuationResult |s| {
     get_price -> f64 = s.inner.value.amount();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.value")]
-    value -> crate::bindings::core::money::PyMoney = convert::money_to_py(s.inner.value);
+    value -> crate::bindings::core::money::PyMoney = PyMoney::from_inner(s.inner.value);
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.currency")]
     currency -> String = s.inner.value.currency().to_string();

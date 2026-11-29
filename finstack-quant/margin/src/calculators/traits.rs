@@ -62,6 +62,23 @@ pub struct ImResult {
     pub simm_detail: Option<SimmDetail>,
 }
 
+impl ImResult {
+    /// Component labels in lexicographic order.
+    pub fn breakdown_keys(&self) -> impl Iterator<Item = &str> {
+        self.breakdown.keys().map(String::as_str)
+    }
+
+    /// Look up the initial margin amount and currency for one component.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - Exact methodology component label, such as `"IR_Delta"` for
+    ///   SIMM. An absent label returns `None`.
+    pub fn breakdown_amount(&self, key: &str) -> Option<Money> {
+        self.breakdown.get(key).copied()
+    }
+}
+
 /// Aggregation detail of one SIMM calculation.
 ///
 /// All amounts are in the calculation currency (USD) and are stated

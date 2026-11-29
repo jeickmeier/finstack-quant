@@ -221,6 +221,23 @@ class CurveKind:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
+        """
+        ...
+
 class TenorMatchMode:
     """
     Tenor-pillar alignment strategy for curve-node operations.
@@ -364,6 +381,23 @@ class TenorMatchMode:
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
         """
         ...
 
@@ -532,6 +566,23 @@ class TimeRollMode:
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """
+        Reconstruct this variant when unpickling.
+
+        Returns
+        -------
+        tuple
+            The no-argument class factory for this variant and an empty
+            argument tuple.
+
+        Raises
+        ------
+        AttributeError
+            If the factory has been removed from the class.
         """
         ...
 
@@ -729,4 +780,50 @@ class Compounding:
         -----
         This accessor does not raise; it returns the stored or derived value.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the native compounding convention to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``Compounding.from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be encoded as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> Compounding:
+        """Read the native compounding convention from canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            A simple or continuous JSON label, or a periodic object with a positive periods-per-year count.
+
+        Returns
+        -------
+        Compounding
+            The reconstructed value with its native field values preserved.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed, has an unknown convention, or gives a zero or out-of-range frequency.
+
+        Examples
+        --------
+        >>> from finstack_quant.scenarios import Compounding
+        >>> Compounding.from_json('{"periodic":4}') == Compounding.quarterly()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the canonical JSON decoder and arguments for pickle."""
         ...

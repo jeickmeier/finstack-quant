@@ -389,12 +389,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for RevolvingCredit {
         if self.is_stochastic() {
             return crate::revolving_credit::RevolvingCreditPricer::expected_cashflows(
                 self, curves, as_of,
-            )
-            .map(|schedule| {
-                schedule.with_representation(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                )
-            });
+            );
         }
 
         self.cashflow_schedule_with_postings(curves, as_of, &[])

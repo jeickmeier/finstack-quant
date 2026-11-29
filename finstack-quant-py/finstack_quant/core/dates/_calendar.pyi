@@ -72,6 +72,15 @@ class BusinessDayConvention(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[type[BusinessDayConvention], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[BusinessDayConvention], str]]
+            ``getattr``, the ``BusinessDayConvention`` type, and the name of its class constant.
+        """
+        ...
 
 class CalendarMetadata(_FactoryOnly):
     """
@@ -87,6 +96,18 @@ class CalendarMetadata(_FactoryOnly):
     ('usny', 'United States (New York Federal) Holidays')
 
     """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the registry-based reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The private calendar lookup and canonical built-in calendar identifier.
+            Loading the pickle resolves the metadata of that calendar in the
+            installed registry.
+        """
+        ...
 
     @property
     def id(self) -> str:
@@ -305,6 +326,15 @@ class HolidayCalendar:
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[type[HolidayCalendar], tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[type[HolidayCalendar], tuple[str]]
+            The calendar type and its registered calendar code.
+        """
+        ...
 
 def adjust(
     date: datetime.date | str,

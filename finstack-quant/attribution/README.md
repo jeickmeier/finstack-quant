@@ -139,12 +139,12 @@ serializes as `"finstack_quant.attribution/1"`; an unrecognized marker is
 rejected during deserialization.
 
 ```rust,ignore
-use finstack_quant_attribution::{AttributionEnvelope, AttributionSchema};
+use finstack_quant_attribution::{AttributionEnvelope, AttributionSchema, attribute_pnl_envelope};
 
 let envelope: AttributionEnvelope = serde_json::from_str(&json)?;
 assert_eq!(envelope.schema, AttributionSchema::Attribution);
 
-let result_envelope = envelope.execute()?;
+let result_envelope = attribute_pnl_envelope(&envelope)?;
 let result = &result_envelope.result; // AttributionResult { attribution, results_meta }
 ```
 

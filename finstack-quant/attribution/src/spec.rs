@@ -75,16 +75,34 @@ impl AttributionEnvelope {
         })
     }
 
-    /// Execute the attribution and return the result envelope.
+    /// Serialize the attribution request in its canonical wire format.
     ///
     /// # Errors
     ///
-    /// Everything [`AttributionSpec::execute`] returns. Unsupported schema
-    /// markers are rejected during deserialization.
-    pub fn execute(&self) -> Result<AttributionResultEnvelope> {
-        let result = self.attribution.execute()?;
-        Ok(AttributionResultEnvelope::new(result))
+    /// Returns a validation error if the envelope cannot be represented as JSON.
+    pub fn to_json(&self) -> Result<String> {
+        serde_json::to_string(self).map_err(|error| {
+            finstack_quant_core::Error::Validation(format!(
+                "cannot serialize attribution envelope: {error}"
+            ))
+        })
     }
+}
+
+/// Execute a versioned attribution request and return its result envelope.
+///
+/// # Arguments
+///
+/// * `envelope` - Complete request containing the instrument, market snapshots,
+///   as-of dates and attribution method.
+///
+/// # Errors
+///
+/// Propagates the input, market and computation errors documented by
+/// [`AttributionSpec::execute`].
+pub fn attribute_pnl_envelope(envelope: &AttributionEnvelope) -> Result<AttributionResultEnvelope> {
+    let result = envelope.attribution.execute()?;
+    Ok(AttributionResultEnvelope::new(result))
 }
 
 /// Attribution specification for a single P&L attribution run.
@@ -286,7 +304,7 @@ pub fn default_attribution_metrics() -> Vec<MetricId> {
 /// This is the canonical validation entry point shared by the Python and WASM
 /// bindings. It deserializes the input against the strict
 /// [`AttributionEnvelope`] schema (unknown fields denied), applies the same
-/// schema-version gate that [`AttributionEnvelope::execute`] relies on — so a
+/// schema-version gate that [`attribute_pnl_envelope`] relies on — so a
 /// payload that validates here cannot later be rejected at execution for a
 /// version mismatch — and re-serializes the envelope to compact canonical JSON.
 ///

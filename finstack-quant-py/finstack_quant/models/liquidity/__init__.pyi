@@ -31,7 +31,6 @@ __all__ = [
     "LiquidityProfile",
     "LvarBangiaScalar",
     "TradeParams",
-    "almgren_chriss_impact",
     "amihud_illiquidity",
     "days_to_liquidate",
     "kyle_lambda",
@@ -663,8 +662,17 @@ class ImpactEstimate(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.models.liquidity import almgren_chriss_impact
-    >>> est = almgren_chriss_impact(100_000, 1_000_000, 0.20, 5.0, 0.10, 0.20)
+    >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
+    >>> profile = LiquidityProfile(
+    ...     instrument_id="AC",
+    ...     mid=1.0,
+    ...     bid=0.999,
+    ...     ask=1.001,
+    ...     avg_daily_volume=1_000_000.0,
+    ...     avg_trade_size=1.0,
+    ...     spread_volatility=0.0,
+    ... )
+    >>> est = AlmgrenChrissModel(1e-10, 4e-5, 0.5).estimate_cost(TradeParams(100_000, 5.0, 0.20, profile))
     >>> round(est.cost_bp, 2)
     56.62
     """
@@ -766,8 +774,18 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import almgren_chriss_impact
-        >>> almgren_chriss_impact(100_000, 1_000_000, 0.20, 5.0, 0.10, 0.20).to_series().index
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
+        >>> profile = LiquidityProfile(
+        ...     instrument_id="AC",
+        ...     mid=1.0,
+        ...     bid=0.999,
+        ...     ask=1.001,
+        ...     avg_daily_volume=1_000_000.0,
+        ...     avg_trade_size=1.0,
+        ...     spread_volatility=0.0,
+        ... )
+        >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
+        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile)).to_series().index
         ['permanent_impact', 'temporary_impact', 'total_cost', 'cost_bp', 'execution_risk']
         """
         ...
@@ -787,8 +805,18 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import almgren_chriss_impact
-        >>> almgren_chriss_impact(100_000, 1_000_000, 0.20, 5.0, 0.10, 0.20).to_arrow().num_rows
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
+        >>> profile = LiquidityProfile(
+        ...     instrument_id="AC",
+        ...     mid=1.0,
+        ...     bid=0.999,
+        ...     ask=1.001,
+        ...     avg_daily_volume=1_000_000.0,
+        ...     avg_trade_size=1.0,
+        ...     spread_volatility=0.0,
+        ... )
+        >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
+        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile)).to_arrow().num_rows
         1
         """
         ...
@@ -810,8 +838,18 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import almgren_chriss_impact
-        >>> almgren_chriss_impact(100_000, 1_000_000, 0.20, 5.0, 0.10, 0.20).to_pandas().shape
+        >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, LiquidityProfile, TradeParams
+        >>> profile = LiquidityProfile(
+        ...     instrument_id="AC",
+        ...     mid=1.0,
+        ...     bid=0.999,
+        ...     ask=1.001,
+        ...     avg_daily_volume=1_000_000.0,
+        ...     avg_trade_size=1.0,
+        ...     spread_volatility=0.0,
+        ... )
+        >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
+        >>> model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile)).to_pandas().shape
         (1, 5)
         """
         ...
@@ -868,8 +906,23 @@ class ImpactEstimate(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.liquidity import ImpactEstimate, almgren_chriss_impact
-        >>> est = almgren_chriss_impact(100_000, 1_000_000, 0.20, 5.0, 0.10, 0.20)
+        >>> from finstack_quant.models.liquidity import (
+        ...     AlmgrenChrissModel,
+        ...     ImpactEstimate,
+        ...     LiquidityProfile,
+        ...     TradeParams,
+        ... )
+        >>> profile = LiquidityProfile(
+        ...     instrument_id="AC",
+        ...     mid=1.0,
+        ...     bid=0.999,
+        ...     ask=1.001,
+        ...     avg_daily_volume=1_000_000.0,
+        ...     avg_trade_size=1.0,
+        ...     spread_volatility=0.0,
+        ... )
+        >>> model = AlmgrenChrissModel(1e-10, 4e-5, 0.5)
+        >>> est = model.estimate_cost(TradeParams(100_000, 5.0, 0.20, profile))
         >>> ImpactEstimate.from_json(est.to_json()) == est
         True
         """
@@ -2100,63 +2153,6 @@ def lvar_bangia(
     >>> result = lvar_bangia(-100.0, 0.01, 0.005, 0.99, 1_000_000)
     >>> round(result.lvar, 2)
     -10915.87
-    """
-    ...
-
-def almgren_chriss_impact(
-    position_size: float,
-    avg_daily_volume: float,
-    volatility: float,
-    execution_horizon_days: float,
-    permanent_impact_coef: float,
-    temporary_impact_coef: float,
-    reference_price: float | None = None,
-) -> ImpactEstimate:
-    """Estimate uniform Almgren-Chriss execution-impact components.
-
-    The impact coefficients are derived from ``avg_daily_volume`` with the
-    same calibration as :meth:`AlmgrenChrissModel.from_profile` (20 bp
-    proportional spread); ``permanent_impact_coef`` and
-    ``temporary_impact_coef`` scale that base multiplicatively. Callers with
-    externally calibrated absolute ``gamma`` / ``eta`` should build
-    :class:`AlmgrenChrissModel` directly.
-
-    Parameters
-    ----------
-    position_size : float
-        Finite signed quantity in shares or contracts.
-    avg_daily_volume : float
-        Positive finite ADV in matching quantity units.
-    volatility : float
-        Positive finite daily volatility as a decimal.
-    execution_horizon_days : float
-        Positive finite execution horizon in trading days.
-    permanent_impact_coef : float
-        Non-negative finite multiplier on permanent impact.
-    temporary_impact_coef : float
-        Positive finite multiplier on temporary impact.
-    reference_price : float | None, default None
-        Optional positive finite price for notional and basis-point scaling;
-        ``None`` uses unit price.
-
-    Returns
-    -------
-    ImpactEstimate
-        ``permanent_impact``, ``temporary_impact``, ``total_cost``,
-        ``cost_bp`` and ``execution_risk`` with ``to_series()`` /
-        ``to_arrow()`` / ``to_pandas()`` / ``to_polars()`` exits.
-
-    Raises
-    ------
-    ValueError
-        If an input violates the stated finiteness, sign, or range contract.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.liquidity import almgren_chriss_impact
-    >>> result = almgren_chriss_impact(100_000, 1_000_000, 0.20, 5.0, 0.10, 0.20)
-    >>> round(result.cost_bp, 2)
-    56.62
     """
     ...
 

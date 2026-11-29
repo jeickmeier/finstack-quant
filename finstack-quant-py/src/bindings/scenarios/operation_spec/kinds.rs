@@ -1,146 +1,129 @@
 //! Supporting enum wrappers for scenario operations.
 //!
-//! Each wrapper exposes one classmethod per Rust variant, a constructor from
-//! the canonical snake-case wire label, ``name`` / ``value`` accessors, and
-//! value semantics (``==`` / ``hash``).
+//! Unit enums expose variant factories, a constructor from the wire label,
+//! name and value accessors, equality, hashing, and pickle support.
 
+use crate::bindings::extract::{label, parse_label};
+use crate::bindings::macros::{label_enum, py_getters};
+use crate::bindings::pydoc::pydoc;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_scenarios::{CurveKind, TenorMatchMode, TimeRollMode};
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 
-macro_rules! scenario_enum {
-    (
-        $(#[$meta:meta])*
-        $py_name:literal, $wrapper:ident, $inner:ident,
-        { $( $(#[$vmeta:meta])* $method:ident => $variant:ident ),+ $(,)? }
-    ) => {
-        $(#[$meta])*
-        #[pyclass(
-            name = $py_name,
-            module = "finstack_quant.scenarios",
-            eq,
-            hash,
-            frozen,
-            from_py_object
-        )]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub struct $wrapper {
-            pub(crate) inner: $inner,
-        }
-
-        #[pymethods]
-        impl $wrapper {
-            #[new]
-            fn new(label: &str) -> PyResult<Self> {
-                Ok(Self {
-                    inner: finstack_quant_core::wire::serde_parse::<$inner>(label).map_err(crate::errors::core_to_py)?,
-                })
-            }
-
-            $(
-                $(#[$vmeta])*
-                #[classmethod]
-                fn $method(_cls: &Bound<'_, PyType>) -> Self {
-                    Self { inner: $inner::$variant }
-                }
-            )+
-
-            /// Rust variant name, e.g. ``"Discount"``.
-            #[getter]
-            fn name(&self) -> String {
-                format!("{:?}", self.inner)
-            }
-
-            /// Serialized wire label, e.g. ``"discount"`` or ``"par_cds"``.
-            #[getter]
-            fn value(&self) -> PyResult<String> {
-                finstack_quant_core::wire::serde_label(&self.inner).map_err(crate::errors::core_to_py)
-            }
-
-            fn __repr__(&self) -> String {
-                format!("{}.{:?}", $py_name, self.inner)
-            }
-        }
-    };
+#[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "CurveKind")]
+#[pyclass(
+    name = "CurveKind",
+    module = "finstack_quant.scenarios",
+    eq,
+    hash,
+    frozen,
+    from_py_object
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PyCurveKind {
+    pub(crate) inner: CurveKind,
 }
 
-scenario_enum!(
-    /// Type of market curve targeted by a scenario operation.
-    ///
-    /// Construct from a wire label (``CurveKind("par_cds")``) or a classmethod
-    /// (``CurveKind.par_cds()``); every ``OperationSpec`` constructor accepts
-    /// either form.
-    ///
-    /// Examples
-    /// --------
-    /// >>> from finstack_quant.scenarios import CurveKind
-    /// >>> CurveKind("par_cds") == CurveKind.par_cds()
-    /// True
-    /// >>> CurveKind.discount().value
-    /// 'discount'
-    "CurveKind", PyCurveKind, CurveKind,
+label_enum!(
+    PyCurveKind,
+    CurveKind,
+    "CurveKind",
+    module = "finstack_quant.scenarios._operation_spec.kinds",
+    variants = class_methods,
+    repr = |inner, _name| Ok(format!("CurveKind.{inner:?}")),
+    new(label) => parse_label(label, "curve_kind"),
     {
-        /// Discount factor curve.
         discount => Discount,
-        /// Forward rate curve.
         forward => Forward,
-        /// Par CDS spread curve.
         par_cds => ParCDS,
-        /// Inflation index curve.
         inflation => Inflation,
-        /// Commodity forward (price) curve. Basis-point shocks on this kind are
-        /// interpreted as percent of the forward, not additive bp.
         commodity => Commodity,
     }
 );
 
-scenario_enum!(
-    /// Tenor-pillar alignment strategy for curve-node operations.
-    ///
-    /// Examples
-    /// --------
-    /// >>> from finstack_quant.scenarios import TenorMatchMode
-    /// >>> TenorMatchMode("interpolate") == TenorMatchMode.interpolate()
-    /// True
-    "TenorMatchMode", PyTenorMatchMode, TenorMatchMode,
+py_getters!(PyCurveKind |s| {
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "CurveKind.name")]
+    name -> String = format!("{:?}", s.inner);
+
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "CurveKind.value")]
+    value -> PyResult<String> = label(&s.inner);
+});
+
+#[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TenorMatchMode")]
+#[pyclass(
+    name = "TenorMatchMode",
+    module = "finstack_quant.scenarios",
+    eq,
+    hash,
+    frozen,
+    from_py_object
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PyTenorMatchMode {
+    pub(crate) inner: TenorMatchMode,
+}
+
+label_enum!(
+    PyTenorMatchMode,
+    TenorMatchMode,
+    "TenorMatchMode",
+    module = "finstack_quant.scenarios._operation_spec.kinds",
+    variants = class_methods,
+    repr = |inner, _name| Ok(format!("TenorMatchMode.{inner:?}")),
+    new(label) => parse_label(label, "tenor_match_mode"),
     {
-        /// Match the exact pillar only (errors if missing).
         exact => Exact,
-        /// Interpolate the bump across adjacent knots.
         interpolate => Interpolate,
     }
 );
 
-scenario_enum!(
-    /// Calendar-vs-business-day semantics for time-roll operations.
-    ///
-    /// Examples
-    /// --------
-    /// >>> from finstack_quant.scenarios import TimeRollMode
-    /// >>> TimeRollMode("calendar_days").value
-    /// 'calendar_days'
-    "TimeRollMode", PyTimeRollMode, TimeRollMode,
+py_getters!(PyTenorMatchMode |s| {
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TenorMatchMode.name")]
+    name -> String = format!("{:?}", s.inner);
+
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TenorMatchMode.value")]
+    value -> PyResult<String> = label(&s.inner);
+});
+
+#[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TimeRollMode")]
+#[pyclass(
+    name = "TimeRollMode",
+    module = "finstack_quant.scenarios",
+    eq,
+    hash,
+    frozen,
+    from_py_object
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PyTimeRollMode {
+    pub(crate) inner: TimeRollMode,
+}
+
+label_enum!(
+    PyTimeRollMode,
+    TimeRollMode,
+    "TimeRollMode",
+    module = "finstack_quant.scenarios._operation_spec.kinds",
+    variants = class_methods,
+    repr = |inner, _name| Ok(format!("TimeRollMode.{inner:?}")),
+    new(label) => parse_label(label, "time_roll_mode"),
     {
-        /// Business-day-aware roll (respects calendars when provided).
         business_days => BusinessDays,
-        /// Pure calendar-day arithmetic.
         calendar_days => CalendarDays,
-        /// Approximate day-count mode (non-additive across successive rolls).
         approximate => Approximate,
     }
 );
 
-/// Compounding convention for rate-extraction operations.
-///
-/// Wraps the canonical core ``Compounding`` (the scenario wire form is
-/// ``"continuous"``, ``"simple"`` or ``{"periodic": n}``).
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.scenarios import Compounding
-/// >>> Compounding("periodic(1)").value == "periodic(1)"
-/// True
+py_getters!(PyTimeRollMode |s| {
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TimeRollMode.name")]
+    name -> String = format!("{:?}", s.inner);
+
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TimeRollMode.value")]
+    value -> PyResult<String> = label(&s.inner);
+});
+
+#[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding")]
 #[pyclass(
     name = "Compounding",
     module = "finstack_quant.scenarios",
@@ -154,8 +137,16 @@ pub struct PyCompounding {
     pub(crate) inner: Compounding,
 }
 
+crate::bindings::macros::wire_methods!(
+    PyCompounding,
+    Compounding,
+    "Compounding",
+    module = "finstack_quant.scenarios._operation_spec.kinds"
+);
+
 #[pymethods]
 impl PyCompounding {
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.__init__")]
     #[new]
     fn new(label: &str) -> PyResult<Self> {
         Ok(Self {
@@ -163,7 +154,7 @@ impl PyCompounding {
         })
     }
 
-    /// Simple interest (no compounding).
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.simple")]
     #[classmethod]
     fn simple(_cls: &Bound<'_, PyType>) -> Self {
         Self {
@@ -171,7 +162,7 @@ impl PyCompounding {
         }
     }
 
-    /// Continuous compounding.
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.continuous")]
     #[classmethod]
     fn continuous(_cls: &Bound<'_, PyType>) -> Self {
         Self {
@@ -179,7 +170,7 @@ impl PyCompounding {
         }
     }
 
-    /// Semi-annual compounding.
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.semi_annual")]
     #[classmethod]
     fn semi_annual(_cls: &Bound<'_, PyType>) -> Self {
         Self {
@@ -187,7 +178,7 @@ impl PyCompounding {
         }
     }
 
-    /// Quarterly compounding.
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.quarterly")]
     #[classmethod]
     fn quarterly(_cls: &Bound<'_, PyType>) -> Self {
         Self {
@@ -195,7 +186,7 @@ impl PyCompounding {
         }
     }
 
-    /// Monthly compounding.
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.monthly")]
     #[classmethod]
     fn monthly(_cls: &Bound<'_, PyType>) -> Self {
         Self {
@@ -203,7 +194,7 @@ impl PyCompounding {
         }
     }
 
-    /// Canonical label, e.g. ``"semi_annual"``.
+    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "Compounding.value")]
     #[getter]
     fn value(&self) -> String {
         self.inner.to_string()

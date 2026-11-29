@@ -32,7 +32,7 @@ const series = [
 ];
 
 function withEngine(specs, body) {
-  const engine = covenants.CovenantEngine.fromSpecs(specs);
+  const engine = new covenants.CovenantEngine(specs);
   try {
     return body(engine);
   } finally {
@@ -308,7 +308,11 @@ test('covenant errors are structured and Rust-owned', () => {
     kind('validation', /schedule: .*duplicate date 2026-01-01/)
   );
   assert.throws(
-    () => covenants.CovenantEngine.fromSpecs([{ covenant: 1 }]),
+    () => new covenants.CovenantEngine('[]'),
+    kind('invalid_type', /specs: expected an array/)
+  );
+  assert.throws(
+    () => new covenants.CovenantEngine([{ covenant: 1 }]),
     kind('validation', /specs: invalid type/)
   );
   assert.throws(

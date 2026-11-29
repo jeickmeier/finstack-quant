@@ -207,8 +207,6 @@ to_builder_method!(
     JsEquityOptionBuilder
 );
 
-option_greeks_bundle!(JsEquityOption, "EquityOption");
-
 #[wasm_bindgen(js_class = EquityOption)]
 impl JsEquityOption {
     /// Create a cash-settled European option (mirrors Rust `EquityOption::european`).

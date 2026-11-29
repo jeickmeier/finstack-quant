@@ -1,15 +1,14 @@
-use super::dcf::{
-    evaluate_corporate_dcf, evaluate_dcf, evaluate_dcf_from_results, resolve_exit_multiple_metric,
-};
+use super::dcf::{evaluate_dcf, evaluate_dcf_from_results, resolve_exit_multiple_metric};
 use super::path::evaluate_dcf_monte_carlo;
 use super::sensitivity::{
-    DcfRateShocks, DcfSensitivityEndpoint, DcfSensitivityGridSpec, DcfSensitivityShocks,
-    DcfTerminalShocks, dcf_sensitivity_grid, dcf_sensitivity_on_results,
+    DcfMultipleShocks, DcfRateShocks, DcfSensitivityEndpoint, DcfSensitivityGridSpec,
+    DcfSensitivityShocks, DcfTerminalShocks, dcf_sensitivity_grid, dcf_sensitivity_on_results,
 };
 use super::types::{
-    CorporateDcfRequest, DcfInputs, DcfOptions, DcfProjection, ExitMultipleBump, TerminalFcffBasis,
+    CorporateDcfRequest, CorporateValuationResult, DcfInputs, DcfOptions, DcfProjection,
+    TerminalFcffBasis,
 };
-use super::wacc::{WaccInputs, dcf_sensitivity, wacc};
+use super::wacc::{WaccInputs, wacc};
 use super::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -23,6 +22,34 @@ use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_valuations::instruments::equity::dcf_equity::{
     TerminalValueSpec, ValuationDiscounts,
 };
+
+fn request(
+    model: &FinancialModelSpec,
+    inputs: DcfInputs,
+    options: DcfOptions,
+) -> CorporateDcfRequest {
+    let as_of = model.periods[0].start;
+    let terminal_date = model.periods.last().unwrap().end.previous_day().unwrap();
+    let normalized_annual_fcff = match inputs.terminal_value {
+        TerminalValueSpec::ExitMultiple { .. } => None,
+        _ => Some(TerminalFcffBasis::TrailingAdditive),
+    };
+    CorporateDcfRequest {
+        cut: StatementValuationCut {
+            as_of,
+            observed_through: as_of,
+            currency: Currency::USD,
+        },
+        inputs,
+        projection: DcfProjection {
+            terminal_date,
+            normalized_annual_fcff,
+            forward_remainder_node: None,
+            stable_growth_ceiling: None,
+        },
+        options,
+    }
+}
 
 #[test]
 fn dated_dcf_matches_independent_value_and_rejects_another_cut() {
@@ -61,7 +88,7 @@ fn dated_dcf_matches_independent_value_and_rejects_another_cut() {
         options: DcfOptions::default(),
     };
     let results = request.cut.evaluate(&model, None).unwrap();
-    let direct = evaluate_corporate_dcf(&model, &request, None).unwrap();
+    let direct = evaluate_dcf(&model, &request, None).unwrap();
     let reused = evaluate_dcf_from_results(&model, &results, &request).unwrap();
     assert_eq!(direct.enterprise_value, reused.enterprise_value);
     assert!((reused.enterprise_value.amount() - 1_249.78).abs() < 0.005);
@@ -166,23 +193,23 @@ fn dated_dcf_matches_independent_value_and_rejects_another_cut() {
 /// fills the rest from `Default`, and an unknown key is rejected.
 #[test]
 fn dcf_options_partial_json_fills_defaults() {
-    let options: DcfOptions = serde_json::from_str(
-        r#"{"exit_multiple_metric_node": "ebitda", "exit_multiple_bump": {"relative": 0.1}}"#,
-    )
-    .expect("partial options parse");
-    let defaults = DcfOptions::default();
+    let options: DcfOptions = serde_json::from_str(r#"{"exit_multiple_metric_node": "ebitda"}"#)
+        .expect("partial options parse");
     assert_eq!(options.exit_multiple_metric_node.as_deref(), Some("ebitda"));
-    assert!(matches!(
-        options.exit_multiple_bump,
-        ExitMultipleBump::Relative(bump) if (bump - 0.1).abs() < 1e-12
-    ));
-    assert_eq!(options.mid_year_convention, defaults.mid_year_convention);
-    assert!((options.wacc_sensitivity_bump - defaults.wacc_sensitivity_bump).abs() < 1e-12);
-    assert!((options.max_stable_growth_rate - defaults.max_stable_growth_rate).abs() < 1e-12);
+    assert!(!options.mid_year_convention);
+    assert!(options.equity_bridge.is_none());
 
     let empty: DcfOptions = serde_json::from_str("{}").expect("empty options parse");
     assert!(empty.exit_multiple_metric_node.is_none());
-    assert!(serde_json::from_str::<DcfOptions>(r#"{"exit_multiple_node": "ebitda"}"#).is_err());
+    for name in [
+        "wacc_sensitivity_bump",
+        "wacc_denominator_epsilon",
+        "max_stable_growth_rate",
+        "exit_multiple_bump",
+    ] {
+        let json = format!(r#"{{"{name}":0.1}}"#);
+        assert!(serde_json::from_str::<DcfOptions>(&json).is_err());
+    }
 }
 
 #[test]
@@ -197,11 +224,11 @@ fn evaluate_dcf_requires_explicit_currency_metadata() {
             &[
                 (
                     PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(100_000.0),
+                    AmountOrScalar::amount(100_000.0, Currency::USD).unwrap(),
                 ),
                 (
                     PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(110_000.0),
+                    AmountOrScalar::amount(110_000.0, Currency::USD).unwrap(),
                 ),
             ],
         );
@@ -219,21 +246,24 @@ fn evaluate_dcf_requires_explicit_currency_metadata() {
                 AmountOrScalar::scalar(10_000.0),
             )],
         );
+        model_builder_1.source_snapshot("authored-dcf-fixture");
         model_builder_1.build().expect("valid model")
     };
 
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::GordonGrowth {
-                stable_growth_rate: 0.02,
+        &request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: None,
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: None,
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+        ),
         None,
     );
     assert!(result.is_err(), "currency metadata must be explicit");
@@ -251,21 +281,22 @@ fn evaluate_dcf_requires_balance_sheet_inputs_without_override() {
             &[
                 (
                     PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                    AmountOrScalar::scalar(100_000.0),
+                    AmountOrScalar::amount(100_000.0, Currency::USD).unwrap(),
                 ),
                 (
                     PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                    AmountOrScalar::scalar(110_000.0),
+                    AmountOrScalar::amount(110_000.0, Currency::USD).unwrap(),
                 ),
             ],
         );
         model_builder_1.with_meta("currency", serde_json::json!("USD"));
+        model_builder_1.source_snapshot("authored-dcf-fixture");
         model_builder_1.build().expect("valid model")
     };
 
-    let result = evaluate_dcf(
+    let mut request = request(
         &model,
-        &DcfInputs {
+        DcfInputs {
             wacc: 0.10,
             terminal_value: TerminalValueSpec::GordonGrowth {
                 stable_growth_rate: 0.02,
@@ -273,14 +304,13 @@ fn evaluate_dcf_requires_balance_sheet_inputs_without_override() {
             ufcf_node: "ufcf".to_string(),
             net_debt_override: None,
         },
-        &DcfOptions::default(),
-        None,
-        None,
+        DcfOptions::default(),
     );
-    assert!(
-        result.is_err(),
-        "missing debt and cash inputs must fail without an override"
-    );
+    request.projection.normalized_annual_fcff = Some(TerminalFcffBasis::Authored {
+        amount: Money::from((210_000_i64, Currency::USD)),
+    });
+    let error = evaluate_dcf(&model, &request, None).unwrap_err();
+    assert!(error.to_string().contains("No balance-sheet period"));
 }
 
 #[test]
@@ -291,14 +321,16 @@ fn valuation_discount_reconciles_the_equity_bridge() {
     };
     let plain = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: gordon(),
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(200.0),
-        },
-        &DcfOptions::default(),
-        None,
+        &request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: gordon(),
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(200.0),
+            },
+            DcfOptions::default(),
+        ),
         None,
     )
     .expect("plain DCF");
@@ -306,20 +338,22 @@ fn valuation_discount_reconciles_the_equity_bridge() {
 
     let discounted = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: gordon(),
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(200.0),
-        },
-        &DcfOptions {
-            valuation_discounts: Some(ValuationDiscounts {
-                dlom: Some(0.25),
-                ..ValuationDiscounts::default()
-            }),
-            ..DcfOptions::default()
-        },
-        None,
+        &request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: gordon(),
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(200.0),
+            },
+            DcfOptions {
+                valuation_discounts: Some(ValuationDiscounts {
+                    dlom: Some(0.25),
+                    ..ValuationDiscounts::default()
+                }),
+                ..DcfOptions::default()
+            },
+        ),
         None,
     )
     .expect("discounted DCF");
@@ -341,19 +375,21 @@ fn dcf_detail_reconciles_to_enterprise_and_equity_value() {
     for mid_year_convention in [false, true] {
         let result = evaluate_dcf(
             &model,
-            &DcfInputs {
-                wacc: 0.10,
-                terminal_value: TerminalValueSpec::GordonGrowth {
-                    stable_growth_rate: 0.02,
+            &request(
+                &model,
+                DcfInputs {
+                    wacc: 0.10,
+                    terminal_value: TerminalValueSpec::GordonGrowth {
+                        stable_growth_rate: 0.02,
+                    },
+                    ufcf_node: "ufcf".to_string(),
+                    net_debt_override: Some(200.0),
                 },
-                ufcf_node: "ufcf".to_string(),
-                net_debt_override: Some(200.0),
-            },
-            &DcfOptions {
-                mid_year_convention,
-                ..DcfOptions::default()
-            },
-            None,
+                DcfOptions {
+                    mid_year_convention,
+                    ..DcfOptions::default()
+                },
+            ),
             None,
         )
         .expect("DCF");
@@ -451,128 +487,156 @@ fn sensitivity_model() -> FinancialModelSpec {
             ],
         );
         model_builder_1.with_meta("currency", serde_json::json!("USD"));
+        model_builder_1.source_snapshot("authored-dcf-fixture");
         model_builder_1.build().expect("valid model")
     }
 }
 
-#[test]
-fn dcf_sensitivity_ranks_wacc_and_growth_as_deltas() {
+fn shock_value(
+    wacc: f64,
+    terminal_value: TerminalValueSpec,
+    shocks: DcfSensitivityShocks,
+) -> super::sensitivity::DcfShockReport {
     let model = sensitivity_model();
-    let result = dcf_sensitivity(
+    let request = request(
         &model,
+        DcfInputs {
+            wacc,
+            terminal_value,
+            ufcf_node: "ufcf".to_owned(),
+            net_debt_override: Some(0.0),
+        },
+        DcfOptions::default(),
+    );
+    let results = request.cut.evaluate(&model, None).unwrap();
+    dcf_sensitivity_on_results(&model, &results, &request, &shocks).unwrap()
+}
+
+fn rate_shock(distance: &str) -> DcfRateShocks {
+    let distance = DecimalWire(distance.parse().unwrap());
+    DcfRateShocks {
+        low: distance,
+        high: distance,
+    }
+}
+
+fn priced_change(endpoint: &DcfSensitivityEndpoint) -> f64 {
+    let DcfSensitivityEndpoint::Priced { change, .. } = endpoint else {
+        panic!("endpoint should price: {endpoint:?}");
+    };
+    change.amount()
+}
+
+#[test]
+fn dcf_shocks_rank_wacc_and_growth_as_enterprise_value_deltas() {
+    let rate = rate_shock("0.01");
+    let result = shock_value(
         0.10,
         TerminalValueSpec::GordonGrowth {
             stable_growth_rate: 0.02,
         },
-        "ufcf",
-        Some(0.0),
-        &DcfOptions::default(),
-    )
-    .expect("sensitivity runs");
-
-    assert_eq!(result.entries.len(), 2, "wacc and terminal growth");
-    assert_eq!(
-        result.baseline_enterprise_value.currency().to_string(),
-        "USD"
+        DcfSensitivityShocks {
+            wacc: rate,
+            terminal: DcfTerminalShocks::StableGrowth(rate),
+        },
     );
+    assert_eq!(result.pairs.len(), 2);
+    assert_eq!(result.baseline_enterprise_value.currency(), Currency::USD);
     assert!(result.baseline_enterprise_value.amount() > 0.0);
 
-    let wacc_entry = result
-        .entries
+    let wacc = result
+        .pairs
         .iter()
-        .find(|entry| entry.parameter_id == "wacc")
-        .expect("wacc entry present");
-    // A lower WACC raises EV; a higher WACC lowers it.
-    assert!(wacc_entry.downside > 0.0, "{wacc_entry:?}");
-    assert!(wacc_entry.upside < 0.0, "{wacc_entry:?}");
-
-    let growth_entry = result
-        .entries
+        .find(|pair| pair.parameter_id == "wacc")
+        .unwrap();
+    assert!(priced_change(&wacc.low) > 0.0);
+    assert!(priced_change(&wacc.high) < 0.0);
+    let growth = result
+        .pairs
         .iter()
-        .find(|entry| entry.parameter_id == "terminal_growth")
-        .expect("growth entry present");
-    // Growth moves EV the other way round.
-    assert!(growth_entry.downside < 0.0, "{growth_entry:?}");
-    assert!(growth_entry.upside > 0.0, "{growth_entry:?}");
-
-    // Widest absolute swing first.
-    let swings: Vec<f64> = result.entries.iter().map(|e| e.swing().abs()).collect();
-    assert!(swings[0] >= swings[1], "entries must be sorted: {swings:?}");
-
-    // 10% WACC less a 100 bp bump stays clear of the 2% growth floor.
-    assert!(!result.wacc_down_clamped);
-    assert!((result.wacc_down - 0.09).abs() < 1e-12);
-    assert!(!result.terminal_growth_up_clamped);
+        .find(|pair| pair.parameter_id == "terminal_growth")
+        .unwrap();
+    assert!(priced_change(&growth.low) < 0.0);
+    assert!(priced_change(&growth.high) > 0.0);
+    let swing = |pair: &super::sensitivity::DcfSensitivityPair| {
+        (priced_change(&pair.high) - priced_change(&pair.low)).abs()
+    };
+    assert!(swing(&result.pairs[0]) >= swing(&result.pairs[1]));
 }
 
 #[test]
-fn dcf_sensitivity_clamps_shocks_against_the_growth_denominator() {
-    let model = sensitivity_model();
-    let options = DcfOptions {
-        // A 300 bp bump on a 50 bp WACC-to-growth spread would invert the
-        // terminal denominator in both directions.
-        wacc_sensitivity_bump: 0.03,
-        max_stable_growth_rate: 0.06,
-        ..Default::default()
-    };
-    let result = dcf_sensitivity(
-        &model,
+fn dcf_shocks_record_unavailable_endpoints_and_preserve_the_opposite_direction() {
+    let rate = rate_shock("0.03");
+    let result = shock_value(
         0.06,
         TerminalValueSpec::GordonGrowth {
             stable_growth_rate: 0.055,
         },
-        "ufcf",
-        Some(0.0),
-        &options,
-    )
-    .expect("sensitivity runs");
-
-    assert!(result.wacc_down_clamped, "wacc down-shock must be clamped");
-    // Floored at growth + epsilon = 0.055 + 0.005.
+        DcfSensitivityShocks {
+            wacc: rate,
+            terminal: DcfTerminalShocks::StableGrowth(rate),
+        },
+    );
+    let wacc = result
+        .pairs
+        .iter()
+        .find(|pair| pair.parameter_id == "wacc")
+        .unwrap();
     assert!(
-        (result.wacc_down - 0.060).abs() < 1e-12,
-        "{:?}",
-        result.wacc_down
+        matches!(wacc.low, DcfSensitivityEndpoint::Unavailable { level, .. } if (level - 0.03).abs() < 1e-12)
+    );
+    assert!(priced_change(&wacc.high) < 0.0);
+    let growth = result
+        .pairs
+        .iter()
+        .find(|pair| pair.parameter_id == "terminal_growth")
+        .unwrap();
+    assert!(priced_change(&growth.low) < 0.0);
+    assert!(
+        matches!(growth.high, DcfSensitivityEndpoint::Unavailable { level, .. } if (level - 0.085).abs() < 1e-12)
     );
 
-    assert!(
-        result.terminal_growth_up_clamped,
-        "growth up-shock must be clamped"
-    );
-    // Capped at wacc - epsilon = 0.06 - 0.005.
-    assert_eq!(result.terminal_growth_up, Some(0.055));
-
-    assert!(
-        result.entries.iter().all(|e| e.swing().is_finite()),
-        "clamping must keep every swing finite: {:?}",
-        result.entries
-    );
+    let table = result.to_table();
+    table.validate().unwrap();
+    assert_eq!(table.row_count, 4);
+    use finstack_quant_core::table::TableColumnData;
+    let TableColumnData::NullableString(changes) = &table.column("change").unwrap().data else {
+        panic!("shock change must export as exact decimal text");
+    };
+    assert_eq!(changes.iter().filter(|value| value.is_none()).count(), 2);
+    let TableColumnData::NullableString(reasons) = &table.column("reason").unwrap().data else {
+        panic!("shock reason must export as text");
+    };
+    for (change, reason) in changes.iter().zip(reasons) {
+        assert_ne!(change.is_some(), reason.is_some());
+    }
 }
 
 #[test]
-fn dcf_sensitivity_shocks_the_exit_multiple() {
-    let model = sensitivity_model();
-    let result = dcf_sensitivity(
-        &model,
+fn dcf_shocks_the_exit_multiple() {
+    let distance = DecimalWire("1".parse().unwrap());
+    let result = shock_value(
         0.10,
         TerminalValueSpec::ExitMultiple {
             terminal_metric: Some(150.0),
             multiple: 8.0,
         },
-        "ufcf",
-        Some(0.0),
-        &DcfOptions::default(),
-    )
-    .expect("sensitivity runs");
-
-    assert_eq!(result.entries.len(), 2, "wacc and exit multiple");
-    assert!(result.terminal_growth_up.is_none());
+        DcfSensitivityShocks {
+            wacc: rate_shock("0.01"),
+            terminal: DcfTerminalShocks::ExitMultiple(DcfMultipleShocks::Absolute {
+                low: distance,
+                high: distance,
+            }),
+        },
+    );
+    assert_eq!(result.pairs.len(), 2);
     let exit = result
-        .entries
+        .pairs
         .iter()
-        .find(|entry| entry.parameter_id == "exit_multiple")
-        .expect("exit multiple entry present");
-    assert!(exit.downside < 0.0 && exit.upside > 0.0, "{exit:?}");
+        .find(|pair| pair.parameter_id == "exit_multiple")
+        .unwrap();
+    assert!(priced_change(&exit.low) < 0.0);
+    assert!(priced_change(&exit.high) > 0.0);
 }
 
 fn inputs(
@@ -692,6 +756,7 @@ fn exit_multiple_model() -> FinancialModelSpec {
             ],
         );
         model_builder_1.with_meta("currency", serde_json::json!("USD"));
+        model_builder_1.source_snapshot("authored-dcf-fixture");
         model_builder_1.build().expect("valid model")
     }
 }
@@ -705,18 +770,20 @@ fn exit_multiple_metric_node_uses_last_forecast_period() {
     };
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::ExitMultiple {
-                // Explicit metric is ignored when the node is set.
-                terminal_metric: None,
-                multiple: 8.0,
+        &request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::ExitMultiple {
+                    // Explicit metric is ignored when the node is set.
+                    terminal_metric: None,
+                    multiple: 8.0,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &options,
-        None,
+            options,
+        ),
         None,
     )
     .expect("DCF evaluation");
@@ -805,17 +872,19 @@ fn exit_multiple_metric_node_missing_errors() {
     };
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::ExitMultiple {
-                terminal_metric: Some(150.0),
-                multiple: 8.0,
+        &request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::ExitMultiple {
+                    terminal_metric: Some(150.0),
+                    multiple: 8.0,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &options,
-        None,
+            options,
+        ),
         None,
     );
     assert!(
@@ -829,17 +898,19 @@ fn exit_multiple_explicit_metric_used_when_node_is_none() {
     let model = exit_multiple_model();
     let result = evaluate_dcf(
         &model,
-        &DcfInputs {
-            wacc: 0.10,
-            terminal_value: TerminalValueSpec::ExitMultiple {
-                terminal_metric: Some(150.0),
-                multiple: 8.0,
+        &request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::ExitMultiple {
+                    terminal_metric: Some(150.0),
+                    multiple: 8.0,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
             },
-            ufcf_node: "ufcf".to_string(),
-            net_debt_override: Some(0.0),
-        },
-        &DcfOptions::default(),
-        None,
+            DcfOptions::default(),
+        ),
         None,
     )
     .expect("DCF evaluation");

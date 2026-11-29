@@ -1,7 +1,7 @@
 """Valuations boundaries whose rules now live in Rust (WASM-audit slice S16).
 
 Each case pins behaviour the WASM facade tests assert with the same inputs:
-whole-basis-point spreads, the typed-envelope mismatch message, the composite
+exact-decimal spreads, the typed-envelope mismatch message, the composite
 rebalance wire shape, the borrowing-base item bounds, and the
 ``expected_exercise_time`` metric key.
 """
@@ -9,6 +9,7 @@ rebalance wire shape, the borrowing-base item bounds, and the
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 import json
 
 import pytest
@@ -37,7 +38,7 @@ from finstack_quant.valuations.instruments import (
 )
 
 
-def _frn(spread_bp: float | Bps) -> Bond:
+def _frn(spread_bp: Decimal | str | int | float | Bps) -> Bond:
     return Bond.floating({
         "id": "FRN",
         "notional": Money(1_000_000.0, "USD"),
@@ -53,11 +54,20 @@ def _frn(spread_bp: float | Bps) -> Bond:
 
 
 def test_bond_floating_preserves_fractional_spread_in_its_exact_wire_form() -> None:
-    for quote, expected in [(125.4, "125.4"), (125, "125"), (Bps(29), "29")]:
+    for quote, expected in [(Decimal("125.4"), "125.4"), ("125", "125"), ("29.25", "29.25")]:
         payload = json.loads(_frn(quote).to_json())
         cashflow = payload["instrument"]["spec"]["cashflow_spec"]["floating"]
         assert cashflow["rate_spec"]["spread_bp"] == expected
-    with pytest.raises(ValueError, match="Non-finite value"):
+
+
+@pytest.mark.parametrize("quote", [125, 125.4, Bps(29)])
+def test_bond_floating_rejects_numeric_spreads(quote: int | float | Bps) -> None:
+    with pytest.raises(ValueError, match="exact decimal string"):
+        _frn(quote)
+
+
+def test_bond_floating_rejects_a_non_finite_spread() -> None:
+    with pytest.raises(ValueError, match="non-finite float"):
         _frn(float("inf"))
 
 
@@ -128,6 +138,8 @@ def test_borrowing_base_items_use_the_rust_bounds() -> None:
         ConcentrationLimit("sector", 10.0)
     with pytest.raises(ValueError, match=r"\(0, 1\]"):
         AmortizationEvent.cumulative_loss(2.5)
+    with pytest.raises(ValueError, match=r"\(0, 1\]"):
+        AmortizationEvent.from_json('{"kind":"cumulative_loss","max_cumulative_loss":2.5}')
     with pytest.raises(ValueError, match=r"finite"):
         AmortizationEvent.excess_spread(float("nan"))
 

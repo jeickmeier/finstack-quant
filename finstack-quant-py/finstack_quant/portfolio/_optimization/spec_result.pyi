@@ -6,6 +6,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import PortfolioSpec
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._optimization.enums import MissingMetricPolicy, WeightingScheme
@@ -53,6 +54,7 @@ class CandidatePosition:
             Owning entity for the candidate.
         instrument : Bond | InterestRateSwap | ... | dict
             Typed instrument wrapper or canonical instrument-envelope dict.
+            Encoded envelopes are limited to 16 MiB and 96 nested JSON containers.
         unit : str | dict | None
             Position unit: ``"units"`` (default), ``"face_value"``,
             ``"percentage"``, or the mapping ``{"notional": "USD"}`` /
@@ -70,7 +72,8 @@ class CandidatePosition:
         TypeError
             If ``instrument`` is not a typed instrument or an envelope dict.
         ValueError
-            If the instrument payload is invalid or ``unit`` is unknown.
+            If the instrument payload is invalid, its envelope exceeds the
+            byte or depth limit, or ``unit`` is unknown.
 
         Examples
         --------
@@ -84,13 +87,13 @@ class CandidatePosition:
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> CandidatePosition:
+    def from_json(json: str) -> CandidatePosition:
         """
         Parse from JSON (the instrument travels as its canonical tagged payload).
 
         Parameters
         ----------
-        json_str : str
+        json : str
             JSON produced by :meth:`to_json`.
 
         Returns
@@ -235,6 +238,16 @@ class CandidatePosition:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class TradeUniverse(_FactoryOnly):
     """
     Universe of tradeable existing positions and candidate additions.
@@ -341,13 +354,13 @@ class TradeUniverse(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> TradeUniverse:
+    def from_json(json: str) -> TradeUniverse:
         """
         Parse from JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             JSON produced by :meth:`to_json`.
 
         Returns
@@ -455,7 +468,17 @@ class TradeUniverse(_FactoryOnly):
         """
         ...
 
-class PortfolioOptimizationSpec(_FactoryOnly):
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
+class PortfolioOptimizationSpec:
     """
     JSON-serializable portfolio optimization specification.
 
@@ -470,18 +493,18 @@ class PortfolioOptimizationSpec(_FactoryOnly):
     ... )
     >>> objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
     >>> spec_json = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
-    >>> PortfolioOptimizationSpec.new(Portfolio.from_json(spec_json), objective).objective.direction
+    >>> PortfolioOptimizationSpec(Portfolio.from_json(spec_json), objective).objective.direction
     'maximize'
     """
 
-    @classmethod
-    def new(
-        cls,
+    def __init__(
+        self,
         portfolio: Portfolio,
         objective: Objective,
-    ) -> PortfolioOptimizationSpec:
+    ) -> None:
         """
-        Create an optimization specification from a portfolio and an objective.
+        Create an optimization specification with value weighting, zero-fill
+        missing metrics, the default trade universe and no constraints or label.
 
         Parameters
         ----------
@@ -491,16 +514,10 @@ class PortfolioOptimizationSpec(_FactoryOnly):
         objective : Objective
             Direction and metric expression the optimizer should solve for.
 
-        Returns
-        -------
-        PortfolioOptimizationSpec
-            Spec with no constraints, value weighting, zero-fill missing
-            metrics, no label and the default trade universe.
-
         Raises
         ------
         TypeError
-            If ``portfolio`` is not a ``Portfolio``.
+            If ``portfolio`` is not a ``Portfolio`` or ``objective`` is not an ``Objective``.
 
         Examples
         --------
@@ -513,7 +530,7 @@ class PortfolioOptimizationSpec(_FactoryOnly):
         ... )
         >>> objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
         >>> spec_json = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
-        >>> PortfolioOptimizationSpec.new(Portfolio.from_json(spec_json), objective).weighting.label
+        >>> PortfolioOptimizationSpec(Portfolio.from_json(spec_json), objective).weighting.label
         'value_weight'
         """
         ...
@@ -663,13 +680,13 @@ class PortfolioOptimizationSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> PortfolioOptimizationSpec:
+    def from_json(json: str) -> PortfolioOptimizationSpec:
         """
         Deserialize an optimization specification from canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical serialized portfolio optimization specification, normally
             produced by ``PortfolioOptimizationSpec.to_json``.
 
@@ -694,7 +711,7 @@ class PortfolioOptimizationSpec(_FactoryOnly):
         ... )
         >>> objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
         >>> spec_json = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
-        >>> original = PortfolioOptimizationSpec.new(Portfolio.from_json(spec_json), objective)
+        >>> original = PortfolioOptimizationSpec(Portfolio.from_json(spec_json), objective)
         >>> PortfolioOptimizationSpec.from_json(original.to_json()).objective.direction
         'maximize'
         """
@@ -792,17 +809,21 @@ class PortfolioOptimizationSpec(_FactoryOnly):
         """
         ...
 
-    def portfolio_spec_json(self) -> str:
+    @property
+    def portfolio_spec(self) -> PortfolioSpec:
         """
-        Return the embedded portfolio specification JSON.
+        Return the captured portfolio specification.
+
         Returns
         -------
-        str
-            Compact canonical JSON for the embedded ``PortfolioSpec``.
+        PortfolioSpec
+            A fresh dict with the canonical portfolio wire fields, including
+            the positions and their instrument specifications.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the stored portfolio cannot be serialized to its wire shape.
         """
         ...
 
@@ -811,6 +832,16 @@ class PortfolioOptimizationSpec(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -848,13 +879,13 @@ class PortfolioOptimizationResult(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_json(json_str: str) -> PortfolioOptimizationResult:
+    def from_json(json: str) -> PortfolioOptimizationResult:
         """
         Rebuild a `PortfolioOptimizationResult` from ``to_json`` output.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Canonical JSON produced by :meth:`to_json`.
 
         Returns
@@ -865,7 +896,7 @@ class PortfolioOptimizationResult(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``json_str`` is malformed or does not match the wire schema.
+            If ``json`` is malformed or does not match the wire schema.
 
         Examples
         --------
@@ -1188,5 +1219,15 @@ class PortfolioOptimizationResult(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

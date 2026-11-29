@@ -176,6 +176,16 @@ class DurationCellTable(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ExcessReturnResult(_FactoryOnly):
     """
     Per-position and portfolio-level duration-matched credit excess returns.
@@ -388,6 +398,16 @@ class ExcessReturnResult(_FactoryOnly):
         >>> doc = '{"base_label": "UST", "positions": [], "portfolio_total_return": 0.0, "portfolio_base_return": 0.0, "portfolio_excess_return": 0.0}'
         >>> ExcessReturnResult.from_json(doc).base_label
         'UST'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

@@ -144,7 +144,7 @@ pub fn bs_implied_vol(
 /// * `expiry` - Remaining time to expiry in years; must be strictly positive.
 /// * `price` - Observed discounted per-unit option premium to match.
 /// * `option_type` - Call or put payoff convention to invert.
-pub fn black76_implied_vol(
+pub(super) fn implied_vol_from_discounted_black(
     forward: f64,
     strike: f64,
     df: f64,
@@ -239,8 +239,10 @@ mod tests {
                         .expect("BS inverse");
                     let df = (-rate * expiry).exp();
                     let forward = spot * ((rate - carry) * expiry).exp();
-                    let black = black76_implied_vol(forward, strike, df, expiry, price, option)
-                        .expect("Black inverse");
+                    let black = implied_vol_from_discounted_black(
+                        forward, strike, df, expiry, price, option,
+                    )
+                    .expect("Black inverse");
                     assert!((bs - vol).abs() < 1e-10, "{bs} vs {vol}");
                     assert!((black - vol).abs() < 1e-10, "{black} vs {vol}");
                 }
@@ -251,6 +253,9 @@ mod tests {
     #[test]
     fn adapters_reject_nonfinite_transformed_coordinates() {
         assert!(bs_implied_vol(100.0, 100.0, -1000.0, 0.0, 1.0, 10.0, OptionType::Put).is_err());
-        assert!(black76_implied_vol(1e308, 1e308, 10.0, 1.0, 1.0, OptionType::Call).is_err());
+        assert!(
+            implied_vol_from_discounted_black(1e308, 1e308, 10.0, 1.0, 1.0, OptionType::Call)
+                .is_err()
+        );
     }
 }

@@ -350,12 +350,6 @@
       "reason": "Python binding export metadata; tier thresholds remain registry-backed."
     },
     {
-      "path": "finstack-quant-py/src/bindings/statements_analytics/comps.rs",
-      "category": "credit_assumption",
-      "contains": "peers.push(dict_to_company_metrics(&format!(\"PEER_{i}\"), pd)?);",
-      "reason": "Binding metadata, repr text, or module/export label; not a mutable financial assumption."
-    },
-    {
       "path": "finstack-quant-py/src/bindings/statements_analytics/ecl.rs",
       "category": "accounting_policy",
       "contains": "current_pd={:.4}",

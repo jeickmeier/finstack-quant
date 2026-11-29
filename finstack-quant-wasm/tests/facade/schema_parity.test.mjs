@@ -1,7 +1,7 @@
 /**
  * Facade tests for the `*.schema` namespaces bound by parity slice PX1: the
  * per-crate `index` / `get` / `validate` registries, the whole-workspace
- * `schema` namespace, the cashflow resources and the instrument validators.
+ * `schema` namespace, the cashflow resources and the instrument validation reports.
  *
  * Expected values come from `schema_parity.golden.json`, which this suite
  * writes through the WASM binding when `UPDATE_SCHEMA_PARITY_GOLDEN=1` (in
@@ -92,8 +92,8 @@ function cases() {
     ),
     instrument: {
       json,
-      envelope: schema.validateInstrumentEnvelopeJson(json),
-      typed: schema.validateInstrumentTypeJson('bond', json),
+      envelope: schema.validate('instrument.schema.json', json),
+      typed: schema.validate('bond.schema.json', json),
     },
   };
 }
@@ -175,30 +175,22 @@ test('the cashflow schema registry resolves every indexed URI', () => {
   }
 });
 
-test('instrument validators return the canonical JSON Python returns', () => {
+test('instrument schema validation accepts the published example and reports field-level failures', () => {
   const { schema } = facade.valuations;
   const { json, envelope, typed } = golden.instrument;
-  assert.equal(schema.validateInstrumentEnvelopeJson(json), envelope);
-  assert.equal(schema.validateInstrumentTypeJson('bond', json), typed);
-  assert.equal(schema.validateInstrumentTypeJson('bond', JSON.parse(typed)), typed);
+  assert.deepEqual(envelope, []);
+  assert.deepEqual(typed, []);
+  assert.deepEqual(schema.validate('instrument.schema.json', json), envelope);
+  assert.deepEqual(schema.validate('bond.schema.json', JSON.parse(json)), typed);
 
   const broken = JSON.parse(json);
   delete broken.instrument.spec.maturity;
-  for (const call of [
-    () => schema.validateInstrumentEnvelopeJson(broken),
-    () => schema.validateInstrumentTypeJson('bond', broken),
-    () => schema.validateInstrumentEnvelopeJson('{"schema":'),
-  ]) {
-    assert.throws(call, (error) => error.kind === 'validation');
+  for (const selector of ['instrument.schema.json', 'bond.schema.json']) {
+    const failures = schema.validate(selector, broken);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].pointer, '/instrument/spec');
+    assert.match(failures[0].message, /maturity/);
   }
-  assert.throws(
-    () => schema.validateInstrumentTypeJson('not_a_type', json),
-    (error) => error.kind === 'not_found'
-  );
-  assert.throws(
-    () => schema.validateInstrumentEnvelopeJson(42),
-    (error) => error instanceof TypeError && error.kind === 'invalid_type'
-  );
 });
 
 for (const family of ['rate', 'cds', 'cds_tranche', 'inflation', 'vol', 'xccy']) {

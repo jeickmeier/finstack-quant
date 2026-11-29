@@ -52,11 +52,9 @@ impl PyLiquidityProfile {
             crate::bindings::module_utils::fields_from_py(py, fields, "LiquidityProfile")?;
         Ok(Self { inner })
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("LiquidityProfile", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyLiquidityProfile, "LiquidityProfile");
 
 py_getters!(PyLiquidityProfile |s| {
     #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.instrument_id")]
@@ -81,7 +79,7 @@ py_getters!(PyLiquidityProfile |s| {
     spread_volatility -> f64 = s.inner.spread_volatility;
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.spread_volatility_kind")]
-    spread_volatility_kind -> PyResult<String> = finstack_quant_core::wire::serde_label(&s.inner.spread_volatility_kind).map_err(core_to_py);
+    spread_volatility_kind -> PyResult<String> = crate::bindings::extract::label(&s.inner.spread_volatility_kind);
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.observation_days")]
     observation_days -> u32 = s.inner.observation_days;
@@ -144,11 +142,9 @@ impl PyTradeParams {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("TradeParams", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyTradeParams, "TradeParams");
 
 py_getters!(PyTradeParams |s| {
     #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.quantity")]
@@ -228,11 +224,9 @@ impl PyImpactEstimate {
         )?
         .with_index_name("metric"))
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ImpactEstimate", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyImpactEstimate, "ImpactEstimate");
 
 py_getters!(PyImpactEstimate |s| {
     #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.permanent_impact")]
@@ -293,12 +287,7 @@ impl PyExecutionTrajectory {
     }
 }
 
-#[pymethods]
-impl PyExecutionTrajectory {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ExecutionTrajectory", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyExecutionTrajectory, "ExecutionTrajectory");
 
 py_getters!(PyExecutionTrajectory |s| {
     #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory.quantities")]
@@ -383,11 +372,9 @@ impl PyLvarBangiaScalar {
         )?
         .with_index_name("metric"))
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("LvarBangiaScalar", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyLvarBangiaScalar, "LvarBangiaScalar");
 
 py_getters!(PyLvarBangiaScalar |s| {
     #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar.var")]
@@ -457,7 +444,7 @@ impl PyAlmgrenChrissModel {
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.from_profile")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, profile, daily_volatility)")]
+    #[pyo3(text_signature = "($cls, profile, daily_volatility)")]
     fn from_profile(
         _cls: &Bound<'_, PyType>,
         profile: PyLiquidityProfile,
@@ -469,7 +456,7 @@ impl PyAlmgrenChrissModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.estimate_cost")]
-    #[pyo3(text_signature = "(self, params)")]
+    #[pyo3(text_signature = "($self, params)")]
     fn estimate_cost(&self, py: Python<'_>, params: PyTradeParams) -> PyResult<PyImpactEstimate> {
         py.detach(|| self.inner.estimate_cost(&params.inner))
             .map(PyImpactEstimate::from_inner)
@@ -477,7 +464,7 @@ impl PyAlmgrenChrissModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.optimal_trajectory")]
-    #[pyo3(text_signature = "(self, params, num_buckets)")]
+    #[pyo3(text_signature = "($self, params, num_buckets)")]
     fn optimal_trajectory(
         &self,
         py: Python<'_>,
@@ -488,11 +475,9 @@ impl PyAlmgrenChrissModel {
             .map(PyExecutionTrajectory::from_inner)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("AlmgrenChrissModel", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyAlmgrenChrissModel, "AlmgrenChrissModel");
 
 py_getters!(PyAlmgrenChrissModel |s| {
     #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.gamma")]
@@ -543,7 +528,7 @@ impl PyKyleLambdaModel {
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.from_amihud")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, amihud_ratio, reference_price)")]
+    #[pyo3(text_signature = "($cls, amihud_ratio, reference_price)")]
     fn from_amihud(
         _cls: &Bound<'_, PyType>,
         amihud_ratio: f64,
@@ -554,14 +539,8 @@ impl PyKyleLambdaModel {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.lambda_")]
-    #[getter]
-    fn lambda_(&self) -> f64 {
-        self.inner.lambda()
-    }
-
     #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.estimate_cost")]
-    #[pyo3(text_signature = "(self, params)")]
+    #[pyo3(text_signature = "($self, params)")]
     fn estimate_cost(&self, py: Python<'_>, params: PyTradeParams) -> PyResult<PyImpactEstimate> {
         py.detach(|| self.inner.estimate_cost(&params.inner))
             .map(PyImpactEstimate::from_inner)
@@ -569,7 +548,7 @@ impl PyKyleLambdaModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.optimal_trajectory")]
-    #[pyo3(text_signature = "(self, params, num_buckets)")]
+    #[pyo3(text_signature = "($self, params, num_buckets)")]
     fn optimal_trajectory(
         &self,
         py: Python<'_>,
@@ -585,6 +564,11 @@ impl PyKyleLambdaModel {
         format!("KyleLambdaModel(lambda_={:?})", self.inner.lambda())
     }
 }
+
+py_getters!(PyKyleLambdaModel |s| {
+    #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.lambda_")]
+    lambda_ -> f64 = s.inner.lambda();
+});
 
 wire_methods!(
     PyKyleLambdaModel,
@@ -616,9 +600,8 @@ fn days_to_liquidate(position_quantity: f64, adv: f64, participation_rate: f64) 
 #[pyo3(signature = (days_to_liquidate, thresholds = None))]
 #[pyo3(text_signature = "(days_to_liquidate, thresholds=None)")]
 fn liquidity_tier(days_to_liquidate: f64, thresholds: Option<[f64; 4]>) -> PyResult<String> {
-    liquidity::liquidity_tier(days_to_liquidate, thresholds)
-        .and_then(|tier| finstack_quant_core::wire::serde_label(&tier))
-        .map_err(core_to_py)
+    let tier = liquidity::liquidity_tier(days_to_liquidate, thresholds).map_err(core_to_py)?;
+    crate::bindings::extract::label(&tier)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "lvar_bangia")]
@@ -634,39 +617,6 @@ fn lvar_bangia(
     liquidity::lvar_bangia(var, spread_mean, spread_vol, confidence, position_value)
         .map(PyLvarBangiaScalar::from_inner)
         .map_err(core_to_py)
-}
-
-#[doc = pydoc!("finstack_quant.models.liquidity", "almgren_chriss_impact")]
-#[pyfunction]
-#[pyo3(signature = (
-    position_size,
-    avg_daily_volume,
-    volatility,
-    execution_horizon_days,
-    permanent_impact_coef,
-    temporary_impact_coef,
-    reference_price = None,
-))]
-fn almgren_chriss_impact(
-    position_size: f64,
-    avg_daily_volume: f64,
-    volatility: f64,
-    execution_horizon_days: f64,
-    permanent_impact_coef: f64,
-    temporary_impact_coef: f64,
-    reference_price: Option<f64>,
-) -> PyResult<PyImpactEstimate> {
-    liquidity::almgren_chriss_impact(
-        position_size,
-        avg_daily_volume,
-        volatility,
-        execution_horizon_days,
-        permanent_impact_coef,
-        temporary_impact_coef,
-        reference_price,
-    )
-    .map(PyImpactEstimate::from_inner)
-    .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "kyle_lambda")]
@@ -699,7 +649,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(days_to_liquidate, &m)?)?;
     m.add_function(wrap_pyfunction!(liquidity_tier, &m)?)?;
     m.add_function(wrap_pyfunction!(lvar_bangia, &m)?)?;
-    m.add_function(wrap_pyfunction!(almgren_chriss_impact, &m)?)?;
     m.add_function(wrap_pyfunction!(kyle_lambda, &m)?)?;
     let all = pyo3::types::PyList::new(
         py,
@@ -711,7 +660,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "LiquidityProfile",
             "LvarBangiaScalar",
             "TradeParams",
-            "almgren_chriss_impact",
             "amihud_illiquidity",
             "days_to_liquidate",
             "kyle_lambda",
@@ -721,10 +669,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

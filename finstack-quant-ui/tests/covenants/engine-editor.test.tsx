@@ -16,9 +16,9 @@ import { FinstackQueryProvider } from "@/hooks/shared/use-finstack/use-finstack"
 import { useCovenantEngineValidator } from "@/hooks/covenants/use-covenant-engine-validator/use-covenant-engine-validator";
 import { useCovenantTemplate } from "@/hooks/covenants/use-covenant-template/use-covenant-template";
 import {
-  evaluateCovenantsOptions,
-  useEvaluateCovenants,
-} from "@/hooks/covenants/use-evaluate-covenants/use-evaluate-covenants";
+  assessStatementCovenantsOptions,
+  useAssessStatementCovenants,
+} from "@/hooks/covenants/use-assess-statement-covenants/use-assess-statement-covenants";
 import { CovenantEngineEditor } from "@/components/finstack/covenants/components/covenant-engine-editor/covenant-engine-editor";
 import { CovenantCompliance } from "@/components/finstack/covenants/components/covenant-compliance/covenant-compliance";
 import {
@@ -26,6 +26,7 @@ import {
   type CovenantTemplateRequest,
 } from "@/workers/finstack-contract";
 import { serializeHost } from "../../src/codec.mjs";
+import { reportSeries, specJson } from "./observations.mjs";
 import { useWorkerHarness } from "../shared/worker/use-worker-harness";
 import { budget } from "../shared/budget";
 import series from "../../src/fixtures/covenants/analyst-covenant-series.json";
@@ -39,7 +40,6 @@ const read = (name: string) =>
     "utf8",
   );
 const modelJson = read("statements/analyst-model.json");
-const resultsJson = read("statements/analyst-result.json");
 const engineJson = read("covenants/analyst-covenants.json");
 const nodeIds = Object.keys(JSON.parse(modelJson).nodes);
 vi.mock(
@@ -53,7 +53,7 @@ type Resources = Record<
 const harness = useWorkerHarness([
   "covenantTemplate",
   "validateCovenantEngine",
-  "evaluateCovenants",
+  "assessStatementCovenants",
 ]);
 const resources = () =>
   (harness.proxy as unknown as { resources(): Promise<Resources> }).resources();
@@ -127,19 +127,22 @@ it("validates an engine natively and returns its canonical text", async () => {
   if (!unknown.ok) expect(unknown.error.message).toContain("unknown field");
 });
 
-it("evaluates the analyst engine over every result period and frees the engine", async () => {
+it("assesses the elected dates on a sourced statement run and frees the engine", async () => {
   const call = await counted(
     async () =>
-      await harness.proxy.evaluateCovenants({
+      await harness.proxy.assessStatementCovenants({
         engineJson,
-        resultsJson,
+        modelJson,
+        specJson,
       }),
   );
-  expect(serializeHost(unwrap(call.value))).toBe(serializeHost(series));
+  expect(serializeHost(reportSeries(unwrap(call.value)))).toBe(
+    serializeHost(series),
+  );
   expect(call.engine).toEqual([1, 1]);
 });
 
-it("returns Rust's not_found for a template metric the model lacks, freeing the engine", async () => {
+it("rejects a template with no selected maintenance covenant, freeing the engine", async () => {
   const specs = unwrap(
     await harness.proxy.covenantTemplate({
       kind: "cov_lite",
@@ -156,25 +159,25 @@ it("returns Rust's not_found for a template metric the model lacks, freeing the 
   expect(nodeIds).not.toContain("total_leverage");
   const missing = await counted(
     async () =>
-      await harness.proxy.evaluateCovenants({
+      await harness.proxy.assessStatementCovenants({
         engineJson: JSON.stringify({ specs }),
-        resultsJson,
+        modelJson,
+        specJson,
       }),
   );
   expect(missing.value.ok).toBe(false);
   if (!missing.value.ok) {
-    expect(missing.value.error.kind).toBe("not_found");
-    expect(missing.value.error.message).toContain(
-      "metric 'total_leverage' in period 2024Q1",
-    );
+    expect(missing.value.error.kind).toBe("validation");
+    expect(missing.value.error.message).toContain("Unknown selected covenant");
   }
   expect(missing.engine).toEqual([1, 1]);
   // A malformed engine is rejected before any handle exists.
   const malformed = await counted(
     async () =>
-      await harness.proxy.evaluateCovenants({
+      await harness.proxy.assessStatementCovenants({
         engineJson: "{}",
-        resultsJson,
+        modelJson,
+        specJson,
       }),
   );
   expect(malformed.value.ok).toBe(false);
@@ -182,16 +185,16 @@ it("returns Rust's not_found for a template metric the model lacks, freeing the 
 });
 
 it("keys the evaluation on the worker session and the complete snapshotted request", () => {
-  const request = { engineJson, resultsJson };
-  const options = evaluateCovenantsOptions(null, 4, request);
+  const request = { engineJson, modelJson, specJson };
+  const options = assessStatementCovenantsOptions(null, 4, request);
   expect(options.queryKey).toEqual([
     "finstack",
     4,
-    "evaluateCovenants",
+    "assessStatementCovenants",
     request,
   ]);
   expect(options.queryKey[3]).not.toBe(request);
-  expect(evaluateCovenantsOptions(null, 4, null).enabled).toBe(false);
+  expect(assessStatementCovenantsOptions(null, 4, null).enabled).toBe(false);
 });
 
 it("lists each covenant's metric id and whether the model has that node", async () => {
@@ -299,8 +302,8 @@ function Connected({ defaultJson }: { defaultJson?: string }) {
   const validate = useCovenantEngineValidator();
   const loadTemplate = useCovenantTemplate();
   const [engine, setEngine] = useState<string | null>(null);
-  const compliance = useEvaluateCovenants(
-    engine ? { engineJson: engine, resultsJson } : null,
+  const compliance = useAssessStatementCovenants(
+    engine ? { engineJson: engine, modelJson, specJson } : null,
   );
   return (
     <>
@@ -314,7 +317,7 @@ function Connected({ defaultJson }: { defaultJson?: string }) {
       {compliance.error ? (
         <p role="alert">{compliance.error.message}</p>
       ) : compliance.data ? (
-        <CovenantCompliance series={compliance.data} />
+        <CovenantCompliance assessment={compliance.data} />
       ) : null}
     </>
   );
@@ -333,7 +336,7 @@ async function submit() {
   );
 }
 it(
-  "loads a Rust template, flags its missing metrics and surfaces the native not_found on evaluation",
+  "loads a Rust template, flags its missing metrics and surfaces a mismatch with the elected tests",
   async () => {
     render(
       <FinstackQueryProvider>
@@ -368,7 +371,7 @@ it(
     ]);
     await submit();
     expect(screen.getByRole("alert").textContent).toContain(
-      "metric 'total_leverage' in period 2024Q1",
+      "Unknown selected covenant",
     );
   },
   budget(30000),

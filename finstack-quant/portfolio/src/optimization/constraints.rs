@@ -5,7 +5,7 @@ use super::universe::PositionFilter;
 use serde::{Deserialize, Serialize};
 
 /// Inequality/equality operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Inequality {

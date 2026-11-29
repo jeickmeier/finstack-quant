@@ -46,6 +46,75 @@ pub fn covenant_new(
     ))
 }
 
+/// Render the covenant type as a human-readable condition.
+///
+/// Python exposes this text on the type and on covenants holding that type.
+/// @param covenantType - Canonical covenant type with its threshold or requirement.
+/// @returns The Rust display text, including the bound where present.
+/// @throws If `covenantType` does not match the covenant wire type (kind `validation`).
+#[wasm_bindgen(js_name = covenantTypeDescriptionText)]
+pub fn covenant_type_description(
+    #[wasm_bindgen(
+        js_name = "covenantType",
+        unchecked_param_type = "generated.covenants.CovenantType"
+    )]
+    covenant_type: JsValue,
+) -> Result<String, JsValue> {
+    Ok(js_wire::<CovenantType>(&covenant_type, "covenantType")?.to_string())
+}
+
+/// Read the stable covenant identifier used by the Rust engine.
+///
+/// @param covenantType - Canonical covenant type whose variant selects the identifier.
+/// @returns A stable identifier independent of thresholds or a covenant instance label.
+/// @throws If `covenantType` does not match the covenant wire type (kind `validation`).
+#[wasm_bindgen(js_name = covenantTypeId)]
+pub fn covenant_type_id(
+    #[wasm_bindgen(
+        js_name = "covenantType",
+        unchecked_param_type = "generated.covenants.CovenantType"
+    )]
+    covenant_type: JsValue,
+) -> Result<String, JsValue> {
+    Ok(js_wire::<CovenantType>(&covenant_type, "covenantType")?
+        .covenant_id()
+        .to_string())
+}
+
+/// Read the comparison direction required by a monetary or ratio covenant.
+///
+/// @param covenantType - Canonical covenant type whose variant and test determine the comparison direction.
+/// @returns `"at_most"`, `"at_least"`, or `null` for a covenant without a numeric bound.
+/// @throws If `covenantType` does not match the covenant wire type (kind `validation`).
+#[wasm_bindgen(js_name = covenantTypeBoundKind, unchecked_return_type = "generated.covenants.BoundKind | null")]
+pub fn covenant_type_bound_kind(
+    #[wasm_bindgen(
+        js_name = "covenantType",
+        unchecked_param_type = "generated.covenants.CovenantType"
+    )]
+    covenant_type: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&js_wire::<CovenantType>(&covenant_type, "covenantType")?.bound_kind())
+}
+
+/// Read the numeric bound configured by a financial or basket covenant.
+///
+/// @param covenantType - Covenant type as a tagged wire object. Ratios are
+/// expressed in turns and monetary limits are in the covenant's currency units.
+/// @returns The configured ratio, custom test value, or basket limit. Returns
+/// `null` for affirmative and negative operating covenants.
+/// @throws If `covenantType` cannot be decoded (kind `invalid_type` or `validation`).
+#[wasm_bindgen(js_name = covenantTypeGetThreshold, unchecked_return_type = "number | null")]
+pub fn covenant_type_get_threshold(
+    #[wasm_bindgen(
+        js_name = "covenantType",
+        unchecked_param_type = "generated.covenants.CovenantType"
+    )]
+    covenant_type: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&js_wire::<CovenantType>(&covenant_type, "covenantType")?.get_threshold())
+}
+
 // --- CovenantSpec / ThresholdSchedule ----------------------------------------------
 
 /// Covenant specification that reads the covenant type's default metric.

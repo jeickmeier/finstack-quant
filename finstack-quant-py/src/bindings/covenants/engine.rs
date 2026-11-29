@@ -1,13 +1,11 @@
 //! `CovenantEngine` and `CovenantBreach` wrappers plus `CovenantTemplate` and
 //! its expansion into typed specs.
 
-use super::report::{CovenantReportColumns, PyCovenantReport};
+use super::report::PyCovenantReport;
 use super::spec::{PyCovenantSpec, PyCovenantWaiver};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::repr_support::repr_from_serde;
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{core_to_py, display_to_py, value_error};
+use crate::errors::{core_to_py, value_error};
 use finstack_quant_covenants::templates::{
     CovenantTemplate, covenant_template as covenant_template_rs,
 };
@@ -31,7 +29,7 @@ pub(crate) fn extract_metrics(obj: &Bound<'_, PyAny>) -> PyResult<HashMapMetricS
 /// Convert a ``dict[str, float]`` of metric values into pairs.
 pub(crate) fn extract_metric_dict(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
     let dict = obj.cast::<PyDict>().map_err(|_| {
-        pyo3::exceptions::PyTypeError::new_err(format!(
+        crate::errors::type_error(format!(
             "metrics must be a dict[str, float], got {}",
             obj.get_type()
                 .name()
@@ -69,33 +67,6 @@ pub(crate) fn reports_to_pydict<'py>(
     Ok(dict)
 }
 
-/// Flatten dated covenant reports into the long Arrow table: one row per
-/// (test date, covenant), dates in series order and covenants in engine order.
-/// Shared by `CovenantEngine.evaluate_series` and
-/// `statements_analytics.evaluate_covenants`.
-pub(crate) fn dated_reports_table(series: Vec<DatedCovenantReports>) -> PyResult<PyArrowTable> {
-    let cap: usize = series.iter().map(|d| d.reports.len()).sum();
-    let mut as_ofs = Vec::with_capacity(cap);
-    let mut covenants = Vec::with_capacity(cap);
-    let mut columns = CovenantReportColumns::with_capacity(cap);
-
-    for dated in series {
-        let as_of = dated.as_of.to_string();
-        for (key, report) in dated.reports {
-            as_ofs.push(as_of.clone());
-            covenants.push(key);
-            columns.push(&report);
-        }
-    }
-
-    columns.build(
-        TableBuilder::new()
-            .utf8("as_of", as_ofs)?
-            .utf8("covenant", covenants)?,
-        None,
-    )
-}
-
 /// Read a dated metrics frame (pandas, Polars, or Arrow) into Rust `DatedMetrics` rows.
 ///
 /// Cells are preserved for canonical Rust validation. Duplicate metric
@@ -105,49 +76,18 @@ pub(crate) fn extract_metric_frame(
     date_col: Option<&str>,
 ) -> PyResult<Vec<DatedMetrics>> {
     use crate::bindings::dataframe_utils::{
-        extract_dataframe_panel, has_arrow_c_stream, is_dataframe_like, is_polars_dataframe,
-        materialize_arrow_input, require_polars_module, resolve_arrow_date_col,
-        resolve_pandas_date_col_idx, resolve_polars_date_col, table_column_names,
+        extract_dataframe_panel, is_dataframe_like, materialize_arrow_input,
+        reject_duplicate_panel_columns, table_column_names,
     };
+    const FRAME_TYPE_ERROR: &str =
+        "metrics must be a pandas DataFrame, Polars DataFrame, or Arrow table";
     if !is_dataframe_like(frame)? {
-        return Err(pyo3::exceptions::PyTypeError::new_err(
-            "metrics must be a pandas DataFrame, Polars DataFrame, or Arrow table",
-        ));
+        return Err(crate::errors::type_error(FRAME_TYPE_ERROR));
     }
-    let frame = &materialize_arrow_input(frame)?;
-    let cols = table_column_names(frame)?;
-    let resolved_date_name: Option<String> = if is_polars_dataframe(frame)? {
-        let pl = require_polars_module(frame.py())?;
-        Some(resolve_polars_date_col(&pl, frame, &cols, date_col)?)
-    } else if has_arrow_c_stream(frame)? {
-        let pa_types = frame.py().import("pyarrow")?.getattr("types")?;
-        Some(resolve_arrow_date_col(&pa_types, frame, &cols, date_col)?)
-    } else {
-        if let Some(name) = date_col {
-            resolve_pandas_date_col_idx(&cols, name)?;
-        }
-        date_col.map(str::to_owned)
-    };
-    let metric_cols: Vec<&String> = cols
-        .iter()
-        .filter(|c| resolved_date_name.as_deref() != Some(c.as_str()))
-        .collect();
-    let unique: std::collections::HashSet<&String> = metric_cols.iter().copied().collect();
-    if unique.len() != metric_cols.len() {
-        return Err(value_error(
-            "metrics frame contains duplicate metric columns",
-        ));
-    }
-    let panel = extract_dataframe_panel(
-        frame,
-        date_col,
-        "metrics must be a pandas DataFrame, Polars DataFrame, or Arrow table",
-    )?;
-    if panel.columns.len() != panel.ticker_names.len() {
-        return Err(value_error(
-            "metrics frame index and values disagree in length",
-        ));
-    }
+    let frame = materialize_arrow_input(frame)?;
+    let names = table_column_names(&frame)?;
+    reject_duplicate_panel_columns(&names, "metrics frame contains duplicate metric columns")?;
+    let panel = extract_dataframe_panel(&frame, date_col, FRAME_TYPE_ERROR)?;
     Ok(panel
         .dates
         .into_iter()
@@ -157,22 +97,14 @@ pub(crate) fn extract_metric_frame(
             metrics: panel
                 .ticker_names
                 .iter()
-                .enumerate()
-                .map(|(col_idx, name)| (name.clone(), panel.columns[col_idx][row_idx]))
+                .zip(&panel.columns)
+                .map(|(name, values)| (name.clone(), values[row_idx]))
                 .collect(),
         })
         .collect())
 }
 
-/// Covenant package: specifications, waivers, and the breach history
-/// accumulated by ``evaluate_and_track``.
-///
-/// Build it empty and chain ``add_spec`` / ``add_waiver``, or use
-/// ``CovenantEngine.from_specs(covenant_template(CovenantTemplate.lbo_standard(...)))``. Evaluate with a
-/// ``dict[str, float]`` of metric values keyed by metric id; ratios are in
-/// turns (``4.5`` means 4.5x) and amounts share the caller's reporting
-/// currency. Serialize with ``to_json`` — only ``specs`` is required on the
-/// wire; ``breach_history``, ``windows`` and ``waivers`` default to empty.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine")]
 #[pyclass(
     name = "CovenantEngine",
     module = "finstack_quant.covenants",
@@ -192,11 +124,16 @@ impl PyCovenantEngine {
 
 #[pymethods]
 impl PyCovenantEngine {
-    /// Create an empty engine.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.__init__")]
     #[new]
-    #[pyo3(text_signature = "()")]
-    fn new() -> Self {
-        Self::from_inner(CovenantEngine::new())
+    #[pyo3(signature = (specs=None))]
+    fn new(specs: Option<Vec<PyRef<'_, PyCovenantSpec>>>) -> Self {
+        let specs = specs
+            .unwrap_or_default()
+            .into_iter()
+            .map(|spec| spec.inner.clone())
+            .collect();
+        Self::from_inner(CovenantEngine::new(specs))
     }
 
     #[staticmethod]
@@ -208,18 +145,7 @@ impl PyCovenantEngine {
         })
     }
 
-    /// Create an engine holding ``specs`` (for example a template package).
-    #[staticmethod]
-    #[pyo3(text_signature = "(specs)")]
-    fn from_specs(specs: Vec<PyRef<'_, PyCovenantSpec>>) -> Self {
-        let mut inner = CovenantEngine::new();
-        for spec in specs {
-            inner.add_spec(spec.inner.clone());
-        }
-        Self::from_inner(inner)
-    }
-
-    /// Append ``spec`` and return this engine for chaining.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.add_spec")]
     #[pyo3(text_signature = "(spec)")]
     fn add_spec<'py>(
         mut slf: PyRefMut<'py, Self>,
@@ -229,7 +155,7 @@ impl PyCovenantEngine {
         slf
     }
 
-    /// Record ``waiver`` and return this engine for chaining.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.add_waiver")]
     #[pyo3(text_signature = "(waiver)")]
     fn add_waiver<'py>(
         mut slf: PyRefMut<'py, Self>,
@@ -239,24 +165,12 @@ impl PyCovenantEngine {
         slf
     }
 
-    /// Validate specs, waivers and windows without evaluating.
-    ///
-    /// Raises ``ValueError`` for a non-finite threshold, a negative cure
-    /// period, a waiver expiring before it takes effect, or overlapping
-    /// windows.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
 
-    /// Evaluate every applicable covenant on ``as_of``.
-    ///
-    /// ``metrics`` is a ``dict[str, float]`` keyed by
-    /// metric id; ``as_of`` a ``datetime.date``, ``pandas.Timestamp`` or ISO
-    /// string. Returns a dict keyed by covenant label in spec order.
-    ///
-    /// Raises ``KeyError`` when a required metric is missing and
-    /// ``ValueError`` when the engine is invalid, two specs share a label, or
-    /// a metric value is not a number.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.evaluate")]
     #[pyo3(text_signature = "(metrics, as_of)")]
     fn evaluate<'py>(
         &self,
@@ -270,15 +184,7 @@ impl PyCovenantEngine {
         reports_to_pydict(py, reports)
     }
 
-    /// Evaluate like ``evaluate`` and update ``breach_history``: a failing
-    /// covenant without an active breach gains a breach record (with its cure
-    /// deadline), and a later pass inside the cure period marks it cured.
-    ///
-    /// ``scope`` must be ``maintenance`` for scheduled testing or ``incurrence``
-    /// for a completed action assessed using pro forma metrics. Inactive and
-    /// waived reports do not cure historical breaches.
-    /// Raises the same exceptions as ``evaluate``; on error the history is
-    /// left untouched. Invalid scope raises ``ValueError``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.evaluate_and_track")]
     #[pyo3(text_signature = "(metrics, as_of, scope)")]
     fn evaluate_and_track<'py>(
         &mut self,
@@ -288,7 +194,7 @@ impl PyCovenantEngine {
         scope: &str,
     ) -> PyResult<Bound<'py, PyDict>> {
         let scope = crate::bindings::extract::parse_label::<finstack_quant_covenants::CovenantScope>(
-            scope,
+            scope, "scope",
         )?;
         let as_of = py_to_date(as_of)?;
         let source = extract_metrics(metrics)?;
@@ -300,17 +206,7 @@ impl PyCovenantEngine {
         reports_to_pydict(py, reports)
     }
 
-    /// Evaluate the engine on every row of a date-indexed metrics frame.
-    ///
-    /// ``metrics`` is a ``pandas.DataFrame``, Polars ``DataFrame``, or Arrow
-    /// table holding test dates and unique metric columns; required cells must
-    /// be finite. Returns a long ``ArrowTable`` with one row per
-    /// ``(date, covenant)`` and columns ``as_of`` (ISO string), ``covenant``
-    /// (label), ``covenant_type``, ``passed``, ``actual_value``, ``threshold``,
-    /// ``headroom``, ``headroom_raw``, ``details``.
-    ///
-    /// Raises ``KeyError`` when a required metric is missing on any date and
-    /// ``ValueError`` for an invalid engine or non-numeric frame.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.evaluate_series")]
     #[pyo3(signature = (metrics, *, date_col=None), text_signature = "(metrics, *, date_col=None)")]
     fn evaluate_series<'py>(
         &self,
@@ -319,22 +215,31 @@ impl PyCovenantEngine {
         date_col: Option<&str>,
     ) -> PyResult<PyArrowTable> {
         let rows = extract_metric_frame(metrics, date_col)?;
-        let evaluated = py.detach(|| self.inner.evaluate_series(&rows).map_err(core_to_py))?;
-        dated_reports_table(evaluated)
+        let table = py
+            .detach(|| {
+                let evaluated = self.inner.evaluate_series(&rows)?;
+                DatedCovenantReports::to_table(&evaluated)
+            })
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __len__(&self) -> usize {
         self.inner.specs.len()
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("CovenantEngine", &self.inner)
-    }
 }
 
-crate::bindings::macros::wire_methods!(PyCovenantEngine, CovenantEngine, "CovenantEngine");
+crate::bindings::macros::serde_repr!(PyCovenantEngine, "CovenantEngine");
+
+crate::bindings::macros::wire_methods!(
+    PyCovenantEngine,
+    CovenantEngine,
+    "CovenantEngine",
+    module = "finstack_quant.covenants._engine",
+    validate
+);
 crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
-    /// Top-level covenant specifications in insertion order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.specs")]
     specs -> Vec<PyCovenantSpec> = s
         .inner
         .specs
@@ -343,7 +248,7 @@ crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
         .map(PyCovenantSpec::from_inner)
         .collect();
 
-    /// Recorded waivers and amendments.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.waivers")]
     waivers -> Vec<PyCovenantWaiver> = s
         .inner
         .waivers
@@ -352,7 +257,7 @@ crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
         .map(PyCovenantWaiver::from_inner)
         .collect();
 
-    /// Breaches recorded by ``evaluate_and_track`` (or loaded from JSON).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.breach_history")]
     breach_history -> Vec<PyCovenantBreach> = s
         .inner
         .breach_history
@@ -362,7 +267,7 @@ crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
         .collect();
 });
 
-/// A recorded covenant breach with its cure deadline and applied consequences.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach")]
 #[pyclass(
     name = "CovenantBreach",
     module = "finstack_quant.covenants",
@@ -381,24 +286,29 @@ impl PyCovenantBreach {
     }
 }
 
-crate::bindings::macros::wire_methods!(PyCovenantBreach, CovenantBreach, "CovenantBreach");
+crate::bindings::macros::wire_methods!(
+    PyCovenantBreach,
+    CovenantBreach,
+    "CovenantBreach",
+    module = "finstack_quant.covenants._engine"
+);
 crate::bindings::macros::py_getters!(PyCovenantBreach |s| {
-    /// Instance label of the breached covenant.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.covenant_id")]
     covenant_id -> &str = &s.inner.covenant_id;
 
-    /// Human-readable covenant description.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.covenant_type")]
     covenant_type -> &str = &s.inner.covenant_type;
 
-    /// Metric value that caused the breach, if numeric.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.actual_value")]
     actual_value -> Option<f64> = s.inner.actual_value;
 
-    /// Threshold in force at the breach.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.threshold")]
     threshold -> Option<f64> = s.inner.threshold;
 
-    /// Whether a later pass inside the cure period cured the breach.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.is_cured")]
     is_cured -> bool = s.inner.is_cured;
 
-    /// Consequences captured from the effective covenant when this breach began.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.consequences")]
     consequences -> Vec<super::spec::PyCovenantConsequence> = s
         .inner
         .consequences
@@ -407,7 +317,7 @@ crate::bindings::macros::py_getters!(PyCovenantBreach |s| {
         .map(super::spec::PyCovenantConsequence::from_inner)
         .collect();
 
-    /// Consequences already applied for this breach.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.applied_consequences")]
     applied_consequences -> Vec<super::spec::PyCovenantConsequence> = s
         .inner
         .applied_consequences
@@ -419,13 +329,13 @@ crate::bindings::macros::py_getters!(PyCovenantBreach |s| {
 
 #[pymethods]
 impl PyCovenantBreach {
-    /// Test date on which the breach was recorded.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.breach_date")]
     #[getter]
     fn breach_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.breach_date)
     }
 
-    /// End of the cure period, or ``None`` when the covenant has none.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.cure_deadline")]
     #[getter]
     fn cure_deadline<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -433,18 +343,11 @@ impl PyCovenantBreach {
             .map(|date| date_to_py(py, date))
             .transpose()
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("CovenantBreach", &self.inner)
-    }
 }
 
-/// One standard covenant package and its thresholds.
-///
-/// Build it with the variant constructors (``CovenantTemplate.lbo_standard``,
-/// ``cov_lite``, ``real_estate``, ``project_finance``) and expand it with
-/// ``covenant_template``. Ratios are in turns, debt yield and LTV are decimal
-/// fractions, and capex and liquidity are reporting-currency amounts.
+crate::bindings::macros::serde_repr!(PyCovenantBreach, "CovenantBreach");
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate")]
 #[pyclass(
     name = "CovenantTemplate",
     module = "finstack_quant.covenants",
@@ -459,10 +362,7 @@ pub(crate) struct PyCovenantTemplate {
 
 #[pymethods]
 impl PyCovenantTemplate {
-    /// Standard leveraged-buyout package: quarterly maximum Debt/EBITDA
-    /// (``initial_leverage``, turns), minimum interest and fixed-charge
-    /// coverage (turns), and an annual maximum capex (reporting-currency
-    /// amount).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate.lbo_standard")]
     #[staticmethod]
     #[pyo3(
         text_signature = "(initial_leverage, interest_coverage, fixed_charge_coverage, max_capex)"
@@ -483,8 +383,7 @@ impl PyCovenantTemplate {
         }
     }
 
-    /// Covenant-lite package: incurrence-only maximum total and senior
-    /// leverage (turns) and a negative covenant on additional secured debt.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate.cov_lite")]
     #[staticmethod]
     #[pyo3(text_signature = "(max_leverage, max_senior_leverage)")]
     fn cov_lite(max_leverage: f64, max_senior_leverage: f64) -> Self {
@@ -496,8 +395,7 @@ impl PyCovenantTemplate {
         }
     }
 
-    /// Commercial real-estate package: minimum DSCR (turns), minimum debt
-    /// yield and maximum LTV (decimal fractions).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate.real_estate")]
     #[staticmethod]
     #[pyo3(text_signature = "(min_dscr, min_debt_yield, max_ltv)")]
     fn real_estate(min_dscr: f64, min_debt_yield: f64, max_ltv: f64) -> Self {
@@ -510,9 +408,7 @@ impl PyCovenantTemplate {
         }
     }
 
-    /// Project-finance package: default and distribution lock-up DSCR
-    /// (turns), minimum debt-service reserve (reporting-currency amount) and
-    /// maximum net Debt/EBITDA (turns).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate.project_finance")]
     #[staticmethod]
     #[pyo3(
         text_signature = "(min_dscr, distribution_lockup_dscr, min_liquidity, max_net_leverage)"
@@ -533,27 +429,23 @@ impl PyCovenantTemplate {
         }
     }
 
-    /// Package wire tag: ``lbo_standard``, ``cov_lite``, ``real_estate`` or
-    /// ``project_finance``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate.kind")]
     #[getter]
-    fn kind(&self) -> PyResult<String> {
-        let wire = serde_json::to_value(self.inner).map_err(display_to_py)?;
-        wire["kind"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| value_error("CovenantTemplate serialized without a kind tag"))
-    }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("CovenantTemplate", &self.inner)
+    fn kind(&self) -> &'static str {
+        self.inner.kind()
     }
 }
 
-crate::bindings::macros::wire_methods!(PyCovenantTemplate, CovenantTemplate, "CovenantTemplate");
+crate::bindings::macros::serde_repr!(PyCovenantTemplate, "CovenantTemplate");
 
-/// Expand a ``CovenantTemplate`` into its typed covenant specs.
-///
-/// Raises ``ValueError`` when any threshold is NaN, infinite or negative.
+crate::bindings::macros::wire_methods!(
+    PyCovenantTemplate,
+    CovenantTemplate,
+    "CovenantTemplate",
+    module = "finstack_quant.covenants._engine"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "covenant_template")]
 #[pyfunction]
 #[pyo3(text_signature = "(template)")]
 pub(crate) fn covenant_template(template: PyCovenantTemplate) -> PyResult<Vec<PyCovenantSpec>> {
@@ -562,27 +454,24 @@ pub(crate) fn covenant_template(template: PyCovenantTemplate) -> PyResult<Vec<Py
         .map(|specs| specs.into_iter().map(PyCovenantSpec::from_inner).collect())
 }
 
-/// Flatten ``evaluate`` output into an ``ArrowTable`` with one row per covenant.
-///
-/// ``reports`` is the ``dict[str, CovenantReport]`` returned by
-/// ``CovenantEngine.evaluate``. Columns:
-/// ``covenant`` (dict key), ``covenant_type``, ``passed``, ``actual_value``,
-/// ``threshold``, ``headroom``, ``headroom_raw``, ``details``.
-///
-/// Raises ``TypeError`` when a value is not a ``CovenantReport``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "reports_table")]
 #[pyfunction]
 #[pyo3(text_signature = "(reports)")]
 pub(crate) fn reports_table(reports: &Bound<'_, PyDict>) -> PyResult<PyArrowTable> {
-    let n = reports.len();
-    let mut covenants = Vec::with_capacity(n);
-    let mut columns = CovenantReportColumns::with_capacity(n);
-
-    for (key, value) in reports.iter() {
-        let key: String = key.extract()?;
-        let report = value.extract::<PyRef<'_, PyCovenantReport>>()?;
-        covenants.push(key);
-        columns.push(&report.inner);
-    }
-
-    columns.build(TableBuilder::new().utf8("covenant", covenants)?, None)
+    let reports = reports
+        .iter()
+        .map(|(key, report)| {
+            Ok((
+                key.extract::<String>()?,
+                report.extract::<PyRef<'_, PyCovenantReport>>()?,
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let table = finstack_quant_covenants::reports_table(
+        reports
+            .iter()
+            .map(|(key, report)| (key.as_str(), &report.inner)),
+    )
+    .map_err(core_to_py)?;
+    PyArrowTable::from_envelope(&table)
 }

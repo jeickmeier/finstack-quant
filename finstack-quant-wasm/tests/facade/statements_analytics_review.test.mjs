@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import init, { statements_analytics } from '../../index.js';
+import init, { core, statements, statements_analytics } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -30,6 +30,7 @@ test('backtesting rejects non-finite observations and arithmetic overflow', () =
 test('exit-multiple DCF sensitivity has no terminal growth shock', () => {
   const model = {
     id: 'dcf-review',
+    source_snapshot: 'dcf-review-forecast',
     periods: {
       calendar: 'gregorian',
       periods: [{ id: '2025', start: '2025-01-01', end: '2026-01-01', is_actual: false }],
@@ -44,16 +45,39 @@ test('exit-multiple DCF sensitivity has no terminal growth shock', () => {
     meta: { currency: 'USD' },
     schema_version: 1,
   };
-  const result = statements_analytics.dcfSensitivity(
-    JSON.stringify(model),
-    0.1,
-    JSON.stringify({ type: 'exit_multiple', multiple: 9, terminal_metric: 100 }),
-    'ufcf',
-    0
-  );
-  assert.equal(result.terminal_growth_up, null);
-  assert.equal(result.terminal_growth_up_clamped, false);
-  assert.ok(result.entries.some((entry) => entry.parameter_id === 'exit_multiple'));
+  const asOf = '2025-01-01';
+  const evaluator = new statements.Evaluator();
+  const market = new core.MarketContext();
+  try {
+    const results = evaluator.evaluateWithMarket(model, market.toJson(), asOf, asOf);
+    const result = statements_analytics.dcfSensitivityOnResults(
+      model,
+      results,
+      {
+        cut: { as_of: asOf, observed_through: asOf, currency: 'USD' },
+        inputs: {
+          wacc: 0.1,
+          terminal_value: { type: 'exit_multiple', multiple: 9, terminal_metric: 100 },
+          net_debt_override: 0,
+        },
+        projection: { terminal_date: '2025-12-31' },
+        options: {},
+      },
+      {
+        wacc: { low: '0.01', high: '0.01' },
+        terminal: { parameter: 'exit_multiple', shocks: { kind: 'absolute', low: '1', high: '1' } },
+      }
+    );
+    assert.deepEqual(result.pairs.map((pair) => pair.parameter_id).sort(), [
+      'exit_multiple',
+      'wacc',
+    ]);
+    const table = statements_analytics.dcfShockReportToTable(result);
+    assert.equal(table.columns[0].name, 'parameter_id');
+  } finally {
+    evaluator.free();
+    market.free();
+  }
 });
 
 test('an annual identifier on a half-year interval is not a canonical plan', () => {
@@ -75,13 +99,12 @@ test('an annual identifier on a half-year interval is not a canonical plan', () 
   };
   assert.throws(
     () =>
-      statements_analytics.dcfSensitivity(
-        JSON.stringify(model),
-        0.1,
-        JSON.stringify({ type: 'gordon_growth', stable_growth_rate: 0.02 }),
-        'ufcf',
-        0
-      ),
+      statements_analytics.evaluateDcf(model, {
+        cut: { as_of: '2025-01-01', observed_through: '2025-01-01', currency: 'USD' },
+        inputs: { wacc: 0.1, terminal_value: { type: 'gordon_growth', stable_growth_rate: 0.02 } },
+        projection: { terminal_date: '2025-12-31' },
+        options: {},
+      }),
     /calendar bounds/
   );
 });

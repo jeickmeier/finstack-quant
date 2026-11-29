@@ -1,9 +1,9 @@
 //! Volatility surface and grid arbitrage checking engine.
 
 use super::checks::{ButterflyCheck, CalendarSpreadCheck, LocalVolDensityCheck};
+use super::surface_acceptance::{bounds_violations, call_price_violations};
 use super::*;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
-use std::collections::BTreeMap;
 
 /// Configuration for the arbitrage detection suite.
 ///
@@ -21,13 +21,20 @@ pub struct ArbitrageCheckConfig {
     pub check_calendar_spread: bool,
     /// Run Dupire local vol density check.
     pub check_local_vol_density: bool,
+    /// Check undiscounted Black call convexity and vertical-spread payoff bounds.
+    pub check_call_price_spreads: bool,
+    /// Select the forward-moneyness probes for calendar checks.
+    pub calendar_probe_scope: CalendarProbeScope,
+    /// When supplied, require each grid volatility to lie in `(0, cap]` in its native annualized quote units.
+    pub max_volatility: Option<f64>,
     /// Optional per-expiry forward prices used by butterfly, calendar, and
     /// local-vol density checks.
     ///
-    /// Required when any check is enabled. Supply one finite positive value
-    /// to broadcast across expiries or one such value per expiry.
+    /// Required for forward-dependent checks. Use one positive finite forward
+    /// per expiry for call-price or overlap calendar checks. Other checks may
+    /// broadcast one forward to every expiry.
     pub forward_prices: Option<Vec<f64>>,
-    /// Tolerance for all checks (total-variance units).
+    /// Total-variance tolerance; call-price checks multiply its 1e-12 floor by the forward.
     pub tolerance: f64,
     /// Minimum severity to include in the report.
     /// Violations below this severity are filtered out.
@@ -51,6 +58,9 @@ impl Default for ArbitrageCheckConfig {
             check_butterfly: true,
             check_calendar_spread: true,
             check_local_vol_density: true,
+            check_call_price_spreads: false,
+            calendar_probe_scope: CalendarProbeScope::EarlierClamped,
+            max_volatility: None,
             forward_prices: None,
             tolerance: DEFAULT_ARBITRAGE_TOLERANCE,
             min_severity: ArbitrageSeverity::Negligible,
@@ -117,42 +127,52 @@ pub(super) fn local_vol_density_violations(
     .check(surface)
 }
 
-/// Run butterfly, calendar-spread, and local-vol density checks on a surface.
+/// Report the selected arbitrage and volatility bounds checks on a surface.
 ///
 /// # Arguments
 ///
-/// * `surface` - Volatility surface whose strike and expiry grid is checked.
+/// * `surface` - Volatility surface whose expiry and secondary-axis grid is checked.
 /// * `config` - Check-selection, forward-price, tolerance, and severity
 ///   settings applied without mutating `surface`.
 ///
-/// Butterfly, calendar-spread, and local-vol-density checks require forward
-/// prices. `config.forward_prices` accepts one value to broadcast or one value
-/// for every surface expiry. Omitting forwards while any check is enabled
-/// returns a validation error. Results below `config.min_severity` are
-/// filtered before the report is sorted from highest to lowest severity.
+/// Forward-dependent checks require positive forwards. Call-price spreads and
+/// overlap calendars require one forward per expiry. Other forward-dependent
+/// checks may broadcast a single value. Volatility bounds need no forwards.
+/// Results below `config.min_severity` are filtered before the report is sorted
+/// from highest to lowest severity.
 ///
-/// The tolerance is interpreted in total-variance units by the individual
-/// checks. This detector reports violations; it does not repair the surface or
+/// Calendar tolerances are in total-variance units. The call-price checks use
+/// `max(tolerance, 1e-12) * forward` in undiscounted premium units. This detector reports violations; it does not repair the surface or
 /// prove the absence of arbitrage between the sampled checks.
 ///
 /// # Errors
 ///
 /// Returns an error if required forwards are missing, non-finite, non-positive,
 /// or have the wrong length, or if tolerance is non-finite or negative.
-/// Only unshifted Black quotes on a strike axis are supported; normal,
-/// displaced-Black, and tenor-axis surfaces return a convention error.
+/// Forward-dependent checks require unshifted Black quotes on a strike axis.
+/// Bounds-only checks accept any quoted volatility convention and axis.
 pub fn check_surface(
     surface: &VolSurface,
     config: &ArbitrageCheckConfig,
 ) -> finstack_quant_core::Result<ArbitrageReport> {
-    surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    surface.require_quote_type(VolQuoteType::BlackLognormal)?;
+    let needs_forwards = config.check_butterfly
+        || config.check_calendar_spread
+        || config.check_local_vol_density
+        || config.check_call_price_spreads;
+    if needs_forwards {
+        surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+        surface.require_quote_type(VolQuoteType::BlackLognormal)?;
+    }
     validate_tolerance(config.tolerance)?;
-    if config.forward_prices.is_none()
-        && (config.check_butterfly
-            || config.check_calendar_spread
-            || config.check_local_vol_density)
+    if config
+        .max_volatility
+        .is_some_and(|cap| !cap.is_finite() || cap <= 0.0)
     {
+        return Err(finstack_quant_core::Error::Validation(
+            "surface volatility cap must be finite and positive".into(),
+        ));
+    }
+    if needs_forwards && config.forward_prices.is_none() {
         return Err(finstack_quant_core::Error::Validation(
             "forward prices are required when arbitrage checks are enabled".into(),
         ));
@@ -160,6 +180,14 @@ pub fn check_surface(
     let mut all_violations: Vec<ArbitrageViolation> = Vec::new();
 
     let forwards = if let Some(forwards) = &config.forward_prices {
+        let require_expiry_forwards = config.check_call_price_spreads
+            || (config.check_calendar_spread
+                && config.calendar_probe_scope == CalendarProbeScope::LaterOverlap);
+        if require_expiry_forwards && forwards.len() != surface.expiries().len() {
+            return Err(finstack_quant_core::Error::Validation(
+                "call-price spreads and overlap calendars require one forward per expiry".into(),
+            ));
+        }
         expand_forward_prices(surface.expiries().len(), forwards.clone())?
     } else {
         Vec::new()
@@ -178,7 +206,7 @@ pub fn check_surface(
             forwards: forwards.clone(),
             tolerance: config.tolerance,
         };
-        all_violations.extend(checker.check(surface));
+        all_violations.extend(checker.check_with_scope(surface, config.calendar_probe_scope)?);
     }
 
     if config.check_local_vol_density && !forwards.is_empty() {
@@ -189,27 +217,18 @@ pub fn check_surface(
         ));
     }
 
-    all_violations.retain(|v| v.severity >= config.min_severity);
-    all_violations.sort_by_key(|violation| std::cmp::Reverse(violation.severity));
-
-    let mut counts_by_type: BTreeMap<ArbitrageType, usize> = BTreeMap::new();
-    let mut counts_by_severity: BTreeMap<ArbitrageSeverity, usize> = BTreeMap::new();
-    for v in &all_violations {
-        *counts_by_type.entry(v.violation_type).or_insert(0) += 1;
-        *counts_by_severity.entry(v.severity).or_insert(0) += 1;
+    if config.check_call_price_spreads {
+        all_violations.extend(call_price_violations(surface, &forwards, config.tolerance)?);
+    }
+    if let Some(cap) = config.max_volatility {
+        all_violations.extend(bounds_violations(surface, cap)?);
     }
 
-    let passed = !all_violations
-        .iter()
-        .any(|v| v.severity > ArbitrageSeverity::Negligible);
-
-    Ok(ArbitrageReport {
-        vol_surface_id: surface.id().to_string(),
-        violations: all_violations,
-        passed,
-        counts_by_type,
-        counts_by_severity,
-    })
+    Ok(ArbitrageReport::from_violations(
+        surface.id().to_string(),
+        all_violations,
+        config.min_severity,
+    ))
 }
 
 pub(super) fn surface_from_rows(
@@ -282,11 +301,11 @@ pub fn check_calendar_spread_grid(
     validate_tolerance(tolerance)?;
     let surface = surface_from_rows(expiries, strikes, vols)?;
     let forwards = expand_forward_prices(expiries.len(), forward_prices)?;
-    Ok(CalendarSpreadCheck {
+    CalendarSpreadCheck {
         forwards,
         tolerance,
     }
-    .check(&surface))
+    .check(&surface)
 }
 
 /// Run local-vol density checks on volatility rows.
@@ -358,7 +377,7 @@ pub fn check_surface_grid(
         check_local_vol_density: true,
         forward_prices: Some(forward_prices),
         tolerance,
-        min_severity: ArbitrageSeverity::Negligible,
+        ..Default::default()
     };
     check_surface(&surface, &config)
 }

@@ -1,6 +1,7 @@
 //! Ordinary least-squares regression on a complete numeric panel.
 
 use super::mean;
+use crate::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use crate::{Error, Result};
 use nalgebra::{DMatrix, DVector, linalg::SVD};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,31 @@ pub struct OlsResult {
     pub n_obs: usize,
     /// Number of slope coefficients, excluding the intercept.
     pub n_features: usize,
+}
+
+impl OlsResult {
+    /// Export one residual in the original response units per input observation.
+    ///
+    /// The observation index is zero based and the row order matches the input
+    /// of the fit. Coefficients stay on the result in feature order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an observation count outside the signed 64-bit table range or
+    /// invalid residual table columns.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let count = i64::try_from(self.residuals.len())
+            .map_err(|_| Error::Validation("OLS observation count exceeds i64".into()))?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("observation", TableColumnData::Int64((0..count).collect()))
+                    .with_role(TableColumnRole::Index),
+                TableColumn::new("residual", TableColumnData::Float64(self.residuals.clone()))
+                    .with_role(TableColumnRole::Measure),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 fn scaled_column(

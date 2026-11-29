@@ -6,7 +6,9 @@
 //! [`ValuationResult::measures`] becomes a named column.
 
 use super::ValuationResult;
-use indexmap::IndexMap;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error, Result};
+use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 
 /// Flat row representation of a [`ValuationResult`] for DataFrame export.
@@ -100,6 +102,112 @@ impl ValuationResult {
             .collect()
     }
 
+    /// Export identity, present value and computed measures as a one-row table.
+    ///
+    /// Present value is the numeric amount in the row's currency. Measure
+    /// names are literal metric keys, including any bucket or curve suffixes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the table validation errors from [`Self::concat`].
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        Self::concat(std::iter::once(self))
+    }
+
+    /// Stack valuation results in input order, using the union of metric keys.
+    ///
+    /// The identifying fields are first, followed by the metric columns.
+    /// Within each input row, new metric columns enter in lexical order.
+    /// A metric absent from a result makes that cell null.
+    ///
+    /// # Arguments
+    ///
+    /// * `results` - Ordered valuations providing one row per result.
+    ///   An empty iterator yields the four identity columns without rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a metric key collides with an identity
+    /// column, or if the table rejects its columns.
+    pub fn concat<'a>(results: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
+        let rows: Vec<_> = results.into_iter().map(Self::to_row).collect();
+        let mut columns = vec![
+            TableColumn::new(
+                "instrument_id",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| Some(row.instrument_id.clone()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "as_of_date",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| Some(row.as_of_date.clone()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "pv",
+                TableColumnData::NullableFloat64(rows.iter().map(|row| Some(row.pv)).collect()),
+            ),
+            TableColumn::new(
+                "currency",
+                TableColumnData::NullableString(
+                    rows.iter().map(|row| Some(row.currency.clone())).collect(),
+                ),
+            ),
+        ];
+        let mut metric_names = IndexSet::new();
+        for row in &rows {
+            let mut names: Vec<_> = row.measures.keys().map(String::as_str).collect();
+            names.sort_unstable();
+            metric_names.extend(names);
+        }
+        for name in metric_names {
+            if matches!(name, "instrument_id" | "as_of_date" | "pv" | "currency") {
+                return Err(Error::Validation(format!(
+                    "valuation metric key {name:?} matches an identity column"
+                )));
+            }
+            let values = rows
+                .iter()
+                .map(|row| row.measures.get(name).copied())
+                .collect();
+            columns.push(TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(values),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Export every valuation measure as a row in the order it was calculated.
+    ///
+    /// Scalar measures have null curve and bucket columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table rejects its columns.
+    pub fn to_long_table(&self) -> Result<TableEnvelope> {
+        long_rows_to_table(self.to_long_rows())
+    }
+
+    /// Export the curve and bucket rows for one base metric.
+    ///
+    /// # Arguments
+    ///
+    /// * `base` - Exact base metric name such as `bucketed_dv01`. An unknown
+    ///   base produces an empty table with the standard long-format columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table rejects its columns.
+    pub fn metric_series_table(&self, base: &str) -> Result<TableEnvelope> {
+        long_rows_to_table(self.to_series_rows(base))
+    }
+
     /// Convert this result to a flat row for DataFrame export.
     ///
     /// All measures are emitted as named columns; no metric is
@@ -118,6 +226,28 @@ impl ValuationResult {
             measures,
         }
     }
+}
+
+fn long_rows_to_table(rows: Vec<ValuationLongRow>) -> Result<TableEnvelope> {
+    let mut metrics = Vec::with_capacity(rows.len());
+    let mut curves = Vec::with_capacity(rows.len());
+    let mut buckets = Vec::with_capacity(rows.len());
+    let mut values = Vec::with_capacity(rows.len());
+    for row in rows {
+        metrics.push(Some(row.metric));
+        curves.push(row.curve);
+        buckets.push(row.bucket);
+        values.push(Some(row.value));
+    }
+    TableEnvelope::new(
+        vec![
+            TableColumn::new("metric", TableColumnData::NullableString(metrics)),
+            TableColumn::new("curve", TableColumnData::NullableString(curves)),
+            TableColumn::new("bucket", TableColumnData::NullableString(buckets)),
+            TableColumn::new("value", TableColumnData::NullableFloat64(values)),
+        ],
+        Default::default(),
+    )
 }
 
 #[cfg(test)]
@@ -157,6 +287,53 @@ mod tests {
         assert_eq!(row.measures.get("convexity"), Some(&125.5));
         assert_eq!(row.measures.get("ytm"), Some(&0.0425));
         assert!(row.measures.get("duration_mod").is_none());
+    }
+
+    #[test]
+    fn stacked_tables_preserve_row_order_and_missing_metric_cells() {
+        let pv = Money::from((1_i64, Currency::USD));
+        let first = ValuationResult::stamped("FIRST", jan15(), pv).with_measures(IndexMap::from([
+            (MetricId::Ytm, 0.05),
+            (MetricId::Dv01, 1.0),
+        ]));
+        let second =
+            ValuationResult::stamped("SECOND", jan15(), pv).with_measures(IndexMap::from([
+                (MetricId::Convexity, 2.0),
+                (MetricId::Dv01, 3.0),
+            ]));
+        let table = ValuationResult::concat([&first, &second]).expect("valid result table");
+
+        assert_eq!(
+            table
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "instrument_id",
+                "as_of_date",
+                "pv",
+                "currency",
+                "dv01",
+                "ytm",
+                "convexity"
+            ],
+        );
+        assert_eq!(
+            table.column("instrument_id").map(|column| &column.data),
+            Some(&TableColumnData::NullableString(vec![
+                Some("FIRST".into()),
+                Some("SECOND".into())
+            ])),
+        );
+        assert_eq!(
+            table.column("ytm").map(|column| &column.data),
+            Some(&TableColumnData::NullableFloat64(vec![Some(0.05), None])),
+        );
+        assert_eq!(
+            table.column("convexity").map(|column| &column.data),
+            Some(&TableColumnData::NullableFloat64(vec![None, Some(2.0)])),
+        );
     }
 
     #[test]

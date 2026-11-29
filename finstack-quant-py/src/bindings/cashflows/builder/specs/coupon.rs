@@ -1,20 +1,19 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{
     CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateFallback,
     FloatingRateSpec, OvernightIndexConstraintApplication, StepUpCouponSpec,
 };
 use pyo3::prelude::*;
-use rust_decimal::Decimal;
 
 use super::*;
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::repr_support::{enum_repr_from_serde as enum_repr, repr_from_serde};
+use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "CouponType")]
@@ -32,14 +31,19 @@ pub struct PyCouponType {
     pub(crate) inner: CouponType,
 }
 
+wire_methods!(
+    PyCouponType,
+    CouponType,
+    "CouponType",
+    module = "finstack_quant.cashflows.builder._specs.coupon"
+);
+
 #[pymethods]
 impl PyCouponType {
-    /// 100% paid in cash.
     #[classattr]
     const CASH: PyCouponType = PyCouponType {
         inner: CouponType::Cash,
     };
-    /// 100% capitalized into principal.
     #[classattr]
     const PIK: PyCouponType = PyCouponType {
         inner: CouponType::Pik,
@@ -60,26 +64,15 @@ impl PyCouponType {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "CouponType.cash_fraction")]
     #[getter]
     fn cash_fraction<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let value = match self.inner {
-            CouponType::Cash => Decimal::ONE,
-            CouponType::Pik => Decimal::ZERO,
-            CouponType::Split { cash_fraction, .. } => cash_fraction,
-        };
-        decimal_to_py(py, value)
+        decimal_to_py(py, self.inner.get_cash_fraction())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "CouponType.pik_fraction")]
     #[getter]
     fn pik_fraction<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let value = match self.inner {
-            CouponType::Cash => Decimal::ZERO,
-            CouponType::Pik => Decimal::ONE,
-            CouponType::Split { pik_fraction, .. } => pik_fraction,
-        };
-        decimal_to_py(py, value)
+        decimal_to_py(py, self.inner.get_pik_fraction())
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         enum_repr("CouponType", &self.inner)
     }
@@ -100,14 +93,19 @@ pub struct PyFloatingLegCompounding {
     pub(crate) inner: FloatingLegCompounding,
 }
 
+wire_methods!(
+    PyFloatingLegCompounding,
+    FloatingLegCompounding,
+    "FloatingLegCompounding",
+    module = "finstack_quant.cashflows.builder._specs.coupon"
+);
+
 #[pymethods]
 impl PyFloatingLegCompounding {
-    /// Simple term-rate projection (one forward per period; the default).
     #[classattr]
     const SIMPLE: PyFloatingLegCompounding = PyFloatingLegCompounding {
         inner: FloatingLegCompounding::Simple,
     };
-    /// Arithmetic average of daily fixings weighted by accrual days.
     #[classattr]
     const SIMPLE_AVERAGE: PyFloatingLegCompounding = PyFloatingLegCompounding {
         inner: FloatingLegCompounding::SimpleAverage,
@@ -159,12 +157,11 @@ impl PyFloatingLegCompounding {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.is_overnight")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn is_overnight(&self) -> bool {
         self.inner.is_overnight()
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         enum_repr("FloatingLegCompounding", &self.inner)
     }
@@ -185,24 +182,18 @@ pub struct PyOvernightIndexConstraintApplication {
     pub(crate) inner: OvernightIndexConstraintApplication,
 }
 
-#[pymethods]
-impl PyOvernightIndexConstraintApplication {
-    /// Apply index floors/caps to each daily fixing before compounding (default).
-    #[classattr]
-    const DAILY: PyOvernightIndexConstraintApplication = PyOvernightIndexConstraintApplication {
-        inner: OvernightIndexConstraintApplication::Daily,
-    };
-    /// Apply index floors/caps once to the compounded period index rate.
-    #[classattr]
-    const PERIOD: PyOvernightIndexConstraintApplication = PyOvernightIndexConstraintApplication {
-        inner: OvernightIndexConstraintApplication::Period,
-    };
-
-    /// Python-style representation.
-    fn __repr__(&self) -> String {
-        enum_repr("OvernightIndexConstraintApplication", &self.inner)
+label_enum!(
+    PyOvernightIndexConstraintApplication,
+    OvernightIndexConstraintApplication,
+    "OvernightIndexConstraintApplication",
+    module = "finstack_quant.cashflows.builder._specs.coupon",
+    variants = constants,
+    repr = |_inner, name| Ok(format!("OvernightIndexConstraintApplication.{name}")),
+    {
+        DAILY => Daily,
+        PERIOD => Period,
     }
-}
+);
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateFallback")]
 #[pyclass(
@@ -219,14 +210,19 @@ pub struct PyFloatingRateFallback {
     pub(crate) inner: FloatingRateFallback,
 }
 
+wire_methods!(
+    PyFloatingRateFallback,
+    FloatingRateFallback,
+    "FloatingRateFallback",
+    module = "finstack_quant.cashflows.builder._specs.coupon"
+);
+
 #[pymethods]
 impl PyFloatingRateFallback {
-    /// Fail when required observations need missing market data (default).
     #[classattr]
     const ERROR: Self = Self {
         inner: FloatingRateFallback::Error,
     };
-    /// Use a zero index rate for eligible missing market data (explicit opt-in).
     #[classattr]
     const SPREAD_ONLY: Self = Self {
         inner: FloatingRateFallback::SpreadOnly,
@@ -250,7 +246,6 @@ impl PyFloatingRateFallback {
         }
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         enum_repr("FloatingRateFallback", &self.inner)
     }
@@ -303,12 +298,9 @@ impl PyFixedCouponSpec {
     fn rate<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         decimal_to_py(py, self.inner.rate)
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("FixedCouponSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyFixedCouponSpec, "FixedCouponSpec");
 
 py_getters!(PyFixedCouponSpec |s| {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FixedCouponSpec.schedule")]
@@ -354,8 +346,14 @@ impl PyFloatingRateSpec {
             py,
             fields,
             "FloatingRateSpec",
-            "spread_bp",
-            decimal_bps_from_any,
+            &[
+                ("spread_bp", decimal_bps_from_any),
+                ("gearing", decimal_from_any),
+                ("index_floor_bp", decimal_bps_from_any),
+                ("all_in_floor_bp", decimal_bps_from_any),
+                ("all_in_cap_bp", decimal_bps_from_any),
+                ("index_cap_bp", decimal_bps_from_any),
+            ],
         )?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
@@ -425,16 +423,13 @@ impl PyFloatingRateSpec {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.validate")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("FloatingRateSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyFloatingRateSpec, "FloatingRateSpec");
 
 py_getters!(PyFloatingRateSpec |s| {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.index_id")]
@@ -523,12 +518,9 @@ impl PyFloatingCouponSpec {
             },
         }
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("FloatingCouponSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyFloatingCouponSpec, "FloatingCouponSpec");
 
 py_getters!(PyFloatingCouponSpec |s| {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingCouponSpec.rate_spec")]
@@ -607,12 +599,9 @@ impl PyStepUpCouponSpec {
             .map(|(d, r)| Ok((date_to_py(py, *d)?, decimal_to_py(py, *r)?)))
             .collect()
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("StepUpCouponSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyStepUpCouponSpec, "StepUpCouponSpec");
 
 py_getters!(PyStepUpCouponSpec |s| {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "StepUpCouponSpec.schedule")]

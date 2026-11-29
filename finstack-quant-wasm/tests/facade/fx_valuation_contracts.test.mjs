@@ -174,7 +174,7 @@ test('typed quanto theta preserves configured period P&L and the capped horizon'
         generic.measures.theta
       );
       assert.equal(
-        typed.greeks(JSON.stringify(quantoMarket(asOf)), asOf).theta,
+        valuations.instruments.standardOptionGreeks(configured, quantoMarket(asOf), asOf).theta,
         generic.measures.theta
       );
     } finally {

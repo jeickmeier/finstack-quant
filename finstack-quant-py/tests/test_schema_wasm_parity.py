@@ -96,8 +96,8 @@ def _cases(instrument_json: str) -> dict[str, Any]:
         "cashflows_resources": {uri: _summary(cashflows.schema.get(uri)) for uri in cashflow_ids},
         "instrument": {
             "json": instrument_json,
-            "envelope": valuations.schema.validate_instrument_envelope_json(instrument_json),
-            "typed": valuations.schema.validate_instrument_type_json("bond", instrument_json),
+            "envelope": json.loads(valuations.schema.validate("instrument.schema.json", instrument_json)),
+            "typed": json.loads(valuations.schema.validate("bond.schema.json", instrument_json)),
         },
     }
 

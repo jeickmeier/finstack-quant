@@ -154,8 +154,7 @@ fn scale_overrides(overrides: &BTreeMap<Currency, u32>) -> Result<JsValue, JsVal
 /// ```typescript
 /// import init, { core } from "finstack-quant-wasm";
 /// await init();
-/// const config = new core.FinstackConfig("midpoint_away_from_zero");
-/// config.setOutputScale("JPY", 2);
+/// const config = new core.FinstackConfig("midpoint_away_from_zero").withOutputScale("JPY", 2);
 /// config.outputScale("JPY"); // 2
 /// config.outputScale("USD"); // 2 (the ISO-4217 minor units)
 /// const copy = core.FinstackConfig.fromJson(config.toJson());
@@ -211,7 +210,7 @@ impl JsFinstackConfig {
     /// when none was selected.
     #[wasm_bindgen(getter, js_name = roundingMode)]
     pub fn rounding_mode(&self) -> Option<JsRoundingMode> {
-        self.inner.rounding.mode.map(JsRoundingMode::from_inner)
+        self.inner.rounding_mode().map(JsRoundingMode::from_inner)
     }
 
     /// Numeric tolerances as a plain `ToleranceConfig` object (`generic_epsilon`).
@@ -257,60 +256,6 @@ impl JsFinstackConfig {
         #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
     ) -> Result<Option<u32>, JsValue> {
         Ok(self.inner.ingest_scale(js_currency(&currency, "currency")?))
-    }
-
-    /// Override the output decimal places of one currency.
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 alphabetic code, such as `"JPY"`.
-    /// * `scale` - Number of decimal places, an integer in `0..=28`.
-    ///
-    /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-    /// `validation`) if `currency` is not a supported currency code or `scale`
-    /// exceeds 28.
-    /// @param currency - ISO-4217 alphabetic code, such as `"JPY"`.
-    /// @param scale - Number of decimal places, an integer in `0..=28`.
-    #[wasm_bindgen(js_name = setOutputScale)]
-    pub fn set_output_scale(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] scale: JsValue,
-    ) -> Result<(), JsValue> {
-        let currency = js_currency(&currency, "currency")?;
-        let scale: u32 = js_uint(&scale, "scale")?;
-        self.inner
-            .rounding
-            .output_scale
-            .set_scale(currency, scale)
-            .map_err(to_js_err)
-    }
-
-    /// Override the ingest decimal places of one currency.
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 alphabetic code, such as `"JPY"`.
-    /// * `scale` - Number of decimal places, an integer in `0..=28`.
-    ///
-    /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-    /// `validation`) if `currency` is not a supported currency code or `scale`
-    /// exceeds 28.
-    /// @param currency - ISO-4217 alphabetic code, such as `"JPY"`.
-    /// @param scale - Number of decimal places, an integer in `0..=28`.
-    #[wasm_bindgen(js_name = setIngestScale)]
-    pub fn set_ingest_scale(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] scale: JsValue,
-    ) -> Result<(), JsValue> {
-        let currency = js_currency(&currency, "currency")?;
-        let scale: u32 = js_uint(&scale, "scale")?;
-        self.inner
-            .rounding
-            .ingest_scale
-            .set_scale(currency, scale)
-            .map_err(to_js_err)
     }
 
     /// Copy the configuration with a different rounding mode.
@@ -394,7 +339,7 @@ impl JsFinstackConfig {
     /// @throws If the map cannot be converted (not expected).
     #[wasm_bindgen(js_name = outputScaleOverrides, unchecked_return_type = "Record<string, number>")]
     pub fn output_scale_overrides(&self) -> Result<JsValue, JsValue> {
-        scale_overrides(self.inner.rounding.output_scale.get_overrides())
+        scale_overrides(self.inner.output_scale_overrides())
     }
 
     /// Per-currency ingest-scale overrides.
@@ -404,7 +349,7 @@ impl JsFinstackConfig {
     /// @throws If the map cannot be converted (not expected).
     #[wasm_bindgen(js_name = ingestScaleOverrides, unchecked_return_type = "Record<string, number>")]
     pub fn ingest_scale_overrides(&self) -> Result<JsValue, JsValue> {
-        scale_overrides(self.inner.rounding.ingest_scale.get_overrides())
+        scale_overrides(self.inner.ingest_scale_overrides())
     }
 
     /// Store a versioned extension section (Rust `ConfigExtensions::insert`).
@@ -430,11 +375,7 @@ impl JsFinstackConfig {
     ) -> Result<(), JsValue> {
         let key = js_string(&key, "key")?;
         let value = js_json_value(&value, "value")?;
-        self.inner
-            .extensions
-            .insert(key, value)
-            .map_err(to_js_err)?;
-        Ok(())
+        self.inner.set_extension(&key, value).map_err(to_js_err)
     }
 
     /// Remove an extension section.
@@ -451,11 +392,7 @@ impl JsFinstackConfig {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "string")] key: JsValue,
     ) -> Result<bool, JsValue> {
-        Ok(self
-            .inner
-            .extensions
-            .remove(&js_string(&key, "key")?)
-            .is_some())
+        Ok(self.inner.remove_extension(&js_string(&key, "key")?))
     }
 
     /// Keys of the stored extension sections.
@@ -463,7 +400,7 @@ impl JsFinstackConfig {
     /// @returns Extension keys in sorted order.
     #[wasm_bindgen(js_name = extensionKeys)]
     pub fn extension_keys(&self) -> Vec<String> {
-        self.inner.extensions.keys().map(str::to_string).collect()
+        self.inner.extension_keys().map(str::to_string).collect()
     }
 
     /// One extension section as a plain value.
@@ -481,7 +418,7 @@ impl JsFinstackConfig {
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] key: JsValue,
     ) -> Result<JsValue, JsValue> {
-        match self.inner.extensions.get(&js_string(&key, "key")?) {
+        match self.inner.get_extension(&js_string(&key, "key")?) {
             Some(value) => to_js_value(value),
             None => Ok(JsValue::UNDEFINED),
         }

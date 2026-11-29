@@ -1,32 +1,144 @@
-//! Typed instrument classes for the `finstack_quant.valuations.instruments`
-//! namespace.
-//!
-//! Thin wrappers over the canonical Rust structs
-//! `finstack_quant_valuations::instruments::fixed_income::bond::Bond` and
-//! `finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan`. Construction and
-//! validation stay in Rust; the wrappers only convert to and from the canonical
-//! `finstack_quant.instrument/1` envelope accepted by the JSON loader, expose
-//! one getter per public Rust field, and route `price` / `metric` through the
-//! same pricer entry points as `price_instrument`.
+//! Typed instruments, builders, and instrument pricing bindings.
 
-mod bond;
-mod term_loan;
+pub(crate) mod agency_cmo;
+pub(crate) mod agency_mbs_passthrough;
+pub(crate) mod agency_tba;
+pub(crate) mod asian_option;
+pub(crate) mod asset_backed_facility;
+pub(crate) mod autocallable;
+pub(crate) mod barrier_option;
+pub(crate) mod basis_swap;
+pub(crate) mod basket;
+pub(crate) mod bermudan_swaption;
+pub(crate) mod bond;
+mod bond_breakeven;
+pub(crate) mod bond_future;
+mod bond_quotes;
+mod bond_workout;
+pub(crate) mod callable_range_accrual;
+pub(crate) mod cliquet_option;
+pub(crate) mod cms_option;
+pub(crate) mod cms_spread_option;
+pub(crate) mod cms_swap;
+pub(crate) mod commodity_asian_option;
+pub(crate) mod commodity_forward;
+pub(crate) mod commodity_future;
+pub(crate) mod commodity_future_option;
+pub(crate) mod commodity_spot_option;
+pub(crate) mod commodity_spread_option;
+pub(crate) mod commodity_swap;
+pub(crate) mod commodity_swaption;
+pub(crate) mod convertible;
+mod convertible_spot_ladder;
+pub(crate) mod credit;
+pub(crate) mod deposit;
+pub(crate) mod dollar_roll;
+pub(crate) mod equity;
+pub(crate) mod equity_future;
+pub(crate) mod equity_future_option;
+pub(crate) mod equity_spot;
+pub(crate) mod equity_total_return_future;
+pub(crate) mod equity_total_return_swap;
+pub(crate) mod fi_index_total_return_swap;
+pub(crate) mod fra;
+pub(crate) mod fx;
+pub(crate) mod fx_barrier_option;
+pub(crate) mod fx_digital_option;
+pub(crate) mod fx_future;
+pub(crate) mod fx_future_option;
+pub(crate) mod fx_spot;
+pub(crate) mod fx_swap;
+pub(crate) mod fx_touch_option;
+pub(crate) mod fx_variance_swap;
+pub(crate) mod inflation_bond;
+pub(crate) mod inflation_cap_floor;
+pub(crate) mod inflation_swap;
+pub(crate) mod interest_rate_future;
+pub(crate) mod interest_rate_future_option;
+mod json_validation;
+mod legs;
+pub(crate) mod levered_real_estate_equity;
+pub(crate) mod listed;
+pub(crate) mod lookback_option;
+pub(crate) mod macros;
+mod merton_mc;
+pub(crate) mod ndf;
+pub(crate) mod pricing;
+pub(crate) mod private_markets_fund;
+pub(crate) mod quanto_option;
+pub(crate) mod range_accrual;
+pub(crate) mod rates;
+pub(crate) mod real_estate_asset;
+mod registry;
+pub(crate) mod repo;
+pub(crate) mod revolving_credit;
+pub(crate) mod snowball;
+pub(crate) mod structured_credit;
+pub(crate) mod tarn;
+pub(crate) mod term_loan;
+pub(crate) mod variance_swap;
+pub(crate) mod volatility_index_future;
+pub(crate) mod volatility_index_future_option;
+pub(crate) mod xccy_swap;
+pub(crate) mod yoy_inflation_swap;
 
-pub use bond::{PyBond, PyBondBuilder};
+use crate::bindings::pydoc::pydoc;
+use json_validation::{instrument_envelope_from_spec, validate_instrument_json};
 use pyo3::prelude::*;
-pub use term_loan::{PyTermLoan, PyTermLoanBuilder};
+use pyo3::types::PyList;
 
-/// Register the typed instrument classes on the instruments submodule.
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyBond>()?;
-    m.add_class::<PyBondBuilder>()?;
-    m.add_class::<PyTermLoan>()?;
-    m.add_class::<PyTermLoanBuilder>()?;
+pub use bond::PyBond;
+pub(crate) use registry::extract_typed_instrument;
+use registry::register_typed_instruments;
+pub(super) use registry::{COMPOSITE_INSTRUMENT_NAME, register_composite_instrument};
+pub use term_loan::PyTermLoan;
+
+pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    let m = crate::bindings::module_utils::new_submodule(parent, "instruments")?;
+    m.setattr(
+        "__doc__",
+        pydoc!("finstack_quant.valuations.instruments", "__module__"),
+    )?;
+
+    m.add_function(wrap_pyfunction!(validate_instrument_json, &m)?)?;
+    m.add_function(wrap_pyfunction!(instrument_envelope_from_spec, &m)?)?;
+    merton_mc::register(py, &m)?;
+    bond_quotes::register(&m)?;
+    bond_breakeven::register(&m)?;
+    bond_workout::register(&m)?;
+    legs::register(py, &m)?;
+    m.add_class::<listed::PyListedFutureTerms>()?;
+    m.add_class::<listed::PyFutureOptionTerms>()?;
+
+    credit::register(py, &m)?;
+    convertible::register(py, &m)?;
+    convertible_spot_ladder::register(&m)?;
+    structured_credit::register(py, &m)?;
+    revolving_credit::register(py, &m)?;
+    asset_backed_facility::register(py, &m)?;
+    pricing::register(py, &m)?;
+    super::metadata::register(&m)?;
+    structured_credit::tranche_analytics::register(&m)?;
+    let mut exports = vec!["validate_instrument_json", "instrument_envelope_from_spec"];
+    exports.extend_from_slice(merton_mc::EXPORTS);
+    exports.extend_from_slice(bond_quotes::EXPORTS);
+    exports.extend_from_slice(bond_breakeven::EXPORTS);
+    exports.extend_from_slice(bond_workout::EXPORTS);
+    exports.extend_from_slice(structured_credit::tranche_analytics::EXPORTS);
+    exports.extend_from_slice(legs::EXPORTS);
+    exports.extend(["ListedFutureTerms", "FutureOptionTerms"]);
+    exports.extend_from_slice(credit::EXPORTS);
+    exports.extend_from_slice(convertible::EXPORTS);
+    exports.extend_from_slice(convertible_spot_ladder::EXPORTS);
+    exports.extend_from_slice(structured_credit::EXPORTS);
+    exports.extend_from_slice(revolving_credit::EXPORTS);
+    exports.extend_from_slice(asset_backed_facility::EXPORTS);
+    exports.extend_from_slice(pricing::EXPORTS);
+    exports.extend_from_slice(super::metadata::EXPORTS);
+    register_typed_instruments(&m, &mut exports)?;
+    exports.sort_unstable();
+    let all = PyList::new(py, exports)?;
+    m.setattr("__all__", all)?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }
-
-/// Names this module contributes to `finstack_quant.valuations.instruments.__all__`.
-///
-/// Extend this list (sorted) when adding a class or function here; `mod.rs`
-/// merges every submodule list so registration stays in one place per file.
-pub(crate) const EXPORTS: &[&str] = &["Bond", "BondBuilder", "TermLoan", "TermLoanBuilder"];

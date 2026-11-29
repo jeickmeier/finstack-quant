@@ -1,7 +1,7 @@
 //! Free-function twins of the Python analysis entry points and of the
 //! methods on plain-object analysis types.
 
-use crate::utils::input::{from_js_json, js_opt_string, js_string, js_string_seq, js_uint};
+use crate::utils::input::{from_js_json, js_string, js_string_seq, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::evaluator::StatementResult;
@@ -15,67 +15,14 @@ fn parse_periods(periods: &JsValue) -> Result<Vec<PeriodId>, JsValue> {
         .collect()
 }
 
-/// Value a company with a discounted cash flow of its unlevered free cash flow.
-///
-/// Twin of Python `evaluate_dcf` (Rust `evaluate_dcf`). The model
-/// is evaluated, the UFCF series is discounted at `wacc`, the terminal value
-/// is added, and the equity bridge turns enterprise value into equity value.
-/// @param model - `FinancialModelSpec` (object or JSON); its metadata must carry a `currency`.
-/// @param inputs - Rust `DcfInputs` (object or JSON); an unknown key is rejected: `wacc` (required; weighted average cost of capital as a decimal, `0.10` = 10%), `terminal_value` (required `TerminalValueSpec`, e.g. `{ type: "gordon_growth", stable_growth_rate: 0.02 }`), `ufcf_node` (node holding unlevered free cash flow; omitted uses the Rust default `"ufcf"`) and `net_debt_override` (flat net debt in model currency used instead of the model-derived equity bridge; omitted derives it from the model).
-/// @param options - Optional Rust `DcfOptions`; every field is optional and a missing one takes its Rust default (`mid_year_convention`, `equity_bridge`, `shares_outstanding`, `valuation_discounts`, `exit_multiple_metric_node`, ...). Unknown keys are rejected (object or JSON).
-/// @param market - Optional `MarketContext` state used for statement evaluation, not for WACC discounting (object or JSON).
-/// @param asOf - Optional ISO 8601 valuation date; required when `market` is supplied. With `market` it is also the statement visibility cutoff: an actual is hidden until its availability date, by default the period's exclusive end (the first day of the next period), so a quarter-end `"2025-03-31"` hides 2025Q1's actuals; pass `"2025-04-01"` or set the nodes' `availability_dates`. Only forecast periods ending after it are discounted.
-/// @returns `CorporateValuationResult`: enterprise value, terminal-value PV, net debt and equity value as `Money` wire objects, plus per-share value when shares are supplied, and the DCF working: `wacc`, per-period `periods` rows (flow, discount factor, present value), `pv_explicit`, the undiscounted `terminal_value` with its `terminal_discount_years`, and the `equity_bridge` (gross debt and cash separately).
-///
-/// # Errors
-///
-/// Throws with kind `validation` if an input is malformed, the model
-/// currency is missing, `asOf` hides an actual that a value node needs, no
-/// forecast cash flow ends after `asOf`, the WACC and terminal-value
-/// assumptions are inconsistent, or the valuation fails, and kind `not_found`
-/// if the UFCF or exit-multiple metric node is missing.
-#[wasm_bindgen(js_name = evaluateDcf, unchecked_return_type = "generated.statements_analytics.CorporateValuationResult")]
-pub fn evaluate_dcf(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] model: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.DcfInputs | string")]
-    inputs: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.statements_analytics.DcfOptions | string | null"
-    )]
-    options: Option<JsValue>,
-    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] market: Option<JsValue>,
-    #[wasm_bindgen(js_name = "asOf", unchecked_optional_param_type = "string | null")]
-    as_of: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let model = crate::api::statements::load_model(&model, "model")?;
-    let inputs: fa::DcfInputs = from_js_json(&inputs, "inputs")?;
-    let options: fa::DcfOptions =
-        crate::utils::wire::js_opt_wire(options.as_ref(), "options")?.unwrap_or_default();
-    let market: Option<finstack_quant_core::market_data::context::MarketContext> =
-        crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
-    let as_of = js_opt_string(as_of.as_ref(), "asOf")?
-        .map(|date| crate::utils::parse_iso_date(&date))
-        .transpose()?;
-    let result =
-        fa::evaluate_dcf(&model, &inputs, &options, market.as_ref(), as_of).map_err(to_js_err)?;
-    to_js_value(&result)
-}
-
 /// Run the corporate analysis pipeline: statements, optional DCF equity value and credit metrics.
 ///
 /// Twin of Python `run_corporate_analysis` (Rust `run_corporate_analysis`).
-/// The Python keyword arguments are the fields of `options` here.
-/// @param model - `FinancialModelSpec` (object or JSON); its metadata must carry a `currency` when a DCF is requested.
-/// @param options - Optional Rust `CorporateAnalysisOptions`; every field is optional: `wacc` (decimal; enables the DCF and requires `terminal_value`), `terminal_value`, `net_debt_override` (model currency), `cfads_node`, `interest_coverage_node` (default `"ebitda"`), `check_suite` (`CheckSuiteSpec`; DCF and capital-structure analyses need one including the `non_finite` check), `as_of` (ISO date) and `ltv_value_node`. Unknown keys are rejected (object or JSON).
-/// @param market - Optional `MarketContext` state for statement evaluation and instrument pricing; requires `options.as_of` (object or JSON).
-/// @returns `CorporateAnalysis`: the `statement` result, the `equity` valuation (or `null`), and per-instrument `credit` metrics.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if an input is malformed, `wacc` is set
-/// without `terminal_value`, `market` is supplied without `as_of`, a required
-/// check suite is missing, or the pipeline fails, and kind `not_found` if a
-/// referenced node is missing.
+/// @param model - Financial model (object or JSON), with an identified source snapshot for dated analysis.
+/// @param options - Rust `CorporateAnalysisOptions` (object or JSON). Optional fields include `dcf` (complete dated request), `cut` (observation/valuation dates and currency, agreeing with `dcf.cut` when supplied), `credit` (explicit borrowing requests), and `check_suite` (including the non-finite check for DCF, credit, or capital structure).
+/// @param market - Market prices, curves, fixings and FX (object or JSON). Requires a cut from the options or DCF request.
+/// @returns Verified statement results, optional DCF equity valuation, and credit context reports keyed by borrowing.
+/// @throws Error for malformed or duplicate requests, missing or conflicting cuts, unidentified source provenance, failed financial checks, missing nodes, or unavailable pricing inputs.
 #[wasm_bindgen(js_name = runCorporateAnalysis, unchecked_return_type = "generated.statements_analytics.CorporateAnalysis")]
 pub fn run_corporate_analysis(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] model: JsValue,
@@ -95,45 +42,31 @@ pub fn run_corporate_analysis(
 
 /// Variance between two evaluated scenarios of a scenario set.
 ///
-/// Twin of Python `scenario_diff` (Rust `ScenarioSet::diff`).
-/// @param scenarioSet - `ScenarioSet` that produced the results (object or JSON).
+/// Twin of Python and Rust `scenario_diff`.
 /// @param results - Scenario map returned by `evaluateScenarioSet` (object or JSON).
 /// @param baseline - Name of the baseline scenario.
 /// @param comparison - Name of the comparison scenario.
 /// @param metrics - Node identifiers to compare; at least one.
 /// @param periods - Period identifiers to compare, e.g. `["2025Q1"]`; at least one.
 /// @returns `ScenarioDiff`: the two scenario names and a `variance` report with one row per metric and period (absolute and fractional variance).
-///
-/// # Errors
-///
-/// Throws with kind `validation` if an input is malformed, `metrics` or
-/// `periods` is empty, a scenario name is unknown, or a period does not
-/// parse, and kind `not_found` if a metric is missing at a period in either
-/// scenario.
+/// @throws Error with kind `validation` for malformed inputs, empty metrics or periods, unknown scenarios, or an invalid period identifier. Missing metrics in either scenario produce kind `not_found`.
 #[wasm_bindgen(js_name = scenarioDiff, unchecked_return_type = "generated.statements_analytics.ScenarioDiff")]
 pub fn scenario_diff(
-    #[wasm_bindgen(
-        js_name = "scenarioSet",
-        unchecked_param_type = "generated.statements_analytics.ScenarioSet | string"
-    )]
-    scenario_set: JsValue,
     #[wasm_bindgen(unchecked_param_type = "ScenarioResults | string")] results: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] baseline: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] comparison: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] metrics: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] periods: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let scenario_set: fa::ScenarioSet = from_js_json(&scenario_set, "scenarioSet")?;
     let results: fa::ScenarioResults = from_js_json(&results, "results")?;
-    let diff = scenario_set
-        .diff(
-            &results,
-            &js_string(&baseline, "baseline")?,
-            &js_string(&comparison, "comparison")?,
-            &js_string_seq(&metrics, "metrics")?,
-            &parse_periods(&periods)?,
-        )
-        .map_err(to_js_err)?;
+    let diff = fa::scenario_diff(
+        &results,
+        &js_string(&baseline, "baseline")?,
+        &js_string(&comparison, "comparison")?,
+        &js_string_seq(&metrics, "metrics")?,
+        &parse_periods(&periods)?,
+    )
+    .map_err(to_js_err)?;
     to_js_value(&diff)
 }
 
@@ -315,17 +248,14 @@ pub fn peer_set_from_universe(
 /// @param results - Scenario map returned by `evaluateScenarioSet` (object or JSON).
 /// @param name - Name of the scenario to read, as keyed in the scenario set (e.g. `"base"`).
 /// @returns The scenario's `StatementResult` plain object, or `undefined` when no scenario has that name.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `results` is malformed.
+/// @throws Error with kind `validation` if `results` is malformed or `name` is not a string.
 #[wasm_bindgen(js_name = scenarioResultsGet, unchecked_return_type = "StatementResult | undefined")]
 pub fn scenario_results_get(
     #[wasm_bindgen(unchecked_param_type = "ScenarioResults | string")] results: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
 ) -> Result<JsValue, JsValue> {
     let results: fa::ScenarioResults = from_js_json(&results, "results")?;
-    match results.scenarios.get(&js_string(&name, "name")?) {
+    match results.get(&js_string(&name, "name")?) {
         Some(result) => to_js_value(result),
         None => Ok(JsValue::UNDEFINED),
     }
@@ -496,8 +426,8 @@ pub fn dcf_options(
 /// @param market - Optional market state for statements with linked capital-structure instruments.
 /// @returns Enterprise and common-equity values with the exact period and terminal timing.
 /// @throws If required statement evidence is missing, the currency is inconsistent, or the DCF assumptions cannot be valued.
-#[wasm_bindgen(js_name = evaluateCorporateDcf, unchecked_return_type = "generated.statements_analytics.CorporateValuationResult")]
-pub fn evaluate_corporate_dcf(
+#[wasm_bindgen(js_name = evaluateDcf, unchecked_return_type = "generated.statements_analytics.CorporateValuationResult")]
+pub fn evaluate_dcf(
     #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec | string")]
     model: JsValue,
     #[wasm_bindgen(
@@ -509,7 +439,7 @@ pub fn evaluate_corporate_dcf(
     let model = crate::api::statements::load_model(&model, "model")?;
     let request: fa::CorporateDcfRequest = from_js_json(&request, "request")?;
     let market = crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
-    to_js_value(&fa::evaluate_corporate_dcf(&model, &request, market.as_ref()).map_err(to_js_err)?)
+    to_js_value(&fa::evaluate_dcf(&model, &request, market.as_ref()).map_err(to_js_err)?)
 }
 
 /// Value a company using an already evaluated statement snapshot.
@@ -578,6 +508,21 @@ pub fn dcf_sensitivity_on_results(
     to_js_value(
         &fa::dcf_sensitivity_on_results(&model, &results, &request, &shocks).map_err(to_js_err)?,
     )
+}
+
+/// Export the requested low and high sensitivity endpoints in native ranked order.
+/// @param report - DCF shock report with its baseline and signed changes in a single currency.
+/// @returns Table with parameter, direction, requested level, status, exact monetary text and unavailability reason.
+/// @throws Error if the report's typed fields cannot be decoded or its table cannot be serialized.
+#[wasm_bindgen(js_name = dcfShockReportToTable, unchecked_return_type = "TableEnvelope")]
+pub fn dcf_shock_report_to_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.DcfShockReport | string"
+    )]
+    report: JsValue,
+) -> Result<JsValue, JsValue> {
+    let report: fa::DcfShockReport = from_js_json(&report, "report")?;
+    to_js_value(&report.to_table())
 }
 
 /// Reprice a rectangular grid of DCF assumptions on the same statement run.
@@ -726,4 +671,195 @@ pub fn score_statement_series(
     let rows = from_js_json::<Vec<(PeriodId, fa::CreditScoringModel)>>(&rows, "rows")?;
     let mapping = from_js_json(&mapping, "mapping")?;
     to_js_value(&fa::score_statement_series(&results, &rows, &mapping).map_err(to_js_err)?)
+}
+
+/// Export the LboResult using the Rust table contract.
+///
+/// @param result - Dated LBO result containing the reconciled entry and exit bridge.
+/// @returns Ordered table of dated measures with exact decimal amounts, currencies, and MOIC in turns.
+/// @throws If the result does not decode or its table is malformed.
+#[wasm_bindgen(js_name = lboResultTable, unchecked_return_type = "TableEnvelope")]
+pub fn lbo_result_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.LboResult")]
+    result: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result: finstack_quant_statements_analytics::analysis::LboResult =
+        from_js_json(&result, "result")?;
+    crate::utils::to_js_table_numeric(&result.to_table().map_err(to_js_err)?)
+}
+
+/// Calculate the adjustment that reconciles enterprise value to common equity.
+///
+/// @param bridge - Equity bridge including debt, cash, other claims, assets and signed adjustments (object or JSON).
+/// @returns Amount to subtract from enterprise value, in the bridge's currency units.
+/// @throws If `bridge` cannot be decoded as `EquityBridge`.
+#[wasm_bindgen(js_name = equityBridgeNetAdjustment)]
+pub fn equity_bridge_net_adjustment(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.EquityBridge | string")]
+    bridge: JsValue,
+) -> Result<f64, JsValue> {
+    let bridge: finstack_quant_valuations::instruments::equity::dcf_equity::EquityBridge =
+        from_js_json(&bridge, "bridge")?;
+    Ok(bridge.net_adjustment())
+}
+
+/// Count comparable companies retained in the peer set.
+///
+/// @param peerSet - Peer set containing the subject separately from the included peer companies (object or JSON).
+/// @returns Number of retained peers, excluding the subject.
+/// @throws If `peerSet` cannot be decoded as `PeerSet`.
+#[wasm_bindgen(js_name = peerSetPeerCount)]
+pub fn peer_set_peer_count(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.PeerSet | string",
+        js_name = "peerSet"
+    )]
+    peer_set: JsValue,
+) -> Result<usize, JsValue> {
+    let peer_set: fa::PeerSet = from_js_json(&peer_set, "peerSet")?;
+    Ok(peer_set.peer_count())
+}
+
+/// List the active Stage 2 indicators of significant increase in credit risk.
+///
+/// @param flags - Standard and custom SICR flags with any distinct objective default evidence (object or JSON).
+/// @returns Active standard flag names in policy order, followed by authored custom labels.
+/// @throws If `flags` cannot be decoded as `QualitativeFlags`.
+#[wasm_bindgen(js_name = qualitativeFlagsActiveFlags, unchecked_return_type = "string[]")]
+pub fn qualitative_flags_active_flags(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.QualitativeFlags | string"
+    )]
+    flags: JsValue,
+) -> Result<JsValue, JsValue> {
+    let flags: fa::QualitativeFlags = from_js_json(&flags, "flags")?;
+    to_js_value(&flags.active_flags())
+}
+
+/// List evidence supporting Stage 3 credit impairment.
+///
+/// @param flags - Objective default evidence and other qualitative flags (object or JSON).
+/// @returns Active standard default-evidence names in policy order, followed by authored additional labels.
+/// @throws If `flags` cannot be decoded as `QualitativeFlags`.
+#[wasm_bindgen(js_name = qualitativeFlagsActiveDefaultEvidence, unchecked_return_type = "string[]")]
+pub fn qualitative_flags_active_default_evidence(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.QualitativeFlags | string"
+    )]
+    flags: JsValue,
+) -> Result<JsValue, JsValue> {
+    let flags: fa::QualitativeFlags = from_js_json(&flags, "flags")?;
+    to_js_value(&flags.active_default_evidence())
+}
+
+/// Describe the explanatory metric used by a relative-value scoring dimension.
+///
+/// @param dimension - Scoring dimension with the optional regression input and required dependent metric (object or JSON).
+/// @returns Metric name or `multiple:<name>`, or undefined when the dimension scores a distribution.
+/// @throws If `dimension` cannot be decoded as `ScoringDimension`.
+#[wasm_bindgen(js_name = scoringDimensionX)]
+pub fn scoring_dimension_x(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.ScoringDimension | string"
+    )]
+    dimension: JsValue,
+) -> Result<Option<String>, JsValue> {
+    let dimension: fa::ScoringDimension = from_js_json(&dimension, "dimension")?;
+    Ok(dimension.x())
+}
+
+/// Describe the dependent metric used by a relative-value scoring dimension.
+///
+/// @param dimension - Scoring dimension that selects the dependent metric for relative-value scoring (object or JSON).
+/// @returns Metric name or `multiple:<name>` for the dependent metric.
+/// @throws If `dimension` cannot be decoded as `ScoringDimension`.
+#[wasm_bindgen(js_name = scoringDimensionY)]
+pub fn scoring_dimension_y(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.ScoringDimension | string"
+    )]
+    dimension: JsValue,
+) -> Result<String, JsValue> {
+    let dimension: fa::ScoringDimension = from_js_json(&dimension, "dimension")?;
+    Ok(dimension.y())
+}
+
+/// Count the authored parameters of a statement sensitivity sweep.
+///
+/// @param config - Sensitivity configuration with ordered parameter specs, sweep mode, and target metrics (object or JSON).
+/// @returns Number of parameter specs, independent of the number of resulting scenarios.
+/// @throws If `config` cannot be decoded as `SensitivityConfig`.
+#[wasm_bindgen(js_name = sensitivityConfigParameterCount)]
+pub fn sensitivity_config_parameter_count(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.SensitivityConfig | string"
+    )]
+    config: JsValue,
+) -> Result<usize, JsValue> {
+    let config: fa::SensitivityConfig = from_js_json(&config, "config")?;
+    Ok(config.parameter_count())
+}
+
+/// Collect the statement nodes used by the three-statement reconciliation.
+///
+/// @param mapping - Three-statement check mapping with required and available optional node identifiers (object or JSON).
+/// @returns Identifiers in Rust mapping order, including duplicates when a node is mapped more than once.
+/// @throws If `mapping` cannot be decoded as `ThreeStatementMapping`.
+#[wasm_bindgen(js_name = threeStatementMappingAllNodes, unchecked_return_type = "string[]")]
+pub fn three_statement_mapping_all_nodes(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.ThreeStatementMapping | string"
+    )]
+    mapping: JsValue,
+) -> Result<JsValue, JsValue> {
+    let mapping: fa::ThreeStatementMapping = from_js_json(&mapping, "mapping")?;
+    to_js_value(&mapping.all_nodes())
+}
+
+/// Calculate the signed swing of a sensitivity tornado entry.
+///
+/// @param entry - Parameter identifier and the downside and upside impacts in the metric's units (object or JSON).
+/// @returns Upside minus downside, in the input metric's units.
+/// @throws If `entry` cannot be decoded as `TornadoEntry`.
+#[wasm_bindgen(js_name = tornadoEntrySwing)]
+pub fn tornado_entry_swing(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.TornadoEntry | string")]
+    entry: JsValue,
+) -> Result<f64, JsValue> {
+    let entry: fa::TornadoEntry = from_js_json(&entry, "entry")?;
+    Ok(entry.swing())
+}
+
+/// Read scenario names in the order declared in the scenario set.
+///
+/// @param scenarioSetJson - Original `ScenarioSet` JSON text; string keys are read in text order,
+///   including integer-like names. Keep the original text before JavaScript parses it,
+///   because plain object key enumeration can reorder these names.
+/// @returns Scenario names in the insertion order of the supplied JSON record.
+/// @throws If the supplied value is not text or does not match the `ScenarioSet` schema.
+#[wasm_bindgen(js_name = scenarioSetNames, unchecked_return_type = "string[]")]
+pub fn scenario_set_names(
+    #[wasm_bindgen(js_name = "scenarioSetJson", unchecked_param_type = "string")]
+    scenario_set_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    let json = js_string(&scenario_set_json, "scenarioSetJson")?;
+    let value: fa::ScenarioSet = serde_json::from_str(&json).map_err(to_js_err)?;
+    to_js_value(&value.names())
+}
+
+/// Read scenario names in the order recorded in the evaluated results.
+///
+/// @param scenarioResultsJson - Original `ScenarioResults` JSON text; string keys are read in text order,
+///   including integer-like names. Keep the original text before JavaScript parses it,
+///   because plain object key enumeration can reorder these names.
+/// @returns Scenario names in the insertion order of the supplied JSON record.
+/// @throws If the supplied value is not text or does not match the `ScenarioResults` schema.
+#[wasm_bindgen(js_name = scenarioResultsNames, unchecked_return_type = "string[]")]
+pub fn scenario_results_names(
+    #[wasm_bindgen(js_name = "scenarioResultsJson", unchecked_param_type = "string")]
+    scenario_results_json: JsValue,
+) -> Result<JsValue, JsValue> {
+    let json = js_string(&scenario_results_json, "scenarioResultsJson")?;
+    let value: fa::ScenarioResults = serde_json::from_str(&json).map_err(to_js_err)?;
+    to_js_value(&value.names())
 }

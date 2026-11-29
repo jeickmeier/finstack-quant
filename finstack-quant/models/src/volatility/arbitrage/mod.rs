@@ -53,11 +53,12 @@
 
 mod checks;
 mod engine;
+mod surface_acceptance;
 #[cfg(test)]
 mod tests;
 mod types;
 
-pub use checks::{ButterflyCheck, CalendarSpreadCheck, LocalVolDensityCheck};
+pub use checks::{ButterflyCheck, CalendarProbeScope, CalendarSpreadCheck, LocalVolDensityCheck};
 pub use engine::{
     ArbitrageCheckConfig, DEFAULT_ARBITRAGE_TOLERANCE, check_butterfly_grid,
     check_calendar_spread_grid, check_local_vol_density_grid, check_surface, check_surface_grid,

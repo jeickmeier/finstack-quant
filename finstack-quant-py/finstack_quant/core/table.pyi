@@ -320,7 +320,16 @@ class ArrowTable(_FactoryOnly):
         """
         ...
 
-    def __reduce__(self) -> tuple[object, tuple[bytes]]: ...
+    def __reduce__(self) -> tuple[object, tuple[bytes]]:
+        """Return the reconstruction callable and Arrow IPC bytes for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[bytes]]
+            The class's ``from_ipc`` callable and the encoded Arrow IPC bytes.
+        """
+        ...
+
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any:
         """
         Export the table via the Arrow PyCapsule C-stream protocol.
@@ -595,7 +604,9 @@ class LabeledSeries:
         -------
         pandas.Series
             Series indexed by :attr:`index` and named :attr:`name`, using
-            ``float64`` or nullable ``"Int64"`` dtype.
+            ``float64``, nullable ``"Float64"``, or nullable ``"Int64"`` dtype.
+            In a nullable float series, null values become ``pd.NA`` and
+            explicit ``NaN`` values remain unmasked.
 
         Raises
         ------
@@ -706,7 +717,16 @@ class LabeledSeries:
     def __getitem__(self, label: str) -> float | int | None: ...
     def __iter__(self) -> Iterator[str]: ...
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[object, tuple[bytes]]: ...
+    def __reduce__(self) -> tuple[object, tuple[bytes]]:
+        """Return the reconstruction callable and Arrow IPC bytes for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[bytes]]
+            The class's ``from_ipc`` callable and the encoded Arrow IPC bytes.
+        """
+        ...
+
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
     def _repr_html_(self) -> str | None: ...

@@ -15,10 +15,7 @@ use wasm_bindgen::prelude::*;
 
 /// Parse a market-context argument (JSON string or plain object).
 pub(crate) fn parse_market(market_json: &JsValue) -> Result<MarketContext, JsValue> {
-    parse_market_text(&json_text(market_json, "marketJson")?)
-}
-
-pub(crate) fn parse_market_text(market_json: &str) -> Result<MarketContext, JsValue> {
+    let market_json = json_text(market_json, "marketJson")?;
     MarketContext::from_state_slice(market_json.as_bytes(), &LoadLimits::default())
         .map(|(market, _)| market)
         .map_err(contract_to_js_err)
@@ -74,8 +71,9 @@ pub(crate) fn price_result_with_context(
 /// a canonical v1 instrument envelope, or instrument validation fails.
 /// @param json - Required `finstack_quant.instrument/1` envelope.
 /// @param metricPricingOverrides - Plain `MetricPricingOverridesPatch` object applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
-/// @returns Canonical instrument envelope JSON after schema validation.
-/// @throws TypeError if a supplied metric patch is not a plain object, or a validation error if the merged envelope is invalid.
+/// @param typeTag - If supplied, the required canonical instrument discriminator, for example `"bond"`. Omitting it accepts every registered instrument type.
+/// @returns Canonical instrument envelope JSON after domain validation.
+/// @throws TypeError if a supplied patch is not a plain object or a supplied type tag is not a string. Throws a validation error if the merged envelope is invalid or its type differs from the requested tag.
 #[wasm_bindgen(js_name = validateInstrumentJson)]
 pub fn validate_instrument_json(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
@@ -84,8 +82,11 @@ pub fn validate_instrument_json(
         unchecked_optional_param_type = "generated.valuations.MetricPricingOverridesPatch | null"
     )]
     metric_pricing_overrides: Option<JsValue>,
+    #[wasm_bindgen(js_name = "typeTag", unchecked_optional_param_type = "string | null")]
+    type_tag: Option<JsValue>,
 ) -> Result<String, JsValue> {
     let json: &str = &json_text(&json, "json")?;
+    let type_tag = js_opt_string(type_tag.as_ref(), "typeTag")?;
     let metric_pricing_overrides = metric_pricing_overrides
         .filter(|value| !value.is_null() && !value.is_undefined())
         .map(|value| {
@@ -103,6 +104,7 @@ pub fn validate_instrument_json(
     finstack_quant_valuations::pricer::validate_instrument_json(
         json,
         metric_pricing_overrides.as_deref(),
+        type_tag.as_deref(),
     )
     .map_err(to_js_err)
 }
@@ -185,6 +187,59 @@ pub fn price_instrument(
     // Parse the instrument before the market so instrument errors surface first.
     let instrument = request.instrument(&instrument_json)?;
     request.price(&instrument, &parse_market(&market_json)?)
+}
+
+/// Compute the standard option Greeks available from the selected pricing model.
+/// @param instrumentJson - Canonical v1 option envelope as a plain object or JSON text.
+/// @param marketJson - Canonical market snapshot supplying curves, quotes, volatilities and FX rates.
+/// @param asOf - ISO-8601 valuation date used to resolve market inputs and option state.
+/// @param model - Registered model key; omit or pass "default" to use the instrument's default.
+/// @param extras - Optional pricing overrides and configuration in the same units as priceInstrument.
+/// @returns Applicable Greek values in native metric units and in STANDARD_OPTION_GREEKS order.
+/// @throws TypeError - An input has an incompatible JavaScript type.
+/// @throws Error - An input or model is invalid, required market data is missing, pricing fails, or a Greek is non-finite.
+/// @example
+/// ```typescript
+/// import init, { core, valuations } from "finstack-quant-wasm";
+/// await init();
+/// const option = valuations.instruments.EquityOption.example();
+/// const market = new core.MarketContext();
+/// market.insert(core.DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"));
+/// market.insertPrice("EQUITY-SPOT", 4600, "USD");
+/// market.insertPrice("EQUITY-DIVYIELD", 0.01);
+/// market.insert(new core.VolSurface("EQUITY-VOL", [0.25, 1, 2], [4000, 4500, 5000],
+///   Array(9).fill(0.2), { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" }));
+/// const greeks = valuations.instruments.standardOptionGreeks(option.toJson(), market.toJson(), "2024-01-15");
+/// console.log((greeks.delta ?? 0) > 0); // true
+/// ```
+#[wasm_bindgen(js_name = standardOptionGreeks, unchecked_return_type = "Record<string, number>")]
+pub fn standard_option_greeks(
+    #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null"
+    )]
+    extras: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let instrument_json = json_text(&instrument_json, "instrumentJson")?;
+    let request = PriceRequest::from_js(&as_of, model.as_ref(), None, extras.as_ref())?;
+    let instrument = request.instrument(&instrument_json)?;
+    let market = parse_market(&market_json)?;
+    let pairs = finstack_quant_valuations::pricer::standard_option_greeks(
+        &instrument,
+        &market,
+        &request.as_of,
+        request.model.as_deref().unwrap_or("default"),
+        request
+            .extras
+            .pricing_options(finstack_quant_calibration::recalibration::pricing_options()),
+    )
+    .map_err(to_js_err)?;
+    let ordered: indexmap::IndexMap<&'static str, f64> = pairs.into_iter().collect();
+    to_js_value(&ordered)
 }
 
 /// The converted arguments shared by `priceInstrument` and the typed
@@ -425,7 +480,7 @@ pub fn metric_metadata(
 /// @throws Error - Throws a `computation` error only if the names cannot cross the boundary.
 #[wasm_bindgen(js_name = priceDriverFields, unchecked_return_type = "string[]")]
 pub fn price_driver_fields() -> Result<JsValue, JsValue> {
-    to_js_value(&finstack_quant_valuations::instruments::pricing_overrides::MarketQuoteOverrides::price_driver_fields())
+    to_js_value(&finstack_quant_valuations::instruments::pricing_overrides::price_driver_fields())
 }
 
 /// Calendar-year ladders of a cashflow envelope, one per row currency.

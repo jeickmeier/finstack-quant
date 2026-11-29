@@ -34,7 +34,7 @@
 //! - [`ScenarioSpec`] and [`OperationSpec`] to describe shocks and time rolls
 //! - [`ScenarioEngine`] to apply a spec deterministically
 //! - [`ExecutionContext`] to supply market data, statements, instruments, and calendars
-//! - [`TemplateRegistry`] for reusable historical stress scenarios
+//! - [`build_from_template`] for reusable historical stress scenarios
 //!
 //! # Quick Start
 //!
@@ -125,21 +125,26 @@ mod templates;
 /// Structured warning enum surfaced via `ApplicationReport.warnings`.
 mod warning;
 
-pub use engine::runner::ScenarioEngine;
+pub use engine::runner::{ScenarioEngine, apply_scenario};
 pub use engine::types::{
-    ApplicationEnvelope, ApplicationReport, AppliedShock, AppliedShockTarget, ExecutionContext,
-    LevelChange, RollForwardReport, ScenarioChangeManifest, ScenarioMarketTarget, ShockMagnitude,
-    ShockNode, ShockUnit, instrument_envelopes,
+    ApplicationEnvelope, ApplicationEnvelopeError, ApplicationReport, ApplicationResult,
+    AppliedShock, AppliedShockTarget, ExecutionContext, LevelChange, RollForwardReport,
+    ScenarioChangeManifest, ScenarioMarketTarget, ShockMagnitude, ShockNode, ShockUnit,
+    instrument_envelopes,
 };
 pub use envelope::{ScenarioEnvelope, ScenarioSchema};
 pub use error::{Error, Result};
-pub use horizon::{HorizonAnalysis, HorizonReport, HorizonResult, HorizonSummary};
-pub use spec::operations::OperationSpec;
-pub use spec::scenario::ScenarioSpec;
+pub use horizon::{
+    HorizonAnalysis, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
+};
+pub use spec::operations::{OperationSpec, parallel_bp_many};
+pub use spec::scenario::{ScenarioSpec, compose_scenarios};
 pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};
-pub use spec::validation::{ScenarioValidationReport, validate_scenario_spec};
+pub use spec::validation::{ScenarioValidationReport, validate_scenario_spec_json};
 pub use templates::metadata::{AssetClass, TemplateMetadata, TemplateSeverity};
-pub use templates::registry::TemplateRegistry;
+pub use templates::registry::{
+    build_from_template, build_template_component, list_builtin_template_metadata,
+};
 pub use warning::Warning;
 
 /// Compiles the crate `README.md` Rust samples as doctests.

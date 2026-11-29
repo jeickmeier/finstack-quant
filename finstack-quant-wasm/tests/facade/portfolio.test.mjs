@@ -52,6 +52,7 @@ const EXPORTED_KEYS = [
   'computePnlProfiles',
   'constraintExposureLimit',
   'constraintExposureMinimum',
+  'constraintLabel',
   'csrQuoteDelta',
   'excessReturns',
   'factorBrinsonAttribution',
@@ -62,9 +63,8 @@ const EXPORTED_KEYS = [
   'instrumentExposureProfile',
   'mwrXirr',
   'netInCurrencyByDate',
-  'netInCurrencyByDateJson',
+  'optimizationStatusIsFeasible',
   'optimizePortfolio',
-  'parsePortfolioSpecJson',
   'portfolioAttributionExplainText',
   'portfolioAttributionPctOfTotalByBucket',
   'portfolioAttributionReconciliationCheck',
@@ -888,18 +888,21 @@ const EMPTY_MARKET = JSON.stringify({
   hierarchy: null,
 });
 
-test('portfolio spec wire surfaces keep returning canonical JSON strings', () => {
-  const canonical = portfolio.parsePortfolioSpecJson(EMPTY_SPEC);
-  assert.equal(typeof canonical, 'string', 'parsePortfolioSpecJson is a wire surface');
-  assert.equal(JSON.parse(canonical).id, 'facade_portfolio');
-
-  const rebuilt = portfolio.Portfolio.fromSpec(canonical).toJson();
-  assert.equal(typeof rebuilt, 'string', 'Portfolio.fromSpec(...).toJson() is a wire surface');
-  assert.equal(JSON.parse(rebuilt).id, 'facade_portfolio');
-
-  const handle = portfolio.Portfolio.fromSpec(canonical);
-  assert.equal(typeof handle.toJson(), 'string', 'Portfolio.toJson is a wire surface');
-  handle.free();
+test('Portfolio.fromSpec round-trips objects and JSON through the canonical spec', () => {
+  const original = portfolio.Portfolio.fromSpec(JSON.parse(EMPTY_SPEC));
+  try {
+    const canonical = original.toJson();
+    assert.equal(typeof canonical, 'string', 'Portfolio.toJson is a wire surface');
+    assert.equal(JSON.parse(canonical).id, 'facade_portfolio');
+    const rebuilt = portfolio.Portfolio.fromSpec(canonical);
+    try {
+      assert.equal(rebuilt.toJson(), canonical);
+    } finally {
+      rebuilt.free();
+    }
+  } finally {
+    original.free();
+  }
 });
 
 test('portfolio.valuePortfolio returns a structured valuation', () => {

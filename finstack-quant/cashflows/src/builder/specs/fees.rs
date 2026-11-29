@@ -57,6 +57,26 @@ pub enum FeeSpec {
     },
 }
 
+impl FeeSpec {
+    /// Return the stub convention for a periodic fee. Its wire default is
+    /// `ShortFront`. A one-time fixed fee does not have a stub convention.
+    pub fn get_stub(&self) -> Option<StubKind> {
+        match self {
+            Self::PeriodicBp { stub, .. } => Some(*stub),
+            Self::Fixed { .. } => None,
+        }
+    }
+
+    /// Return the balance-sampling convention for a periodic fee. Its wire
+    /// default is `PointInTime`. A one-time fixed fee does not accrue on a balance.
+    pub fn get_accrual_basis(&self) -> Option<&FeeAccrualBasis> {
+        match self {
+            Self::PeriodicBp { accrual_basis, .. } => Some(accrual_basis),
+            Self::Fixed { .. } => None,
+        }
+    }
+}
+
 /// Controls how the outstanding balance is sampled during fee accrual.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

@@ -32,7 +32,6 @@ instrument_surface!(
     JsFxDigitalOptionBuilder,
     "generated.valuations.FxDigitalOption"
 );
-option_greeks_bundle!(JsFxDigitalOption, "FxDigitalOption");
 factories!(JsFxDigitalOption, "FxDigitalOption", FxDigitalOption, {
     /// Construct the native example for this instrument.
     /// @returns Validated contract with its lifecycle and market dependencies.

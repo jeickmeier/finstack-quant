@@ -11,10 +11,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
-/// Volatility grid at one fixed option expiry, indexed by tenor and strike.
-///
-/// The expiry remains separate from the underlying-tenor axis. Shifted Black
-/// quotes retain one displacement per tenor, in the same units as the strikes.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice")]
 #[pyclass(
     name = "VolCubeExpirySlice",
     module = "finstack_quant.core.market_data",
@@ -34,29 +31,7 @@ impl PyVolCubeExpirySlice {
 
 #[pymethods]
 impl PyVolCubeExpirySlice {
-    /// Construct a fixed-expiry tenor-by-strike grid through Rust validation.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Identifier for the materialized grid.
-    /// expiry : float
-    ///     Fixed option expiry in years, finite and positive.
-    /// tenors : list[float]
-    ///     Increasing positive underlying tenors in years.
-    /// strikes : list[float]
-    ///     Increasing strike coordinates in forward-rate units.
-    /// vols : list[float]
-    ///     Tenor-major flat grid; decimal Black or absolute normal volatilities.
-    /// quote_type : str
-    ///     ``black_lognormal``, ``shifted_black_lognormal``, or ``normal``.
-    /// displacements : list[float] | None, optional
-    ///     Shifted-Black displacements in rate units, one per tenor; otherwise absent.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If axes, grid shape, quote convention, shifts, or values are invalid.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.__init__")]
     #[new]
     #[pyo3(signature = (id, expiry, tenors, strikes, vols, *, quote_type, displacements=None))]
     fn new(
@@ -81,54 +56,6 @@ impl PyVolCubeExpirySlice {
         .map_err(core_to_py)
     }
 
-    /// Identifier of the materialized grid.
-    #[getter]
-    fn id(&self) -> &str {
-        self.inner.id().as_str()
-    }
-
-    /// Fixed option expiry in years.
-    #[getter]
-    fn expiry(&self) -> f64 {
-        self.inner.expiry()
-    }
-
-    /// Underlying-tenor axis in years.
-    #[getter]
-    fn tenors(&self) -> Vec<f64> {
-        self.inner.tenors().to_vec()
-    }
-
-    /// Strike axis in forward-rate units.
-    #[getter]
-    fn strikes(&self) -> Vec<f64> {
-        self.inner.strikes().to_vec()
-    }
-
-    /// Flat tenor-major volatility grid in the declared quote convention.
-    #[getter]
-    fn vols(&self) -> Vec<f64> {
-        self.inner.vols().to_vec()
-    }
-
-    /// Quote convention: Black, shifted Black, or normal.
-    #[getter]
-    fn quote_type(&self) -> String {
-        self.inner.quote_type().to_string()
-    }
-
-    /// Per-tenor displacement in rate units, absent for unshifted quotes.
-    #[getter]
-    fn displacements(&self) -> Option<Vec<f64>> {
-        self.inner.displacements().map(<[f64]>::to_vec)
-    }
-
-    /// Grid dimensions as ``(number of tenors, number of strikes)``.
-    #[getter]
-    fn grid_shape(&self) -> (usize, usize) {
-        self.inner.grid_shape()
-    }
-
     fn __repr__(&self) -> String {
         let (n_ten, n_strk) = self.inner.grid_shape();
         format!(
@@ -142,6 +69,25 @@ impl PyVolCubeExpirySlice {
     }
 }
 
+crate::bindings::macros::py_getters!(PyVolCubeExpirySlice |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.id")]
+    id -> &str = s.inner.id().as_str();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.expiry")]
+    expiry -> f64 = s.inner.expiry();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.tenors")]
+    tenors -> Vec<f64> = s.inner.tenors().to_vec();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.strikes")]
+    strikes -> Vec<f64> = s.inner.strikes().to_vec();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.vols")]
+    vols -> Vec<f64> = s.inner.vols().to_vec();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.quote_type")]
+    quote_type -> String = s.inner.quote_type().to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.displacements")]
+    displacements -> Option<Vec<f64>> = s.inner.displacements().map(<[f64]>::to_vec);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.grid_shape")]
+    grid_shape -> (usize, usize) = s.inner.grid_shape();
+});
+
 impl PyVolCubeExpirySlice {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         let (tenor, (strike, vol)): (Vec<f64>, (Vec<f64>, Vec<f64>)) = self
@@ -149,7 +95,7 @@ impl PyVolCubeExpirySlice {
             .grid_points()
             .map(|(tenor, strike, vol)| (tenor, (strike, vol)))
             .unzip();
-        columns_to_arrow_table(&[
+        columns_to_arrow_table([
             ("expiry", vec![self.inner.expiry(); vol.len()]),
             ("tenor", tenor),
             ("strike", strike),
@@ -158,10 +104,15 @@ impl PyVolCubeExpirySlice {
     }
 }
 
-tabular_methods!(PyVolCubeExpirySlice);
+tabular_methods!(
+    PyVolCubeExpirySlice,
+    "VolCubeExpirySlice",
+    module = "finstack_quant.core.market_data._curves.cube_expiry_slice"
+);
 wire_methods!(
     PyVolCubeExpirySlice,
     VolCubeExpirySlice,
     "VolCubeExpirySlice",
+    module = "finstack_quant.core.market_data._curves.cube_expiry_slice",
     arc
 );

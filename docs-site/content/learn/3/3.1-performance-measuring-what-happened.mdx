@@ -53,7 +53,6 @@ The source factory supplies dated holdings, market snapshots and events. The cal
 
 {/* notebook-block notebook="03_analytics/performance_analytics.ipynb" cell="dated-native-performance" role="build" */}
 ```python exec id=dated-native-performance role=build
-import json
 import math
 from datetime import date, timedelta
 import pandas as pd
@@ -68,7 +67,7 @@ initial_market = history_market(start_date)
 initial_spec = history_spec(start_date)
 initial_book = Portfolio.from_spec(initial_spec)
 initial_nav = value_portfolio(initial_book, initial_market, metrics=[]).total_value
-initial_cashflows = json.loads(aggregate_full_cashflows(initial_book, initial_market).to_json())["events"]
+initial_cashflows = aggregate_full_cashflows(initial_book, initial_market).events
 payment_dates = {
     date.fromisoformat(event["date"])
     for event in initial_cashflows
@@ -90,8 +89,8 @@ for when in timeline:
     if when in payment_dates:
         held = history_spec(when - timedelta(days=1))
         held["as_of"] = when.isoformat()
-        payments = json.loads(aggregate_full_cashflows(Portfolio.from_spec(held), market).to_json())
-        for payment in payments["events"]:
+        payments = aggregate_full_cashflows(Portfolio.from_spec(held), market).events
+        for payment in payments:
             if payment["date"] == when.isoformat():
                 amount = float(payment["amount"]["amount"])
                 if payment["amount"]["currency"] == "EUR":
@@ -100,13 +99,12 @@ for when in timeline:
                 settled_positions.add(payment["position_id"])
     spec = history_spec(when)
     valuation = value_portfolio(Portfolio.from_spec(spec), market, metrics=[])
-    wire = json.loads(valuation.to_json())
     for event in (event for event in events if event["date"] == when.isoformat()):
         if event["type"] == "trade":
             position = next(
                 position for position in spec["positions"] if position["instrument_id"] == event["instrument_id"]
             )
-            unit_value = float(wire["position_values"][event["instrument_id"]]["value_base"]["amount"])
+            unit_value = valuation.position_values[event["instrument_id"]].value_base.amount
             unit_value /= position["quantity"]
             trade_cost = event["quantity_change"] * unit_value
             before_trade = valuation.total_value - trade_cost + cash
@@ -142,7 +140,7 @@ for when in timeline:
         period_begin, segment_start, factor, period_flows = nav, nav, 1.0, []
 investor_flows.append({"date": end_date.isoformat(), "amount": nav})
 years = (date.fromisoformat(history[-1]["end"]) - date.fromisoformat(history[0]["start"])).days / 365.0
-linked = json.loads(twrr_linked(returns, years).to_json())
+linked = twrr_linked(returns, years)
 # Keep the actual deposits and withdrawals: their sign pattern is nonconventional.
 xirr_error = None
 try:
@@ -155,7 +153,7 @@ print(pd.DataFrame(nav_rows).to_string(index=False))
 print("Valuations immediately around each external flow")
 print(pd.DataFrame(flow_rows).to_string(index=False))
 print(pd.DataFrame({"period_end": history_dates[1:], "linked_subperiod_return": returns, "modified_dietz": dietz_returns}).to_string(index=False))
-print({"linked_return": linked["cumulative"], "xirr_status": "rejected nonconventional investor cashflows"})
+print({"linked_return": linked.cumulative, "xirr_status": "rejected nonconventional investor cashflows"})
 
 ```
 {/* /notebook-block */}
@@ -175,7 +173,7 @@ from finstack_quant.analytics import Performance
 return_panel = pd.DataFrame({"BOOK": returns, "BENCH": [p["benchmark_return"] for p in history]}, index=pd.to_datetime(history_dates[1:]))
 book_performance = Performance.from_returns(return_panel, benchmark_ticker="BENCH", frequency="quarterly", initial_date=history_dates[0])
 metric_inputs = {"volatility": {"annualize": True}, "sharpe": {"risk_free_rate": 0.0}, "sortino": {"mar": 0.0}, "omega_ratio": {"threshold": 0.0}}
-metrics_table = pd.DataFrame({name: getattr(book_performance, name)(**metric_inputs.get(name, {})) for name in ["cagr", "volatility", "sharpe", "sortino", "calmar", "max_drawdown", "max_drawdown_duration", "tracking_error", "information_ratio", "up_capture", "down_capture", "batting_average", "omega_ratio"]})
+metrics_table = pd.DataFrame({name: getattr(book_performance, name)(**metric_inputs.get(name, {})).to_pandas() for name in ["cagr", "volatility", "sharpe", "sortino", "calmar", "max_drawdown", "max_drawdown_duration", "tracking_error", "information_ratio", "up_capture", "down_capture", "batting_average", "omega_ratio"]})
 manual_vol = np.std(returns, ddof=1) * np.sqrt(4)
 manual_sharpe = np.mean(returns) * 4 / manual_vol
 active = return_panel.BOOK - return_panel.BENCH
@@ -209,7 +207,7 @@ fund_a = 0.006 + 0.025*z
 fund_b = 0.006 - 0.025*z
 funds = Performance.from_returns(pd.DataFrame({"A":fund_a,"B":fund_b},index=pd.date_range("2023-01-31",periods=24,freq="ME")),frequency="monthly", initial_date=date(2022, 12, 31))
 comparison_inputs = {"sharpe": {"risk_free_rate": 0.0}, "sortino": {"mar": 0.0}}
-comparison = pd.DataFrame({m:getattr(funds,m)(**comparison_inputs.get(m, {})) for m in ["sharpe","sortino","calmar","max_drawdown","cagr"]})
+comparison = pd.DataFrame({m:getattr(funds,m)(**comparison_inputs.get(m, {})).to_pandas() for m in ["sharpe","sortino","calmar","max_drawdown","cagr"]})
 print(comparison.to_string())
 print("Same sample mean and variance do not imply the same downside distribution or compounded drawdown.")
 ```

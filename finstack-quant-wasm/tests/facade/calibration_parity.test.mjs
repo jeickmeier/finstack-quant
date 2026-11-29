@@ -113,22 +113,31 @@ test('cdsQuoteParSpread builds the Python CdsQuote.par_spread object', () => {
   );
 });
 
-test('cdsQuoteUpfront builds the Python CdsQuote.upfront object', () => {
-  assert.deepEqual(
-    plain(
-      calibration.cdsQuoteUpfront({
-        id: 'ACME-5Y-U',
-        entity: 'ACME',
-        convention: { currency: 'USD', doc_clause: 'isda_na' },
-        pillar: { tenor: { count: 5, unit: 'years' } },
-        coupon_bp: 100.0,
-        upfront_pct: 0.01,
-        upfront_basis: 'clean',
-        recovery_rate: 0.4,
-      })
-    ),
-    GOLDEN.quotes.upfront
+test('cdsQuoteUpfront validates typed parameters and preserves the quoted payment basis', () => {
+  const params = {
+    id: 'ACME-5Y-U',
+    entity: 'ACME',
+    convention: { currency: 'USD', doc_clause: 'isda_na' },
+    pillar: { tenor: { count: 5, unit: 'years' } },
+    coupon_bp: 100.0,
+    upfront_pct: 0.01,
+    upfront_basis: 'clean',
+    recovery_rate: 0.4,
+  };
+  assert.deepEqual(plain(calibration.cdsQuoteUpfront(params)), GOLDEN.quotes.upfront);
+  assert.throws(
+    () => calibration.cdsQuoteUpfront(JSON.stringify(params)),
+    (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
   );
+  assert.throws(() => calibration.cdsQuoteUpfront({ ...params, type: 'cds_upfront' }), validation);
+  assert.throws(() => calibration.cdsQuoteUpfront({ ...params, coupon_bp: 125.0 }), validation);
+  const paidAtSettlement = calibration.cdsQuoteUpfront({
+    ...params,
+    upfront_pct: -0.01,
+    upfront_basis: 'actual_cash',
+  });
+  assert.equal(paidAtSettlement.upfront_basis, 'actual_cash');
+  assert.equal(paidAtSettlement.upfront_pct, -0.01);
 });
 
 test('volQuoteOptionVol defaults the option type in Rust', () => {
@@ -180,28 +189,31 @@ test('rateBoundsForCurrency and rateBoundsEmergingMarkets return the Rust bounds
 
 const RATES = { currency: 'USD', base_date: BASE };
 const STEPS = {
-  discount: () => calibration.calibrationStepDiscount('USD-OIS', RATES),
+  discount: () => calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES }),
   discount_named: () =>
-    calibration.calibrationStepDiscount(
+    calibration.calibrationStep(
       'd2',
-      { ...RATES, curve_id: 'USD-OIS', interpolation: 'linear' },
+      { kind: 'discount', ...RATES, curve_id: 'USD-OIS', interpolation: 'linear' },
       'qs'
     ),
   forward: () =>
-    calibration.calibrationStepForward('USD-SOFR-3M', {
+    calibration.calibrationStep('USD-SOFR-3M', {
+      kind: 'forward',
       ...RATES,
       index_tenor: { count: 3, unit: 'months' },
       discount_curve_id: 'USD-OIS',
     }),
   hazard: () =>
-    calibration.calibrationStepHazard('ACME', {
+    calibration.calibrationStep('ACME', {
+      kind: 'hazard',
       ...RATES,
       entity: 'ACME',
       discount_curve_id: 'USD-OIS',
       recovery_rate: 0.4,
     }),
   inflation: () =>
-    calibration.calibrationStepInflation('USA-CPI', {
+    calibration.calibrationStep('USA-CPI', {
+      kind: 'inflation',
       ...RATES,
       discount_curve_id: 'USD-OIS',
       index: 'USA-CPI-U',
@@ -214,14 +226,20 @@ const STEPS = {
       extrapolation: 'extend',
     }),
   vol_surface: () =>
-    calibration.calibrationStepVolSurface('AAPL-VOL', {
+    calibration.calibrationStep('AAPL-VOL', {
+      kind: 'vol_surface',
       base_date: BASE,
       underlying_ticker: 'AAPL',
     }),
   swaption_vol: () =>
-    calibration.calibrationStepSwaptionVol('USD-SWPT', { ...RATES, discount_curve_id: 'USD-OIS' }),
+    calibration.calibrationStep('USD-SWPT', {
+      kind: 'swaption_vol',
+      ...RATES,
+      discount_curve_id: 'USD-OIS',
+    }),
   base_correlation: () =>
-    calibration.calibrationStepBaseCorrelation('CDX-CORR', {
+    calibration.calibrationStep('CDX-CORR', {
+      kind: 'base_correlation',
       ...RATES,
       index_id: 'CDX.NA.IG',
       series: 42,
@@ -230,18 +248,21 @@ const STEPS = {
       date_regime: 'bespoke',
     }),
   student_t: () =>
-    calibration.calibrationStepStudentT('T', {
+    calibration.calibrationStep('T', {
+      kind: 'student_t',
       tranche_instrument_id: 'TRANCHE-1',
       base_correlation_curve_id: 'CDX.NA.IG_CORR',
     }),
   hull_white: () =>
-    calibration.calibrationStepHullWhite('HW', {
+    calibration.calibrationStep('HW', {
+      kind: 'hull_white',
       ...RATES,
       curve_id: 'USD-OIS',
       fit_tolerance: 1e-4,
     }),
   cap_floor_hull_white: () =>
-    calibration.calibrationStepCapFloorHullWhite('HWCF', {
+    calibration.calibrationStep('HWCF', {
+      kind: 'cap_floor_hull_white',
       ...RATES,
       discount_curve_id: 'USD-OIS',
       forward_curve_id: 'USD-SOFR-3M',
@@ -249,45 +270,52 @@ const STEPS = {
       fit_tolerance: 1e-4,
     }),
   svi_surface: () =>
-    calibration.calibrationStepSviSurface('AAPL-SVI', {
+    calibration.calibrationStep('AAPL-SVI', {
+      kind: 'svi_surface',
       base_date: BASE,
       underlying_ticker: 'AAPL',
     }),
   xccy_basis: () =>
-    calibration.calibrationStepXccyBasis('EUR-XCCY', {
+    calibration.calibrationStep('EUR-XCCY', {
+      kind: 'xccy_basis',
       currency: 'EUR',
       base_date: BASE,
       fx_spot: 1.1,
       domestic_discount_id: 'USD-OIS',
     }),
-  parametric: () => calibration.calibrationStepParametric('USD-NS', { base_date: BASE }),
+  parametric: () => calibration.calibrationStep('USD-NS', { kind: 'parametric', base_date: BASE }),
 };
 
 for (const [name, build] of Object.entries(STEPS)) {
-  test(`calibrationStep twin builds the Python CalibrationStep.${name.replace('_named', '')} object (${name})`, () => {
+  test(`calibrationStep matches Python (${name})`, () => {
     assert.deepEqual(plain(build()), GOLDEN.steps[name]);
   });
 }
 
-test('calibrationStep twins reject unknown fields, missing fields and bad dates', () => {
+test('calibrationStep rejects unknown fields, missing fields and bad dates', () => {
   assert.throws(
-    () => calibration.calibrationStepDiscount('USD-OIS', { ...RATES, bogus: 1 }),
-    (error) => validation(error) && /invalid discount step/.test(error.message)
+    () => calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES, bogus: 1 }),
+    (error) => validation(error) && /unknown field/.test(error.message)
   );
   assert.throws(
-    () => calibration.calibrationStepDiscount('USD-OIS', { currency: 'USD' }),
+    () => calibration.calibrationStep('USD-OIS', { kind: 'discount', currency: 'USD' }),
     (error) => validation(error) && /base_date/.test(error.message)
   );
   assert.throws(
-    () => calibration.calibrationStepDiscount('USD-OIS', { ...RATES, base_date: '08/05/2026' }),
+    () =>
+      calibration.calibrationStep('USD-OIS', {
+        kind: 'discount',
+        ...RATES,
+        base_date: '08/05/2026',
+      }),
     validation
   );
   assert.throws(
-    () => calibration.calibrationStepDiscount('USD-OIS', RATES, ' '),
+    () => calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES }, ' '),
     (error) => validation(error) && /IDs must be nonempty/.test(error.message)
   );
   assert.throws(
-    () => calibration.calibrationStepDiscount(' ', RATES),
+    () => calibration.calibrationStep(' ', { kind: 'discount', ...RATES }),
     (error) => validation(error) && /IDs must be nonempty/.test(error.message)
   );
 });
@@ -302,7 +330,7 @@ test('a plan built from the step and quote twins calibrates', () => {
     plan: {
       id: 'parity',
       quote_sets: { 'USD-OIS': quotes.map((quote) => quote.id) },
-      steps: [calibration.calibrationStepDiscount('USD-OIS', RATES)],
+      steps: [calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES })],
     },
     market_data: quotes.map((quote) => ({ kind: 'rate_quote', ...quote })),
   };
@@ -310,36 +338,28 @@ test('a plan built from the step and quote twins calibrates', () => {
   assert.equal(calibration.calibrate(envelope).result.report.success, true);
 });
 
-test('inline quotes produce the same envelope as explicit calibration inputs', () => {
-  const { plan, market_data: quotes } = GOLDEN.envelope;
-  const step = calibration.calibrationStepDiscount('USD-OIS', RATES);
-  const authored = calibration.calibrationEnvelopeFromSteps(plan.id, [{ step, quotes }]);
-  assert.deepEqual(plain(authored.plan.quote_sets), plan.quote_sets);
-  assert.deepEqual(plain(authored.market_data), quotes);
-  assert.equal(calibration.calibrate(authored).result.report.success, true);
-  const next = calibration.calibrationStepDiscount('USD-OIS-2', RATES, 'USD-OIS');
-  const entry = { step: next, quotes: [] };
-  const extended = calibration.calibrationEnvelopeWithStep(authored, entry);
-  assert.deepEqual(
-    plain(extended),
-    plain(calibration.calibrationEnvelopeFromSteps(plan.id, [{ step, quotes }, entry]))
-  );
-  assert.equal(authored.plan.steps.length, 1);
-  const shifted = calibration.calibrationEnvelopeBumpQuotesBp(extended, 'USD-OIS', 2.5);
+test('explicit calibration plans share named quote sets and support quote shocks', () => {
+  const { plan, market_data: quotes, schema } = GOLDEN.envelope;
+  const step = calibration.calibrationStep('USD-OIS', { kind: 'discount', ...RATES });
+  const next = calibration.calibrationStep('USD-OIS-2', { kind: 'discount', ...RATES }, 'USD-OIS');
+  const envelope = { schema, plan: { ...plan, steps: [step, next] }, market_data: quotes };
+  assert.equal(calibration.calibrate(envelope).result.report.success, true);
+  const shifted = calibration.calibrationEnvelopeBumpQuotesBp(envelope, 'USD-OIS', 2.5);
   assert.ok(Math.abs(shifted.market_data[0].rate - quotes[0].rate - 0.00025) < 1e-12);
-  assert.equal(extended.market_data[0].rate, quotes[0].rate);
-  const removed = calibration.calibrationEnvelopeWithoutQuote(extended, quotes[0].id);
+  assert.equal(envelope.market_data[0].rate, quotes[0].rate);
+  const removed = calibration.calibrationEnvelopeWithoutQuote(envelope, quotes[0].id);
   assert.ok(!removed.market_data.some((quote) => quote.id === quotes[0].id));
   assert.ok(!removed.plan.quote_sets['USD-OIS'].includes(quotes[0].id));
-
   assert.throws(
-    () => calibration.calibrationEnvelopeWithStep(authored, { step: next, quotes }),
-    /Duplicate definition of calibration quote set/
+    () => calibration.validateCalibration({ ...envelope, market_data: [...quotes, quotes[0]] }),
+    /duplicate/i
   );
+
+  const { curve_id, ...incomplete } = step;
+  assert.equal(curve_id, 'USD-OIS');
   assert.throws(
-    () =>
-      calibration.calibrationEnvelopeFromSteps(plan.id, [{ step, quotes: [quotes[0], quotes[0]] }]),
-    /duplicate calibration market input/
+    () => calibration.validateCalibration({ ...envelope, plan: { ...plan, steps: [incomplete] } }),
+    /missing field `curve_id`/
   );
 });
 
@@ -637,8 +657,16 @@ test('inflationQuote constructors build the Python InflationQuote objects', () =
   );
 });
 
-test('surface validators match the Python validate_* functions', () => {
-  const config = GOLDEN.validation_config;
+const overlapChecks = (forwardPrices) => ({
+  check_butterfly: false,
+  check_calendar_spread: true,
+  check_local_vol_density: false,
+  calendar_probe_scope: 'later_overlap',
+  forward_prices: forwardPrices,
+  tolerance: 1e-8,
+});
+
+test('model surface checks expose a verdict, distinct from input errors', () => {
   const surface = (vols) =>
     new core.VolSurface('EQ-VOL', [1.0, 2.0], [90, 100, 110], vols, {
       secondaryAxis: 'strike',
@@ -646,19 +674,23 @@ test('surface validators match the Python validate_* functions', () => {
       interpolationMode: 'vol',
     });
   const clean = surface([0.205, 0.2, 0.205, 0.215, 0.21, 0.215]);
-  calibration.validateVolBounds(clean, config);
-  calibration.validateSurface(clean, config, [100, 100]);
-  calibration.validateCalendarSpread(clean, config, [100, 100]);
-  calibration.validateButterflySpread(clean, config, [100, 100]);
-
+  const config = { ...overlapChecks([100, 100]), check_call_price_spreads: true };
+  assert.equal(models.volatility.checkSurface(clean, config).passed, true);
   const inverted = surface([0.3, 0.3, 0.3, 0.1, 0.1, 0.1]);
-  assert.throws(() => calibration.validateCalendarSpread(inverted, config, [100, 100]), validation);
-  calibration.validateCalendarSpread(inverted, { ...config, check_arbitrage: false }, [100, 100]);
-  assert.throws(() => calibration.validateSurface(clean, config, [100]), validation);
-  assert.throws(
-    () => calibration.validateVolBounds(clean, { ...config, max_volatility: 0.1 }),
-    validation
+  const report = models.volatility.checkSurface(inverted, config);
+  assert.equal(report.passed, false);
+  assert.ok(report.counts_by_type.calendar_spread > 0);
+  assert.deepEqual(
+    models.volatility.checkSurface(clean, {
+      check_butterfly: false,
+      check_calendar_spread: false,
+      check_local_vol_density: false,
+      max_volatility: 0.1,
+    }).counts_by_type,
+    { volatility_bounds: 6 }
   );
+  clean.free();
+  inverted.free();
 });
 
 test('checked quote constructors match Python and reject invalid fields', () => {
@@ -703,34 +735,17 @@ test('checked quote constructors match Python and reject invalid fields', () => 
   }
 });
 
-test('surface validation requires forwards even with arbitrage disabled', () => {
+test('overlap checks use the actual forward at every expiry', () => {
   const expiring = new core.VolSurface('EXPIRING', [1e-6, 1], [90, 100], [0.2, 0.2, 0.2, 0.2], {
     secondaryAxis: 'strike',
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
-  calibration.validateSurface(expiring, GOLDEN.validation_config, [100, 105]);
-  const surface = new core.VolSurface('INPUTS', [1, 2], [90, 100], [0.2, 0.2, 0.21, 0.21], {
-    secondaryAxis: 'strike',
-    quoteType: 'black_lognormal',
-    interpolationMode: 'vol',
-  });
-  for (const check_arbitrage of [true, false]) {
-    const config = { ...GOLDEN.validation_config, check_arbitrage };
-    for (const forwards of [[], [100], [100, 0], [100, -1], [100, NaN], [100, Infinity]]) {
-      for (const validate of [
-        calibration.validateSurface,
-        calibration.validateCalendarSpread,
-        calibration.validateButterflySpread,
-      ]) {
-        assert.throws(() => validate(surface, config, forwards));
-      }
-    }
-    assert.throws(
-      () => calibration.validateSurface(surface, { ...config, max_volatility: 0.1 }, [100, 110]),
-      validation
-    );
+  assert.equal(models.volatility.checkSurface(expiring, overlapChecks([100, 105])).passed, true);
+  for (const forwards of [[], [100], [100, 0], [100, -1], [100, NaN], [100, Infinity]]) {
+    assert.throws(() => models.volatility.checkSurface(expiring, overlapChecks(forwards)));
   }
+  expiring.free();
 });
 
 test('calendar acceptance uses forward moneyness and the configured tolerance', () => {
@@ -739,16 +754,11 @@ test('calendar acceptance uses forward moneyness and the configured tolerance', 
     quoteType: 'black_lognormal',
     interpolationMode: 'vol',
   });
-  calibration.validateCalendarSpread(surface, GOLDEN.validation_config, [100, 100]);
-  assert.throws(
-    () => calibration.validateCalendarSpread(surface, GOLDEN.validation_config, [100, 200]),
-    validation
-  );
-  calibration.validateCalendarSpread(
-    surface,
-    { ...GOLDEN.validation_config, tolerance: 0.09 },
-    [100, 200]
-  );
+  assert.equal(models.volatility.checkSurface(surface, overlapChecks([100, 100])).passed, true);
+  const drift = overlapChecks([100, 200]);
+  assert.equal(models.volatility.checkSurface(surface, drift).passed, false);
+  assert.equal(models.volatility.checkSurface(surface, { ...drift, tolerance: 0.09 }).passed, true);
+  surface.free();
 });
 
 for (const [enabled, limit] of [
@@ -787,8 +797,7 @@ test('native step constructor keeps the output, step and quote-set identities di
   assert.equal(step.curve_id, 'USD-OIS');
   assert.equal(step.id, 'discount-front');
   assert.equal(step.quote_set, 'on-the-run');
-  assert.throws(
-    () => calibration.calibrationStep('discount-front', { ...RATES, kind: 'discount' }),
-    /curve_id/
-  );
+  const defaulted = calibration.calibrationStep('discount-front', { ...RATES, kind: 'discount' });
+  assert.equal(defaulted.curve_id, 'discount-front');
+  assert.equal(defaulted.quote_set, 'discount-front');
 });

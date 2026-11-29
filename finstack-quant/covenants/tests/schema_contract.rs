@@ -39,7 +39,7 @@ fn engine_with_threshold_schedule_validates_and_round_trips() {
         (date(Month::July, 1), 4.5),
     ])
     .expect("valid schedule");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(
         CovenantSpec::with_metric(
             Covenant::new(
@@ -66,7 +66,7 @@ fn engine_with_threshold_schedule_validates_and_round_trips() {
 fn threshold_schedule_schema_rejects_object_entries() {
     let schedule =
         ThresholdSchedule::new(vec![(date(Month::January, 1), 5.0)]).expect("valid schedule");
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(
         CovenantSpec::with_metric(
             Covenant::new(

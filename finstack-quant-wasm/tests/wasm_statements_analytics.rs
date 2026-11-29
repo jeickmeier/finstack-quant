@@ -115,19 +115,32 @@ fn generate_tornado_entries_returns_structured_array() {
 
 #[wasm_bindgen_test]
 fn compute_multiple_uses_canonical_company_metric_fields() {
-    // A `null` metric is missing, as in Python `compute_multiple`.
-    let metrics = std::collections::BTreeMap::from([
-        ("enterprise_value".to_string(), Some(8_500.0)),
-        ("ebitda".to_string(), Some(1_000.0)),
-        ("custom_signal".to_string(), Some(3.0)),
-        ("revenue".to_string(), None),
-    ]);
-    let metrics = crate::js_object(&metrics);
-    let result = compute_multiple(metrics, JsValue::from("ev_ebitda"))
+    let metrics = serde_json::json!({
+        "id": "subject",
+        "enterprise_value": 8_500.0,
+        "ebitda": 1_000.0,
+        "revenue": null,
+        "custom": { "custom_signal": 3.0 }
+    });
+    let result = compute_multiple(crate::js_object(&metrics), JsValue::from("ev_ebitda"))
         .unwrap()
         .expect("ev_ebitda multiple is defined");
     let multiple: f64 = serde_wasm_bindgen::from_value(result).unwrap();
     assert!((multiple - 8.5).abs() < 1e-12);
+
+    let untyped_metrics = serde_json::json!({
+        "id": "subject",
+        "enterprise_value": 8_500.0,
+        "ebitda": 1_000.0,
+        "custom_signal": 3.0
+    });
+    assert!(
+        compute_multiple(
+            crate::js_object(&untyped_metrics),
+            JsValue::from("ev_ebitda")
+        )
+        .is_err()
+    );
 }
 
 #[wasm_bindgen_test]
@@ -292,10 +305,10 @@ fn evaluated_results() -> (String, String) {
 }
 
 #[wasm_bindgen_test]
-fn credit_assessment_report_rejects_results_without_requested_period() {
+fn credit_assessment_rejects_results_without_requested_period() {
     let results = StatementResult::default();
     let results_json = serde_json::to_string(&results).expect("serialize results");
-    let error = credit_assessment_report_text(JsValue::from(&results_json), JsValue::from("2024"))
+    let error = credit_assessment(JsValue::from(&results_json), JsValue::from("2024"))
         .expect_err("the requested period is absent");
     let message = js_sys::Reflect::get(&error, &JsValue::from_str("message"))
         .expect("error message property")
@@ -339,9 +352,10 @@ fn explain_formula_text_succeeds() {
 }
 
 #[wasm_bindgen_test]
-fn credit_assessment_report_with_data() {
+fn credit_assessment_formats_the_computed_point() {
     let (_, results_json) = evaluated_results();
-    let text = credit_assessment_report_text(JsValue::from(&results_json), JsValue::from("2024Q1"))
-        .expect("report");
-    assert!(text.contains("Credit Assessment"));
+    let assessment = credit_assessment(JsValue::from(&results_json), JsValue::from("2024Q1"))
+        .expect("assessment");
+    let text = credit_assessment_to_text(assessment).expect("formatted assessment");
+    assert!(text.starts_with("Credit Assessment as of 2024Q1"));
 }

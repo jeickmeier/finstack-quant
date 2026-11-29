@@ -191,24 +191,61 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
   close(usd, csa.usd, 'usd');
   close(margin.csaSpecEurRegulatory(), csa.eur, 'eur');
   close(margin.csaSpecRegulatory('GBP', 'GBP-CSA', 'GBP-SONIA'), csa.regulatory_gbp, 'gbp');
+  const usdMoney = (amount) => ({ amount: String(amount), currency: 'USD' });
   close(
-    margin.csaSpecWithVmThreshold(usd, 1_000_000, 250_000, 10_000, 500_000),
-    csa.with_vm_threshold,
-    'with_vm_threshold'
+    margin
+      .csaSpecToBuilder(usd)
+      .vmParams({
+        ...usd.vm_params,
+        threshold: usdMoney(1_000_000),
+        mta: usdMoney(250_000),
+        rounding: usdMoney(10_000),
+        independent_amount: usdMoney(500_000),
+      })
+      .build(),
+    csa.builder_vm_params,
+    'VM terms'
+  );
+  const currency = new core.Currency('USD');
+  const threshold = new core.Money(1_000_000, currency);
+  const mta = new core.Money(250_000, currency);
+  close(
+    margin.csaSpecToBuilder(JSON.stringify(usd)).vmThreshold(threshold, mta).build(),
+    csa.builder_vm_threshold,
+    'VM threshold and MTA'
+  );
+  threshold.free();
+  mta.free();
+  currency.free();
+
+  const imParams = (methodology, mporDays, threshold, mta, segregated) => ({
+    methodology,
+    mpor_days: mporDays,
+    threshold: usdMoney(threshold),
+    mta: usdMoney(mta),
+    segregated,
+  });
+  close(
+    margin
+      .csaSpecToBuilder(usd)
+      .imParams(imParams('schedule', 10, 50_000_000, 500_000, false))
+      .build(),
+    csa.builder_schedule_im_params,
+    'schedule IM'
   );
   close(
-    margin.csaSpecWithVmThreshold(JSON.stringify(usd), 1_000_000, 250_000),
-    csa.with_vm_threshold_defaults,
-    'with_vm_threshold defaults'
+    margin
+      .csaSpecToBuilder(usd)
+      .imParams(imParams('simm', 10, 0, 0, true))
+      .build(),
+    csa.builder_simm_im_params,
+    'SIMM IM'
   );
-  close(margin.csaSpecWithIm(usd, 'schedule', 10, 50_000_000, 500_000, false), csa.with_im, 'im');
-  close(
-    margin.csaSpecWithIm(usd, 'simm', 10, 0, 0),
-    csa.with_im_default_segregated,
-    'im default segregated'
-  );
-  const cleared = margin.csaSpecWithIm(usd, 'clearing_house', 5, 0, 0);
-  close(cleared, csa.with_im_cleared_default_segregated, 'im cleared default segregated');
+  const cleared = margin
+    .csaSpecToBuilder(usd)
+    .imParams(imParams('clearing_house', 5, 0, 0, false))
+    .build();
+  close(cleared, csa.builder_cleared_im_params, 'cleared IM');
   assert.equal(cleared.im_params.segregated, false);
   close(
     margin.csaSpecRegulatoryFromConfig(marginOverlayConfig(), 'USD', 'CSA-CFG', 'USD-OIS'),
@@ -234,7 +271,10 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
   throwsKind(() => margin.csaSpecValidate({ ...usd, calendar_id: 'nowhere' }), 'validation');
   throwsKind(() => margin.csaSpecValidate({ ...usd, surprise: 1 }), 'validation');
   throwsKind(() => margin.csaSpecRegulatory('XXX', 'id', 'curve'), 'validation');
-  throwsKind(() => margin.csaSpecWithIm(usd, 'simm', 10.5, 0, 0), 'invalid_type');
+  throwsKind(
+    () => margin.csaSpecToBuilder(usd).imParams(imParams('simm', 10.5, 0, 0, true)),
+    'validation'
+  );
 });
 
 test('EligibleCollateralSchedule twins match Python', () => {
@@ -390,6 +430,17 @@ test('FundingConfig, profile and decay twins match Python', () => {
     im_values: [10, 5],
   };
   assert.equal(margin.imProfileValidate(im), undefined);
+  assert.deepEqual(
+    Array.from(
+      margin.imProfileTimes({
+        ...im,
+        dates: ['2025-01-01', '2025-02-01', '2026-01-01'],
+        im_values: [10, 8, 5],
+      })
+    ),
+    [0, 31 / 365, 1]
+  );
+  throwsKind(() => margin.imProfileTimes({ ...im, im_values: [10] }), 'validation');
   throwsKind(
     () => margin.imProfileValidate({ ...im, dates: ['2025-01-01', '2025-01-01'] }),
     'validation',
@@ -417,6 +468,18 @@ test('FundingConfig, profile and decay twins match Python', () => {
     'validation',
     /explicit time-zero/
   );
+});
+
+test('CSA and netting identifiers resolve contractual requirements in Rust', () => {
+  const usd = margin.csaSpecUsdRegulatory();
+  assert.equal(margin.csaSpecRequiresIm(usd), true);
+  assert.equal(margin.csaSpecRequiresIm({ ...usd, im_params: null }), false);
+
+  const bilateral = { kind: 'bilateral', counterparty_id: 'bank', csa_id: 'agreement' };
+  assert.equal(margin.nettingSetIdCounterpartyId(bilateral), 'bank');
+  const cleared = { kind: 'cleared', ccp_id: 'ccp' };
+  assert.equal(margin.nettingSetIdCounterpartyId(cleared), 'ccp');
+  throwsKind(() => margin.nettingSetIdCounterpartyId({ kind: 'cleared' }), 'validation');
 });
 
 test('SimmSensitivities and SimmCalculator match Python', () => {

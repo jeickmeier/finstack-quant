@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from finstack_quant import statements as st, statements_analytics as sa
@@ -41,6 +42,20 @@ def doc(obj: Any) -> Any:
 
 def money(value: Money | None) -> dict[str, Any] | None:
     return None if value is None else {"amount": float(value.amount), "currency": str(value.currency)}
+
+
+def test_statement_result_get_or_requires_a_numeric_fallback() -> None:
+    builder = st.ModelBuilder("fallback")
+    builder.periods("2025Q1..Q2")
+    builder.value_scalar("revenue", {Q1: 100.0})
+    result = st.Evaluator().evaluate(builder.build())
+
+    assert math.isnan(result.get_or("revenue", Q2, math.nan))
+    assert result.get_or("revenue", Q1, math.nan) == 100.0
+    with pytest.raises(TypeError, match="default must be numeric, not bool"):
+        result.get_or("revenue", Q2, True)
+    with pytest.raises(TypeError, match="default must be numeric, not bool"):
+        result.get_or("revenue", Q2, np.bool_(False))  # type: ignore[arg-type]
 
 
 def test_mixed_node_values_accepts_money() -> None:
@@ -250,7 +265,7 @@ def analytics_cases() -> dict[str, Any]:
         return st.Evaluator().evaluate(model).get(node, period)
 
     roll_builder = st.ModelBuilder.from_spec(MODEL)
-    sa.add_roll_forward_with_opening(roll_builder, "debt", ["revenue"], ["cogs"], 10.0)
+    sa.add_roll_forward(roll_builder, "debt", ["revenue"], ["cogs"], 10.0)
     rolled = roll_builder.build()
     vintage_builder = st.ModelBuilder.from_spec(MODEL)
     sa.add_vintage_buildup(vintage_builder, "book", "revenue", [1.0, 0.5])
@@ -273,27 +288,29 @@ def analytics_cases() -> dict[str, Any]:
         lgd=0.4,
         eir=0.05,
         remaining_maturity_years=3.0,
-        current_pd=0.03,
-        origination_pd=0.02,
     )
     schedule = [tuple(knot) for knot in INPUTS["pd_schedule"]]
     stressed = [(t, pd * 1.5) for t, pd in schedule]
 
     dcf_builder = st.ModelBuilder("dcf")
-    dcf_builder.periods("2025..2026", None)
+    dcf_builder.periods("2025..2026", None).source_snapshot("dcf-parity-forecast")
     dcf_builder.value_money("ufcf", {"2025": Money(100.0, "USD"), "2026": Money(110.0, "USD")})
     dcf_builder.with_meta("currency", "USD")
     dcf_model = dcf_builder.build()
     dcf = sa.evaluate_dcf(
         dcf_model,
-        {
-            "wacc": 0.10,
-            "terminal_value": sa.TerminalValueSpec.gordon_growth(0.02),
-            "net_debt_override": 0.0,
-        },
+        sa.CorporateDcfRequest(
+            cut=sa.StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+            inputs=sa.DcfInputs(
+                wacc=0.10, terminal_value=sa.TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0
+            ),
+            projection=sa.DcfProjection(
+                terminal_date="2026-12-31", normalized_annual_fcff=sa.TerminalFcffBasis.trailing_additive()
+            ),
+        ),
     )
 
-    with pytest.raises(ValueError, match="terminal_value is required"):
+    with pytest.raises(ValueError, match=r"unknown field.*wacc"):
         sa.run_corporate_analysis(
             MODEL,
             {
@@ -302,7 +319,6 @@ def analytics_cases() -> dict[str, Any]:
         )
 
     samples: list[list[float]] = INPUTS["comps_samples"]
-    dcf_spec = st.FinancialModelSpec.from_json(json.dumps(INPUTS["dcf_model"]))
     lbo_model = st.FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_model"]))
 
     def lbo(commitment: str | None = None, exit_multiple: str | None = None) -> Any:
@@ -358,7 +374,7 @@ def analytics_cases() -> dict[str, Any]:
             "property.noi": [evaluated(property_model, "noi", Q1), evaluated(property_model, "noi", Q2)],
         },
         "ecl": {
-            "stage": sa.classify_stage(exposure).stage.value,
+            "stage": sa.classify_stage(exposure, 0.03, 0.02).stage.value,
             "single": sa.compute_ecl(exposure, schedule, stage="stage1").ecl,
             "lifetime": sa.compute_ecl(exposure, schedule, stage="stage2").ecl,
             "weighted": sa.compute_ecl_weighted(
@@ -384,7 +400,7 @@ def analytics_cases() -> dict[str, Any]:
             doc(sa.TerminalValueSpec.exit_multiple(8.5)),
             doc(sa.TerminalValueSpec.h_model(0.08, 0.02, 5.0)),
         ],
-        "scenario_diff": doc(sa.scenario_diff(scenario_set, scenario_results, "base", "down", ["profit"], [Q2])),
+        "scenario_diff": doc(sa.scenario_diff(scenario_results, "base", "down", ["profit"], [Q2])),
         "variance_bridge": doc(sa.variance_bridge(result, down, "profit", Q2, ["revenue"], "base", "down")),
         "scenario_get": [down.get("profit", Q2), scenario_results.get("nope") is None],
         "scenario_trace": scenario_set.trace("down"),
@@ -426,21 +442,6 @@ def analytics_cases() -> dict[str, Any]:
                 sa.evaluate_lbo(
                     st.FinancialModelSpec.from_json(json.dumps(INPUTS["lbo_checked_model"])),
                     sa.LboRequest.from_json(json.dumps(INPUTS["lbo_checked_request"])),
-                )
-            ),
-        },
-        "dcf_sensitivity": {
-            "gordon_growth": doc(
-                sa.dcf_sensitivity(dcf_spec, 0.10, sa.TerminalValueSpec.gordon_growth(0.02), "ufcf", 0.0)
-            ),
-            "exit_multiple": doc(
-                sa.dcf_sensitivity(
-                    dcf_spec,
-                    0.10,
-                    sa.TerminalValueSpec.exit_multiple(8.0, 999.0),
-                    "ufcf",
-                    0.0,
-                    {"exit_multiple_metric_node": "ebitda"},
                 )
             ),
         },
@@ -548,21 +549,44 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
             stable_growth_ceiling=0.08,
         ),
     )
-    base = sa.evaluate_dcf_from_results(model, results, request).enterprise_value.amount
+    valuation = sa.evaluate_dcf_from_results(model, results, request)
+    base = valuation.enterprise_value.amount
     assert base == pytest.approx(1249.77910868, abs=1e-7)
+    [valuation_row] = valuation.to_arrow().to_records()
+    assert valuation_row["currency"] == "USD"
+    assert valuation_row["enterprise_value"] == pytest.approx(base)
+    assert valuation_row["diluted_shares"] is None
+    assert valuation_row["equity_value_per_share"] is None
     axes = sa.DcfSensitivityGridSpec([0.09, 0.10], [0.015, 0.02, 0.095])
     grid_res = sa.dcf_sensitivity_grid(model, results, request, axes)
     grid = grid_res.to_pandas()
-    assert grid_res.to_arrow().num_rows == 2
+    arrow = grid_res.to_arrow()
+    assert arrow.num_rows == 2
+    assert arrow.column_names() == ["wacc", "0.015", "0.02", "0.095"]
+    assert grid_res.to_pyarrow().column("0.095").null_count == 2
     assert grid_res.to_polars().height == 2
     assert grid.shape == (2, 3)
+    assert grid.index.to_list() == [0.09, 0.10]
+    assert grid.index.name is None
+    assert grid.columns.to_list() == [0.015, 0.02, 0.095]
     assert grid.iloc[1, 1] == pytest.approx(base)
-    assert grid.iloc[:, 2].isna().all()
+    assert grid.iloc[:, 2].to_list() == [None, None]
     config = st.MonteCarloConfig(3, 7, ["ufcf"], [0.5], include_path_data=True)
     paths = evaluation.evaluate_monte_carlo(model, config, market, day, day)
     dist = sa.evaluate_dcf_monte_carlo(model, results, paths, request)
     sample = dist.to_pandas()
-    assert dist.quantiles_to_table().num_rows == 1
+    quantiles = dist.quantiles_to_table()
+    assert quantiles.num_rows == 1
+    assert quantiles.column_names() == ["probability", "enterprise_value", "equity_value", "currency"]
+    assert quantiles.to_records() == [
+        {
+            "probability": 0.5,
+            "enterprise_value": pytest.approx(base),
+            "equity_value": pytest.approx(base - 50),
+            "currency": "USD",
+        }
+    ]
+    assert sample.columns.to_list() == ["path_id", "enterprise_value", "equity_value", "currency"]
     assert sample["path_id"].to_list() == [0, 1, 2]
     assert sample["enterprise_value"].to_list() == pytest.approx([base] * 3)
     replacement = MarketContext().insert_price("NEW-QUOTE", 0.03)

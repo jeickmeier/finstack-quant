@@ -196,7 +196,15 @@ class ConvertedMoney(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...
 
@@ -685,9 +693,9 @@ class MarketContext:
         """
         ...
 
-    def get_price(self, id: str) -> tuple[Union[float, Decimal], Optional[str]]:
+    def get_price(self, id: str) -> Money | float:
         """
-        Retrieve a scalar market price as ``(value, currency)``.
+        Retrieve a stored monetary price or unitless market scalar.
 
         Parameters
         ----------
@@ -696,9 +704,9 @@ class MarketContext:
 
         Returns
         -------
-        tuple[float or Decimal, str or None]
-            Currency-tagged values return a lossless ``Decimal`` and ISO code;
-            unitless values return a ``float`` and ``None``.
+        Money | float
+            Currency-tagged prices return exact ``Money`` values. Unitless
+            scalars return floats.
 
         Raises
         ------
@@ -1038,5 +1046,13 @@ class MarketContext:
         """
         ...
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...

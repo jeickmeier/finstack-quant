@@ -7,15 +7,16 @@
 mod common_examples;
 #[cfg(feature = "json-schema")]
 mod examples;
+mod instrument_types;
 #[cfg(feature = "json-schema")]
 mod registry;
 #[cfg(test)]
 mod tests;
-#[cfg(any(all(test, feature = "json-schema"), feature = "jsonschema-validate"))]
+#[cfg(feature = "jsonschema-validate")]
 mod validate;
 
-pub use crate::instruments::json_loader::instrument_types;
+pub use instrument_types::instrument_types;
 #[cfg(feature = "json-schema")]
 pub use registry::{artifacts, artifacts_slice};
 #[cfg(feature = "jsonschema-validate")]
-pub use validate::{validate_instrument_envelope_json, validate_instrument_type_json};
+pub use validate::validate;

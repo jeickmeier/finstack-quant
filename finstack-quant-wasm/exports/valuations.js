@@ -19,6 +19,7 @@ export const valuations = {
   market,
   schema,
   calculateSimm: wasm.calculateSimm,
+  calculateVar: wasm.calculateVar,
   valuationResultToJson: wasm.valuationResultToJson,
   valuationResultMetricSeries: wasm.valuationResultMetricSeries,
   valuationResultGetMetric: wasm.valuationResultGetMetric,

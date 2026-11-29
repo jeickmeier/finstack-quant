@@ -323,7 +323,6 @@ test('namespace results match their published result types', () => {
     )
   );
   const params = {
-    instrument: fixture.instrument.instrument,
     market_t0: fixture.market_t0,
     market_t1: fixture.market_t1,
     as_of_t0: fixture.as_of_t0,
@@ -331,7 +330,11 @@ test('namespace results match their published result types', () => {
     method: 'metrics_based',
     config: null,
   };
-  declarations.push(['pnl_attribution', 'fq.PnlAttribution', attribution.attributePnl(params)]);
+  declarations.push([
+    'pnl_attribution',
+    'fq.PnlAttribution',
+    attribution.attributePnl(fixture.instrument, params),
+  ]);
 
   // covenants
   const specs = covenants.covenantTemplate({
@@ -575,27 +578,44 @@ test('namespace results match their published result types', () => {
     'types.statements_analytics.LboRequest',
     PARITY_INPUTS.lbo_checked_request,
   ]);
-  // DcfSensitivityResult, with its nullable `terminal_growth_up` both null and populated.
-  const tornado = (terminalValue, options) =>
-    statements_analytics.dcfSensitivity(
-      PARITY_INPUTS.dcf_model,
-      0.1,
-      terminalValue,
-      'ufcf',
-      0.0,
-      options
-    );
-  const gordon = tornado({ type: 'gordon_growth', stable_growth_rate: 0.02 });
-  const exitMultiple = tornado(
-    { type: 'exit_multiple', multiple: 8.0 },
-    {
-      exit_multiple_metric_node: 'ebitda',
-    }
-  );
-  assert.equal(typeof gordon.terminal_growth_up, 'number');
-  assert.equal(exitMultiple.terminal_growth_up, null);
-  declarations.push(['dcf_sensitivity_gordon', 'fq.DcfSensitivityResult', gordon]);
-  declarations.push(['dcf_sensitivity_exit', 'fq.DcfSensitivityResult', exitMultiple]);
+  // The generated tagged endpoint union covers both valued and unavailable shocks.
+  const dcfModel = {
+    ...PARITY_INPUTS.dcf_model,
+    source_snapshot: 'qualified-dcf-contract-forecast',
+  };
+  const evaluator = new statements.Evaluator();
+  const market = new core.MarketContext();
+  try {
+    const day = dcfModel.periods.periods[0].start;
+    const dcfResults = evaluator.evaluateWithMarket(dcfModel, market.toJson(), day, day);
+    const lastPeriod = dcfModel.periods.periods.at(-1);
+    const terminalDate = new Date(new Date(lastPeriod.end).valueOf() - 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const dcf = {
+      cut: { as_of: day, observed_through: day, currency: 'USD' },
+      inputs: {
+        wacc: 0.1,
+        terminal_value: { type: 'gordon_growth', stable_growth_rate: 0.02 },
+        net_debt_override: 0.0,
+      },
+      projection: {
+        terminal_date: terminalDate,
+        normalized_annual_fcff: { kind: 'trailing_additive' },
+        stable_growth_ceiling: 0.06,
+      },
+      options: {},
+    };
+    const report = statements_analytics.dcfSensitivityOnResults(dcfModel, dcfResults, dcf, {
+      wacc: { low: '0.01', high: '0.01' },
+      terminal: { parameter: 'stable_growth', shocks: { low: '0.01', high: '0.05' } },
+    });
+    assert.ok(report.pairs.some((pair) => pair.high.status === 'unavailable'));
+    declarations.push(['dcf_shocks', 'types.statements_analytics.DcfShockReport', report]);
+  } finally {
+    evaluator.free();
+    market.free();
+  }
 
   typecheck(declarations);
 });

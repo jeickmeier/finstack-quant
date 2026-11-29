@@ -59,7 +59,6 @@ ENTRY_SHAPES: list[tuple[str, str, str]] = [
     ("finstack_quant.statements_analytics", "run_credit_underwriting_checks", "wrapper"),
     ("finstack_quant.statements_analytics", "add_vintage_buildup", "wrapper"),
     ("finstack_quant.statements_analytics", "add_roll_forward", "wrapper"),
-    ("finstack_quant.statements_analytics", "add_roll_forward_with_opening", "wrapper"),
     ("finstack_quant.statements_analytics", "add_noi_buildup", "wrapper"),
     ("finstack_quant.statements_analytics", "add_ncf_buildup", "wrapper"),
     ("finstack_quant.statements_analytics", "add_rent_roll", "wrapper"),
@@ -96,9 +95,14 @@ RESULT_CLASSES: list[tuple[str, str]] = [
     ("finstack_quant.attribution", "ReturnContributionResult"),
     ("finstack_quant.scenarios", "ApplicationReport"),
     ("finstack_quant.scenarios", "ScenarioSpec"),
+    ("finstack_quant.scenarios", "ScenarioValidationReport"),
     ("finstack_quant.statements_analytics", "TornadoEntry"),
     ("finstack_quant.statements_analytics", "GoalSeekResult"),
     ("finstack_quant.statements_analytics", "DependencyTree"),
+    ("finstack_quant.statements_analytics", "ScenarioResults"),
+    ("finstack_quant.statements_analytics", "LboResult"),
+    ("finstack_quant.statements_analytics", "StatementCovenantForecast"),
+    ("finstack_quant.statements_analytics", "ImpairedEclResult"),
     ("finstack_quant.models.factor", "FactorCovarianceMatrix"),
     ("finstack_quant.models.factor", "FactorModelConfig"),
     ("finstack_quant.scenarios", "HorizonResult"),
@@ -115,6 +119,14 @@ RESULT_CLASSES: list[tuple[str, str]] = [
     ("finstack_quant.models.monte_carlo", "LrmGreeks"),
     ("finstack_quant.models.monte_carlo", "MoneyEstimate"),
     ("finstack_quant.models.monte_carlo", "PathSummary"),
+    ("finstack_quant.core.math.stats", "OlsResult"),
+    ("finstack_quant.models.monte_carlo", "ExerciseBoundaryPoint"),
+    ("finstack_quant.models.monte_carlo", "LsmcResult"),
+    ("finstack_quant.models.volatility", "SabrCalibrationOutcome"),
+    ("finstack_quant.valuations.instruments", "MertonMcResult"),
+    ("finstack_quant.valuations.instruments", "PathStatistics"),
+    ("finstack_quant.margin", "ImCollateralResult"),
+    ("finstack_quant.margin", "MvaResult"),
     ("finstack_quant.margin", "XvaResult"),
     ("finstack_quant.margin", "FrtbSbaResult"),
     ("finstack_quant.margin", "EadResult"),
@@ -139,8 +151,7 @@ RESULT_CLASSES: list[tuple[str, str]] = [
 
 def _resolve(module_name: str, attr: str) -> Any:
     module = importlib.import_module(module_name)
-    if not hasattr(module, attr):
-        pytest.skip(f"{module_name}.{attr} is not present in this build")
+    assert hasattr(module, attr), f"{module_name}.{attr} is missing"
     return getattr(module, attr)
 
 
@@ -190,8 +201,7 @@ def test_from_json_is_a_staticmethod(module_name: str, class_name: str) -> None:
     Neither uses the class object; the split was pure drift (49 vs 69).
     """
     cls = _resolve(module_name, class_name)
-    if not hasattr(cls, "from_json"):
-        pytest.skip(f"{class_name} has no from_json")
+    assert hasattr(cls, "from_json"), f"{class_name} is missing from_json()"
     bound = inspect.getattr_static(cls, "from_json")
     assert not isinstance(bound, classmethod), (
         f"{class_name}.from_json is a classmethod; the convention is staticmethod"
@@ -327,8 +337,6 @@ def test_tabular_classes_expose_complete_quartet() -> None:
     required_by_class = {
         "finstack_quant.core.table.ArrowTable": (_TABULAR_QUARTET - {"to_arrow"}) | capsule_protocols,
         "finstack_quant.core.table.LabeledSeries": _TABULAR_QUARTET | capsule_protocols,
-        "finstack_quant.statements_analytics.ScenarioResults": (_TABULAR_QUARTET - {"to_arrow"})
-        | {"to_comparison_table"},
     }
     incomplete: list[str] = []
     for cls in classes:

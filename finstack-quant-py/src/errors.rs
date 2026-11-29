@@ -10,12 +10,13 @@
 //! # Exception hierarchy
 //!
 //! [`FinstackError`] is the common base for the library's named exceptions, so
-//! `except FinstackError` catches all but the one carve-out noted below:
+//! `except FinstackError` catches each named library exception.
 //!
 //! ```text
 //! ValueError
 //! └── FinstackError
 //!     ├── AnalyticsError
+//!     ├── CalibrationEnvelopeError
 //!     ├── CholeskyError
 //!     ├── PortfolioError
 //!     └── ContractValidationError
@@ -25,43 +26,93 @@
 //!         └── ContractLimitExceededError
 //! ```
 //!
-//! `FinstackError` derives from `ValueError` rather than `Exception` so that
-//! inserting it above the pre-existing classes cannot break callers: every
-//! reparented type keeps `ValueError` in its MRO, so `except ValueError` still
-//! catches everything it caught before this base was introduced.
-//!
-//! `pyo3::create_exception!` accepts exactly one base type (it forwards a single
-//! `&Bound<'_, PyType>` to `PyErr::new_type`), so a class cannot derive from both
-//! `FinstackError` and an unrelated builtin. One named exception therefore stays
-//! outside this tree:
-//!
-//! - `CalibrationEnvelopeError` (`bindings/valuations/calibration.rs`) derives
-//!   from `RuntimeError`. Reparenting it onto `FinstackError` would silently
-//!   stop it being a `RuntimeError` and break existing `except RuntimeError`
-//!   handlers, so it is deliberately left out until PyO3 can express two bases.
-//!
 //! # Exception class from the Rust error kind
 //!
 //! Every typed Rust error reports a Rust-owned
 //! [`ErrorKind`](finstack_quant_core::ErrorKind), and [`kind_to_py`]
 //! turns it into the builtin class: `NotFound` → `KeyError`, `Validation` →
 //! `ValueError`, `Computation` → `RuntimeError`. A domain subclass is raised
-//! only where its base matches the kind: `AnalyticsError` and
-//! `PortfolioError` refine `ValueError`, so they are raised for
-//! validation-kind analytics and portfolio errors, and their not-found and
-//! computation errors raise `KeyError` / `RuntimeError`. The WASM binding
-//! reports the same kind as the error's `kind` property.
+//! for analytics and portfolio validation failures. Their lookup and compute
+//! failures raise `KeyError` and `RuntimeError`. Calibration envelope failures
+//! use `CalibrationEnvelopeError` for all execution stages and expose the
+//! calibration-specific category as `kind` in both bindings.
 
+use finstack_quant_calibration::api::engine::ExecuteError;
+use finstack_quant_calibration::api::errors::EnvelopeError;
 use finstack_quant_core::format_chain;
-use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyKeyError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 pyo3::create_exception!(
     finstack_quant.core,
     FinstackError,
     PyValueError,
-    "Base class for the library's named exceptions (inherits ValueError)."
+    crate::bindings::pydoc::pydoc!("finstack_quant.core", "FinstackError")
 );
+
+pyo3::create_exception!(
+    finstack_quant.calibration,
+    CalibrationEnvelopeError,
+    FinstackError,
+    crate::bindings::pydoc::pydoc!(
+        "finstack_quant.calibration._execute",
+        "CalibrationEnvelopeError"
+    )
+);
+
+/// Attach the structured Rust execution-error payload to `CalibrationEnvelopeError`.
+pub(crate) fn calibration_execute_to_py(py: Python<'_>, err: ExecuteError) -> PyErr {
+    let details = err.details();
+    let details_json = details.to_json();
+    let exc = CalibrationEnvelopeError::new_err(details.cause.clone());
+    let value = exc.value(py);
+    use crate::bindings::json_bridge::serde_to_py;
+    let converted = serde_to_py(py, &details.diagnostics).and_then(|diagnostics| {
+        let solver = details
+            .solver_diagnostics
+            .as_ref()
+            .map(|solver| serde_to_py(py, solver))
+            .transpose()?;
+        Ok((diagnostics, solver))
+    });
+    let (diagnostics, solver_diagnostics) = match converted {
+        Ok(converted) => converted,
+        Err(convert_err) => {
+            return runtime_error(format!(
+                "failed to convert calibration diagnostics ({}): underlying calibration error: {}",
+                convert_err.value(py),
+                details.cause
+            ));
+        }
+    };
+    let attrs: [(&str, PyResult<()>); 6] = [
+        ("kind", value.setattr("kind", details.category)),
+        ("stage", value.setattr("stage", details.stage.as_str())),
+        ("details", value.setattr("details", details_json)),
+        ("step_id", value.setattr("step_id", details.step_id)),
+        (
+            "solver_diagnostics",
+            value.setattr("solver_diagnostics", solver_diagnostics),
+        ),
+        ("diagnostics", value.setattr("diagnostics", diagnostics)),
+    ];
+    for (name, result) in attrs {
+        if let Err(setattr_err) = result {
+            return runtime_error(format!(
+                "failed to attach '{name}' attribute to CalibrationEnvelopeError \
+                 ({}): underlying calibration error: {}",
+                setattr_err.value(py),
+                details.cause
+            ));
+        }
+    }
+    exc
+}
+
+/// Map an envelope-level error into `CalibrationEnvelopeError`.
+pub(crate) fn calibration_envelope_to_py(py: Python<'_>, err: EnvelopeError) -> PyErr {
+    calibration_execute_to_py(py, ExecuteError::from(err))
+}
 
 pyo3::create_exception!(
     finstack_quant.analytics,
@@ -74,43 +125,63 @@ pyo3::create_exception!(
     finstack_quant.portfolio,
     PortfolioError,
     FinstackError,
-    "Portfolio validation or calculation failure (inherits FinstackError, ValueError)."
+    crate::bindings::pydoc::pydoc!("finstack_quant.portfolio", "PortfolioError")
 );
 
 pyo3::create_exception!(
     finstack_quant.portfolio,
     ContractValidationError,
     FinstackError,
-    "Persisted contract validation failure. 'report' holds structured diagnostics or None."
+    crate::bindings::pydoc::pydoc!("finstack_quant.portfolio", "ContractValidationError")
 );
 
 pyo3::create_exception!(
     finstack_quant.portfolio,
     UnsupportedContractVersionError,
     ContractValidationError,
-    "Unsupported persisted contract version (inherits ContractValidationError)."
+    crate::bindings::pydoc::pydoc!(
+        "finstack_quant.portfolio",
+        "UnsupportedContractVersionError"
+    )
 );
 
 pyo3::create_exception!(
     finstack_quant.portfolio,
     MissingContractVersionError,
     ContractValidationError,
-    "Missing persisted contract version (inherits ContractValidationError)."
+    crate::bindings::pydoc::pydoc!("finstack_quant.portfolio", "MissingContractVersionError")
 );
 
 pyo3::create_exception!(
     finstack_quant.portfolio,
     MalformedContractSchemaError,
     ContractValidationError,
-    "Malformed persisted contract schema marker (inherits ContractValidationError)."
+    crate::bindings::pydoc::pydoc!("finstack_quant.portfolio", "MalformedContractSchemaError")
 );
 
 pyo3::create_exception!(
     finstack_quant.portfolio,
     ContractLimitExceededError,
     ContractValidationError,
-    "Persisted contract resource limit exceeded (inherits ContractValidationError)."
+    crate::bindings::pydoc::pydoc!("finstack_quant.portfolio", "ContractLimitExceededError")
 );
+
+pyo3::create_exception!(
+    finstack_quant.core.math.linalg,
+    CholeskyError,
+    FinstackError,
+    crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "CholeskyError")
+);
+
+/// Map a core Cholesky/eigen error to ``CholeskyError`` for input validation
+/// failures, or the standard kinded Python exception (``RuntimeError`` for
+/// non-positive-definite / singular computation failures) otherwise.
+pub fn cholesky_err(e: finstack_quant_core::math::linalg::CholeskyError) -> PyErr {
+    match e.kind() {
+        finstack_quant_core::ErrorKind::Validation => CholeskyError::new_err(format_chain(&e)),
+        kind => kind_to_py(kind, format_chain(&e)),
+    }
+}
 
 /// Build the builtin exception for a Rust-owned error kind: `NotFound` →
 /// `KeyError`, `Validation` → `ValueError`, `Computation` → `RuntimeError`.
@@ -121,6 +192,34 @@ pub fn kind_to_py(kind: finstack_quant_core::ErrorKind, message: String) -> PyEr
         ErrorKind::Validation => PyValueError::new_err(message),
         ErrorKind::Computation => PyRuntimeError::new_err(message),
     }
+}
+
+/// Construct a Python index error for a sequence access outside its bounds.
+///
+/// # Arguments
+///
+/// * `message` - Description of the out-of-bounds access.
+pub fn index_error(message: impl Into<String>) -> PyErr {
+    PyIndexError::new_err(message.into())
+}
+
+/// Construct a Python type error for an argument of the wrong type or shape.
+///
+/// # Arguments
+///
+/// * `message` - Description of the expected Python type or shape.
+pub fn type_error(message: impl Into<String>) -> PyErr {
+    PyTypeError::new_err(message.into())
+}
+
+/// Construct a Python `KeyError`, preserving the original missing key.
+pub fn key_error(key: impl pyo3::PyErrArguments + 'static) -> PyErr {
+    PyKeyError::new_err(key)
+}
+
+/// Construct a Python `RuntimeError` for a binding-layer computation failure.
+pub fn runtime_error(message: impl Into<String>) -> PyErr {
+    PyRuntimeError::new_err(message.into())
 }
 
 /// Convert a `finstack_quant_core::Error` into a Python exception.

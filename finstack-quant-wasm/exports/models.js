@@ -39,7 +39,6 @@ export const models = {
   bsGreeksMany: wasm.bsGreeksMany,
   bsGreeksIsValid: wasm.bsGreeksIsValid,
   bsImpliedVol: wasm.bsImpliedVol,
-  black76ImpliedVol: wasm.black76ImpliedVol,
   black76Price: wasm.black76Price,
   black76Greeks: wasm.black76Greeks,
   bachelierPrice: wasm.bachelierPrice,

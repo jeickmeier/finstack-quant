@@ -1,4 +1,4 @@
-"""Covenant evaluation and breach forecasting over statement results."""
+"""Point-in-time covenant assessment and forecast over stated metric bindings."""
 
 from __future__ import annotations
 
@@ -6,14 +6,27 @@ import json
 
 import pytest
 
-from finstack_quant import statements
-from finstack_quant.core.table import ArrowTable
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig
-from finstack_quant.statements import StatementResult
-from finstack_quant.statements_analytics import evaluate_covenants, forecast_breaches
+from finstack_quant.reporting import credit_tearsheet
+from finstack_quant.statements import (
+    Evaluator,
+    FinancialModelSpec,
+    ModelBuilder,
+    StatementResult,
+)
+from finstack_quant.statements_analytics import (
+    StatementCovenantSpec,
+    assess_statement_covenants,
+    credit_assessment,
+    forecast_statement_covenants,
+)
+
+CUTOFF = "2023-12-31"
+PERIODS = ["2024Q1", "2024Q2", "2024Q3", "2024Q4"]
 
 
-def _spec(covenant_type: dict[str, object], label: str, metric_id: str) -> dict[str, object]:
+def _covenant(covenant_type: dict[str, object], label: str, metric_id: str) -> dict[str, object]:
     return {
         "covenant": {
             "covenant_type": covenant_type,
@@ -27,98 +40,172 @@ def _spec(covenant_type: dict[str, object], label: str, metric_id: str) -> dict[
     }
 
 
-COVERAGE = _spec({"min_interest_coverage": {"threshold": 3.0}}, "min_interest_coverage", "interest_coverage")
-LEVERAGE = _spec({"max_debt_to_ebitda": {"threshold": 3.5}}, "max_debt_to_ebitda", "leverage")
+COVERAGE = _covenant(
+    {"min_interest_coverage": {"threshold": 3.0}},
+    "min_interest_coverage",
+    "interest_coverage",
+)
+LEVERAGE = _covenant({"max_debt_to_ebitda": {"threshold": 3.5}}, "max_debt_to_ebitda", "leverage")
 
 
 def _engine(window_start: str) -> CovenantEngine:
-    """Coverage tested throughout; leverage added by a window from ``window_start``."""
     return CovenantEngine.from_json(
         json.dumps({
             "specs": [COVERAGE],
-            "windows": [{"start": window_start, "end": "2024-12-31", "covenants": [LEVERAGE, COVERAGE]}],
+            "windows": [
+                {
+                    "start": window_start,
+                    "end": "2024-12-31",
+                    "covenants": [LEVERAGE, COVERAGE],
+                }
+            ],
         })
     )
 
 
-def _results() -> StatementResult:
-    """Quarterly model whose LTM leverage is NaN until four quarters exist (2024Q4)."""
-    b = statements.ModelBuilder("borrower")
+def _statement() -> tuple[FinancialModelSpec, StatementResult]:
+    b = ModelBuilder("borrower")
     b.periods("2024Q1..Q4", None)
-    quarters = ["2024Q1", "2024Q2", "2024Q3", "2024Q4"]
-    b.value("ebitda", list(zip(quarters, [25.0, 25.0, 25.0, 25.0], strict=True)))
-    b.value("interest_expense", list(zip(quarters, [5.0, 5.0, 5.0, 10.0], strict=True)))
-    b.value("total_debt", [(q, 300.0) for q in quarters])
-    b.compute("ltm_ebitda", "ttm(ebitda)")
-    b.compute("leverage", "total_debt / ltm_ebitda")
-    b.compute("interest_coverage", "ebitda / interest_expense")
-    return statements.Evaluator().evaluate(b.build())
+    b.source_snapshot("approved-forecast")
+    b.value("interest_coverage", list(zip(PERIODS, [5.0, 5.0, 5.0, 2.5], strict=True)))
+    b.value("leverage", [("2024Q4", 3.0)])
+    model = b.build()
+    return model, Evaluator().evaluate_with_market(model, MarketContext(), CUTOFF, CUTOFF)
 
 
-def test_window_keeps_early_non_finite_leverage_out_of_the_evaluation() -> None:
-    results = _results()
-    assert results.get("leverage", "2024Q3") is None
-    assert results.get_cell("leverage", "2024Q3")["status"] == "unavailable"
-
-    table = evaluate_covenants(_engine("2024-10-01"), results)
-    assert isinstance(table, ArrowTable)
-    frame = table.to_pandas()
-
-    assert frame["as_of"].unique().tolist() == ["2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31"]
-    leverage = frame[frame["covenant"] == "max_debt_to_ebitda"]
-    assert leverage[["as_of", "passed", "actual_value"]].values.tolist() == [["2024-12-31", True, 3.0]]
-    coverage = frame[frame["covenant"] == "min_interest_coverage"]
-    assert coverage["passed"].tolist() == [True, True, True, False]
-
-
-def test_json_inputs_and_engine_series_agree() -> None:
-    results = _results()
-    engine = _engine("2024-10-01")
-    from_json = evaluate_covenants(engine, StatementResult.from_json(results.to_json()))
-    assert from_json.to_pandas().equals(evaluate_covenants(engine, results).to_pandas())
-    # Result JSON text is not a result: it goes through the loader.
-    with pytest.raises(TypeError, match="StatementResult"):
-        evaluate_covenants(engine, results.to_json())
-
-
-def test_required_non_finite_metric_raises_value_error() -> None:
-    results = _results()
-    with pytest.raises(ValueError, match="leverage"):
-        evaluate_covenants(_engine("2024-07-01"), results)
-    with pytest.raises(ValueError, match="leverage"):
-        forecast_breaches(_engine("2024-07-01"), results)
-
-
-def test_missing_required_metric_raises_key_error() -> None:
-    results = _results()
-    engine = CovenantEngine.from_json(
-        json.dumps({"specs": [_spec({"min_dscr": {"threshold": 1.2}}, "min_dscr", "dscr")]})
+def _spec(*, leverage_node: str = "leverage", periods: list[str] | None = None) -> StatementCovenantSpec:
+    return StatementCovenantSpec(
+        scope="maintenance",
+        covenant_ids=["min_interest_coverage", "max_debt_to_ebitda"],
+        periods=PERIODS if periods is None else periods,
+        observed_through=CUTOFF,
+        bindings={
+            "interest_coverage": {
+                "node": "interest_coverage",
+                "unit": {"kind": "ratio"},
+            },
+            "leverage": {"node": leverage_node, "unit": {"kind": "ratio"}},
+        },
     )
-    with pytest.raises(KeyError, match="dscr"):
-        evaluate_covenants(engine, results)
-    with pytest.raises(KeyError, match="dscr"):
-        forecast_breaches(engine, results)
 
 
-def test_forecast_breaches_reads_the_same_periods() -> None:
-    results = _results()
-    breaches = forecast_breaches(_engine("2024-10-01"), results)
-    assert [(b.covenant_id, b.breach_date.isoformat(), b.breach_probability) for b in breaches] == [
-        ("min_interest_coverage", "2024-12-31", 1.0)
-    ]
-    assert breaches == forecast_breaches(_engine("2024-10-01"), results, CovenantForecastConfig())
-
-
-def test_aliases_apply_to_assessment_and_forecast() -> None:
-    results = _results()
+def test_windows_and_unavailable_observations_remain_visible() -> None:
+    model, results = _statement()
     engine = _engine("2024-07-01")
-    aliases = {"leverage": "interest_coverage"}
-    frame = evaluate_covenants(engine, results, aliases).to_pandas()
-    leverage = frame[frame["covenant"] == "max_debt_to_ebitda"]
-    assert leverage[["actual_value", "headroom_raw"]].values.tolist() == [[5.0, -1.5], [2.5, 1.0]]
+    report = assess_statement_covenants(engine, model, results, _spec())
+    frame = report.to_pandas()
+    assert frame["date"].unique().tolist() == [
+        "2024-03-31",
+        "2024-06-30",
+        "2024-09-30",
+        "2024-12-31",
+    ]
+    leverage = frame.loc[frame["covenant_id"] == "max_debt_to_ebitda"]
+    assert leverage["state"].tolist() == [
+        "inactive",
+        "inactive",
+        "incomplete",
+        "assessed",
+    ]
+    assert leverage.iloc[2]["missing_metric"] == "leverage"
+    assert bool(leverage.iloc[3]["passed"])
 
-    breaches = forecast_breaches(engine, results, node_mapping=aliases)
-    assert [(b.covenant_id, b.headroom_raw) for b in breaches] == [
+
+def test_credit_tearsheet_preserves_native_covenant_evidence_on_one_date() -> None:
+    model, results = _statement()
+    engine = _engine("2024-07-01")
+    all_periods = assess_statement_covenants(engine, model, results, _spec())
+    with pytest.raises(ValueError, match="one as-of date"):
+        credit_tearsheet(credit_assessment(results, "2024Q3"), covenants=all_periods, sections=["covenants"])
+
+    q1 = assess_statement_covenants(engine, model, results, _spec(periods=["2024Q1"]))
+    inactive = credit_tearsheet(credit_assessment(results, "2024Q1"), covenants=q1, sections=["covenants"]).to_html()
+    assert "2024-03-31" in inactive
+    assert "max_debt_to_ebitda" in inactive
+    assert ">Inactive</td>" in inactive
+    assert ">Breach</td>" not in inactive
+
+    q3 = assess_statement_covenants(engine, model, results, _spec(periods=["2024Q3"]))
+    incomplete = credit_tearsheet(
+        credit_assessment(results, "2024Q3"), covenants=q3.to_arrow(), sections=["covenants"]
+    ).to_html()
+    assert "2024-09-30" in incomplete
+    assert ">Incomplete</td>" in incomplete
+    assert ">leverage</td>" in incomplete
+    assert ">Breach</td>" not in incomplete
+
+    q4 = assess_statement_covenants(engine, model, results, _spec(periods=["2024Q4"]))
+    assessed = credit_tearsheet(
+        credit_assessment(results, "2024Q4"), covenants=q4.to_pandas(), sections=["covenants"]
+    ).to_html()
+    assert "2024-12-31" in assessed
+    assert "min_interest_coverage" in assessed
+    assert 'class="neg">-0.50</td>' in assessed
+    assert assessed.count(">Breach</td>") == 1
+    assert assessed.count(">Pass</td>") == 1
+
+
+def test_json_result_requires_its_typed_loader_and_matching_cut() -> None:
+    model, results = _statement()
+    engine = _engine("2024-10-01")
+    spec = _spec()
+    from_wire = StatementResult.from_json(results.to_json())
+    assert (
+        assess_statement_covenants(engine, model, from_wire, spec).to_json()
+        == assess_statement_covenants(engine, model, results, spec).to_json()
+    )
+    with pytest.raises(TypeError, match="StatementResult"):
+        assess_statement_covenants(engine, model, results.to_json(), spec)
+    with pytest.raises(ValueError, match="elected cutoff"):
+        assess_statement_covenants(engine, model, Evaluator().evaluate(model), spec)
+
+
+def test_forecast_preserves_evidence_and_respects_explicit_metric_binding() -> None:
+    model, results = _statement()
+    engine = _engine("2024-07-01")
+    spec = _spec(leverage_node="interest_coverage")
+    config = CovenantForecastConfig(reference_date=CUTOFF)
+    forecast = forecast_statement_covenants(engine, model, results, spec, config)
+    assert forecast.assessment.to_json() == assess_statement_covenants(engine, model, results, spec).to_json()
+    assert [(breach.covenant_id, breach.headroom_raw) for breach in forecast.breaches] == [
         ("max_debt_to_ebitda", -1.5),
         ("min_interest_coverage", -0.5),
     ]
+    with pytest.raises(ValueError, match="reference date"):
+        forecast_statement_covenants(engine, model, results, spec, CovenantForecastConfig())
+
+
+def test_verified_covenant_forecast_wire_and_table_share_breach_rows() -> None:
+    from datetime import date
+    import pickle
+
+    from finstack_quant.core.market_data import MarketContext
+    from finstack_quant.covenants import CovenantTemplate, breaches_table
+    from finstack_quant.statements_analytics import StatementCovenantSpec, forecast_statement_covenants
+
+    cutoff = date(2024, 12, 31)
+    model = (
+        ModelBuilder("borrower")
+        .periods("2025Q1..Q2", None)
+        .source_snapshot("approved-forecast")
+        .value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+        .build()
+    )
+    results = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
+    engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    spec = StatementCovenantSpec(
+        scope="incurrence",
+        covenant_ids=["max_total_leverage"],
+        periods=["2025Q1", "2025Q2"],
+        observed_through=cutoff,
+        bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+    )
+    assert spec.observed_through == cutoff
+    forecast = forecast_statement_covenants(
+        engine, model, results, spec, CovenantForecastConfig(reference_date=cutoff).with_scope("incurrence")
+    )
+    restored = pickle.loads(pickle.dumps(forecast))  # noqa: S301 - own serialized result
+    assert restored.to_json() == forecast.to_json()
+    table = forecast.to_pyarrow()
+    assert table.equals(breaches_table(forecast.breaches).to_pyarrow())
+    assert table["breach_date"].to_pylist() == ["2025-06-30"]

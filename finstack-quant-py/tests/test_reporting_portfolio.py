@@ -44,11 +44,16 @@ _METRICS = {
     "by_position": {},
 }
 _CASHFLOWS = {
+    "events": [],
+    "by_position": {},
+    "position_summaries": {},
+    "issues": [],
+    "fx_collapse_policy": "cip_forward",
     "by_date": {
-        "2025-01-15": {"USD": {"Notional": {"amount": "-3000000", "currency": "USD"}}},
         "2025-04-15": {"USD": {"fixed": {"amount": "1011250", "currency": "USD"}}},
+        "2025-01-15": {"USD": {"notional": {"amount": "-3000000", "currency": "USD"}}},
         "2025-07-15": {"USD": {"fixed": {"amount": "2050277.78", "currency": "USD"}}},
-    }
+    },
 }
 
 
@@ -90,6 +95,38 @@ def test_portfolio_tearsheet_deterministic() -> None:
 def test_portfolio_tearsheet_rejects_unknown_section() -> None:
     with pytest.raises(ValueError, match="unknown section"):
         portfolio_tearsheet(_VAL, sections=["holdings", "nope"])
+
+
+def test_portfolio_tearsheet_typed_inputs_match_canonical_dictionaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finstack_quant.portfolio import PortfolioCashflows, PortfolioMetrics
+
+    metrics = PortfolioMetrics.from_json(json.dumps(_METRICS))
+    cashflows = PortfolioCashflows.from_json(json.dumps(_CASHFLOWS))
+    generated = dt.date(2026, 6, 23)
+    sections = ["cashflows", "buckets", "holdings", "sensitivities"]
+    wire = portfolio_tearsheet(
+        _VAL, metrics=_METRICS, cashflows=_CASHFLOWS, sections=sections, generated=generated
+    ).to_html()
+
+    def reject_dump(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("Typed reporting inputs should not be serialized to JSON")
+
+    monkeypatch.setattr(json, "dumps", reject_dump)
+    typed = portfolio_tearsheet(_VAL, metrics=metrics, cashflows=cashflows, sections=sections, generated=generated)
+    assert [section.title for section in typed.sections] == [
+        "Cashflow Ladder",
+        "Tenor Risk Profile",
+        "Holdings",
+        "Aggregated Sensitivities",
+    ]
+    plot = typed.sections[0].body
+    assert plot.index('data-label="2025-01-15"') < plot.index('data-label="2025-04-15"')
+    assert typed.to_html() == wire
+
+
+def test_portfolio_tearsheet_omits_missing_fx_policy() -> None:
+    report = portfolio_tearsheet({**_VAL, "fx_collapse_policy": None}, sections=[])
+    assert report.meta_lines == ["Base USD"]
 
 
 def test_portfolio_tearsheet_real_portfolio() -> None:

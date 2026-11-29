@@ -96,6 +96,21 @@ pub struct ScheduleBuilder {
 }
 
 impl Schedule {
+    /// Generate a schedule from its complete wire specification.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` - The date range, frequency, stub rule, grid alignment,
+    ///   payment convention and optional calendar and lag settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the spec cannot generate a schedule, including
+    /// invalid dates, inconsistent conventions, or an unknown calendar.
+    pub fn from_spec(spec: ScheduleSpec) -> crate::Result<Self> {
+        ScheduleBuilder::from(spec).build()
+    }
+
     /// Start a [`ScheduleBuilder`] for the range `start..end`.
     ///
     /// The builder has no financial defaults: frequency, stub, grid and

@@ -426,9 +426,9 @@ def check_local_vol_density_grid(
 
 def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> ArbitrageReport:
     """
-    Run the configured butterfly, calendar-spread and local-vol density checks on a surface.
+    Report the selected arbitrage and volatility-bound checks on a volatility surface.
 
-    The model-free detector reads the surface's expiry by strike grid without
+    The model-free detector reads the surface's expiry by secondary-axis grid without
     modifying it. Violations below ``config["min_severity"]`` are dropped and the
     rest are sorted from most to least severe. It reports violations; it does not
     repair the surface or prove the absence of arbitrage between grid points.
@@ -436,22 +436,27 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     Parameters
     ----------
     surface : VolSurface
-        Expiry by strike surface of unshifted Black lognormal volatilities
-        (``secondary_axis="strike"``, ``quote_type="black_lognormal"``), expiries
-        in years and strikes in the underlying's price units.
+        Forward-dependent checks require unshifted Black lognormal volatilities
+        (``secondary_axis="strike"``, ``quote_type="black_lognormal"``), with expiries
+        in years and strikes in the underlying's price units. Bounds-only checks
+        accept any quote convention and secondary axis.
     config : ArbitrageCheckConfig
         Serde form of the Rust ``ArbitrageCheckConfig``, as a dict.
-        Every field is optional and an omitted one takes its default:
-        ``check_butterfly``, ``check_calendar_spread`` and
-        ``check_local_vol_density`` (bool, default ``True``) select the checks;
-        ``forward_prices`` (list of float, default ``None``) holds one finite
-        positive forward to broadcast or one per surface expiry, and is required
-        while any check is enabled; ``tolerance`` (float, default ``1e-10``, the
-        Rust ``DEFAULT_ARBITRAGE_TOLERANCE``) is the non-negative violation
-        tolerance in total-variance units; ``min_severity`` (``"negligible"``
-        (default), ``"minor"``, ``"major"`` or ``"critical"``) is the lowest
-        severity reported. ``{"forward_prices": [100.0]}`` is the smallest valid
-        configuration.
+        Omitted fields use the Rust defaults. Three checks are on by default:
+        ``check_butterfly`` (density), ``check_calendar_spread``, and
+        ``check_local_vol_density`` (Dupire). Enable
+        ``check_call_price_spreads`` to test Black premium convexity and vertical
+        payoff bounds. Calendar probes default to ``"earlier_clamped"``; use
+        ``"later_overlap"`` for later-row strikes whose matched earlier strikes
+        lie inside the shared grid. Call-price spreads and overlap calendars
+        require one positive finite ``forward_prices`` entry per expiry; other
+        forward-dependent checks can broadcast a single forward. Setting
+        ``max_volatility`` checks every grid volatility is positive and at or
+        below that cap in the surface's native annualized quote units. That
+        check alone requires no forward prices. The default ``tolerance`` is 1e-10 in total variance units;
+        the call-price tolerance is ``max(tolerance, 1e-12) * forward``.
+        ``min_severity`` filters the reported findings and defaults to
+        ``"negligible"``.
 
     Returns
     -------
@@ -465,9 +470,10 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     ValueError
         If ``config`` has an unknown field or a wrongly typed value, the forward
         prices are missing while a check is enabled, non-finite, non-positive or
-        of a length other than one or the expiry count, the tolerance is negative
-        or non-finite, or the surface is normal-quoted, shifted-Black or on a
-        tenor axis.
+        of a length incompatible with the elected checks, the tolerance is
+        negative or non-finite, the cap is invalid, a numerical probe fails, or
+        a forward-dependent check is selected for a normal-quoted,
+        shifted-Black or tenor-axis surface.
 
     Examples
     --------

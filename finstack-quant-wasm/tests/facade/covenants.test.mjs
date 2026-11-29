@@ -34,6 +34,22 @@ test('covenants namespace exposes JSON bridge functions', () => {
   assert.equal(typeof covenants.covenantTemplate, 'function');
 });
 
+test('covenant type inspection uses the Rust engine conventions', () => {
+  const leverage = { max_debt_to_ebitda: { threshold: 4.25 } };
+  const minimum = { custom: { metric: 'liquidity', test: { minimum: 1000 } } };
+  const restriction = { negative: { restriction: 'prohibit new guarantees' } };
+
+  assert.equal(covenants.covenantTypeDescriptionText(leverage), 'Debt/EBITDA <= 4.25x');
+  assert.equal(covenants.covenantTypeId(leverage), 'max_debt_ebitda');
+  assert.equal(covenants.covenantTypeBoundKind(leverage), 'at_most');
+  assert.equal(covenants.covenantTypeBoundKind(minimum), 'at_least');
+  assert.equal(covenants.covenantTypeBoundKind(restriction), null);
+  assert.equal(covenants.covenantTypeGetThreshold(leverage), 4.25);
+  assert.equal(covenants.covenantTypeGetThreshold(minimum), 1000);
+  assert.equal(covenants.covenantTypeGetThreshold(restriction), null);
+  assert.throws(() => covenants.covenantTypeBoundKind({ unknown_covenant: {} }));
+});
+
 test('covenants facade generates and evaluates template specs', () => {
   const specs = covenants.covenantTemplate({
     kind: 'lbo_standard',

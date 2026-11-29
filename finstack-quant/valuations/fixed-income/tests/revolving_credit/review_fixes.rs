@@ -22,7 +22,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
 use finstack_quant_valuations_fixed_income::revolving_credit::{
     CreditSpreadProcessSpec, DrawRepaySpec, InterestRateProcessSpec, McConfig, RevolvingCredit,
     RevolvingCreditFees, StochasticUtilizationSpec, UtilizationProcess,
@@ -159,7 +158,8 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
             0.4,
         );
         f.instrument_pricing_overrides.model_config.mc_paths = Some(8);
-        let result = RevolvingCreditPricer::price_with_paths(&f, &market, as_of)
+        let result = f
+            .price_with_paths(&market, as_of)
             .unwrap_or_else(|e| panic!("seasoned stochastic pricing failed at {as_of}: {e}"));
         assert_eq!(result.path_results.len(), 8);
         for (i, path) in result.path_results.iter().enumerate() {
@@ -381,7 +381,8 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .recovery_rate(0.0)
         .build()
         .expect("stochastic facility");
-    let result = RevolvingCreditPricer::price_with_paths(&stochastic, &market, as_of)
+    let result = stochastic
+        .price_with_paths(&market, as_of)
         .expect("stochastic pricing");
     let path_coupons: Vec<f64> = result.path_results[0]
         .cashflows
@@ -452,10 +453,12 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
         drifting_stochastic(0.6, Some(hull_white)),
         0.0,
     );
-    let pv_fwd = RevolvingCreditPricer::price_with_paths(&forward_mode, &market, as_of)
+    let pv_fwd = forward_mode
+        .price_with_paths(&market, as_of)
         .expect("forward-mode pricing");
-    let pv_hw =
-        RevolvingCreditPricer::price_with_paths(&hw_mode, &market, as_of).expect("HW pricing");
+    let pv_hw = hw_mode
+        .price_with_paths(&market, as_of)
+        .expect("HW pricing");
 
     let first_rate =
         |r: &finstack_quant_valuations_fixed_income::revolving_credit::EnhancedMonteCarloResult| {
@@ -595,7 +598,7 @@ fn stochastic_funding_leg_conserves_cash_for_small_draws() {
         stochastic(0.300_002, 1e-8, Some(no_credit_config())),
         0.4,
     );
-    let result = RevolvingCreditPricer::price_with_paths(&f, &market, COMMITMENT).expect("price");
+    let result = f.price_with_paths(&market, COMMITMENT).expect("price");
     for (i, path) in result.path_results.iter().enumerate() {
         let terminal: f64 = path
             .cashflows

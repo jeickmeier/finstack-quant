@@ -7,24 +7,7 @@ use pyo3::types::{PyList, PyModule};
 use crate::bindings::dataframe_utils::{
     NumericSequence, extract_2d_f64, extract_f64_vec, extract_numeric_sequence,
 };
-use crate::errors::{core_to_py, value_error};
-
-pyo3::create_exception!(
-    finstack_quant.core.math.linalg,
-    CholeskyError,
-    crate::errors::FinstackError,
-    "Cholesky/eigen input validation failure (inherits FinstackError, ValueError); non-SPD/singular failures raise RuntimeError."
-);
-
-/// Map a core Cholesky/eigen error to ``CholeskyError`` for input validation
-/// failures, or the standard kinded Python exception (``RuntimeError`` for
-/// non-positive-definite / singular computation failures) otherwise.
-fn cholesky_err(e: finstack_quant_core::math::linalg::CholeskyError) -> PyErr {
-    match e.kind() {
-        finstack_quant_core::ErrorKind::Validation => CholeskyError::new_err(e.to_string()),
-        kind => crate::errors::kind_to_py(kind, e.to_string()),
-    }
-}
+use crate::errors::{CholeskyError, cholesky_err, core_to_py, value_error};
 
 /// Extract a matrix in logical row-major order regardless of NumPy strides.
 pub(super) fn extract_matrix(matrix: &Bound<'_, PyAny>) -> PyResult<(Vec<f64>, usize, usize)> {
@@ -62,32 +45,7 @@ fn square_matrix(matrix: &Bound<'_, PyAny>) -> PyResult<(Vec<f64>, usize)> {
     Ok((flat, rows))
 }
 
-/// Compute the Cholesky decomposition L of a symmetric positive-definite matrix
-/// such that A = L L^T.
-///
-/// Accepts a square matrix as a ``numpy.ndarray`` (``float64``) or
-/// ``list[list[float]]`` and returns the lower-triangular factor in the same
-/// shape. Rust normalizes the matrix before factorization and restores the
-/// factor's units afterwards. Numerical singularity is measured relative to
-/// the square root of the largest input diagonal magnitude: uniformly scaling
-/// A by a positive constant scales L by its square root.
-///
-/// # Arguments
-///
-/// * `matrix` - Finite symmetric positive-definite square matrix in logical row and column order; NumPy strides do not change that ordering.
-///
-/// # Returns
-///
-/// Lower-triangular factor L as a nested list, satisfying A = L L^T in the
-/// original variable order, with the factor's scale restored.
-///
-/// # Errors
-///
-/// Raises ``CholeskyError`` (a ``ValueError`` subclass) when the matrix is not
-/// symmetric, has mismatched dimensions, or contains non-finite entries.
-/// Raises ``RuntimeError`` when a symmetric matrix is not positive-definite or
-/// is numerically singular. Raises ``ValueError`` when the input cannot be read
-/// as a square matrix, and ``TypeError`` for non-numeric or ``bool`` entries.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "cholesky_decomposition")]
 #[pyfunction]
 #[pyo3(text_signature = "(matrix)")]
 fn cholesky_decomposition(py: Python<'_>, matrix: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
@@ -98,26 +56,7 @@ fn cholesky_decomposition(py: Python<'_>, matrix: &Bound<'_, PyAny>) -> PyResult
     linalg::unflatten_square(&result, n).map_err(cholesky_err)
 }
 
-/// Solve a symmetric positive-definite linear system A x = b given the Cholesky
-/// factor L of A (where A = L L^T).
-///
-/// Returns x as ``list[float]``. The unused upper triangle of L is ignored.
-/// The singularity threshold is relative to the largest factor diagonal;
-/// uniformly scaling A and b preserves x when L is scaled by the square root
-/// of the same positive constant.
-///
-/// # Arguments
-///
-/// * `chol` - Square lower-triangular Cholesky factor L as a nested list or float64 NumPy array; the consumed lower triangle must be finite.
-/// * `b` - Finite right-hand side sequence with one value per factor row.
-///
-/// # Errors
-///
-/// Raises ``ValueError`` for a non-square factor, dimension mismatch, a diagonal
-/// too close to zero relative to the largest diagonal magnitude, non-finite
-/// entries in the consumed lower triangle or right-hand side, or a non-finite
-/// substitution result (including overflow). Raises ``TypeError`` if ``b``
-/// contains values that cannot be converted to float.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "cholesky_solve")]
 #[pyfunction]
 #[pyo3(text_signature = "(chol, b)")]
 fn cholesky_solve(
@@ -133,17 +72,7 @@ fn cholesky_solve(
     Ok(x)
 }
 
-/// Apply a lower-triangular factor L to a vector z, returning L z.
-///
-/// This is the Cholesky "apply" step that turns independent standard normals into
-/// correlated normals: if A = L L^T and z ~ N(0, I), then L z ~ N(0, A).
-///
-/// Accepts L as a ``numpy.ndarray`` (``float64``) or ``list[list[float]]``
-/// (only the lower triangle is read; the upper triangle is assumed zero) and z
-/// as ``list[float]``. Returns L z as ``list[float]``.
-///
-/// Raises ``ValueError`` when L is not square or z's length does not match L's
-/// dimension, and ``TypeError`` when inputs contain ``bool`` or non-numeric values.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "apply_lower_triangular")]
 #[pyfunction]
 #[pyo3(text_signature = "(l, z)")]
 fn apply_lower_triangular(
@@ -179,14 +108,7 @@ fn apply_lower_triangular_many<'py>(
     Ok(numpy::PyArray2::from_owned_array(py, array))
 }
 
-/// Symmetric eigendecomposition of a square matrix.
-///
-/// Returns ``(eigenvalues, eigenvectors)`` where ``eigenvectors[i][k]`` is the
-/// ``i``-th component of the ``k``-th eigenvector (eigenvectors are the
-/// columns). Eigenvalues are not sorted. Accepts ``list[list[float]]`` or a
-/// ``numpy.ndarray``.
-///
-/// Raises ``CholeskyError`` on asymmetry, a dimension mismatch, or non-finite entries.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "symmetric_eigen")]
 #[pyfunction]
 #[pyo3(text_signature = "(matrix)")]
 fn symmetric_eigen(
@@ -201,34 +123,7 @@ fn symmetric_eigen(
     Ok((values, vectors))
 }
 
-/// Ledoit-Wolf (2004) shrinkage of a sample covariance matrix toward a scaled
-/// identity target with the estimated shrinkage intensity.
-///
-/// ``observations`` is a ``t × n`` matrix (``t`` observations of ``n``
-/// variables, one observation per row) as ``list[list[float]]`` or a
-/// ``numpy.ndarray``. Returns ``(covariance, shrinkage)``: the ``n × n``
-/// shrunk covariance as nested lists and the intensity ``δ* ∈ [0, 1]``.
-/// Columns are demeaned and the sample covariance uses the divisor ``t``.
-/// Centered observations are normalized before computing second and fourth
-/// moments, then covariance units are restored. Uniformly rescaling all
-/// observations preserves the shrinkage intensity and rescales covariance by
-/// the square of that factor.
-///
-/// # Arguments
-///
-/// * `observations` - Finite rectangular observation matrix with ``t >= 2`` rows and ``n >= 1`` columns; use comparable units across columns because the target pools their variances.
-///
-/// # Returns
-///
-/// Pair of the unannualized covariance matrix in squared observation units
-/// and its dimensionless shrinkage intensity. Constant observations produce
-/// a zero covariance matrix and zero intensity.
-///
-/// # Errors
-///
-/// Raises ``ValueError`` for an invalid matrix shape, ``t < 2``, ``n == 0``,
-/// or non-finite entries. Raises ``RuntimeError`` when the estimated covariance or intensity
-/// cannot be resolved in the representable range.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "ledoit_wolf_shrinkage")]
 #[pyfunction]
 #[pyo3(text_signature = "(observations)")]
 fn ledoit_wolf_shrinkage(
@@ -239,8 +134,7 @@ fn ledoit_wolf_shrinkage(
     let result = py
         .detach(|| linalg::ledoit_wolf_shrinkage(&flat, t, n))
         .map_err(core_to_py)?;
-    let covariance = linalg::unflatten_square(&result.covariance, n)
-        .map_err(|e| crate::errors::value_error(e.to_string()))?;
+    let covariance = linalg::unflatten_square(&result.covariance, n).map_err(cholesky_err)?;
     Ok((covariance, result.shrinkage))
 }
 
@@ -249,7 +143,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "linalg")?;
     m.setattr(
         "__doc__",
-        "Linear algebra utilities: Cholesky decomposition, triangular solves, symmetric eigendecomposition, Ledoit-Wolf shrinkage.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "__module__"),
     )?;
 
     m.add_function(wrap_pyfunction!(apply_lower_triangular, &m)?)?;
@@ -274,11 +168,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

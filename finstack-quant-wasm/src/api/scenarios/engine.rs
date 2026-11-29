@@ -69,33 +69,23 @@ pub fn apply_scenario(
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let instruments_json = opt_json_text(instruments_json.as_ref(), "instrumentsJson")?;
     let config = parse_config(config_json.as_ref())?;
-    let mut market: finstack_quant_core::market_data::context::MarketContext =
+    let market: finstack_quant_core::market_data::context::MarketContext =
         serde_json::from_str(market_json).map_err(to_js_err)?;
-    let mut model = model_json
+    let model = model_json
         .as_deref()
         .map(finstack_quant_statements::types::FinancialModelSpec::from_json)
         .transpose()
         .map_err(crate::utils::contract_to_js_err)?;
     let date = parse_iso_date(as_of)?;
-    let mut instruments = extract_instruments(instruments_json)?;
-    let report = {
-        let mut ctx = finstack_quant_scenarios::ExecutionContext {
-            market: &mut market,
-            model: model.as_mut(),
-            instruments: instruments.as_mut(),
-            rate_bindings: None,
-            calendar: None,
-            as_of: date,
-        };
-        finstack_quant_scenarios::ScenarioEngine::with_config(config)
-            .apply(&spec, &mut ctx)
-            .map_err(to_js_err)?
-    };
+    let instruments = extract_instruments(instruments_json)?;
+    let result =
+        finstack_quant_scenarios::apply_scenario(&spec, market, date, model, instruments, config)
+            .map_err(to_js_err)?;
     let out = finstack_quant_scenarios::ApplicationEnvelope::from_contexts(
-        report,
-        &market,
-        model.as_ref(),
-        instruments.as_deref(),
+        result.report,
+        &result.market,
+        result.model.as_ref(),
+        result.instruments.as_deref(),
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&out)
@@ -175,8 +165,7 @@ pub fn compute_horizon_return(
     let market_json: &str = &json_text(&market_json, "marketJson")?;
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let scenario = scenario_spec(&scenario_json, "scenarioJson")?;
-    let attribution_method: finstack_quant_attribution::AttributionMethod =
-        crate::utils::wire::js_opt_wire(method.as_ref(), "method")?.unwrap_or_default();
+    let attribution_method = crate::utils::wire::js_opt_wire(method.as_ref(), "method")?;
     let config = parse_config(config_json.as_ref())?;
     let calendar_id = js_opt_string(calendar_id.as_ref(), "calendarId")?;
     use std::sync::Arc;
@@ -195,13 +184,16 @@ pub fn compute_horizon_return(
 
     let date = parse_iso_date(as_of)?;
 
-    let mut analyzer = finstack_quant_scenarios::HorizonAnalysis::new(attribution_method, config);
-    if let Some(id) = calendar_id.as_deref() {
-        analyzer = analyzer.with_calendar_id(id);
-    }
-    let result = analyzer
-        .compute(&instrument, &market, date, &scenario)
-        .map_err(to_js_err)?;
+    let result = finstack_quant_scenarios::compute_horizon_return(
+        &instrument,
+        &market,
+        date,
+        &scenario,
+        attribution_method,
+        config,
+        calendar_id.as_deref(),
+    )
+    .map_err(to_js_err)?;
 
     crate::utils::to_js_value(&result.report())
 }

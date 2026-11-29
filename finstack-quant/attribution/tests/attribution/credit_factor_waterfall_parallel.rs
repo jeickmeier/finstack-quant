@@ -3,7 +3,7 @@
 use crate::attribution::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, CreditFactorDetailOptions,
-    default_waterfall_order,
+    attribute_pnl_envelope, default_waterfall_order,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, create_date};
@@ -246,8 +246,7 @@ fn waterfall_credit_factor_detail_reconciles_to_credit_curves_pnl() {
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("waterfall attribution should succeed");
     let attribution = result.result.attribution;
 
@@ -329,8 +328,7 @@ fn waterfall_twisted_hazard_attributes_curve_shape_not_adder() {
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("waterfall attribution should succeed");
     let attribution = result.result.attribution;
     let detail = attribution
@@ -412,8 +410,7 @@ fn parallel_credit_detail_plus_cross_effects_preserves_total() {
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("parallel attribution should succeed");
     let attribution = result.result.attribution;
 
@@ -482,8 +479,7 @@ fn waterfall_no_model_keeps_default_credit_step() {
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("waterfall attribution should succeed");
     let attribution = result.result.attribution;
 
@@ -518,8 +514,7 @@ fn parallel_model_with_unmapped_issuer_adds_diagnostic_note() {
         },
     };
 
-    let attribution = AttributionEnvelope::new(spec)
-        .execute()
+    let attribution = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("parallel attribution should succeed")
         .result
         .attribution;
@@ -563,8 +558,7 @@ fn same_credit_total_different_hierarchy_different_detail() {
                 full_cross_attribution: false,
             },
         };
-        AttributionEnvelope::new(spec)
-            .execute()
+        attribute_pnl_envelope(&AttributionEnvelope::new(spec))
             .expect("waterfall attribution should succeed")
             .result
             .attribution
@@ -640,8 +634,7 @@ fn parallel_credit_cascade_attributes_each_step_to_its_own_contribution() {
                 full_cross_attribution: false,
             },
         };
-        AttributionEnvelope::new(spec)
-            .execute()
+        attribute_pnl_envelope(&AttributionEnvelope::new(spec))
             .expect("attribution should succeed")
             .result
             .attribution
@@ -782,8 +775,7 @@ fn metrics_based_credit_factor_detail_uses_t1_cs01_baseline() {
                 full_cross_attribution: false,
             },
         };
-        AttributionEnvelope::new(spec)
-            .execute()
+        attribute_pnl_envelope(&AttributionEnvelope::new(spec))
             .expect("attribution should succeed")
             .result
             .attribution
@@ -870,8 +862,7 @@ fn reprice_methods_surface_the_factor_unit_mismatch_note() {
                 full_cross_attribution: false,
             },
         };
-        let attribution = AttributionEnvelope::new(spec)
-            .execute()
+        let attribution = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
             .expect("attribution should succeed")
             .result
             .attribution;

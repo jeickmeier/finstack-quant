@@ -9,7 +9,6 @@ import pytest
 from finstack_quant.models import (
     OptionContractParams,
     bachelier_price,
-    black76_implied_vol,
     black76_price,
     bs_cos_price,
     bs_price,
@@ -139,8 +138,8 @@ def test_sabr_diagnostics_accept_uneven_strike_spacing() -> None:
     smile = SabrSmile(SabrParameters(0.2, 1.0, 0.0, 0.0), 100.0, 1.0, "black_lognormal")
     # Rust `SabrSmile::validate_no_arbitrage(strikes, r)`, the twin of WASM `validateNoArbitrage`.
     result = smile.validate_no_arbitrage([99.0, 100.0, 120.0], 0.0)
-    assert result["arbitrage_free"]
-    assert result["butterfly_violations"] == []
+    assert result.passed
+    assert result.violations == []
     with pytest.raises(ValueError, match="ascending"):
         smile.validate_no_arbitrage([100.0, 99.0, 120.0], 0.0)
 
@@ -181,9 +180,6 @@ def test_implied_vol_bachelier_inverts_bachelier_price(
 def test_implied_vol_black_matches_undiscounted_black76() -> None:
     price = black76_price(100.0, 105.0, 1.0, 0.25, 1.0, True)
     assert implied_vol_black(price, 100.0, 105.0, 1.0, True) == pytest.approx(0.25, abs=1e-12)
-    assert implied_vol_black(price, 100.0, 105.0, 1.0, True) == pytest.approx(
-        black76_implied_vol(100.0, 105.0, 1.0, 1.0, price, True), abs=1e-14
-    )
     with pytest.raises(ValueError, match="positive"):
         implied_vol_black(0.001, -0.002, -0.001, 1.0, True)
 
@@ -228,9 +224,9 @@ def test_sabr_smile_delta_strike_and_arbitrage_methods() -> None:
     with pytest.raises(ValueError, match="between zero and one"):
         smile.strike_from_delta(1.0, True)
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
-    assert smile.check_no_arbitrage(strikes, 0.0) is None
+    assert smile.validate_no_arbitrage(strikes, 0.0).passed
     with pytest.raises(ValueError, match="strictly ascending"):
-        smile.check_no_arbitrage([120.0, 100.0, 80.0], 0.0)
+        smile.validate_no_arbitrage([120.0, 100.0, 80.0], 0.0)
     assert smile.repair_arbitrage(strikes, 0.0, 10) == smile.generate_smile(strikes)
 
 

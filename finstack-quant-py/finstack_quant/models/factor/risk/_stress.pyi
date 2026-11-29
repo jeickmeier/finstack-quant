@@ -237,6 +237,8 @@ class TailScenarioBreakdown(_FactoryOnly):
     """
     Breakdown of a single tail scenario.
 
+    Standalone JSON and pickle preserve the position ordering when available.
+
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import TailScenarioBreakdown
@@ -254,7 +256,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ----------
         json : str
             Canonical serialized tail-scenario P&L breakdown, normally
-            produced by ``TailScenarioBreakdown.to_json``.
+            produced by ``TailScenarioBreakdown.to_json``. The optional
+            ``position_ids`` array is ordered like ``position_pnls``.
 
         Returns
         -------
@@ -264,7 +267,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the payload is malformed or the position IDs and P&Ls have
+            different lengths.
 
         Examples
         --------
@@ -283,7 +287,7 @@ class TailScenarioBreakdown(_FactoryOnly):
         Returns
         -------
         str
-            Canonical JSON representation of this `TailScenarioBreakdown`, suitable for a matching `from_json` call.
+            Canonical JSON including the position ordering when present.
 
         Raises
         ------
@@ -360,13 +364,13 @@ class TailScenarioBreakdown(_FactoryOnly):
     @property
     def position_ids(self) -> list[str] | None:
         """
-        Position ordering inherited from the parent ``StressAttribution``.
+        Position ordering attached by a parent or supplied in standalone JSON.
 
         Returns
         -------
         list[str] | None
-            Identifiers aligned with :attr:`position_pnls`, or ``None`` for a
-            breakdown reconstructed from JSON on its own.
+            Identifiers aligned with :attr:`position_pnls`, or ``None`` when
+            the breakdown has no position ordering.
 
         Notes
         -----
@@ -385,10 +389,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ----------
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
-            to the ordering inherited from the parent
-            ``StressAttribution.position_ids`` when this breakdown was read
-            from ``tail_scenarios``; required for a breakdown built via
-            :meth:`from_json`.
+            to the ordering carried by this breakdown. An explicit ordering
+            is required when the breakdown has none.
 
         Returns
         -------
@@ -414,10 +416,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ----------
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
-            to the ordering inherited from the parent
-            ``StressAttribution.position_ids`` when this breakdown was read
-            from ``tail_scenarios``; required for a breakdown built via
-            :meth:`from_json`.
+            to the ordering carried by this breakdown. An explicit ordering
+            is required when the breakdown has none.
 
         Returns
         -------
@@ -445,10 +445,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ----------
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
-            to the ordering inherited from the parent
-            ``StressAttribution.position_ids`` when this breakdown was read
-            from ``tail_scenarios``; required for a breakdown built via
-            :meth:`from_json`.
+            to the ordering carried by this breakdown. An explicit ordering
+            is required when the breakdown has none.
 
         Returns
         -------
@@ -476,10 +474,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ----------
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
-            to the ordering inherited from the parent
-            ``StressAttribution.position_ids`` when this breakdown was read
-            from ``tail_scenarios``; required for a breakdown built via
-            :meth:`from_json`.
+            to the ordering carried by this breakdown. An explicit ordering
+            is required when the breakdown has none.
 
         Returns
         -------
@@ -514,7 +510,10 @@ class StressAttribution(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import StressAttribution
-    >>> doc = '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P1"],"position_contributions":[],"tail_scenarios":[]}'
+    >>> doc = (
+    ...     '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P1"],"position_contributions":[],'
+    ...     '"tail_scenarios":[{"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-5.0]}]}'
+    ... )
     >>> result = StressAttribution.from_json(doc)
     >>> (result.var_threshold, result.n_tail_scenarios)
     (-5.0, 1)
@@ -539,12 +538,17 @@ class StressAttribution(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the payload is malformed, the tail scenario count differs from the
+            number of scenarios, or a scenario has a different number of P&Ls
+            than the position axis.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import StressAttribution
-        >>> doc = '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P1"],"position_contributions":[],"tail_scenarios":[]}'
+        >>> doc = (
+        ...     '{"var_threshold":-5.0,"n_tail_scenarios":1,"position_ids":["P1"],"position_contributions":[],'
+        ...     '"tail_scenarios":[{"scenario_index":0,"portfolio_pnl":-5.0,"position_pnls":[-5.0]}]}'
+        ... )
         >>> StressAttribution.from_json(doc).position_ids
         ['P1']
         """

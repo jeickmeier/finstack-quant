@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use super::VarConfig;
-use super::var_calculator::{VarResult, calculate_var};
+use super::var_calculator::{VarResult, calculate_var_with_dispatch};
 use crate::metrics::{
     MetricCalculator, MetricContext, MetricId, MetricRegistry, MetricRegistryError,
 };
@@ -25,7 +25,7 @@ fn calculate_var_result(
         .and_then(|overrides| overrides.var_config.clone())
         .unwrap_or_else(VarConfig::var_95);
     let dispatch = context.clone_pricer_dispatch();
-    calculate_var(
+    calculate_var_with_dispatch(
         &[context.instrument.as_ref()],
         &context.curves,
         history,

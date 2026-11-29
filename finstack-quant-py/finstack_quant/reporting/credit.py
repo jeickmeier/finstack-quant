@@ -16,13 +16,17 @@ Examples:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import datetime as dt
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
-from .document import KPI, Section, TearSheet, _resolve_sections
-from .statements_common import StatementView, json_or_dict, parse_statement, pl_matrix_table
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .statements_common import _is_native_result, _section_pl, json_or_dict, parse_statement
 from .theme import INSTITUTIONAL, Theme
+
+if TYPE_CHECKING:
+    from finstack_quant.statements_analytics import CreditContextReport
 
 __all__ = [
     "ALL_SECTIONS",
@@ -50,7 +54,7 @@ def _section_ratios(assessment: dict[str, Any], theme: Theme) -> Section | None:
     lev = [pt.get("leverage_ratio") for pt in series]
     cov = [pt.get("interest_coverage") for pt in series]
     lev_svg = charts.line_chart(periods, lev, theme=theme, color=theme.ink)
-    cov_svg = charts.line_chart(periods, cov, theme=theme, color="#3a5a82")
+    cov_svg = charts.line_chart(periods, cov, theme=theme, color=theme.secondary)
     return Section(
         "Leverage & Coverage",
         f'<div class="grid2"><div>{lev_svg}</div><div>{cov_svg}</div></div>',
@@ -58,83 +62,97 @@ def _section_ratios(assessment: dict[str, Any], theme: Theme) -> Section | None:
     )
 
 
-def _section_coverage(coverage: Any) -> Section | None:
+_CREDIT_MEASURE_LABELS = {
+    "cash_dscr": "Cash DSCR",
+    "cash_and_pik_dscr": "Cash and PIK DSCR",
+    "cash_dscr_with_fees": "Cash DSCR with Fees",
+    "interest_coverage": "Interest Coverage",
+    "loan_to_value": "LTV",
+    "debt_to_enterprise_value": "Debt to Enterprise Value",
+}
+
+
+def _section_coverage(coverage: Mapping[str, CreditContextReport] | None, period: str | None) -> Section | None:
     if not coverage:
         return None
-    rows = [
-        {
-            "Instrument": r.get("instrument"),
-            "DSCR": r.get("dscr"),
-            "Int. Cov.": r.get("interest_coverage"),
-            "LTV": r.get("ltv"),
-        }
-        for r in coverage
-        if isinstance(r, dict)
-    ]
+    rows = []
+    for borrowing_id, report in coverage.items():
+        if borrowing_id != report.borrowing_id:
+            raise ValueError(f"coverage report ID {report.borrowing_id!r} does not match {borrowing_id!r}")
+        for row in report.rows:
+            if row.period != period:
+                continue
+            value = row.ratio
+            if value is None:
+                formatted = row.reason or "Inapplicable"
+            elif row.measure in {"loan_to_value", "debt_to_enterprise_value"}:
+                formatted = fmt._decimal_pct(value)
+            else:
+                formatted = f"{fmt.ratio(value)}x"
+            rows.append({
+                "Instrument": borrowing_id,
+                "Measure": _CREDIT_MEASURE_LABELS[row.measure],
+                "Value": formatted,
+            })
     if not rows:
         return None
-    return Section(
-        "Per-Instrument Coverage",
-        tables.data_table(
-            rows,
-            columns=["Instrument", "DSCR", "Int. Cov.", "LTV"],
-            formats={
-                "DSCR": fmt.ratio,
-                "Int. Cov.": fmt.ratio,
-                "LTV": lambda value: fmt.pct(value * 100 if value is not None else None),
-            },
-        ),
-    )
+    return Section("Per-Instrument Coverage", tables.data_table(rows, columns=["Instrument", "Measure", "Value"]))
 
 
 def _section_covenants(covenants: Any) -> Section | None:
-    if hasattr(covenants, "to_pandas") and not hasattr(covenants, "iterrows"):
-        covenants = covenants.to_pandas()
+    covenants = fmt._as_pandas(covenants)
     if hasattr(covenants, "columns") and hasattr(covenants, "to_dict"):
-        if "as_of" in covenants.columns:
-            covenants = covenants[covenants["as_of"] == covenants["as_of"].max()]
         covenants = covenants.to_dict("records")
     if not covenants:
         return None
-    rows = [
-        {
-            "Covenant": r.get("covenant"),
-            "Threshold": r.get("threshold"),
-            "Current": r.get("actual_value", r.get("current")),
-            "Headroom": r.get("headroom"),
-            "Status": ("Pass" if r["passed"] else "Breach") if "passed" in r else r.get("status"),
-        }
-        for r in covenants
-        if isinstance(r, dict)
-    ]
-    if not rows:
+    records = [row for row in covenants if isinstance(row, dict)]
+    if not records:
         return None
+    dated = any("date" in record or "as_of" in record for record in records)
+    dates = [record.get("date", record.get("as_of")) for record in records]
+    if dated and (any(fmt._missing(date) for date in dates) or len({str(date) for date in dates}) != 1):
+        raise ValueError("covenant rows must describe one as-of date when dates are supplied")
+    rows = []
+    for record, date in zip(records, dates, strict=True):
+        state = record.get("state")
+        passed = record.get("passed")
+        if isinstance(state, str) and state != "assessed":
+            status = state.replace("_", " ").capitalize()
+        elif not fmt._missing(passed):
+            status = "Pass" if passed else "Breach"
+        else:
+            status = record.get("status", "Assessed" if isinstance(state, str) else None)
+        missing_metric = record.get("missing_metric")
+        rows.append({
+            "Date": date,
+            "Covenant": record.get("covenant_id", record.get("covenant")),
+            "Threshold": record.get("threshold"),
+            "Current": record.get("actual_value", record.get("current")),
+            "Headroom": record.get("headroom_raw", record.get("headroom")),
+            "Status": status,
+            "Missing metric": None if fmt._missing(missing_metric) else missing_metric,
+        })
+    columns = ["Covenant", "Threshold", "Current", "Headroom", "Status"]
+    if dated:
+        columns.insert(0, "Date")
+    if any(row["Missing metric"] is not None for row in rows):
+        columns.append("Missing metric")
     return Section(
         "Covenant Compliance",
         tables.data_table(
             rows,
-            columns=["Covenant", "Threshold", "Current", "Headroom", "Status"],
+            columns=columns,
             formats={"Threshold": fmt.ratio, "Current": fmt.ratio, "Headroom": fmt.ratio},
             neg_columns={"Headroom"},
         ),
     )
 
 
-def _section_pl(view: StatementView | None) -> Section | None:
-    if view is None:
-        return None
-    present = set(view.node_ids())
-    rows = [row for row in _EBITDA_BUILD if row[1] in present]
-    if not rows:
-        return None
-    return Section("EBITDA Build", pl_matrix_table(view, rows, view.periods()))
-
-
 def credit_tearsheet(
     assessment: Any,
     *,
     results: Any = None,
-    coverage: Any = None,
+    coverage: Mapping[str, CreditContextReport] | None = None,
     covenants: Any = None,
     title: str | None = None,
     subtitle: str | None = None,
@@ -148,18 +166,21 @@ def credit_tearsheet(
     ----------
     assessment : CreditAssessment | dict
         A structured ``credit_assessment`` result (typed or dict) with
-        ``leverage_ratio``, ``interest_coverage``, ``free_cash_flow``, ``as_of``,
+        ``leverage_ratio``, ``interest_coverage``, ``free_cash_flow``, ``period``,
         and a ``series`` of per-period points.
     results : StatementResult | str | dict, optional
         Statement results for the EBITDA-build section.
-    coverage : list[dict], optional
-        Per-instrument rows (``instrument``/``dscr``/``interest_coverage``/``ltv``). LTV is a decimal ratio, such as 0.55 for 55%.
-    covenants : ArrowTable | pandas.DataFrame | polars.DataFrame | list[dict], optional
-        Tabular covenant results (native ``ArrowTable`` from ``reports_table`` or
-        ``evaluate_covenants``, ``pandas.DataFrame``, ``polars.DataFrame``,
-        ``pyarrow.Table``, or any object exposing ``to_pandas()``) or row dicts
-        (``covenant``/``threshold``/``current``/``headroom``/``status``). Native
-        frames with an ``as_of`` column keep the latest date.
+    coverage : Mapping[str, CreditContextReport] | None, optional
+        Verified reports keyed by borrowing. Shows elected measures at the
+        assessment period, with unavailable reasons and ratio units.
+    covenants : StatementCovenantAssessment | ArrowTable | pandas.DataFrame | polars.DataFrame | list[dict], optional
+        Verified assessment or tabular covenant results, including the assessment's
+        native table, ``reports_table``, ``CovenantEngine.evaluate_series``,
+        ``pyarrow.Table``, and other objects exposing ``to_pandas()``. Verified
+        assessments display covenant IDs, applicability and missing evidence.
+        Plain rows accept ``covenant``, ``threshold``, ``current``, ``headroom``
+        and ``status``. If ``date`` or ``as_of`` is supplied, every row must
+        identify the same nonmissing date.
     title : str, optional
         Optional main report heading; defaults derive from the assessment.
     subtitle : str, optional
@@ -174,7 +195,8 @@ def credit_tearsheet(
     Raises:
     ------
     ValueError
-        If ``sections`` contains an unknown section name.
+        If ``sections`` contains an unknown name, dated covenant rows span
+        multiple snapshots or lack dates, or a report ID disagrees with its key.
     TypeError
         If ``assessment`` is neither a typed result nor a dict.
 
@@ -191,23 +213,40 @@ def credit_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    asmt = json_or_dict(assessment, noun="assessment")
+    asmt: dict[str, Any]
+    if _is_native_result(assessment, "finstack_quant.statements_analytics", "CreditAssessment"):
+        asmt = {
+            "period": assessment.period,
+            "leverage_ratio": assessment.leverage_ratio,
+            "interest_coverage": assessment.interest_coverage,
+            "free_cash_flow": assessment.free_cash_flow,
+            "series": [
+                {
+                    "period": point.period,
+                    "leverage_ratio": point.leverage_ratio,
+                    "interest_coverage": point.interest_coverage,
+                }
+                for point in assessment.series
+            ],
+        }
+    else:
+        asmt = json_or_dict(assessment, noun="assessment")
+    as_of = asmt.get("period")
     view = parse_statement(results) if results is not None else None
 
-    secs: list[Section] = []
-    if "ratios" in wanted and (s := _section_ratios(asmt, theme)) is not None:
-        secs.append(s)
-    if "coverage" in wanted and (s := _section_coverage(coverage)) is not None:
-        secs.append(s)
-    if "covenants" in wanted and (s := _section_covenants(covenants)) is not None:
-        secs.append(s)
-    if "pl" in wanted and (s := _section_pl(view)) is not None:
-        secs.append(s)
+    secs = _render_sections(
+        wanted,
+        {
+            "ratios": lambda: _section_ratios(asmt, theme),
+            "coverage": lambda: _section_coverage(coverage, as_of),
+            "covenants": lambda: _section_covenants(covenants),
+            "pl": lambda: _section_pl(view, _EBITDA_BUILD, "EBITDA Build"),
+        },
+    )
 
     lev = asmt.get("leverage_ratio")
     cov = asmt.get("interest_coverage")
     fcf = asmt.get("free_cash_flow")
-    as_of = asmt.get("as_of")
     kpis = [
         KPI("Leverage", f"{fmt.ratio(lev)}x" if lev is not None else "·", ""),
         KPI("Interest Coverage", f"{fmt.ratio(cov)}x" if cov is not None else "·", ""),

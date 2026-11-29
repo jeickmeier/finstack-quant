@@ -11,10 +11,74 @@ use crate::utils::input::{js_currency, js_f64, js_uint};
 use crate::utils::wire::{js_decimal, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
-    DefaultModelSpec, FloatingLegCompounding, FloatingRateSpec, Notional, PrepaymentModelSpec,
-    RecoveryModelSpec, ScheduleParams,
+    CouponType, DefaultModelSpec, FeeSpec, FloatingLegCompounding, FloatingRateSpec, Notional,
+    PrepaymentModelSpec, RecoveryModelSpec, ScheduleParams,
 };
+use finstack_quant_core::wire::DecimalWire;
 use wasm_bindgen::prelude::*;
+
+/// Return the quoted share of a coupon paid in cash.
+///
+/// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
+/// @returns Exact decimal share as a string: `"1"` for cash, `"0"` for PIK, or the stored cash fraction for a split. Split shares are reported as quoted.
+/// @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
+#[wasm_bindgen(
+    js_name = couponTypeGetCashFraction,
+    unchecked_return_type = "generated.valuations.DecimalWire"
+)]
+pub fn coupon_type_get_cash_fraction(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CouponType | string")]
+    coupon: JsValue,
+) -> Result<JsValue, JsValue> {
+    let coupon = js_wire::<CouponType>(&coupon, "coupon")?;
+    to_js_value(&DecimalWire::from(coupon.get_cash_fraction()))
+}
+
+/// Return the quoted share of a coupon capitalized into principal.
+///
+/// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
+/// @returns Exact decimal share as a string: `"0"` for cash, `"1"` for PIK, or the stored PIK fraction for a split. Split shares are reported as quoted.
+/// @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
+#[wasm_bindgen(
+    js_name = couponTypeGetPikFraction,
+    unchecked_return_type = "generated.valuations.DecimalWire"
+)]
+pub fn coupon_type_get_pik_fraction(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CouponType | string")]
+    coupon: JsValue,
+) -> Result<JsValue, JsValue> {
+    let coupon = js_wire::<CouponType>(&coupon, "coupon")?;
+    to_js_value(&DecimalWire::from(coupon.get_pik_fraction()))
+}
+
+/// Return the balance-sampling convention for a periodic fee.
+///
+/// @param spec - Fee specification as a tagged wire object or JSON text.
+/// @returns `"point_in_time"` for starting-balance accrual (also the default), `"time_weighted_average"` for accrual over constant-balance intervals, or `null` for a one-time fixed fee.
+/// @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
+#[wasm_bindgen(
+    js_name = feeSpecGetAccrualBasis,
+    unchecked_return_type = "generated.cashflows.FeeAccrualBasis | null"
+)]
+pub fn fee_spec_get_accrual_basis(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FeeSpec | string")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec = js_wire::<FeeSpec>(&spec, "spec")?;
+    to_js_value(&spec.get_accrual_basis())
+}
+
+/// Return the irregular-period convention for a periodic fee schedule.
+///
+/// @param spec - Fee specification as a tagged wire object or JSON text.
+/// @returns The stub convention, `"short_front"` if omitted, or `null` for a one-time fixed fee.
+/// @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
+#[wasm_bindgen(js_name = feeSpecGetStub, unchecked_return_type = "generated.cashflows.StubKind | null")]
+pub fn fee_spec_get_stub(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FeeSpec | string")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec = js_wire::<FeeSpec>(&spec, "spec")?;
+    to_js_value(&spec.get_stub())
+}
 
 macro_rules! zero_arg_specs {
     ($ty:ident, $ret_ty:literal => {

@@ -128,6 +128,16 @@ class RentStepSpec:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class FreeRentWindowSpec:
     """
     Define a finite concession window that sets lease rent to zero.
@@ -239,6 +249,16 @@ class FreeRentWindowSpec:
         >>> FreeRentWindowSpec.from_json(window.to_json()).periods
         2
 
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -516,6 +536,15 @@ class RenewalSpec:
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class LeaseGrowthConvention(_FactoryOnly):
     """
@@ -574,6 +603,16 @@ class LeaseGrowthConvention(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[type[LeaseGrowthConvention], str]]:
+        """Return the reconstruction callable and class-member lookup for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[LeaseGrowthConvention], str]]
+            The ``getattr`` callable, the ``LeaseGrowthConvention`` class, and this member's name.
         """
         ...
 
@@ -965,6 +1004,15 @@ class LeaseSpec:
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class RentRollOutputNodes:
     """
@@ -1205,6 +1253,15 @@ class RentRollOutputNodes:
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ManagementFeeBase(_FactoryOnly):
     """
@@ -1262,6 +1319,16 @@ class ManagementFeeBase(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[type[ManagementFeeBase], str]]:
+        """Return the reconstruction callable and class-member lookup for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[ManagementFeeBase], str]]
+            The ``getattr`` callable, the ``ManagementFeeBase`` class, and this member's name.
         """
         ...
 
@@ -1376,6 +1443,16 @@ class ManagementFeeSpec:
         >>> ManagementFeeSpec.from_json(fee.to_json()).rate
         0.03
 
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -1708,6 +1785,15 @@ class PropertyTemplateNodes:
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 def add_noi_buildup(
     builder: ModelBuilder,

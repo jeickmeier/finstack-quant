@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/json_validation.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/instruments/json_validation.rs``."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from finstack_quant._wire.valuations import InstrumentEnvelope, MetricPricingOve
 def validate_instrument_json(
     json: dict[str, Any] | str,
     metric_pricing_overrides: MetricPricingOverridesPatch | None = None,
+    type_tag: str | None = None,
 ) -> str:
     """
     Validate a canonical instrument envelope and return canonical JSON.
@@ -24,6 +25,9 @@ def validate_instrument_json(
         validation; ``None`` (the default) retains the envelope configuration.
         A dict patch replaces only supplied fields, including individual
         ``bump_config`` fields; an explicit ``None`` clears an optional field.
+    type_tag : str | None, optional
+        If supplied, the required canonical instrument discriminator, such as
+        ``"term_loan"``. ``None`` accepts every registered instrument type.
 
     Returns
     -------
@@ -36,54 +40,18 @@ def validate_instrument_json(
     ValueError
         If the JSON is malformed, ``metric_pricing_overrides`` is invalid
         override JSON, the merged payload has an unknown instrument tag, or
-        instrument-specific validation fails.
+        instrument-specific validation fails or the envelope carries a
+        different type from ``type_tag``.
     TypeError
         If ``json`` is neither a dict nor a string, or if the patch is
-        neither a dict nor ``None``.
+        neither a dict nor ``None``, or ``type_tag`` is neither a string nor ``None``.
 
     Examples
     --------
     >>> import json
     >>> from finstack_quant.valuations.instruments import TermLoan, validate_instrument_json
-    >>> validated = json.loads(validate_instrument_json(TermLoan.example().to_json()))
+    >>> validated = json.loads(validate_instrument_json(TermLoan.example().to_json(), type_tag="term_loan"))
     >>> validated["instrument"]["type"]
-    'term_loan'
-
-    """
-    ...
-
-def validate_typed_instrument_json(type_tag: str, json: dict[str, Any] | str) -> str:
-    """
-    Validate a payload as one exact instrument type and return the envelope.
-
-    Parameters
-    ----------
-    type_tag : str
-        Canonical instrument discriminator, such as ``"term_loan"`` or
-        ``"fx_forward"``.
-    json : dict[str, Any] | str
-        A ``finstack_quant.instrument/1`` envelope, as a dict or JSON text,
-        whose instrument type must match *type_tag*.
-
-    Returns
-    -------
-    str
-        Canonical instrument envelope for the validated instrument.
-
-    Raises
-    ------
-    ValueError
-        If ``json`` is malformed, carries a different instrument type, or
-        fails instrument validation.
-    TypeError
-        If ``json`` is neither a dict nor a string.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant.valuations.instruments import TermLoan, validate_typed_instrument_json
-    >>> envelope = TermLoan.example().to_json()
-    >>> json.loads(validate_typed_instrument_json("term_loan", envelope))["instrument"]["type"]
     'term_loan'
 
     """
@@ -140,35 +108,5 @@ def instrument_envelope_from_spec(type_tag: str, spec: dict[str, Any]) -> Instru
     ... )
     >>> (envelope["instrument"]["type"], envelope["instrument"]["spec"]["id"])
     ('fx_spot', 'EURUSD-SPOT')
-    """
-    ...
-
-def pretty_instrument_json(json: dict[str, Any] | str) -> str:
-    """
-    Re-render a canonical instrument envelope as pretty-printed JSON.
-
-    Parameters
-    ----------
-    json : str
-        A canonical ``finstack_quant.instrument/1`` envelope.
-
-    Returns
-    -------
-    str
-        The same envelope, pretty-printed.
-
-    Raises
-    ------
-    ValueError
-        If ``json`` is malformed or cannot be rendered.
-    TypeError
-        If ``json`` is neither a dict nor a string.
-
-    Examples
-    --------
-    >>> from finstack_quant.valuations.instruments import TermLoan, pretty_instrument_json
-    >>> "term_loan" in pretty_instrument_json(TermLoan.example().to_json())
-    True
-
     """
     ...

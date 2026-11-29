@@ -56,7 +56,7 @@
       "type": "registry:component",
       "title": "Covenant breach forecast",
       "description": "Forecasts covenant breaches under a CovenantForecastConfig edited with the generated form and presents the returned FutureBreach rows.",
-      "docs": "Composes schema-form over the generated covenant_forecast_config contract (started from defaultConfigJson; Rust publishes no example and an empty config takes Rust's deterministic maintenance-scope defaults; Rust validates the config when it forecasts, so the form checks structure only and a uint64 random_seed stays exact) and a finstack-table of native FutureBreach rows (statements_analytics.forecastBreaches) in the order supplied, which Rust sorts by breach date, then covenant id: date, covenant, Rust's test description, projected value, threshold, headroom and breach probability with every supplied digit (a host may inject formatValue), an unset value as a dash. Deterministic forecasts list breached dates with probability 1; a stochastic config also lists dates whose probability reaches its breach_probability_threshold. Connect onSubmit to the useForecastBreaches request. Accepts defaultConfigJson, onSubmit, breaches, loading, error, formatValue and density props. No worker is required.",
+      "docs": "Composes schema-form over the generated covenant_forecast_config contract (started from defaultConfigJson; Rust publishes no example and a statement-based forecast requires a named reference date; Rust validates the config when it forecasts, so the form checks structure only and a uint64 random_seed stays exact) and a finstack-table of native FutureBreach rows (statements_analytics.forecastStatementCovenants) in the order supplied, which Rust sorts by breach date, then covenant id: date, covenant, Rust's test description, projected value, threshold, headroom and breach probability with every supplied digit (a host may inject formatValue), an unset value as a dash. Deterministic forecasts list breached dates with probability 1; a stochastic config also lists dates whose probability reaches its breach_probability_threshold. Connect onSubmit to the useForecastStatementCovenants request. Accepts defaultConfigJson, onSubmit, breaches, loading, error, formatValue and density props. No worker is required.",
       "files": [
         {
           "path": "components/covenant-breach-forecast/covenant-breach-forecast.tsx",
@@ -97,7 +97,7 @@
       "type": "registry:component",
       "title": "Covenant compliance",
       "description": "Displays a native covenant series as a covenant by test-date grid of returned verdicts; selecting a date shows its covenant reports.",
-      "docs": "Present native DatedCovenantReports rows (statements_analytics.evaluateCovenants over statement results, or CovenantEngine#evaluateSeries over dated rows) as a grid: one column per test date in the order supplied, one row per covenant instance key in first-appearance order, each cell the returned verdict as Passed or Failed, or a dash when Rust returned no report for that covenant on that date. A date header button selects the date (the latest initially) and its reports render below through covenant-report. Nothing is computed, sorted or inferred. No worker is required.",
+      "docs": "Present native verified statement assessments or DatedCovenantReports from CovenantEngine#evaluateSeries as a grid: one column per test date in the order supplied, one row per covenant instance key in first-appearance order, each cell showing the returned verdict or the recorded observation status for qualified statements. A date header button selects the date (the latest initially) and its reports render below through covenant-report. Nothing is computed, sorted or inferred. No worker is required.",
       "files": [
         {
           "path": "components/covenant-compliance/covenant-compliance.tsx",
@@ -210,16 +210,16 @@
       }
     },
     {
-      "name": "use-evaluate-covenants",
+      "name": "use-assess-statement-covenants",
       "type": "registry:hook",
       "title": "useEvaluateCovenants",
       "description": "Tests a covenant engine against evaluated statements through the WASM worker.",
-      "docs": "covenants.CovenantEngine.fromJson(engineJson), then statements_analytics.evaluateCovenants(resultsJson, engine): DatedCovenantReports rows, one per result period tested on its last day with the covenants applicable on that date. The handle is freed. A metric an applicable covenant reads that the results lack returns the native not_found error, a non-finite one the validation error, unchanged. Keyed on the complete request and worker session; null disables. Requires the shared Finstack/Query provider.",
+      "docs": "Assess selected covenants on a statement model evaluated at the published information cutoff. The request supplies an engine, a sourced model, and native StatementCovenantSpec JSON with explicit node and unit bindings. Returns qualified evidence and outcomes. Keyed on the complete request and worker session. A null request disables the hook. Requires the shared Finstack/Query provider.",
       "files": [
         {
-          "path": "hooks/use-evaluate-covenants/use-evaluate-covenants.ts",
+          "path": "hooks/use-assess-statement-covenants/use-assess-statement-covenants.ts",
           "type": "registry:hook",
-          "target": "hooks/covenants/use-evaluate-covenants/use-evaluate-covenants.ts"
+          "target": "hooks/covenants/use-assess-statement-covenants/use-assess-statement-covenants.ts"
         }
       ],
       "registryDependencies": ["@finstack/use-finstack"],
@@ -236,16 +236,16 @@
       }
     },
     {
-      "name": "use-forecast-breaches",
+      "name": "use-forecast-statement-covenants",
       "type": "registry:hook",
       "title": "useForecastBreaches",
       "description": "Forecasts covenant breaches of evaluated statements through the WASM worker.",
-      "docs": "covenants.CovenantEngine.fromJson(engineJson), then statements_analytics.forecastBreaches(resultsJson, engine, configJson?): FutureBreach rows sorted by breach date, then covenant id. Every result period is a test date and, without reference_date, the horizon starts the day before the first period. An omitted configJson is Rust's deterministic maintenance-scope default; the config crosses as JSON text so a uint64 random_seed stays exact. The handle is freed. A missing required metric returns the native not_found error, a non-finite one or an invalid config the validation error, unchanged. Keyed on the complete request and worker session; null disables. Requires the shared Finstack/Query provider.",
+      "docs": "Forecast selected statement covenants over explicitly projected periods after the configured reference date. Returns qualification and coverage with the native breach rows. The config crosses as JSON text to preserve exact uint64 seeds. Keyed on the complete request and worker session. A null request disables the hook. Requires the shared Finstack/Query provider.",
       "files": [
         {
-          "path": "hooks/use-forecast-breaches/use-forecast-breaches.ts",
+          "path": "hooks/use-forecast-statement-covenants/use-forecast-statement-covenants.ts",
           "type": "registry:hook",
-          "target": "hooks/covenants/use-forecast-breaches/use-forecast-breaches.ts"
+          "target": "hooks/covenants/use-forecast-statement-covenants/use-forecast-statement-covenants.ts"
         }
       ],
       "registryDependencies": ["@finstack/use-finstack"],

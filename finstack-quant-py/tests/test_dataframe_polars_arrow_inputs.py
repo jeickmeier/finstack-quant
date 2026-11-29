@@ -13,6 +13,7 @@ import polars as pl
 import pyarrow as pa
 import pytest
 
+from finstack_quant import features
 from finstack_quant.analytics import Performance
 from finstack_quant.attribution import attribute_return_contribution
 from finstack_quant.cashflows.builder import CashFlowSchedule, Notional
@@ -32,7 +33,6 @@ from finstack_quant.covenants import (
     forecast_covenant,
 )
 from finstack_quant.features import (
-    dataframe as feat_df,
     neutralize,
     transform_cross_sectional,
     transform_panel,
@@ -87,7 +87,7 @@ from finstack_quant.statements_analytics import PeerSet
 
 
 def test_date_utils_handles_numpy_datetime64_nat_and_iso_datetimes() -> None:
-    engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     metrics = {"total_leverage": 5.0, "senior_leverage": 3.0}
 
     assert engine.evaluate(metrics, np.datetime64("2026-03-31"))["max_total_leverage"].passed is True
@@ -350,115 +350,50 @@ def test_vol_surface_orientation_not_transposed_for_pandas_polars_or_arrow() -> 
 
 
 # ---------------------------------------------------------------------------
-# 3. features.dataframe (Polars in -> Polars out) & compiled features
+# 3. Compiled features with pandas, Polars, and Arrow inputs
 # ---------------------------------------------------------------------------
 
 
-def test_features_dataframe_polars_preserves_host_library_across_all_helpers() -> None:
-    dates_str = ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"]
-    dates_obj = [dt.date(2026, 1, 1), dt.date(2026, 1, 1), dt.date(2026, 1, 2), dt.date(2026, 1, 2)]
-    assets = ["A", "B", "A", "B"]
-    signals = [1.0, 3.0, 2.0, 5.0]
-    others = [1.0, 2.0, 2.0, 4.0]
-    vols = [1.0, 2.0, 1.0, 2.0]
-    factors = [0.0, 1.0, 0.0, 1.0]
-    groups = ["g1", "g1", "g2", "g2"]
-
-    pd_frame = pd.DataFrame({
-        "date": dates_str,
-        "asset": assets,
-        "group": groups,
-        "signal": signals,
-        "other": others,
-        "vol": vols,
-        "factor": factors,
+def test_compiled_features_match_for_pandas_and_polars_columns() -> None:
+    polars_frame = pl.DataFrame({
+        "date": [dt.date(2026, 1, 1), dt.date(2026, 1, 1), dt.date(2026, 1, 2), dt.date(2026, 1, 2)],
+        "asset": ["A", "B", "A", "B"],
+        "group": ["g1", "g1", "g2", "g2"],
+        "signal": [1.0, 3.0, 2.0, 5.0],
+        "other": [1.0, 2.0, 2.0, 4.0],
+        "vol": [1.0, 2.0, 1.0, 2.0],
+        "factor": [0.0, 1.0, 0.0, 1.0],
     })
-    pl_frame = pl.DataFrame({
-        "date": dates_obj,
-        "asset": assets,
-        "group": groups,
-        "signal": signals,
-        "other": others,
-        "vol": vols,
-        "factor": factors,
-    })
+    pandas_frame = polars_frame.to_pandas()
 
-    # 1. cross_sectional (including unique pl.Date auto-detection)
-    cs_pd = feat_df.cross_sectional(pd_frame, "signal", "date", op="rank")
-    cs_pl = feat_df.cross_sectional(pl_frame, "signal", op="rank")
-    assert isinstance(cs_pl, pl.Series)
-    assert cs_pl.to_list() == pytest.approx(cs_pd.tolist())
+    def transform(frame: pd.DataFrame | pl.DataFrame) -> dict[str, list[float | None]]:
+        values = frame["signal"]
+        dates = frame["date"]
+        assets = frame["asset"]
+        factor = frame[["factor"]]
+        window = {"window": 2, "min_periods": 2}
+        return {
+            "rank": features.transform_cross_sectional(values, dates, "rank"),
+            "diff": features.transform_timeseries(values, assets, dates, "diff"),
+            "grouped": features.transform_cross_sectional_grouped(values, dates, frame["group"], "zscore"),
+            "neutralize": features.neutralize(values, dates, factor),
+            "rolling_beta": features.transform_timeseries_pairwise(
+                values, frame["other"], assets, dates, "rolling_beta", window
+            ),
+            "rolling_residual": features.rolling_regression_residual(values, factor, assets, dates, window),
+            "risk_weights": features.risk_scaled_weights(values, dates, frame["vol"]),
+            "rank_weights": features.rank_to_weights(values, dates),
+            "neutralized_zscore": features.neutralize_and_zscore(values, dates, factor),
+        }
 
-    # 2. timeseries (unique pl.Date auto-detection)
-    ts_pd = feat_df.timeseries(pd_frame, "signal", "asset", "date", op="diff")
-    ts_pl = feat_df.timeseries(pl_frame, "signal", "asset", op="diff")
-    assert isinstance(ts_pl, pl.Series)
-    for got, exp in zip(ts_pl.to_list(), ts_pd.tolist(), strict=True):
-        assert (got is None and pd.isna(exp)) or got == pytest.approx(exp)
-
-    # 3. panel
-    ops = [{"name": "r", "family": "cross_sectional", "op": "rank"}]
-    pan_pd = feat_df.panel(pd_frame, "signal", ops, time_key="date")
-    pan_pl = feat_df.panel(pl_frame, "signal", ops)
-    assert isinstance(pan_pl, pl.DataFrame)
-    assert pan_pl["r"].to_list() == pytest.approx(pan_pd["r"].tolist())
-
-    # 4. grouped
-    grp_pd = feat_df.grouped(pd_frame, "signal", "date", groups="group", op="zscore")
-    grp_pl = feat_df.grouped(pl_frame, "signal", groups="group", op="zscore")
-    assert isinstance(grp_pl, pl.Series)
-    assert grp_pl.to_list() == pytest.approx(grp_pd.tolist())
-
-    # 5. neutralize
-    neu_pd = feat_df.neutralize(pd_frame, "signal", "date", exposures=["factor"])
-    neu_pl = feat_df.neutralize(pl_frame, "signal", exposures=["factor"])
-    assert isinstance(neu_pl, pl.Series)
-    assert neu_pl.to_list() == pytest.approx(neu_pd.tolist())
-
-    # 6. pairwise
-    pw_frame_pl = pl.DataFrame({
-        "date": [dt.date(2026, 1, 1), dt.date(2026, 1, 2), dt.date(2026, 1, 3)],
-        "asset": ["A", "A", "A"],
-        "signal": [1.0, 2.0, 3.0],
-        "other": [1.0, 2.0, 4.0],
-    })
-    pw_frame_pd = pw_frame_pl.to_pandas()
-    pw_pd = feat_df.pairwise(
-        pw_frame_pd, "signal", "other", "asset", "date", op="rolling_beta", params={"window": 3, "min_periods": 3}
+    assert transform(polars_frame) == transform(pandas_frame)
+    spec = features.PanelTransformSpec(
+        polars_frame["signal"],
+        [{"name": "rank", "family": "cross_sectional", "op": "rank"}],
+        time_key=polars_frame["date"],
     )
-    pw_pl = feat_df.pairwise(
-        pw_frame_pl, "signal", "other", "asset", op="rolling_beta", params={"window": 3, "min_periods": 3}
-    )
-    assert isinstance(pw_pl, pl.Series)
-    assert pw_pl.to_list()[-1] == pytest.approx(pw_pd.iloc[-1])
-
-    # 7. rolling_regression_residual
-    rr_pd = feat_df.rolling_regression_residual(
-        pw_frame_pd, "signal", ["other"], "asset", "date", {"window": 3, "min_periods": 3}
-    )
-    rr_pl = feat_df.rolling_regression_residual(
-        pw_frame_pl, "signal", ["other"], "asset", params={"window": 3, "min_periods": 3}
-    )
-    assert isinstance(rr_pl, pl.Series)
-    assert rr_pl.to_list()[-1] == pytest.approx(rr_pd.iloc[-1])
-
-    # 8. risk_scaled_weights
-    rsw_pd = feat_df.risk_scaled_weights(pd_frame, "signal", "date", volatility="vol")
-    rsw_pl = feat_df.risk_scaled_weights(pl_frame, "signal", volatility="vol")
-    assert isinstance(rsw_pl, pl.Series)
-    assert rsw_pl.to_list() == pytest.approx(rsw_pd.tolist())
-
-    # 9. rank_to_weights
-    rtw_pd = feat_df.rank_to_weights(pd_frame, "signal", "date")
-    rtw_pl = feat_df.rank_to_weights(pl_frame, "signal")
-    assert isinstance(rtw_pl, pl.Series)
-    assert rtw_pl.to_list() == pytest.approx(rtw_pd.tolist())
-
-    # 10. neutralize_and_zscore
-    nz_pd = feat_df.neutralize_and_zscore(pd_frame, "signal", "date", exposures=["factor"])
-    nz_pl = feat_df.neutralize_and_zscore(pl_frame, "signal", exposures=["factor"])
-    assert isinstance(nz_pl, pl.Series)
-    assert nz_pl.to_list() == pytest.approx(nz_pd.tolist())
+    result = features.transform_panel(spec)
+    assert result.to_polars()["rank"].to_list() == result.to_pandas()["rank"].tolist()
 
 
 def test_compiled_features_accept_series_dataframes_arrow_and_datetime64() -> None:
@@ -703,7 +638,7 @@ def test_margin_polars_and_arrow_inputs() -> None:
 
 
 def test_covenants_series_polars_and_arrow_inputs() -> None:
-    engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     assert engine.evaluate(pd.Series({"total_leverage": 5.0, "senior_leverage": 3.0}), "2026-03-31")[
         "max_senior_leverage"
     ].passed
@@ -797,6 +732,9 @@ def test_models_polars_and_arrow_inputs() -> None:
 
     lvl = decompose_levels(model_pl, pl.DataFrame({"issuer": ["A"], "spread": [0.0125]}), 0.0120, "2024-03-01")
     assert lvl.generic == pytest.approx(120.0)
+    duplicate_spreads = pl.DataFrame({"issuer": ["A", "A"], "spread": [0.0125, 0.0130]})
+    with pytest.raises(ValueError, match='duplicate issuer "A" in observed_spreads DataFrame'):
+        decompose_levels(model_pl, duplicate_spreads, 0.0120, "2024-03-01")
 
     # FactorCovarianceMatrix.from_dataframe
     cov_pl = pl.DataFrame({"equity": [0.04, 0.01], "rates": [0.01, 0.02]})
@@ -840,6 +778,32 @@ def test_models_polars_and_arrow_inputs() -> None:
     assert build_stress_attribution(None, pnls_pl).var_threshold == pytest.approx(-6.0)
     assert build_stress_attribution(None, pnls_pl.to_arrow()).var_threshold == pytest.approx(-6.0)
     assert build_stress_attribution(None, pnls_pl.to_arrow().to_reader()).var_threshold == pytest.approx(-6.0)
+
+
+def test_labeled_square_matrices_follow_row_labels() -> None:
+    covariance = pl.DataFrame({"factor": ["equity", "rates"], "equity": [0.04, 0.01], "rates": [0.01, 0.02]})
+    for frame in (covariance, covariance.to_arrow().to_reader()):
+        assert FactorCovarianceMatrix.from_dataframe(frame).covariance("equity", "rates") == pytest.approx(0.01)
+    with pytest.raises(ValueError, match="factor identifiers must match in order"):
+        FactorCovarianceMatrix.from_dataframe(covariance.reverse())
+
+    transition = pl.DataFrame({"rating": ["A", "D"], "A": [0.9, 0.0], "D": [0.1, 1.0]})
+    for frame in (transition, transition.to_arrow().to_reader()):
+        assert TransitionMatrix.from_dataframe(frame, 1.0).probability("A", "D") == pytest.approx(0.1)
+
+
+def test_yield_panel_date_detection_distinguishes_ambiguous_and_explicit_inputs() -> None:
+    dates = [dt.date(2025, 1, 1), dt.date(2025, 1, 2)]
+    dated = pl.DataFrame({"first": dates, "second": dates, "1Y": [0.01, 0.011]})
+    with pytest.raises(ValueError, match="multiple Date/Datetime columns"):
+        YieldPanel.from_dataframe(dated)
+    with pytest.raises(ValueError, match="multiple Date/Timestamp columns"):
+        YieldPanel.from_dataframe(dated.to_arrow().to_reader())
+
+    explicit = pa.table({"obs": ["2025-01-01", "2025-01-02"], "1Y": [0.01, 0.011]})
+    assert YieldPanel.from_dataframe(explicit.to_reader(), date_col="obs").dates == dates
+    with pytest.raises(KeyError, match="not found"):
+        YieldPanel.from_dataframe(explicit.to_reader(), date_col="missing")
 
 
 def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
@@ -957,13 +921,3 @@ def test_numeric_policy_preserves_nullable_columns_and_rejects_mapping_keys() ->
 def test_square_transition_table_reports_invalid_values_without_reinterpreting_labels() -> None:
     with pytest.raises(TypeError, match="AAA"):
         TransitionMatrix.from_dataframe(pa.table({"AAA": ["0.9", "0"], "D": [0.1, 1.0]}), 1.0)
-
-
-def test_polars_panel_uses_the_same_ambiguous_date_key_error_as_scalar_transforms() -> None:
-    frame = pl.DataFrame({
-        "first": [dt.date(2026, 1, 1)] * 2,
-        "second": [dt.date(2026, 1, 2)] * 2,
-        "x": [1.0, 2.0],
-    })
-    with pytest.raises(ValueError, match="ambiguous default time_key"):
-        feat_df.panel(frame, "x", [{"name": "r", "family": "cross_sectional", "op": "rank"}])

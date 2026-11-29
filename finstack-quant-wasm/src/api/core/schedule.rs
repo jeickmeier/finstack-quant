@@ -93,8 +93,7 @@ impl JsSchedule {
     pub fn from_spec(
         #[wasm_bindgen(unchecked_param_type = "ScheduleSpec | string")] spec: JsValue,
     ) -> Result<JsSchedule, JsValue> {
-        ScheduleBuilder::from(from_js_json::<ScheduleSpec>(&spec, "spec")?)
-            .build()
+        Schedule::from_spec(from_js_json::<ScheduleSpec>(&spec, "spec")?)
             .map(|inner| JsSchedule { inner })
             .map_err(to_js_err)
     }

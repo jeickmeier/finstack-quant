@@ -897,14 +897,11 @@ class OperationSpec(_FactoryOnly):
     def time_roll_forward(
         cls,
         period: str,
-        apply_shocks: bool = True,
+        apply_shocks: bool | None = None,
         roll_mode: TimeRollMode | str | None = None,
     ) -> OperationSpec:
         """
         Roll the valuation horizon forward (e.g. ``"1M"``).
-
-        ``apply_shocks`` defaults to ``True`` to mirror the Rust
-        ``#[serde(default = "default_true")]`` attribute.
 
         Parameters
         ----------
@@ -912,8 +909,9 @@ class OperationSpec(_FactoryOnly):
             Tenor string for the roll period (e.g. ``"1M"``, ``"3M"``,
             ``"1Y"``); rejected by :meth:`validate` / ``ScenarioSpec`` when
             it does not parse as a tenor.
-        apply_shocks : bool, default True
-            Whether to apply scenario shocks after the time roll.
+        apply_shocks : bool | None
+            Whether to apply scenario shocks after the time roll. ``None`` uses
+            the Rust default and applies shocks.
         roll_mode : TimeRollMode | str, optional
             Calendar-vs-business-day roll mode (``"business_days"``,
             ``"calendar_days"``, ``"approximate"``). Defaults to business days.
@@ -1078,5 +1076,15 @@ class OperationSpec(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

@@ -18,9 +18,7 @@ use finstack_quant_statements::capital_structure::{
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// Excess Cash Flow (ECF) sweep specification.
-///
-/// Defines how to compute ECF and what fraction sweeps to debt paydown.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec")]
 #[pyclass(
     name = "EcfSweepSpec",
     module = "finstack_quant.statements",
@@ -32,7 +30,12 @@ pub struct PyEcfSweepSpec {
     pub(super) inner: EcfSweepSpec,
 }
 
-wire_methods!(PyEcfSweepSpec, EcfSweepSpec, "EcfSweepSpec");
+wire_methods!(
+    PyEcfSweepSpec,
+    EcfSweepSpec,
+    "EcfSweepSpec",
+    module = "finstack_quant.statements._capital_structure"
+);
 
 #[pymethods]
 impl PyEcfSweepSpec {
@@ -48,15 +51,7 @@ impl PyEcfSweepSpec {
         })
     }
 
-    /// Validate the sweep on its own (the Rust ``EcfSweepSpec::validate``).
-    ///
-    /// :meth:`WaterfallSpec.validate` checks the pairing between this
-    /// configuration and the `sweep` priority.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``sweep_percentage`` is outside ``[0.0, 1.0]`` or not finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.validate")]
     #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
@@ -80,14 +75,7 @@ impl PyEcfSweepSpec {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.credits)
     }
 
-    /// Fraction of excess cash flow swept to debt paydown.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     A **decimal fraction in [0, 1]**, not a percentage — 0.5 means a
-    ///     50% sweep. Values outside the unit interval are rejected by
-    ///     :meth:`WaterfallSpec.validate`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.sweep_percentage")]
     #[getter]
     fn sweep_percentage(&self) -> f64 {
         self.inner.sweep_percentage
@@ -105,7 +93,6 @@ impl PyEcfSweepSpec {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.facilities)
     }
 
-    /// Return the representation with the cash measure and sweep fraction.
     fn __repr__(&self) -> String {
         format!(
             "EcfSweepSpec(cash_measure={:?}, sweep_percentage={})",
@@ -114,10 +101,7 @@ impl PyEcfSweepSpec {
     }
 }
 
-/// PIK toggle specification.
-///
-/// Controls when interest accrues as PIK (added to principal) vs. cash, based
-/// on a liquidity metric threshold, for the loans its elections list.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PikToggleSpec")]
 #[pyclass(
     name = "PikToggleSpec",
     module = "finstack_quant.statements",
@@ -129,7 +113,12 @@ pub struct PyPikToggleSpec {
     pub(super) inner: PikToggleSpec,
 }
 
-wire_methods!(PyPikToggleSpec, PikToggleSpec, "PikToggleSpec");
+wire_methods!(
+    PyPikToggleSpec,
+    PikToggleSpec,
+    "PikToggleSpec",
+    module = "finstack_quant.statements._capital_structure"
+);
 
 #[pymethods]
 impl PyPikToggleSpec {
@@ -178,11 +167,7 @@ impl PyPikToggleSpec {
     }
 }
 
-/// Seniority class for intra-category waterfall allocation.
-///
-/// When attached to :class:`WaterfallSpec.payment_classes`, each category
-/// walks class rank and allocates pro-rata inside a class before the next
-/// class sees remaining cash.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec")]
 #[pyclass(
     name = "PaymentClassSpec",
     module = "finstack_quant.statements",
@@ -194,22 +179,16 @@ pub struct PyPaymentClassSpec {
     pub(super) inner: PaymentClassSpec,
 }
 
-wire_methods!(PyPaymentClassSpec, PaymentClassSpec, "PaymentClassSpec");
+wire_methods!(
+    PyPaymentClassSpec,
+    PaymentClassSpec,
+    "PaymentClassSpec",
+    module = "finstack_quant.statements._capital_structure"
+);
 
 #[pymethods]
 impl PyPaymentClassSpec {
-    /// Construct a payment class.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Class identifier (for example ``"1L"``). Must be unique within a
-    ///     waterfall.
-    /// rank : int
-    ///     Seniority rank; ``0`` is most senior. Ranks must be unique.
-    /// instrument_ids : list[str]
-    ///     Debt instrument ids in this class. Each instrument may appear in
-    ///     at most one class.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.__init__")]
     #[new]
     #[pyo3(text_signature = "(id, rank, instrument_ids)")]
     fn new(id: String, rank: u32, instrument_ids: Vec<String>) -> Self {
@@ -222,40 +201,24 @@ impl PyPaymentClassSpec {
         }
     }
 
-    /// Class identifier (for example ``"1L"``).
-    ///
-    /// Returns
-    /// -------
-    /// str
-    ///     Unique class id within the enclosing waterfall.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.id")]
     #[getter]
     fn id(&self) -> &str {
         &self.inner.id
     }
 
-    /// Seniority rank; ``0`` is most senior.
-    ///
-    /// Returns
-    /// -------
-    /// int
-    ///     Unique rank used to order classes when allocating a category.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.rank")]
     #[getter]
     fn rank(&self) -> u32 {
         self.inner.rank
     }
 
-    /// Debt instrument ids that belong to this class.
-    ///
-    /// Returns
-    /// -------
-    /// list[str]
-    ///     Instrument ids allocated together inside this class.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.instrument_ids")]
     #[getter]
     fn instrument_ids(&self) -> Vec<String> {
         self.inner.instrument_ids.clone()
     }
 
-    /// Return the representation with id, rank, and instrument ids.
     fn __repr__(&self) -> String {
         format!(
             "PaymentClassSpec(id={:?}, rank={}, instrument_ids={:?})",
@@ -264,14 +227,7 @@ impl PyPaymentClassSpec {
     }
 }
 
-/// Waterfall specification for dynamic cash flow allocation.
-///
-/// Configures payment priority, optional ECF sweep, optional PIK toggle,
-/// payment classes, and separate mandatory / voluntary prepay nodes.
-/// Call `validate()` before passing to a model builder to surface configuration
-/// errors (e.g. `Sweep` ordered after `Equity` when a sweep is configured).
-/// The default priorities are fees, interest, scheduled principal, and equity.
-/// Prepayments require an explicit priority and sizing configuration.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec")]
 #[pyclass(
     name = "WaterfallSpec",
     module = "finstack_quant.statements",
@@ -283,7 +239,12 @@ pub struct PyWaterfallSpec {
     pub(super) inner: WaterfallSpec,
 }
 
-wire_methods!(PyWaterfallSpec, WaterfallSpec, "WaterfallSpec");
+wire_methods!(
+    PyWaterfallSpec,
+    WaterfallSpec,
+    "WaterfallSpec",
+    module = "finstack_quant.statements._capital_structure"
+);
 
 #[pymethods]
 impl PyWaterfallSpec {
@@ -314,7 +275,7 @@ impl PyWaterfallSpec {
         if let Some(priority) = priority_of_payments {
             inner.priority_of_payments = priority
                 .into_iter()
-                .map(|s| parse_label::<PaymentPriority>(&s))
+                .map(|s| parse_label::<PaymentPriority>(&s, "priority"))
                 .collect::<PyResult<Vec<_>>>()?;
         }
         if let Some(node) = available_cash_node {
@@ -334,25 +295,13 @@ impl PyWaterfallSpec {
         Ok(Self { inner })
     }
 
-    /// Validate the spec against internal consistency rules.
-    ///
-    /// Raises `ValueError` for inconsistent priorities or amounts, including
-    /// a prepayment priority without its sizing configuration or a sizing
-    /// configuration without its priority.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.validate")]
     #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
 
-    /// Payment priority order, highest priority first.
-    ///
-    /// Returns
-    /// -------
-    /// list[str]
-    ///     Snake-case priority names in allocation order — cash is applied to
-    ///     the first entry before any of the next. Allocation *within* a
-    ///     category is pro-rata inside each payment class, walking class rank.
-    ///     Empty ``payment_classes`` is one implicit class.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.priority_of_payments")]
     #[getter]
     fn priority_of_payments(&self) -> PyResult<Vec<String>> {
         self.inner
@@ -363,21 +312,13 @@ impl PyWaterfallSpec {
             .collect()
     }
 
-    /// Node reference or DSL formula for the cash pool the waterfall may
-    /// spend.
-    ///
-    /// Returns
-    /// -------
-    /// str
-    ///     A node id or expression evaluating to a monetary amount per
-    ///     period. This is the **pre-waterfall** cash pool; do not deduct
-    ///     ``cs`` debt-service tokens here.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.available_cash_node")]
     #[getter]
     fn available_cash_node(&self) -> &str {
         self.inner.available_cash_node.as_str()
     }
 
-    /// Excess-cash-flow sweep configuration, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.ecf_sweep")]
     #[getter]
     fn ecf_sweep(&self) -> Option<PyEcfSweepSpec> {
         self.inner
@@ -386,7 +327,7 @@ impl PyWaterfallSpec {
             .map(|inner| PyEcfSweepSpec { inner })
     }
 
-    /// PIK toggle configuration, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.pik_toggle")]
     #[getter]
     fn pik_toggle(&self) -> Option<PyPikToggleSpec> {
         self.inner
@@ -395,13 +336,7 @@ impl PyWaterfallSpec {
             .map(|inner| PyPikToggleSpec { inner })
     }
 
-    /// Intra-category seniority classes, empty when one implicit class is used.
-    ///
-    /// Returns
-    /// -------
-    /// list[PaymentClassSpec]
-    ///     Configured classes. Empty means one implicit class: pro-rata
-    ///     across all instruments in each category.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.payment_classes")]
     #[getter]
     fn payment_classes(&self) -> Vec<PyPaymentClassSpec> {
         self.inner
@@ -432,20 +367,18 @@ impl PyWaterfallSpec {
             .transpose()
     }
 
-    /// Whether an excess-cash-flow sweep is configured.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.has_ecf_sweep")]
     #[getter]
     fn has_ecf_sweep(&self) -> bool {
-        self.inner.ecf_sweep.is_some()
+        self.inner.has_ecf_sweep()
     }
 
-    /// Whether a PIK toggle is configured.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.has_pik_toggle")]
     #[getter]
     fn has_pik_toggle(&self) -> bool {
-        self.inner.pik_toggle.is_some()
+        self.inner.has_pik_toggle()
     }
 
-    /// Return the representation with priority order and which optional
-    /// mechanics are configured.
     fn __repr__(&self) -> String {
         format!(
             "WaterfallSpec(priority={:?}, ecf_sweep={}, pik_toggle={})",
@@ -464,15 +397,7 @@ impl PyWaterfallSpec {
     }
 }
 
-/// Aggregated capital-structure cashflows from an evaluation.
-///
-/// Available as ``StatementResult.cs_cashflows`` after
-/// ``Evaluator.evaluate_with_market`` on a model with debt instruments.
-/// Holds per-instrument and total breakdowns (cash / PIK interest,
-/// principal, fees, debt balance, accrued interest) per period, plus the
-/// post-waterfall equity distribution. Amounts are positive debt-service
-/// magnitudes in each instrument's own currency; totals are in the
-/// reporting currency when one is configured.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows")]
 #[pyclass(
     name = "CapitalStructureCashflows",
     module = "finstack_quant.statements",
@@ -486,18 +411,19 @@ pub struct PyCapitalStructureCashflows {
 wire_methods!(
     PyCapitalStructureCashflows,
     CapitalStructureCashflows,
-    "CapitalStructureCashflows"
+    "CapitalStructureCashflows",
+    module = "finstack_quant.statements._capital_structure"
 );
 
 #[pymethods]
 impl PyCapitalStructureCashflows {
-    /// Instrument identifiers with cashflows, in capital-structure order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.instrument_ids")]
     #[getter]
     fn instrument_ids(&self) -> Vec<String> {
-        self.inner.by_instrument.keys().cloned().collect()
+        self.inner.instrument_ids().map(str::to_owned).collect()
     }
 
-    /// Period identifiers covered, in timeline order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.periods")]
     #[getter]
     fn periods(&self) -> Vec<String> {
         self.inner
@@ -507,7 +433,7 @@ impl PyCapitalStructureCashflows {
             .collect()
     }
 
-    /// ISO-4217 code of the reporting currency used for totals, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.reporting_currency")]
     #[getter]
     fn reporting_currency(&self) -> Option<String> {
         self.inner.reporting_currency.map(|c| c.to_string())
@@ -539,18 +465,7 @@ impl PyCapitalStructureCashflows {
             .map_err(statements_to_py)
     }
 
-    /// Cross-instrument totals bucketed by native instrument currency.
-    ///
-    /// Populated for every evaluation with capital-structure flows, including
-    /// multi-currency structures without a reporting currency (where
-    /// ``to_totals_table`` and the ``get_component(..., "total", ...)`` lookups have nothing
-    /// to report).
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, dict[str, dict[str, Money]]]
-    ///     ISO currency code to period id to flow type (the ``flow_type``
-    ///     names of :meth:`to_arrow`) to amount in that currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.totals_by_currency")]
     #[getter]
     fn totals_by_currency<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -622,18 +537,13 @@ impl PyCapitalStructureCashflows {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.distress_cash)
     }
 
-    /// Export the cross-instrument totals as a long ``ArrowTable``.
-    ///
-    /// Same columns as :meth:`to_arrow`; ``instrument`` is
-    /// ``"__total__"`` and ``currency`` is the reporting currency. Empty
-    /// when no reporting currency is configured.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.to_totals_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_totals_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_totals_table().map_err(statements_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
 
-    /// Return ``CapitalStructureCashflows(instruments=2, periods=4)``.
     fn __repr__(&self) -> String {
         format!(
             "CapitalStructureCashflows(instruments={}, periods={}, reporting_currency={})",
@@ -653,7 +563,11 @@ impl PyCapitalStructureCashflows {
     }
 }
 
-tabular_methods!(PyCapitalStructureCashflows);
+tabular_methods!(
+    PyCapitalStructureCashflows,
+    "CapitalStructureCashflows",
+    module = "finstack_quant.statements._capital_structure"
+);
 
 /// Register capital-structure classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

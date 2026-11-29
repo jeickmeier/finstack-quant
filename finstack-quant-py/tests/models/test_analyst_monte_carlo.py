@@ -259,6 +259,9 @@ def test_lsmc_holdout_seed_is_independent_and_replayable() -> None:
     assert first.num_paths == 2048
     assert first.num_simulated_paths == 4096
     points = result.exercise_boundary
+    assert type(result).from_json(result.to_json()).to_json() == result.to_json()
+    point = points[0]
+    assert type(point).from_json(point.to_json()).to_json() == point.to_json()
     assert [point.step for point in points] == list(range(1, 20))
     assert all(point.itm_paths >= point.exercised_paths for point in points)
     assert all(point.critical_spot is None or 0 < point.critical_spot < put["strike"] for point in points)

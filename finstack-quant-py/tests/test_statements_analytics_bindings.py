@@ -18,9 +18,16 @@ from finstack_quant.core.money import Money
 from finstack_quant.statements_analytics import (
     AccountType,
     CorkscrewAccount,
+    CorporateAnalysis,
+    CorporateDcfRequest,
+    DcfInputs,
+    DcfProjection,
     GoalSeekSpec,
     ScorecardConfig,
-    add_roll_forward_with_opening,
+    StatementValuationCut,
+    TerminalFcffBasis,
+    TerminalValueSpec,
+    add_roll_forward,
     evaluate_dcf,
     goal_seek,
     run_checks,
@@ -141,9 +148,49 @@ class TestCorporateAnalysis:
         assert result.equity is None
         assert isinstance(result.credit, dict)
 
+    def test_corporate_analysis_arrow_keeps_unavailable_credit_rows_and_ltv(self) -> None:
+        payload = json.loads(run_corporate_analysis(_model()).to_json())
+        payload["credit"] = {
+            "A": {
+                "borrowing_id": "A",
+                "run": payload["statement"]["provenance"],
+                "currency": "USD",
+                "rows": [
+                    {
+                        "period": "2024Q1",
+                        "date": "2024-03-31",
+                        "measure": "cash_dscr",
+                        "reference_source_id": None,
+                        "value": {"status": "unavailable", "reason": "Missing evidence"},
+                    },
+                    {
+                        "period": "2024Q2",
+                        "date": "2024-06-30",
+                        "measure": "loan_to_value",
+                        "reference_source_id": "collateral-appraisal",
+                        "value": {
+                            "status": "measured",
+                            "numerator": {"amount": "4", "currency": "USD"},
+                            "denominator": {"amount": "5", "currency": "USD"},
+                            "ratio": 0.8,
+                        },
+                    },
+                ],
+                "coverage": [],
+            },
+        }
+        analysis = CorporateAnalysis.from_json(json.dumps(payload))
+        assert analysis.credit["A"].rows[1].ratio == 0.8
+        table = analysis.to_arrow().to_pyarrow()
+        assert table["period"].to_pylist() == ["2024Q1", "2024Q2"]
+        assert table["measure"].to_pylist() == ["cash_dscr", "loan_to_value"]
+        assert table["ratio"].to_pylist() == [None, 0.8]
+        assert table["source_id"].to_pylist() == [None, "collateral-appraisal"]
+        assert table["reason"].to_pylist() == ["Missing evidence", None]
+
 
 class TestEvaluateDcf:
-    def test_market_without_as_of_is_an_error(self) -> None:
+    def test_dated_market_run_requires_an_identified_source(self) -> None:
         b = statements.ModelBuilder("dcf")
         b.periods("2025..2026")
         b.value_money(
@@ -151,17 +198,15 @@ class TestEvaluateDcf:
             [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))],
         )
         b.with_meta("currency", "USD")
-        terminal = {"type": "gordon_growth", "stable_growth_rate": 0.02}
-        with pytest.raises(ValueError, match="as_of"):
-            evaluate_dcf(
-                b.build(),
-                {
-                    "wacc": 0.10,
-                    "terminal_value": terminal,
-                    "net_debt_override": 0.0,
-                },
-                market=MarketContext(),
-            )
+        request = CorporateDcfRequest(
+            cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+            inputs=DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=0.0),
+            projection=DcfProjection(
+                terminal_date="2026-12-31", normalized_annual_fcff=TerminalFcffBasis.trailing_additive()
+            ),
+        )
+        with pytest.raises(ValueError, match="source snapshot"):
+            evaluate_dcf(b.build(), request, market=MarketContext())
 
 
 class TestCorkscrewAccount:
@@ -195,18 +240,23 @@ class TestScorecardConfig:
 
 
 class TestRollForward:
-    def test_opening_balance_seeds_first_period(self) -> None:
+    @pytest.mark.parametrize("opening", [None, 100.0])
+    def test_opening_balance_seeds_first_period(self, opening: float | None) -> None:
         b = statements.ModelBuilder("rf")
         b.periods("2024Q1..Q2", None)
         b.value("adds", [("2024Q1", 10.0), ("2024Q2", 10.0)])
-        add_roll_forward_with_opening(b, "bal", ["adds"], [], 100.0)
+        if opening is None:
+            add_roll_forward(b, "bal", ["adds"], [])
+        else:
+            add_roll_forward(b, "bal", ["adds"], [], opening=opening)
         b.compute("twice_balance", "2 * bal_end")
         model = b.build()
         assert isinstance(model, statements.FinancialModelSpec)
         result = statements.Evaluator().evaluate(model)
-        assert result.get("bal_end", "2024Q1") == pytest.approx(110.0)
-        assert result.get("bal_end", "2024Q2") == pytest.approx(120.0)
-        assert result.get("twice_balance", "2024Q2") == pytest.approx(240.0)
+        beginning = 0.0 if opening is None else opening
+        assert result.get("bal_end", "2024Q1") == pytest.approx(beginning + 10.0)
+        assert result.get("bal_end", "2024Q2") == pytest.approx(beginning + 20.0)
+        assert result.get("twice_balance", "2024Q2") == pytest.approx(2 * (beginning + 20.0))
 
 
 class TestStatementResultTypedAccessors:

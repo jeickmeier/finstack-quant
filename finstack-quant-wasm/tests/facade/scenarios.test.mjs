@@ -442,10 +442,14 @@ test('scenario errors surface before market errors and match Python text', () =>
     () => scenarios.parseScenarioSpec({ id: '', operations: [] }),
     (error) => error.kind === 'validation' && /Scenario ID cannot be empty/.test(error.message)
   );
-  const invalid = scenarios.validateScenarioSpec({ id: '', operations: [] });
+  assert.throws(
+    () => scenarios.validateScenarioSpecJson(HOLD_1M_UP_25),
+    (error) => error.kind === 'invalid_type'
+  );
+  const invalid = scenarios.validateScenarioSpecJson(JSON.stringify({ id: '', operations: [] }));
   assert.equal(invalid.valid, false);
   assert.match(invalid.errors[0], /Scenario ID cannot be empty/);
-  assert.deepEqual(scenarios.validateScenarioSpec(HOLD_1M_UP_25), {
+  assert.deepEqual(scenarios.validateScenarioSpecJson(JSON.stringify(HOLD_1M_UP_25)), {
     valid: true,
     errors: [],
     requires_instruments: true,
@@ -510,7 +514,7 @@ test('built-in templates round-trip through build, component and validate', () =
     assert.equal(components.length, 5);
     const spec = scenarios.buildFromTemplate(id);
     assert.equal(spec.id, id);
-    assert.equal(scenarios.validateScenarioSpec(spec).valid, true);
+    assert.equal(scenarios.validateScenarioSpecJson(JSON.stringify(spec)).valid, true);
     for (const component of components) {
       assert.equal(scenarios.buildTemplateComponent(id, component).id, component);
     }

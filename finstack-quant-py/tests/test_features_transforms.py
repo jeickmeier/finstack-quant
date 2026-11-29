@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import datetime
 import json
+import pickle
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -234,6 +236,42 @@ def test_op_enums_and_key_coercion() -> None:
     assert out[1] == pytest.approx(0.02)
 
 
+def test_op_enums_hash_and_pickle_by_value() -> None:
+    from finstack_quant.features import CrossSectionalOp, PairwiseOp, TimeSeriesOp
+
+    for cls in (CrossSectionalOp, PairwiseOp, TimeSeriesOp):
+        for name in cls.values():
+            op = cls(name)
+            restored = pickle.loads(pickle.dumps(op))  # noqa: S301 - trusted in-process round trip
+            assert type(restored) is cls
+            assert {op: name}[restored] == name
+
+
+@pytest.mark.parametrize("nanos", [np.iinfo(np.int64).min + 1, 1, np.iinfo(np.int64).max - 1])
+def test_numpy_datetime64_keys_preserve_nanoseconds(nanos: int) -> None:
+    order = np.array([nanos + 1, nanos], dtype="datetime64[ns]")
+    assert transform_timeseries([2.0, 1.0], ["A", "A"], order, "diff") == [1.0, None]
+    assert transform_cross_sectional([1.0, 2.0], order, "rank") == [0.0, 0.0]
+    same_time = [order[1], pd.Timestamp(nanos, unit="ns")]
+    assert transform_cross_sectional([1.0, 2.0], same_time, "rank") == [0.0, 1.0]
+
+
+def test_numpy_datetime64_keys_reject_nat_and_mixed_awareness() -> None:
+    naive = np.datetime64(1, "ns")
+    aware = pd.Timestamp(2, unit="ns", tz="UTC")
+    with pytest.raises(ValueError, match="must not contain NaT"):
+        transform_timeseries([1.0, 2.0], ["A", "A"], [naive, np.datetime64("NaT", "ns")], "diff")
+    for order in ([naive, aware], [aware, naive]):
+        with pytest.raises(ValueError, match="must not mix timezone-aware and naive datetimes"):
+            transform_timeseries([1.0, 2.0], ["A", "A"], order, "diff")
+
+
+def test_numpy_datetime64_keys_reject_out_of_range_year_without_wrapping() -> None:
+    order = [np.datetime64("10000", "Y")]
+    with pytest.raises(ValueError, match="timestamp outside the NumPy nanosecond range"):
+        transform_timeseries([1.0], ["A"], order, "diff")
+
+
 @pytest.mark.parametrize(
     "bad_key",
     [9, 1.5, True, object(), datetime.timedelta(days=2), pd.Timedelta(days=2), datetime.time(9, 30)],
@@ -256,8 +294,6 @@ def test_non_string_non_date_keys_are_rejected(bad_key: object) -> None:
 
 
 def test_transform_panel_typed_twin() -> None:
-    import pickle
-
     from finstack_quant.features import PanelTransformResult, PanelTransformSpec, transform_panel
 
     spec = PanelTransformSpec(

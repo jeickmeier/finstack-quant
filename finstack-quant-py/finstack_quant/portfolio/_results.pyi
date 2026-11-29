@@ -151,13 +151,13 @@ class PortfolioResult:
         ...
 
     @staticmethod
-    def from_json(result_json: str) -> PortfolioResult:
+    def from_json(json: str) -> PortfolioResult:
         """
         Deserialize a portfolio result envelope from JSON.
 
         Parameters
         ----------
-        result_json : str
+        json : str
             Canonical portfolio-result JSON containing total value and metrics.
 
         Returns
@@ -219,5 +219,15 @@ class PortfolioResult:
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

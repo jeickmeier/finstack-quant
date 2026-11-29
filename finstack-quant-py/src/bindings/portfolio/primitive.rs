@@ -9,38 +9,12 @@ use finstack_quant_valuations::metrics::MetricId;
 use crate::bindings::core::currency::PyCurrency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::{core_to_py, portfolio_to_py};
 
 use crate::bindings::core::market_data::context::PyMarketContext;
-use crate::bindings::json_bridge::{deserialize_json, serialize_json};
 use crate::bindings::portfolio::container::PyPortfolio;
 
-const AGGREGATE_COLUMNS: &[(&str, &str)] = &[
-    ("instrument_id", "str"),
-    ("instrument_type", "str"),
-    ("net_quantity", "float64"),
-    ("gross_quantity", "float64"),
-    ("net_value", "float64"),
-    ("gross_value", "float64"),
-    ("currency", "str"),
-];
-
-const PATH_COLUMNS: &[(&str, &str)] = &[
-    ("position_id", "str"),
-    ("path", "str"),
-    ("instrument_id", "str"),
-    ("instrument_type", "str"),
-    ("quantity", "float64"),
-    ("value", "float64"),
-    ("currency", "str"),
-];
-
-/// Portfolio primitive decomposition with path and net/gross concentration views.
-///
-/// Every amount (values and additive risk measures) is in
-/// :attr:`base_currency`. Per-metric ``measures`` / ``net_measures`` /
-/// ``gross_measures`` are carried on the :meth:`to_json` wire form.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport")]
 #[pyclass(
     name = "PortfolioPrimitiveExposureReport",
     module = "finstack_quant.portfolio",
@@ -54,78 +28,29 @@ pub(crate) struct PyPortfolioPrimitiveExposureReport {
 
 #[pymethods]
 impl PyPortfolioPrimitiveExposureReport {
-    /// Parse a report from its canonical JSON.
-    ///
-    /// Parameters
-    /// ----------
-    /// json_str : str
-    ///     Strict JSON produced by :meth:`to_json`.
-    ///
-    /// Returns
-    /// -------
-    /// PortfolioPrimitiveExposureReport
-    ///     Parsed report.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the JSON is malformed or does not match the report schema.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: PortfolioPrimitiveExposureReport = deserialize_json(json_str)?;
-        Ok(Self { inner })
-    }
-
-    /// Serialize paths and aggregates, including per-metric measures, to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Portfolio reporting currency of every value and risk amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.base_currency")]
     #[getter]
     fn base_currency(&self) -> PyCurrency {
         PyCurrency::from_inner(self.inner.base_currency)
     }
 
-    /// Number of position-aware primitive paths before overlap netting.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.path_count")]
     #[getter]
     fn path_count(&self) -> usize {
         self.inner.paths.len()
     }
 
-    /// Number of net/gross aggregates (one per primitive instrument id).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.aggregate_count")]
     #[getter]
     fn aggregate_count(&self) -> usize {
         self.inner.aggregates.len()
     }
 
-    /// Export the position-aware primitive paths as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per path. Columns: ``position_id``, ``path`` (composite and
-    /// leg ids joined with ``/``), ``instrument_id``, ``instrument_type``,
-    /// ``quantity``, ``value``, ``currency``.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.to_paths_table")]
+    #[pyo3(text_signature = "($self)")]
     fn to_paths_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
-            .inner
-            .paths
-            .iter()
-            .map(|path| {
-                serde_json::json!({
-                    "position_id": path.position_id.as_str(),
-                    "path": path.path.join("/"),
-                    "instrument_id": path.instrument_id.as_str(),
-                    "instrument_type": path.instrument_type,
-                    "quantity": path.quantity,
-                    "value": path.value.amount(),
-                    "currency": path.value.currency().to_string(),
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(&rows, PATH_COLUMNS)
+        let table = self.inner.to_paths_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __repr__(&self) -> String {
@@ -138,64 +63,20 @@ impl PyPortfolioPrimitiveExposureReport {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyPortfolioPrimitiveExposureReport, "Support pickle through the canonical JSON round-trip.");
-
 impl PyPortfolioPrimitiveExposureReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
-            .inner
-            .aggregates
-            .iter()
-            .map(|aggregate| {
-                serde_json::json!({
-                    "instrument_id": aggregate.instrument_id.as_str(),
-                    "instrument_type": aggregate.instrument_type,
-                    "net_quantity": aggregate.net_quantity,
-                    "gross_quantity": aggregate.gross_quantity,
-                    "net_value": aggregate.net_value.amount(),
-                    "gross_value": aggregate.gross_value.amount(),
-                    "currency": aggregate.net_value.currency().to_string(),
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(&rows, AGGREGATE_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyPortfolioPrimitiveExposureReport);
+tabular_methods!(
+    PyPortfolioPrimitiveExposureReport,
+    "PortfolioPrimitiveExposureReport",
+    module = "finstack_quant.portfolio._primitive"
+);
 
-/// Decompose every portfolio position into primitive economic exposures.
-///
-/// Direct instruments yield one primitive path; composite positions recurse
-/// through their frozen resolved leg quantities. The position quantity scales
-/// every primitive quantity, value and additive risk amount, and aggregates
-/// net and gross exposure per primitive instrument id across positions.
-///
-/// Parameters
-/// ----------
-/// portfolio : Portfolio
-///     Built ``Portfolio``; ``base_currency`` is the
-///     reporting currency.
-/// market : MarketContext
-///     Complete market for primitive valuation and FX conversion.
-/// metrics : list[str]
-///     Additive metric ids to report per primitive (e.g. ``"dv01"``); pass
-///     ``[]`` for quantity and value only.
-///
-/// Returns
-/// -------
-/// PortfolioPrimitiveExposureReport
-///     Path-level and net/gross primitive exposures in the base currency.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a metric id is not canonical.
-/// PortfolioError
-///     If a metric is non-additive, primitive instruments sharing an id have
-///     conflicting definitions, or a composite is invalid.
-/// KeyError
-///     If market data or FX needed for valuation is missing.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "primitive_exposures")]
 #[pyfunction]
 #[pyo3(text_signature = "(portfolio, market, metrics)")]
 fn primitive_exposures(
@@ -211,7 +92,6 @@ fn primitive_exposures(
         .map(MetricId::try_from)
         .collect::<Result<Vec<_>, _>>()
         .map_err(core_to_py)?;
-    let (portfolio, market) = (portfolio, market);
     py.detach(move || {
         finstack_quant_portfolio::primitive::primitive_exposures(portfolio, market, &metrics)
     })
@@ -225,3 +105,10 @@ pub(super) fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()>
     m.add_function(wrap_pyfunction!(primitive_exposures, m)?)?;
     Ok(())
 }
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioPrimitiveExposureReport,
+    PortfolioPrimitiveExposureReport,
+    "PortfolioPrimitiveExposureReport",
+    module = "finstack_quant.portfolio._primitive"
+);

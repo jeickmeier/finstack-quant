@@ -277,7 +277,6 @@ export function ScenarioPanel({
   const diffRequest: StatementScenarioDiffRequest | null =
     request && resultsJson && activePeriod && pairs.length
       ? {
-          scenarioSetJson: request.scenarioSetJson,
           resultsJson,
           pairs,
           metrics: nodeIds,

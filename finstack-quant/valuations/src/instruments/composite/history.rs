@@ -16,6 +16,7 @@ use crate::results::composite::CompositeExposureReport;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +64,104 @@ pub struct CompositeHistoryRow {
     pub exposures: CompositeExposureReport,
     /// Primitive quantity deltas emitted by a close-of-period rebalance.
     pub rebalance_trades: Vec<CompositeTrade>,
+}
+
+/// Export composite observation rows as a column-ordered history table.
+///
+/// Dates are ISO calendar strings. Monetary columns expose numeric amounts in
+/// each row's currency. A missing next-state date is null.
+///
+/// # Arguments
+///
+/// * `rows` - Observations in the desired output order, typically ascending
+///   date order from [`history`] or [`history_from_spec`].
+///
+/// # Errors
+///
+/// Returns a validation error if a trade count is outside the signed 64-bit
+/// range or the export table rejects its columns.
+pub fn history_to_table(rows: &[CompositeHistoryRow]) -> Result<TableEnvelope> {
+    let trade_counts = rows
+        .iter()
+        .map(|row| {
+            i64::try_from(row.rebalance_trades.len())
+                .map(Some)
+                .map_err(|error| {
+                    Error::Validation(format!("rebalance trade count is out of range: {error}"))
+                })
+        })
+        .collect::<Result<_>>()?;
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "date",
+                TableColumnData::NullableString(
+                    rows.iter().map(|row| Some(row.date.to_string())).collect(),
+                ),
+            ),
+            TableColumn::new(
+                "value",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(|row| Some(row.value.amount())).collect(),
+                ),
+            ),
+            TableColumn::new(
+                "cashflows",
+                TableColumnData::NullableFloat64(
+                    rows.iter()
+                        .map(|row| Some(row.cashflows.amount()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "pnl",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(|row| Some(row.pnl.amount())).collect(),
+                ),
+            ),
+            TableColumn::new(
+                "currency",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| Some(row.value.currency().to_string()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "period_return",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(|row| Some(row.period_return)).collect(),
+                ),
+            ),
+            TableColumn::new(
+                "return_index",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(|row| Some(row.return_index)).collect(),
+                ),
+            ),
+            TableColumn::new(
+                "held_state_effective_date",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| Some(row.held_state_effective_date.to_string()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "next_state_effective_date",
+                TableColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| row.next_state_effective_date.map(|date| date.to_string()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "rebalance_trade_count",
+                TableColumnData::NullableInt64(trade_counts),
+            ),
+        ],
+        Default::default(),
+    )
 }
 
 /// Initialize a specification and run it over dated market snapshots.

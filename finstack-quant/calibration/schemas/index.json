@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
-      "bytes": 223778,
+      "bytes": 223844,
       "kind": "input",
       "path": "schemas/calibration/1/calibration.schema.json",
       "summary": "Build a market from quotes: a calibration plan, flat market data, and any pre-built curves or surfaces.",
@@ -65,21 +65,12 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
-      "bytes": 59104,
+      "bytes": 59170,
       "kind": "component",
       "path": "schemas/calibration/1/step_params.schema.json",
       "summary": "Kind-tagged parameters of one calibration step, flattened into `CalibrationStep`.",
       "title": "Step Params",
       "type_name": "StepParams"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/calibration/1/step_with_quotes.schema.json",
-      "bytes": 129159,
-      "kind": "input",
-      "path": "schemas/calibration/1/step_with_quotes.schema.json",
-      "summary": "One typed calibration step with inline observations.",
-      "title": "Step With Quotes",
-      "type_name": "StepWithQuotes"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/cds_quote.schema.json",
@@ -98,6 +89,15 @@
       "summary": "Index tranche upfront quote.",
       "title": "CDS Tranche Quote",
       "type_name": "CdsTrancheQuote"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/market/1/cds_upfront_params.schema.json",
+      "bytes": 8564,
+      "kind": "component",
+      "path": "schemas/market/1/cds_upfront_params.schema.json",
+      "summary": "Typed authoring inputs for a single-name CDS quote with a standard running coupon and upfront amount.",
+      "title": "CDS Upfront Quote Parameters",
+      "type_name": "CdsUpfrontParams"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/inflation_quote.schema.json",

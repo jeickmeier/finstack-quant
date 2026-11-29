@@ -94,11 +94,9 @@ impl PyDynamicRecoverySpec {
     fn model<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, self.inner.model())
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("DynamicRecoverySpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyDynamicRecoverySpec, "DynamicRecoverySpec");
 
 py_getters!(PyDynamicRecoverySpec |s| {
     #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "DynamicRecoverySpec.kind")]
@@ -197,11 +195,9 @@ impl PyEndogenousHazardSpec {
     fn leverage_hazard_map<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, self.inner.leverage_hazard_map())
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("EndogenousHazardSpec", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyEndogenousHazardSpec, "EndogenousHazardSpec");
 
 py_getters!(PyEndogenousHazardSpec |s| {
     #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.kind")]

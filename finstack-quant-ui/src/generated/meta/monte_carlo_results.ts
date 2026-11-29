@@ -145,6 +145,54 @@ export default [
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/1/properties/values/items"
   },
   {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/10",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/10",
+    "description": "Non-null civil calendar date column, encoded as ISO dates in JSON."
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/10/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/10/properties/type",
+    "const": "date"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/10/properties/values",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/10/properties/values"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/10/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/10/properties/values/items",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/11",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/11",
+    "description": "Nullable civil calendar date column, with missing dates represented by `None`."
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/11/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/11/properties/type",
+    "const": "nullable_date"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/11/properties/values",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/11/properties/values"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/11/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/11/properties/values/items"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/11/properties/values/items/anyOf/0",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/11/properties/values/items/anyOf/0",
+    "ref": "#/$defs/DateWire",
+    "resolvedRef": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/DateWire"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/11/properties/values/items/anyOf/1",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/11/properties/values/items/anyOf/1"
+  },
+  {
     "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/2",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/2",
     "description": "Non-null floating-point column."
@@ -278,6 +326,24 @@ export default [
   {
     "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/8/properties/values/items",
     "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/8/properties/values/items"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/9",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/9",
+    "description": "Nullable boolean column. A missing flag is distinct from `false`."
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/9/properties/type",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/9/properties/type",
+    "const": "nullable_boolean"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/9/properties/values",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/9/properties/values"
+  },
+  {
+    "path": "#/$defs/d_090e21e61cdf3e0563e2/oneOf/9/properties/values/items",
+    "source": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json#/$defs/TableColumnData/oneOf/9/properties/values/items"
   },
   {
     "path": "#/$defs/d_25c2be0082c34cc8d8f4",

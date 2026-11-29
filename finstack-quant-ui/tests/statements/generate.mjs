@@ -48,39 +48,33 @@ await write(
   "analyst-credit-assessment.json",
   serializeHost(native.creditAssessment(resultJson, "2025Q4")),
 );
-// Native evaluateDcf and dcfSensitivity of the analyst model under the
-// illustrative assumptions in analyst-dcf-assumptions.json (the
-// dcf-assumptions-form shape; unset optional arguments stay unset).
-const dcf = JSON.parse(await read("analyst-dcf-assumptions.json"));
-const dcfOptions =
-  dcf.options === undefined ? undefined : JSON.stringify(dcf.options);
-const dcfArguments = [
-  modelJson,
-  dcf.wacc,
-  dcf.terminalValue,
-  dcf.ufcfNode,
-  dcf.netDebtOverride,
-  dcfOptions,
-];
-await write(
-  "analyst-dcf.json",
-  serializeHost(
-    native.evaluateDcf(
-      modelJson,
-      {
-        wacc: dcf.wacc,
-        terminal_value: dcf.terminalValue,
-        ufcf_node: dcf.ufcfNode,
-        net_debt_override: dcf.netDebtOverride,
-      },
-      dcfOptions,
+// Value and shock the analyst model on one authored cutoff.
+const { request: dcf, shocks } = JSON.parse(
+  await read("analyst-dcf-assumptions.json"),
+);
+const dcfEvaluator = new native.Evaluator();
+const dcfMarket = new native.MarketContext();
+try {
+  const dcfResults = dcfEvaluator.evaluateWithMarket(
+    modelJson,
+    dcfMarket.toJson(),
+    dcf.cut.as_of,
+    dcf.cut.observed_through,
+  );
+  await write(
+    "analyst-dcf.json",
+    serializeHost(native.evaluateDcfFromResults(modelJson, dcfResults, dcf)),
+  );
+  await write(
+    "analyst-dcf-sensitivity.json",
+    serializeHost(
+      native.dcfSensitivityOnResults(modelJson, dcfResults, dcf, shocks),
     ),
-  ),
-);
-await write(
-  "analyst-dcf-sensitivity.json",
-  serializeHost(native.dcfSensitivity(...dcfArguments)),
-);
+  );
+} finally {
+  dcfEvaluator.free();
+  dcfMarket.free();
+}
 // Native evaluateLbo of the analyst model under the illustrative dated
 // transaction in analyst-lbo-request.json: entry at the last actual quarter,
 // a sponsor commitment equal to the required cash, and no check suite (the
@@ -245,7 +239,6 @@ await write(
       ["downside", "severe"],
     ].map(([baseline, comparison]) =>
       native.scenarioDiff(
-        scenarioSetJson,
         scenarioResults,
         baseline,
         comparison,

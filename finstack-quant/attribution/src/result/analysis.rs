@@ -5,6 +5,12 @@ use super::types::{PnlBucket, PnlBucketShare};
 use finstack_quant_core::money::Money;
 
 impl PnlAttribution {
+    /// Return the pricing metrics required by this result's attribution method.
+    #[must_use]
+    pub fn required_metrics(&self) -> Vec<finstack_quant_valuations::metrics::MetricId> {
+        self.meta.method.required_metrics()
+    }
+
     /// Share of total P&L, in percent, that an amount represents.
     ///
     /// Computes `amount / total_pnl × 100`, the per-factor percentage shown by

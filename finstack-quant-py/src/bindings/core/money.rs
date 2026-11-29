@@ -7,7 +7,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::{FormatOpts, Money};
 use pyo3::IntoPyObjectExt;
 use pyo3::basic::CompareOp;
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyFloat, PyInt, PyList, PyString, PyType};
@@ -15,7 +14,7 @@ use pyo3::types::{PyFloat, PyInt, PyList, PyString, PyType};
 use crate::bindings::core::config::{PyFinstackConfig, extract_rounding_mode};
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::macros::wire_methods;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, type_error};
 
 static DECIMAL_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
@@ -23,37 +22,7 @@ fn decimal_type<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyType>> {
     DECIMAL_TYPE.import(py, "decimal", "Decimal")
 }
 
-/// A currency-tagged monetary amount.
-///
-/// Immutable, Decimal-backed value type combining a precision-preserving
-/// amount with an ISO-4217 currency. Arithmetic is checked: addition,
-/// subtraction, ordering and ``Money / Money`` require matching currencies
-/// (``ValueError`` otherwise), and non-finite inputs are rejected.
-/// ``amount_decimal`` exposes the stored amount losslessly; ``amount`` is its
-/// ``float`` view. Build an exact decimal amount with ``Money.from_decimal``.
-///
-/// Parameters
-/// ----------
-/// amount : float | int
-///     Finite monetary amount (IEEE 754 ``float`` semantics).
-/// currency : Currency | str
-///     ISO-4217 currency (object or alphabetic code string).
-/// config : FinstackConfig | None
-///     When given, the amount is rounded on ingest using that config's
-///     rounding mode and per-currency ingest scale.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If *amount* is not finite or *currency* is invalid.
-/// TypeError
-///     If *amount* is not a ``float`` or ``int``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.money import Money
-/// >>> Money(100.5, "USD").format_with()
-/// 'USD 100.50'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money")]
 #[pyclass(
     name = "Money",
     module = "finstack_quant.core.money",
@@ -77,17 +46,40 @@ impl PyMoney {
 fn extract_money(obj: &Bound<'_, PyAny>) -> PyResult<Money> {
     obj.extract::<PyRef<'_, PyMoney>>()
         .map(|m| m.inner)
-        .map_err(|_| PyTypeError::new_err("expected Money"))
+        .map_err(|_| type_error("expected Money"))
 }
 
 /// Convert a Python ``decimal.Decimal`` into a `rust_decimal::Decimal` without
 /// going through `f64`.
 pub(crate) fn decimal_from_py(obj: &Bound<'_, PyAny>) -> PyResult<rust_decimal::Decimal> {
     if !is_python_decimal(obj)? {
-        return Err(PyTypeError::new_err("expected decimal.Decimal"));
+        return Err(type_error("expected decimal.Decimal"));
     }
-    let s: String = obj.str()?.extract()?;
-    finstack_quant_core::decimal::parse_decimal(&s).map_err(core_to_py)
+    parse_decimal_text(&obj.str()?)
+}
+
+fn parse_decimal_text(text: &Bound<'_, PyString>) -> PyResult<rust_decimal::Decimal> {
+    finstack_quant_core::decimal::parse_decimal(text.to_str()?).map_err(core_to_py)
+}
+
+/// Read an exact integer, decimal string, or Python Decimal where available.
+///
+/// Returns `None` for other Python types so each caller can apply its own
+/// float policy. Malformed or unrepresentable exact amounts raise
+/// `ValueError` without trying binary floating-point conversion.
+pub(crate) fn try_extract_exact_decimal(
+    obj: &Bound<'_, PyAny>,
+) -> PyResult<Option<rust_decimal::Decimal>> {
+    if obj.is_instance_of::<pyo3::types::PyBool>() || obj.is_instance_of::<PyFloat>() {
+        return Ok(None);
+    }
+    if let Ok(text) = obj.cast::<PyString>() {
+        return parse_decimal_text(text).map(Some);
+    }
+    if obj.is_instance_of::<PyInt>() || is_python_decimal(obj)? {
+        return parse_decimal_text(&obj.str()?).map(Some);
+    }
+    Ok(None)
 }
 
 /// Convert a Rust decimal into Python ``decimal.Decimal`` without using `f64`.
@@ -111,30 +103,21 @@ pub(crate) fn is_python_decimal(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 /// Build a [`Money`] from a Python amount that may be `float`, `int`,
 /// `decimal.Decimal` or a decimal string. `int`, `Decimal` and `str` inputs
-/// never pass through `f64`: they are parsed exactly by
-/// [`Money::from_decimal_str`], which rejects values beyond Decimal's 96-bit
-/// coefficient or 28-digit scale. A `float` is admitted through its shortest
-/// round-trip decimal text.
+/// never pass through `f64`: the shared exact parser rejects values beyond
+/// Decimal's 96-bit coefficient or 28-digit scale. A `float` is admitted
+/// through its shortest round-trip decimal text.
 pub(crate) fn money_from_amount(obj: &Bound<'_, PyAny>, ccy: Currency) -> PyResult<Money> {
     if obj.is_instance_of::<pyo3::types::PyBool>() {
-        return Err(PyTypeError::new_err(
+        return Err(type_error(
             "Money amount must be float, int, str, or decimal.Decimal",
         ));
     }
-    if obj.is_instance_of::<PyInt>() {
-        return Money::from_decimal_str(obj.str()?.to_str()?, ccy).map_err(core_to_py);
+    if let Some(amount) = try_extract_exact_decimal(obj)? {
+        return Ok(Money::from_decimal(amount, ccy));
     }
-    if !obj.is_instance_of::<PyFloat>() {
-        if let Ok(text) = obj.cast::<PyString>() {
-            return Money::from_decimal_str(text.to_str()?, ccy).map_err(core_to_py);
-        }
-        if is_python_decimal(obj)? {
-            return Money::from_decimal_str(obj.str()?.to_str()?, ccy).map_err(core_to_py);
-        }
-    }
-    let amount: f64 = obj.extract().map_err(|_| {
-        PyTypeError::new_err("Money amount must be float, int, str, or decimal.Decimal")
-    })?;
+    let amount: f64 = obj
+        .extract()
+        .map_err(|_| type_error("Money amount must be float, int, str, or decimal.Decimal"))?;
     Money::new(amount, ccy).map_err(core_to_py)
 }
 
@@ -162,21 +145,13 @@ enum Scalar {
 /// Read a scalar operand; `bool` and other types raise `TypeError`.
 fn extract_scalar(obj: &Bound<'_, PyAny>) -> PyResult<Scalar> {
     const EXPECTED: &str = "Money scalar must be float, int, or decimal.Decimal";
-    if obj.is_instance_of::<pyo3::types::PyBool>() {
-        return Err(PyTypeError::new_err(EXPECTED));
-    }
-    if obj.is_instance_of::<PyInt>() {
-        return finstack_quant_core::decimal::parse_decimal(obj.str()?.to_str()?)
-            .map(Scalar::Exact)
-            .map_err(core_to_py);
-    }
-    if is_python_decimal(obj)? {
-        return decimal_from_py(obj).map(Scalar::Exact);
-    }
     if obj.is_instance_of::<PyFloat>() {
         return Ok(Scalar::Float(obj.extract()?));
     }
-    Err(PyTypeError::new_err(EXPECTED))
+    if obj.is_instance_of::<PyString>() {
+        return Err(type_error(EXPECTED));
+    }
+    extract_exact_decimal(obj, EXPECTED).map(Scalar::Exact)
 }
 
 /// Read an exact decimal (`int`, `decimal.Decimal` or decimal `str`).
@@ -184,25 +159,12 @@ pub(crate) fn extract_exact_decimal(
     obj: &Bound<'_, PyAny>,
     expected: &str,
 ) -> PyResult<rust_decimal::Decimal> {
-    if obj.is_instance_of::<pyo3::types::PyBool>() || obj.is_instance_of::<PyFloat>() {
-        return Err(PyTypeError::new_err(expected.to_owned()));
-    }
-    if obj.is_instance_of::<PyInt>() || obj.cast::<PyString>().is_ok() {
-        return finstack_quant_core::decimal::parse_decimal(obj.str()?.to_str()?)
-            .map_err(core_to_py);
-    }
-    if is_python_decimal(obj)? {
-        return decimal_from_py(obj);
-    }
-    Err(PyTypeError::new_err(expected.to_owned()))
+    try_extract_exact_decimal(obj)?.ok_or_else(|| type_error(expected))
 }
 
 #[pymethods]
 impl PyMoney {
-    /// Construct from a finite ``float``/``int`` ``amount`` and a ``Currency``
-    /// or ISO code string. When ``config`` is given the amount is rounded on
-    /// ingest with that config's rounding mode and ingest scale. Use
-    /// ``Money.from_decimal`` for an exact ``decimal.Decimal`` amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.__init__")]
     #[new]
     #[pyo3(signature = (amount, currency, config=None))]
     #[pyo3(text_signature = "(amount, currency, config=None)")]
@@ -215,14 +177,13 @@ impl PyMoney {
         if amount.is_instance_of::<pyo3::types::PyBool>()
             || (!amount.is_instance_of::<PyFloat>() && !amount.is_instance_of::<PyInt>())
         {
-            return Err(PyTypeError::new_err(
+            return Err(type_error(
                 "Money amount must be float or int; use Money.from_decimal for an exact Decimal",
             ));
         }
         if amount.is_instance_of::<PyInt>() {
             // An integer is exact: never round it through binary64.
-            let exact = finstack_quant_core::decimal::parse_decimal(amount.str()?.to_str()?)
-                .map_err(core_to_py)?;
+            let exact = parse_decimal_text(&amount.str()?)?;
             return match config {
                 Some(cfg) => Money::from_decimal_with_config(exact, ccy, &cfg.inner),
                 None => Ok(Money::from_decimal(exact, ccy)),
@@ -239,26 +200,16 @@ impl PyMoney {
         .map_err(core_to_py)
     }
 
-    /// Exact zero amount in the given currency (Rust ``Money::zero``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.zero")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, currency)")]
+    #[pyo3(text_signature = "($cls, currency)")]
     fn zero(_cls: &Bound<'_, PyType>, currency: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self::from_inner(Money::zero(extract_currency(currency)?)))
     }
 
-    /// Construct from a ``decimal.Decimal`` amount without going through ``float``.
-    ///
-    /// This requires an actual ``decimal.Decimal`` instance that is exactly
-    /// representable as a Rust ``Decimal`` (96-bit mantissa, at most 28
-    /// fractional digits); a non-exact value raises ``ValueError`` and a
-    /// non-``Decimal`` raises ``TypeError``. When ``config`` is given and has
-    /// an ingest scale override for the currency, the exact amount is rounded
-    /// once to it with the config's selected rounding mode (Rust
-    /// ``Money::from_decimal_with_config``); without an override it is kept
-    /// exactly, and an override without a mode raises ``ValueError``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.from_decimal")]
     #[classmethod]
     #[pyo3(signature = (amount, currency, config=None))]
-    #[pyo3(text_signature = "(cls, amount, currency, config=None)")]
     fn from_decimal(
         _cls: &Bound<'_, PyType>,
         amount: &Bound<'_, PyAny>,
@@ -275,36 +226,20 @@ impl PyMoney {
         .map_err(core_to_py)
     }
 
-    /// Numeric amount as ``float`` (derived from the internal decimal representation).
-    #[getter]
-    fn amount(&self) -> f64 {
-        self.inner.amount()
-    }
-
-    /// Lossless amount as a Python ``decimal.Decimal``.
-    ///
-    /// The internal Rust ``Decimal`` is rendered to a string and parsed by
-    /// ``decimal.Decimal``, so no ``float`` round-trip occurs.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.amount_decimal")]
     #[getter]
     fn amount_decimal<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         decimal_to_py(py, self.inner.amount_decimal())
     }
 
-    /// ISO-4217 currency of this money amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.currency")]
     #[getter]
     fn currency(&self, py: Python<'_>) -> PyResult<Py<PyCurrency>> {
         Py::new(py, PyCurrency::from_inner(self.inner.currency()))
     }
 
-    /// Format the amount.
-    ///
-    /// ``decimals`` defaults to the currency's ISO minor units and is bounded
-    /// by Decimal's scale ceiling of 28; ``show_currency`` defaults to
-    /// ``True`` (Rust ``FormatOpts::new``); ``group`` is an optional thousands
-    /// separator (``","``); ``rounding`` is a ``RoundingMode`` or its exact
-    /// lowercase name (default: the declared presentation default, bankers).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.format_with")]
     #[pyo3(signature = (decimals=None, show_currency=None, group=None, rounding=None))]
-    #[pyo3(text_signature = "(self, decimals=None, show_currency=None, group=None, rounding=None)")]
     fn format_with(
         &self,
         decimals: Option<usize>,
@@ -317,7 +252,6 @@ impl PyMoney {
         Ok(self.inner.format_with(opts))
     }
 
-    /// Return a debug-style representation.
     fn __repr__(&self) -> String {
         format!(
             "Money({}, '{}')",
@@ -326,12 +260,10 @@ impl PyMoney {
         )
     }
 
-    /// Human-readable amount with currency (ISO minor units).
     fn __str__(&self) -> String {
         self.inner.to_string()
     }
 
-    /// Hash combining the exact Decimal amount and currency.
     fn __hash__(&self) -> isize {
         let mut hasher = DefaultHasher::new();
         self.inner.amount_decimal().hash(&mut hasher);
@@ -339,7 +271,6 @@ impl PyMoney {
         hasher.finish() as isize
     }
 
-    /// Rich comparison; ordering requires matching currencies.
     fn __richcmp__(
         &self,
         other: Bound<'_, PyAny>,
@@ -359,7 +290,7 @@ impl PyMoney {
         }
     }
 
-    /// Convert using an already-resolved exact FX rate.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.convert_at_rate")]
     #[pyo3(text_signature = "(target, rate)")]
     fn convert_at_rate(
         &self,
@@ -377,7 +308,7 @@ impl PyMoney {
             .map_err(core_to_py)
     }
 
-    /// Convert using an already-resolved binary64 FX rate.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.convert_at_rate_f64")]
     #[pyo3(text_signature = "(target, rate)")]
     fn convert_at_rate_f64(
         &self,
@@ -386,9 +317,7 @@ impl PyMoney {
     ) -> PyResult<Self> {
         let target = extract_currency(target)?;
         if rate.is_instance_of::<pyo3::types::PyBool>() || !rate.is_instance_of::<PyFloat>() {
-            return Err(PyTypeError::new_err(
-                "convert_at_rate_f64 rate must be a float",
-            ));
+            return Err(type_error("convert_at_rate_f64 rate must be a float"));
         }
         self.inner
             .convert_at_rate_f64(target, rate.extract()?)
@@ -396,7 +325,6 @@ impl PyMoney {
             .map_err(core_to_py)
     }
 
-    /// Add two amounts (same currency); maps [`Money::checked_add`] errors to Python.
     fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
         let rhs = extract_money(other)?;
         self.inner
@@ -405,7 +333,6 @@ impl PyMoney {
             .map_err(core_to_py)
     }
 
-    /// Subtract two amounts (same currency).
     fn __sub__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
         let rhs = extract_money(other)?;
         self.inner
@@ -414,13 +341,10 @@ impl PyMoney {
             .map_err(core_to_py)
     }
 
-    /// Scale by an exact (``int``/``Decimal``) or ``float`` scalar.
     fn __mul__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
         self.scale_by(other)
     }
 
-    /// Divide by a scalar ``float`` (``-> Money``) or by a same-currency
-    /// ``Money`` (``-> float`` ratio). Raises ``ValueError`` on zero divisor.
     fn __truediv__<'py>(
         &self,
         py: Python<'py>,
@@ -439,35 +363,27 @@ impl PyMoney {
         .into_bound_py_any(py)
     }
 
-    /// Unary negation.
     fn __neg__(&self) -> Self {
         Self::from_inner(self.inner.checked_neg())
     }
 
-    /// Absolute value (same currency).
     fn __abs__(&self) -> Self {
         Self::from_inner(self.inner.abs())
     }
 
-    /// ``float(money)`` — the ``amount`` view.
     fn __float__(&self) -> f64 {
         self.inner.amount()
     }
 
-    /// Financially round to an explicit scale and mode (Rust ``Money::round``).
-    ///
-    /// ``scale`` is an ``int`` in ``0..=28`` and ``mode`` a ``RoundingMode``
-    /// or its exact lowercase name; neither has a default.
-    #[pyo3(text_signature = "(self, scale, mode)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.round")]
+    #[pyo3(text_signature = "($self, scale, mode)")]
     fn round(&self, scale: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>) -> PyResult<Self> {
         if scale.is_instance_of::<pyo3::types::PyBool>() || !scale.is_instance_of::<PyInt>() {
-            return Err(PyTypeError::new_err("rounding scale must be an int"));
+            return Err(type_error("rounding scale must be an int"));
         }
         let requested: i64 = scale.extract()?;
         let scale = u32::try_from(requested).map_err(|_| {
-            pyo3::exceptions::PyValueError::new_err(format!(
-                "rounding scale must be in 0..=28, got {requested}"
-            ))
+            crate::errors::value_error(format!("rounding scale must be in 0..=28, got {requested}"))
         })?;
         self.inner
             .round(scale, extract_rounding_mode(mode)?)
@@ -475,7 +391,6 @@ impl PyMoney {
             .map_err(core_to_py)
     }
 
-    /// Right-add; supports ``Money + Money`` and ``0 + money`` (exact int ``0`` only).
     fn __radd__<'py>(
         &self,
         py: Python<'py>,
@@ -498,7 +413,6 @@ impl PyMoney {
         Ok(py.NotImplemented().into_bound(py))
     }
 
-    /// Right-multiply by an exact or ``float`` scalar.
     fn __rmul__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
         self.scale_by(other)
     }
@@ -508,25 +422,31 @@ impl PyMoney {
     // (`__add__`, etc.) and rebind the variable to a fresh `Money`.
 }
 
-wire_methods!(PyMoney, Money, "Money");
+crate::bindings::macros::py_getters!(PyMoney |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.amount")]
+    amount -> f64 = s.inner.amount();
+});
+
+wire_methods!(
+    PyMoney,
+    Money,
+    "Money",
+    module = "finstack_quant.core.money"
+);
 
 /// Register the `finstack_quant.core.money` submodule.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::bindings::module_utils::new_submodule(parent, "money")?;
     module.setattr(
         "__doc__",
-        "Currency-tagged money bindings (finstack-quant-core).",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "__module__"),
     )?;
     module.add_class::<PyMoney>()?;
 
     let all = PyList::new(py, ["Money"])?;
     module.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
 
     Ok(())
 }

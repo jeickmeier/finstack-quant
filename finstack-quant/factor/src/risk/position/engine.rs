@@ -1,5 +1,7 @@
 //! Position risk decomposition implementation.
 
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{FxHashMap, Result};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -178,6 +180,82 @@ pub struct PositionRiskDecomposition {
 }
 
 impl PositionRiskDecomposition {
+    /// Export one row per VaR contribution with ES values matched by position ID.
+    ///
+    /// Rows keep the order of the VaR contributions. Positions without a
+    /// matching ES contribution have null ES columns. VaR and ES monetary
+    /// fields use the portfolio's base currency and the loss-signed convention.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let es_by_position: FxHashMap<_, _> = self
+            .es_contributions
+            .iter()
+            .map(|row| (row.position_id.as_str(), row))
+            .collect();
+        let rows = &self.var_contributions;
+        let matched_es: Vec<_> = rows
+            .iter()
+            .map(|row| es_by_position.get(row.position_id.as_str()).copied())
+            .collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "position_id",
+                    TableColumnData::String(
+                        rows.iter().map(|row| row.position_id.clone()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "component_var",
+                    TableColumnData::Float64(rows.iter().map(|row| row.component_var).collect()),
+                ),
+                TableColumn::new(
+                    "relative_var",
+                    TableColumnData::Float64(rows.iter().map(|row| row.relative_var).collect()),
+                ),
+                TableColumn::new(
+                    "marginal_var",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|row| row.marginal_var).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "incremental_var",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|row| row.incremental_var).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "component_es",
+                    TableColumnData::NullableFloat64(
+                        matched_es
+                            .iter()
+                            .map(|row| row.map(|es| es.component_es))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "relative_es",
+                    TableColumnData::NullableFloat64(
+                        matched_es
+                            .iter()
+                            .map(|row| row.map(|es| es.relative_es))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "marginal_es",
+                    TableColumnData::NullableFloat64(
+                        matched_es
+                            .iter()
+                            .map(|row| row.and_then(|es| es.marginal_es))
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
     /// Look up one position's component VaR by identifier.
     ///
     /// # Arguments

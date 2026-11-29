@@ -62,18 +62,14 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
             "ToggleExerciseModel",
             "lgd",
             "liability_management",
-            "migration",
             "merton_report",
+            "migration",
             "pd",
             "recovery_waterfall",
             "scoring",
         ],
     )?;
     module.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &module)?;
     Ok(())
 }

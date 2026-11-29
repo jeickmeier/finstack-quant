@@ -66,7 +66,6 @@ LINT_ONLY = ("docs/", ".agents/", ".claude/", ".cursor/", ".kilo/", "LICENSE", "
 PREFIX_RULES = (
     # Inputs of the Python wire-type generator, which gen-check re-runs.
     ("finstack-quant-py/wire_host_types.toml", ("lint", "gen-check", "python-test")),
-    ("finstack-quant-py/wire_coerced_keys.toml", ("lint", "gen-check", "python-test")),
     ("finstack-quant-py/", ("lint", "python-test")),
     # The Python parity ledger and schema golden read the WASM facade surface.
     ("finstack-quant-wasm/", ("lint", "gen-check", "python-test", "wasm-test", "ui-check")),

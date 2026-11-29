@@ -14,17 +14,20 @@ from finstack_quant.calibration import (
     CalibrationEnvelopeError,
     CalibrationPlan,
     CalibrationStep,
+    DiscountCurveParams,
+    ParametricCurveParams,
     RateQuote,
     calibrate,
     dry_run,
     validate_calibration,
 )
+from finstack_quant.core import FinstackError
 
 
 def test_shared_quotes_are_explicit_envelope_inputs() -> None:
     quote = RateQuote.deposit("D", "USD-Deposit", "1Y", 0.03)
     steps = [
-        CalibrationStep.discount(curve, {"currency": "USD", "base_date": "2026-05-08"}, quote_set="shared")
+        CalibrationStep(curve, DiscountCurveParams(currency="USD", base_date="2026-05-08"), quote_set="shared")
         for curve in ["A", "B"]
     ]
     plan = CalibrationPlan(steps, quote_sets={"shared": ["D"]})
@@ -36,7 +39,7 @@ def test_shared_quotes_are_explicit_envelope_inputs() -> None:
 
 def test_removed_inline_quotes_and_plan_execution_are_rejected() -> None:
     with pytest.raises(ValueError, match="quotes"):
-        CalibrationStep.discount("A", {"currency": "USD", "base_date": "2026-05-08", "quotes": []})
+        CalibrationStep("A", DiscountCurveParams(currency="USD", base_date="2026-05-08", quotes=[]))
     for operation in (calibrate, dry_run, validate_calibration):
         with pytest.raises((TypeError, CalibrationEnvelopeError)):
             operation(CalibrationPlan([]))
@@ -57,7 +60,9 @@ def _empty_envelope() -> dict:
 
 def test_parametric_step_rejects_removed_separate_discount_option() -> None:
     with pytest.raises(ValueError, match="discount_curve_id"):
-        CalibrationStep.parametric("NS", {"base_date": "2026-05-08", "discount_curve_id": "USD-OIS"}, quote_set="rates")
+        CalibrationStep(
+            "NS", ParametricCurveParams(base_date="2026-05-08", discount_curve_id="USD-OIS"), quote_set="rates"
+        )
 
 
 def test_dry_run_returns_json_report() -> None:
@@ -128,11 +133,6 @@ def test_calibration_entry_points_enforce_semantic_validation(
     assert excinfo.value.solver_diagnostics is None
 
 
-def test_calibration_envelope_error_inherits_runtime_error() -> None:
-    """Backwards-compat: existing `except RuntimeError` callers still catch it."""
-    assert issubclass(CalibrationEnvelopeError, RuntimeError)
-
-
 @pytest.mark.parametrize(
     "operation",
     [validate_calibration, calibrate, dry_run],
@@ -168,16 +168,14 @@ def test_all_calibration_entry_points_expose_execution_error_details(
     assert payload["envelope_error"]["kind"] == exc.kind
 
 
-def test_runtime_error_handler_catches_calibration_envelope_error() -> None:
-    """Existing pre-Phase-4 `except RuntimeError` callers continue to work.
-
-    Catching as the broader ``RuntimeError`` parent must still produce the
-    typed subclass so legacy code paths that introspect via ``isinstance``
-    keep functioning.
-    """
-    with pytest.raises(RuntimeError) as excinfo:
+def test_finstack_error_handler_catches_calibration_envelope_error() -> None:
+    with pytest.raises(FinstackError) as excinfo:
         dry_run({})
-    assert isinstance(excinfo.value, CalibrationEnvelopeError)
+    error = excinfo.value
+    assert isinstance(error, CalibrationEnvelopeError)
+    assert error.kind == "strict_load"
+    assert error.stage == "ingestion"
+    assert error.diagnostics
 
 
 @pytest.mark.parametrize("entry", [calibrate, dry_run, validate_calibration])
@@ -241,7 +239,7 @@ def _request() -> CalibrationEnvelope:
         RateQuote.deposit("USD-DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
         RateQuote.swap("USD-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
     ]
-    step = CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"})
+    step = CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"))
     plan = CalibrationPlan([step], quote_sets={"USD-OIS": [quote.id for quote in quotes]})
     return CalibrationEnvelope(plan, market_data=quotes)
 

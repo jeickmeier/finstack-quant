@@ -11,7 +11,6 @@ use super::stress::PyStressAttribution;
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource")]
@@ -26,6 +25,12 @@ pub(super) struct PyPositionRiskSource {
 }
 
 crate::bindings::macros::serde_repr!(PyPositionRiskSource, "PositionRiskSource");
+crate::bindings::macros::wire_methods!(
+    PyPositionRiskSource,
+    PositionRiskSource,
+    "PositionRiskSource",
+    module = "finstack_quant.models.factor.risk._report"
+);
 
 #[pymethods]
 impl PyPositionRiskSource {
@@ -63,6 +68,12 @@ pub(super) struct PyPositionRiskBudget {
 }
 
 crate::bindings::macros::serde_repr!(PyPositionRiskBudget, "PositionRiskBudget");
+crate::bindings::macros::wire_methods!(
+    PyPositionRiskBudget,
+    PositionRiskBudget,
+    "PositionRiskBudget",
+    module = "finstack_quant.models.factor.risk._report"
+);
 
 #[pymethods]
 impl PyPositionRiskBudget {
@@ -91,6 +102,12 @@ pub(super) struct PyPositionRiskRequest {
 }
 
 crate::bindings::macros::serde_repr!(PyPositionRiskRequest, "PositionRiskRequest");
+crate::bindings::macros::wire_methods!(
+    PyPositionRiskRequest,
+    PositionRiskRequest,
+    "PositionRiskRequest",
+    module = "finstack_quant.models.factor.risk._report"
+);
 
 #[pymethods]
 impl PyPositionRiskRequest {
@@ -145,12 +162,7 @@ py_getters!(PyPositionRiskReport |s| {
         s.inner.stress.clone().map(PyStressAttribution::from_inner);
 });
 
-#[pymethods]
-impl PyPositionRiskReport {
-    fn __repr__(&self) -> String {
-        repr_from_serde("PositionRiskReport", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyPositionRiskReport, "PositionRiskReport");
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._report", "position_risk_report")]
 #[pyfunction]

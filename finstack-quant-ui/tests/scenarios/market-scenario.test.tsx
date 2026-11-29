@@ -18,10 +18,7 @@ vi.mock(
   "@/hooks/shared/use-finstack/client",
   () => import("../shared/worker/client"),
 );
-const harness = useWorkerHarness([
-  "validateScenarioSpec",
-  "applyMarketScenario",
-]);
+const harness = useWorkerHarness(["parseScenarioSpec", "applyMarketScenario"]);
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -42,7 +39,7 @@ it.each(cases)(
   "validates and applies $name through the real worker exactly as the native fixture",
   async (entry) => {
     const spec = unwrap(
-      await harness.proxy.validateScenarioSpec(JSON.stringify(entry.spec)),
+      await harness.proxy.parseScenarioSpec(JSON.stringify(entry.spec)),
     );
     expect(spec).toBe(entry.scenarioJson);
     const applied = unwrap(
@@ -81,7 +78,7 @@ it("leaves every omitted option to Rust and sends the instrument only when the s
   });
 });
 it("returns the native errors for a blank size and an unsupported hazard bump", async () => {
-  const blank = await harness.proxy.validateScenarioSpec(
+  const blank = await harness.proxy.parseScenarioSpec(
     JSON.stringify({
       id: "blank",
       operations: [
@@ -97,7 +94,7 @@ it("returns the native errors for a blank size and an unsupported hazard bump", 
   expect(blank.ok).toBe(false);
   // The bond market's HZ curve is hand-built, so a par-CDS shock has no recipe to refit.
   const parCds = unwrap(
-    await harness.proxy.validateScenarioSpec(
+    await harness.proxy.parseScenarioSpec(
       JSON.stringify({
         id: "hz-par-cds-25bp",
         operations: [

@@ -1,6 +1,6 @@
 //! WASM bindings for product-independent liquidity models.
 
-use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_opt_f64, js_uint};
+use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::liquidity::{
     self, AlmgrenChrissModel, KyleLambdaModel, LiquidityProfile, TradeParams,
@@ -130,59 +130,6 @@ pub fn lvar_bangia(
     let result = liquidity::lvar_bangia(var, spread_mean, spread_vol, confidence, position_value)
         .map_err(to_js_err)?;
     to_js_value(&result)
-}
-
-/// Estimate uniform Almgren-Chriss execution-impact components.
-/// @param positionSize - Finite signed quantity in shares or contracts.
-/// @param avgDailyVolume - Positive finite ADV in matching quantity units.
-/// @param volatility - Positive finite daily volatility as a decimal.
-/// @param executionHorizonDays - Positive finite execution horizon in trading days.
-/// @param permanentImpactCoef - Non-negative finite multiplier on permanent impact.
-/// @param temporaryImpactCoef - Positive finite multiplier on temporary impact.
-/// @param referencePrice - Optional positive finite price for notional and basis-point scaling.
-/// @returns Permanent, temporary, total, basis-point, and execution-risk impact fields.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if an input violates the stated finiteness,
-/// sign, or range contract, calculation fails, or conversion fails.
-#[wasm_bindgen(js_name = almgrenChrissImpact, unchecked_return_type = "ImpactEstimate")]
-pub fn almgren_chriss_impact(
-    #[wasm_bindgen(js_name = "positionSize", unchecked_param_type = "number")]
-    position_size: JsValue,
-    #[wasm_bindgen(js_name = "avgDailyVolume", unchecked_param_type = "number")]
-    avg_daily_volume: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] volatility: JsValue,
-    #[wasm_bindgen(js_name = "executionHorizonDays", unchecked_param_type = "number")]
-    execution_horizon_days: JsValue,
-    #[wasm_bindgen(js_name = "permanentImpactCoef", unchecked_param_type = "number")]
-    permanent_impact_coef: JsValue,
-    #[wasm_bindgen(js_name = "temporaryImpactCoef", unchecked_param_type = "number")]
-    temporary_impact_coef: JsValue,
-    #[wasm_bindgen(
-        js_name = "referencePrice",
-        unchecked_optional_param_type = "number | null"
-    )]
-    reference_price: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let position_size = js_f64(&position_size, "positionSize")?;
-    let avg_daily_volume = js_f64(&avg_daily_volume, "avgDailyVolume")?;
-    let volatility = js_f64(&volatility, "volatility")?;
-    let execution_horizon_days = js_f64(&execution_horizon_days, "executionHorizonDays")?;
-    let permanent_impact_coef = js_f64(&permanent_impact_coef, "permanentImpactCoef")?;
-    let temporary_impact_coef = js_f64(&temporary_impact_coef, "temporaryImpactCoef")?;
-    let reference_price = js_opt_f64(reference_price.as_ref(), "referencePrice")?;
-    let estimate = liquidity::almgren_chriss_impact(
-        position_size,
-        avg_daily_volume,
-        volatility,
-        execution_horizon_days,
-        permanent_impact_coef,
-        temporary_impact_coef,
-        reference_price,
-    )
-    .map_err(to_js_err)?;
-    to_js_value(&estimate)
 }
 
 /// Estimate price-space Kyle lambda using an Amihud-ratio proxy.

@@ -30,7 +30,7 @@ use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::money::fx::SimpleFxProvider;
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec,
-    TenorMatchMode,
+    TenorMatchMode, compose_scenarios,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
@@ -273,7 +273,7 @@ fn bench_scenario_composition(c: &mut Criterion) {
                 let scenarios = create_scenarios_for_composition(count);
                 b.iter(|| {
                     black_box(
-                        ScenarioSpec::compose(black_box(scenarios.clone()))
+                        compose_scenarios(black_box(scenarios.clone()))
                             .expect("compose should succeed"),
                     )
                 });

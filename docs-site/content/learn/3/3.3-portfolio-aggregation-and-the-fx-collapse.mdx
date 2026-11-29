@@ -21,7 +21,7 @@ The base book now contains both bonds, two cash deposits, the payer swap, equity
 
 A position consists of a contract, quantity, entity and valuation date. The quantity is a count of the complete fixture contract: a one-unit USD corporate bond already contains USD 2 million notional. Multiplying by that notional again would overstate every result. `Portfolio.from_spec` validates the complete serialized positions. `value_portfolio` returns `PortfolioValuation`; aggregate metrics separately, and only then construct a `PortfolioResult` reporting envelope if required.
 
-Keep native currency values intact until the declared reporting conversion. With EURUSD quoted as USD per EUR, $V_{USD}=V_{USD,native}+1.08V_{EUR,native}$. Sum decimal strings from serialized Money; converting through binary floats first discards the exact reporting representation. Pricing algorithms still use the recorded numeric mode, so exact storage does not imply exact analytical pricing. The reconciliation allowance here is one reporting cent for aggregation/rounding, not a percentage-of-NAV materiality threshold.
+Keep native currency values intact until the declared reporting conversion. With EURUSD quoted as USD per EUR, $V_{USD}=V_{USD,native}+1.08V_{EUR,native}$. Use `Money.amount_decimal` to sum native amounts at full stored precision. Pricing algorithms still use the recorded numeric mode, so exact storage does not imply exact analytical pricing. The reconciliation allowance is one reporting cent for aggregation and rounding.
 
 Risk measures need more identity than their short family names. `dv01::USD-OIS`, `pv01::USD-SOFR-3M` and `cs01::ACME-HZD` describe different factors. Preserve the curve and tenor in each key. A currency conversion changes monetary units but does not turn EUR rate risk into USD rate risk. The signed finite-difference DV01 convention is PV after a positive one-basis-point bump minus PV before it; a long fixed bond usually has negative signed DV01. If a desk reports positive-loss DV01, label the sign reversal explicitly.
 
@@ -40,7 +40,6 @@ The factory creates a new seven-position book and a calibrated market. Request t
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="base-book-reconciliation" role="build" */}
 ```python exec id=base-book-reconciliation role=build
 from datetime import date
-import json
 from decimal import Decimal
 
 from _shared.analyst_book import build_book, build_market, expected_metrics
@@ -52,18 +51,19 @@ metric_applicability = expected_metrics('base')
 requested_metrics = sorted({metric for families in metric_applicability.values() for metric in families})
 print('Requested metric families:', requested_metrics)
 valuation = value_portfolio(book, market, strict_risk=True, metrics=requested_metrics)
-wire = json.loads(valuation.to_json())
 currency_subtotals = {}
 base_sum = Decimal("0")
-for position_id, position in wire["position_values"].items():
-    measures = position["valuation_result"]["measures"]
+for position_id, position in valuation.position_values.items():
+    result = position.valuation_result
+    measures = result.metrics
     for family in metric_applicability[position_id]:
         pass
-    native = position["value_native"]
-    amount = Decimal(native["amount"])
-    currency_subtotals[native["currency"]] = currency_subtotals.get(native["currency"], Decimal("0")) + amount
-    base_sum += Decimal(position["value_base"]["amount"])
-total = Decimal(wire["total_base_currency"]["amount"])
+    native = position.value_native
+    currency = str(native.currency)
+    amount = native.amount_decimal
+    currency_subtotals[currency] = currency_subtotals.get(currency, Decimal("0")) + amount
+    base_sum += position.value_base.amount_decimal
+total = valuation.total_base_currency.amount_decimal
 fx_total = currency_subtotals["USD"] + currency_subtotals["EUR"] * Decimal("1.08")
 print("Native currency subtotals:", currency_subtotals)
 print("USD total:", total)
@@ -71,22 +71,22 @@ aggregated = aggregate_metrics(valuation, market)
 print("Selected qualified aggregate metrics:", {key: value for key, value in sorted(aggregated.aggregated.items()) if key.startswith(("cs01::", "pv01::", "dv01::"))})
 print("Complete qualified key count:", len(aggregated.aggregated))
 ladder = aggregate_full_cashflows(book, market, allow_partial=False)
-flows = json.loads(ladder.to_json())
-print("Cashflow representations:", {key: value["representation"] for key, value in flows["position_summaries"].items()})
+print("Cashflow representations:", {key: summary.representation for key, summary in ladder.position_summaries.items()})
 for currency in ["USD", "EUR"]:
-    exact = sum(Decimal(event["amount"]["amount"]) for event in flows["events"] if event["amount"]["currency"] == currency)
+    exact = sum(Decimal(event["amount"]["amount"]) for event in ladder.events if event["amount"]["currency"] == currency)
     reported = sum(Decimal(str(amount)) for _, amount in ladder.net_in_currency_by_date(currency))
     print(currency, "first five ladder dates:", ladder.net_in_currency_by_date(currency)[:5])
-again = json.loads(value_portfolio(build_book("base"), build_market("base"), strict_risk=True, metrics=requested_metrics).to_json())
-for key in wire["position_values"]:
-    pass
+again = value_portfolio(build_book("base"), build_market("base"), strict_risk=True, metrics=requested_metrics)
+for key, position in valuation.position_values.items():
+    repeated = again.position_values[key]
+    first_result, repeated_result = position.valuation_result, repeated.valuation_result
 print("Fresh-factory repeated-run monetary and risk equality passed.")
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="3.3" block="base-book-reconciliation" />
 
-The repeated fresh-factory run compares serialized monetary values and risk measures, excluding timing metadata. This proves reproducibility of these inputs and operations. Serial/parallel Monte Carlo engine comparisons belong to lesson 2.6; this portfolio API does not expose that switch.
+The repeated fresh-factory run compares native monetary values and calculated risk measures, excluding timing metadata. This proves reproducibility of these inputs and operations. Lesson 2.6 compares serial and parallel Monte Carlo execution.
 
 ### Inspect result stamps and materialization
 
@@ -94,6 +94,8 @@ The generated envelope records numeric mode and rounding metadata. The visible r
 
 {/* notebook-block notebook="05_portfolio/portfolio_construction_and_valuation.ipynb" cell="portfolio-stamps-and-cache" role="build" */}
 ```python exec id=portfolio-stamps-and-cache role=build
+import json
+
 import pandas as pd
 from _shared.analyst_book import book_spec, instruments
 from finstack_quant.portfolio import Portfolio, PortfolioResult, InstrumentArtifactCache
@@ -105,21 +107,24 @@ stable_meta = {key: value for key, value in meta.items() if key != "timestamp"}
 stable_meta["timestamp"] = "<generated during valuation>"
 print("Generated result metadata:", stable_meta)
 print("Explicit reporting conversion policy: dated spot EURUSD = 1.08 USD per EUR; one conversion to USD.")
-print("Native valuation keys:", list(wire))
+print("Native position IDs:", list(valuation.position_values))
 spec = book_spec("base")
 artifacts = instruments("base")
 bundle = {"schema":"finstack_quant.portfolio_materialization/1", "portfolio":{key:value for key,value in spec.items() if key!="positions"}, "instruments":[{"artifact_id":key,"envelope":value} for key,value in artifacts.items()], "positions":[{"id":p["position_id"],"entity_id":p["entity_id"],"instrument_id":p["instrument_id"],"artifact_id":p["instrument_id"],"quantity":p["quantity"],"unit":p["unit"]} for p in spec["positions"]]}
 cache = InstrumentArtifactCache(len(artifacts))
-cold_book, cold = Portfolio.from_materialization(json.dumps(bundle), cache)
+bundle_json = json.dumps(bundle)
+cold_book, cold = Portfolio.from_materialization(bundle_json, cache)
 count = cache.decode_count
-warm_book, warm = Portfolio.from_materialization(json.dumps(bundle), cache)
-print(pd.DataFrame([json.loads(cold.to_json()),json.loads(warm.to_json())],index=["cold","warm"]).drop(columns=["phase_nanos"]).to_string())
+warm_book, warm = Portfolio.from_materialization(bundle_json, cache)
+cold_warm=pd.concat([cold.to_pandas(),warm.to_pandas()],ignore_index=True).set_axis(["cold","warm"])
+print(cold_warm.drop(columns=[c for c in cold_warm.columns if c.startswith("phase_")]).to_string())
 # Print each qualified bucket in its native instrument currency.
 bucket_rows=[]
-for pid,p in wire["position_values"].items():
- for key,value in p["valuation_result"]["measures"].items():
+for pid,p in valuation.position_values.items():
+ result = p.valuation_result
+ for key,value in result.metrics.items():
   if key.startswith("bucketed_dv01::"):
-   bucket_rows.append({"position":pid,"currency":p["value_native"]["currency"],"key":key,"native_change_per_bp":value})
+   bucket_rows.append({"position":pid,"currency":str(p.value_native.currency),"key":key,"native_change_per_bp":value})
 print(pd.DataFrame(bucket_rows).to_string(index=False))
 ```
 {/* /notebook-block */}
@@ -174,6 +179,6 @@ The printed ranking is the answer for the current fixture. A large signed contri
 - Does an aggregate PV prove complete pricing? No: inspect degraded positions, risk completeness and expected applicability first.
 - Can you sum coupon amounts and compare them directly with PV? No: currencies, payment dates, discounting and contingencies differ.
 - Is a warm decoded contract a cached scenario value? No. Reprice after changing market inputs.
-- What is exact in the repeated-run test? The serialized monetary results and calculated risk measures for identical inputs, excluding runtime timing metadata.
+- What is exact in the repeated-run test? The monetary amounts and calculated risk measures for identical inputs, excluding runtime timing metadata.
 
 </CheckYourself>

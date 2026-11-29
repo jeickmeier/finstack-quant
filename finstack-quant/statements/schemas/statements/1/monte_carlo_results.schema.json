@@ -1631,6 +1631,79 @@
             "values"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Nullable boolean column. A missing flag is distinct from `false`.",
+          "properties": {
+            "type": {
+              "const": "nullable_boolean",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Non-null civil calendar date column, encoded as ISO dates in JSON.",
+          "properties": {
+            "type": {
+              "const": "date",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "$ref": "#/$defs/DateWire"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Nullable civil calendar date column, with missing dates represented by `None`.",
+          "properties": {
+            "type": {
+              "const": "nullable_date",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DateWire"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
         }
       ]
     },

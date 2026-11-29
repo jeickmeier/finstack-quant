@@ -419,7 +419,6 @@ it(
       { baseline: "base", comparison: "downside" },
     ];
     const request = {
-      scenarioSetJson,
       resultsJson,
       pairs: pairs.map((pair) => ({ ...pair })),
       metrics: ["revenue", "ebitda"],
@@ -436,7 +435,6 @@ it(
       expect(await query.fetchQuery(options)).toEqual(
         pairs.map((pair) =>
           native.scenarioDiff(
-            scenarioSetJson,
             resultsJson,
             pair.baseline,
             pair.comparison,
@@ -453,7 +451,6 @@ it(
         [
           "diffStatementScenarios",
           {
-            scenarioSetJson,
             resultsJson,
             pairs,
             metrics: ["revenue", "ebitda"],
@@ -471,7 +468,6 @@ it(
 
 it("keys scenario diff and lineage queries by every request field and the worker session", () => {
   expectKeyed(diffStatementScenariosOptions, {
-    scenarioSetJson,
     resultsJson: analystResults,
     pairs: [{ baseline: "base", comparison: "downside" }],
     metrics: ["revenue"],

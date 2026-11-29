@@ -32,7 +32,6 @@ instrument_surface!(
     JsQuantoOptionBuilder,
     "generated.valuations.QuantoOption"
 );
-option_greeks_bundle!(JsQuantoOption, "QuantoOption");
 factories!(JsQuantoOption, "QuantoOption", QuantoOption, {
     /// Construct the native example for this instrument.
     /// @returns Validated contract with its lifecycle and market dependencies.

@@ -422,6 +422,20 @@ def test_listed_options_use_native_typed_terms_and_preserve_price() -> None:
         assert price == wire_price == price_instrument(option, market, as_of).value
 
 
+def test_future_option_terms_json_validates_contract_economics() -> None:
+    import pickle
+
+    from finstack_quant.valuations.instruments import FutureOptionTerms
+
+    terms = FutureOptionTerms.example()
+    restored = pickle.loads(pickle.dumps(terms))  # noqa: S301
+    assert restored.to_dict() == terms.to_dict()
+    fields = json.loads(terms.to_json())
+    fields["contracts"] = 0.0
+    with pytest.raises(ValueError, match="contracts and multiplier must be positive"):
+        FutureOptionTerms.from_json(json.dumps(fields))
+
+
 def test_other_listed_futures_roundtrip_typed_terms_at_exchange_marks() -> None:
     from finstack_quant.core.market_data import MarketContext
     from finstack_quant.valuations.instruments import (

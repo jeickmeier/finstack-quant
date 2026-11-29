@@ -7,8 +7,8 @@ source of every docstring: `build.rs` extracts each stub docstring into
 `#[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry")]`
 (module docstrings: `pydoc!(module, "__module__")`). Edit the stub, never Rust
 prose, to change what `help()` shows; a key with no stub docstring fails to
-compile. Modules not yet converted still forward PyO3 `///` comments into
-`__doc__`; `tests/test_runtime_docs.py` lists the converted ones.
+compile. `tests/test_runtime_docs.py` discovers the compiled namespaces and
+compares their runtime docstrings with the stub text.
 
 ## Surfaces
 
@@ -16,13 +16,13 @@ compile. Modules not yet converted still forward PyO3 `///` comments into
 |---------|----------|------|
 | Stubs | `finstack-quant-py/finstack_quant/**/*.pyi` | IDE docs, types, doctest examples |
 | Pure-Python modules | `finstack-quant-py/finstack_quant/**/*.py` | Same bar as stubs when there is no `.pyi` |
-| PyO3 bindings | `finstack-quant-py/src/bindings/**` | `pydoc!` pulls the stub text into `help()`; `///` only in modules not yet converted |
+| PyO3 bindings | `finstack-quant-py/src/bindings/**` | `pydoc!` supplies the stub text to `help()` |
 | Parity contract | `finstack-quant-py/parity_contract.toml` | Public names that must stay in sync |
 | Academic sources | `docs/REFERENCES.md` | Canonical papers and market standards |
 
-Do not add a `.py` re-export shim for a compiled module: register it with
-`Exposure::Compiled` and put its module docstring in the stub. Keep a `.py`
-only when it adds pure-Python code.
+Register compiled modules in Rust and put their module docstrings in the
+matching stubs. The package root and reporting modules contain pure-Python
+code.
 
 ## Stub layout mirrors the Rust bindings
 
@@ -75,7 +75,7 @@ Every public class, classmethod, free function, and constructor documents:
 
 Match the docstring flavor already used in the file (NumPy `Parameters` /
 `Returns` / `Raises` in stubs; Google `Args:` / `Returns:` / `Raises:` in
-pure-Python helpers such as `features/dataframe.py`). Do not mix flavors in
+pure-Python reporting helpers). Do not mix flavors in
 one module.
 
 Financial and numerical APIs cite `docs/REFERENCES.md` anchors in a
@@ -117,7 +117,7 @@ binding is an explicit copy-on-write `with_*` method.
 |-------|---------|
 | Stub completeness | `mise run python-lint` |
 | Stub doctests | `mise run python-test --doctest` |
-| PyO3 placeholder prose (unconverted `///` only) | included in `python-lint` |
+| Stub-owned PyO3 runtime documentation | included in `python-lint` |
 | Runtime `__doc__` equals the stub | `pytest finstack-quant-py/tests/test_runtime_docs.py` |
 
 `python-lint` rejects fabricated generator boilerplate, tautological

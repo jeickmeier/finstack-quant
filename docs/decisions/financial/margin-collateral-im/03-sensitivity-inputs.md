@@ -49,7 +49,7 @@ Preserving separate factor dimensions requires the contributing adapters to iden
 
 Inspected type tests cover canonical JSON ordering, all amount-map scaling/merging, invalid tenors/buckets, and transactional rejection of cross-currency merge. These are transport and accounting invariants, not independent validation of the source pricing sensitivities.
 
-Implementation and data: [src/types/simm_types.rs](../../../../finstack-quant/margin/src/types/simm_types.rs), [src/types/simm_curvature.rs](../../../../finstack-quant/margin/src/types/simm_curvature.rs), [src/constants.rs](../../../../finstack-quant/margin/src/constants.rs), [src/traits.rs](../../../../finstack-quant/margin/src/traits.rs), [src/table.rs](../../../../finstack-quant/margin/src/table.rs).
+Implementation and data: [src/types/simm_types.rs](../../../../finstack-quant/margin/src/types/simm_types.rs), [src/types/simm_curvature.rs](../../../../finstack-quant/margin/src/types/simm_curvature.rs), [src/constants.rs](../../../../finstack-quant/margin/src/constants.rs), [src/traits.rs](../../../../finstack-quant/margin/src/traits.rs), [src/table/sensitivities.rs](../../../../finstack-quant/margin/src/table/sensitivities.rs).
 
 Existing evidence: [src/types/simm_types.rs](../../../../finstack-quant/margin/src/types/simm_types.rs), [tests/audit_regressions.rs](../../../../finstack-quant/margin/tests/audit_regressions.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 

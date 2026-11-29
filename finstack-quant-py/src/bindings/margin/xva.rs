@@ -1,11 +1,11 @@
 //! Python wrappers for XVA types (CVA/DVA/FVA configuration and results).
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::module_utils::parse_currency;
-use crate::bindings::table_builders::{TableBuilder, serde_object_to_single_row_arrow_table};
+use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_margin::xva::types as xva;
 use pyo3::prelude::*;
@@ -17,7 +17,7 @@ use finstack_quant_margin::xva::mva;
 use crate::bindings::core::market_data::curves::{PyDiscountCurve, PyHazardCurve};
 use crate::bindings::margin::im::{PySimmCalculator, PySimmSensitivities};
 
-/// Funding cost/benefit configuration for FVA and MVA calculation.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig")]
 #[pyclass(
     name = "FundingConfig",
     module = "finstack_quant.margin",
@@ -32,18 +32,19 @@ wire_methods!(
     PyFundingConfig,
     xva::FundingConfig,
     "FundingConfig",
+    module = "finstack_quant.margin._xva",
     validate
 );
 py_getters!(PyFundingConfig |s| {
-    /// Funding spread in basis points.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.funding_spread_bp")]
     funding_spread_bp -> f64 = s.inner.funding_spread_bp;
-    /// Funding benefit spread in basis points (or None).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.funding_benefit_bp")]
     funding_benefit_bp -> Option<f64> = s.inner.funding_benefit_bp;
-    /// Expected IM profile driving MVA (or None).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.im_profile")]
     im_profile -> Option<PyImProfile> = s.inner.im_profile.as_ref().map(|inner| PyImProfile {
         inner: inner.clone(),
     });
-    /// Elected funding spread for expected posted IM, if configured.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.margin_funding_spread")]
     margin_funding_spread -> Option<PyMarginFundingSpread> = s
         .inner
         .margin_funding_spread
@@ -53,26 +54,7 @@ py_getters!(PyFundingConfig |s| {
 
 #[pymethods]
 impl PyFundingConfig {
-    /// Create a new funding configuration.
-    ///
-    /// Parameters
-    /// ----------
-    /// funding_spread_bp : float
-    ///     Non-negative finite funding cost spread in basis points.
-    /// funding_benefit_bp : float | None
-    ///     Non-negative finite funding benefit spread in bp, no greater than
-    ///     ``funding_spread_bp``. If ``None``, symmetric funding.
-    /// im_profile : ImProfile | None
-    ///     Valid expected initial-margin profile driving MVA. If ``None``, MVA
-    ///     is not computed.
-    /// margin_funding_spread : MarginFundingSpread | None
-    ///     Dated or flat funding spread applied to expected posted IM. Required
-    ///     when ``im_profile`` is present.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If a spread or the optional IM profile violates these constraints.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.__init__")]
     #[new]
     #[pyo3(signature = (
         funding_spread_bp,
@@ -96,7 +78,7 @@ impl PyFundingConfig {
         Ok(Self { inner })
     }
 
-    /// Effective funding benefit spread in basis points.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.effective_benefit_bp")]
     fn effective_benefit_bp(&self) -> f64 {
         self.inner.effective_benefit_bp()
     }
@@ -118,10 +100,7 @@ impl PyFundingConfig {
     }
 }
 
-/// Diagnostics from exposure simulation.
-///
-/// Counters an exposure engine attaches to an ``ExposureProfile``: how many
-/// market-roll and valuation failures occurred over how many time points.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics")]
 #[pyclass(
     name = "ExposureDiagnostics",
     module = "finstack_quant.margin",
@@ -135,21 +114,21 @@ pub struct PyExposureDiagnostics {
 wire_methods!(
     PyExposureDiagnostics,
     xva::ExposureDiagnostics,
-    "ExposureDiagnostics"
+    "ExposureDiagnostics",
+    module = "finstack_quant.margin._xva"
 );
 py_getters!(PyExposureDiagnostics |s| {
-    /// Number of market-roll failures.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.market_roll_failures")]
     market_roll_failures -> usize = s.inner.market_roll_failures;
-    /// Total instrument valuation failures.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.valuation_failures")]
     valuation_failures -> usize = s.inner.valuation_failures;
-    /// Total time grid points evaluated.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.total_time_points")]
     total_time_points -> usize = s.inner.total_time_points;
 });
 
 #[pymethods]
 impl PyExposureDiagnostics {
-    /// Create a diagnostics record from its three counters (all default to
-    /// zero).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.__init__")]
     #[new]
     #[pyo3(signature = (market_roll_failures = 0, valuation_failures = 0, total_time_points = 0))]
     fn new(
@@ -194,15 +173,11 @@ impl PyExposureProfile {
 }
 
 wire_methods!(
-    @documented_json PyExposureProfile,
+    PyExposureProfile,
     xva::ExposureProfile,
     "ExposureProfile",
-    [],
-    |inner| inner,
-    crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.to_json"),
-    crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.from_json")
+    module = "finstack_quant.margin._xva"
 );
-wire_methods!(@reduce PyExposureProfile);
 py_getters!(PyExposureProfile |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.currency")]
     currency -> String = s.inner.currency.to_string();
@@ -253,7 +228,7 @@ impl PyExposureProfile {
         };
         let py = frame.py();
         if !is_dataframe_like(frame)? && !frame.hasattr("attrs")? {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
+            return Err(crate::errors::type_error(
                 "expected a pandas DataFrame, Polars DataFrame, or Arrow table",
             ));
         }
@@ -304,9 +279,7 @@ impl PyExposureProfile {
         }
         if let Some(col_name) = time_col {
             let time_items = table_column_to_pylist(frame, col_name)?.ok_or_else(|| {
-                pyo3::exceptions::PyKeyError::new_err(format!(
-                    "exposure DataFrame has no time_col {col_name:?}"
-                ))
+                crate::errors::key_error(format!("exposure DataFrame has no time_col {col_name:?}"))
             })?;
             fields.set_item("times", time_items)?;
         } else if let Some(time_items) = table_column_to_pylist(frame, "times")? {
@@ -400,7 +373,7 @@ tabular_methods!(
     custom_pandas
 );
 
-/// Result of XVA calculations (CVA, DVA, FVA, MVA, exposure profiles).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult")]
 #[pyclass(
     name = "XvaResult",
     module = "finstack_quant.margin",
@@ -411,15 +384,20 @@ pub struct PyXvaResult {
     pub(super) inner: xva::XvaResult,
 }
 
-wire_methods!(PyXvaResult, xva::XvaResult, "XvaResult");
+wire_methods!(
+    PyXvaResult,
+    xva::XvaResult,
+    "XvaResult",
+    module = "finstack_quant.margin._xva"
+);
 py_getters!(PyXvaResult |s| {
-    /// Unilateral CVA (positive = cost).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.cva")]
     cva -> f64 = s.inner.cva;
-    /// DVA (own-default benefit, or None).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.dva")]
     dva -> Option<f64> = s.inner.dva;
-    /// FVA (net funding cost/benefit, or None).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.fva")]
     fva -> Option<f64> = s.inner.fva;
-    /// MVA (funding cost of posted initial margin, or None).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.mva")]
     mva -> Option<f64> = s.inner.mva;
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.mva_detail")]
     mva_detail -> Option<PyMvaResult> = s
@@ -427,75 +405,47 @@ py_getters!(PyXvaResult |s| {
         .mva_detail
         .clone()
         .map(|inner| PyMvaResult { inner });
-    /// All-in adjustment = CVA - DVA + FVA + MVA.
-    ///
-    /// Uncomputed legs contribute zero. This is the quantity subtracted from
-    /// the risk-free value of the netting set.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.total_xva")]
     total_xva -> f64 = s.inner.total_xva;
-    /// Maximum expected positive exposure across the profile, in reporting currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.max_epe")]
     max_epe -> f64 = s.inner.max_epe;
-    /// Effective EPE (time-weighted average, regulatory metric).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.effective_epe")]
     effective_epe -> f64 = s.inner.effective_epe;
-    /// EPE profile as list of (time, value) tuples.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.epe_profile")]
     epe_profile -> Vec<(f64, f64)> = s.inner.epe_profile.clone();
-    /// ENE profile as list of (time, value) tuples.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.ene_profile")]
     ene_profile -> Vec<(f64, f64)> = s.inner.ene_profile.clone();
-    /// Effective EPE profile as list of (time, value) tuples.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.effective_epe_profile")]
     effective_epe_profile -> Vec<(f64, f64)> = s.inner.effective_epe_profile.clone();
 });
 
 #[pymethods]
 impl PyXvaResult {
-    /// Per-time-bucket terms of the CVA sum as a list of dicts with keys
-    /// ``time``, ``discount_factor``, ``survival_probability``,
-    /// ``marginal_default_probability``, ``exposure_mid``,
-    /// ``discount_factor_mid``, ``survival_weight``, ``loss_given_default``
-    /// and ``contribution``; the contributions sum to ``cva``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.cva_rows")]
     #[getter]
     fn cva_rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.cva_rows)
     }
 
-    /// Per-time-bucket terms of the DVA sum (same keys as ``cva_rows``), or
-    /// ``None`` when DVA was not computed.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.dva_rows")]
     #[getter]
     fn dva_rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.dva_rows)
     }
 
-    /// Per-time-bucket terms of the FVA sum as a list of dicts with keys
-    /// ``time``, ``dt``, ``discount_factor``, ``epe_mid``, ``ene_mid``,
-    /// ``discount_factor_mid``, ``joint_survival_mid``, ``funding_spread``,
-    /// ``funding_benefit_spread`` and ``contribution``, or ``None`` when FVA
-    /// was not computed.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.fva_rows")]
     #[getter]
     fn fva_rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.fva_rows)
     }
 
-    /// Policy metadata stamped by the computing layer as a dict: numeric
-    /// mode, active rounding context, any applied FX policy and the
-    /// parallel-execution flag.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
     }
 
-    /// Export the XVA components as a single-row pandas ``DataFrame``.
-    ///
-    /// Columns: ``cva``, ``dva``, ``fva``, ``mva``, ``total_xva``,
-    /// ``max_epe``, ``effective_epe`` — all in the netting set's currency
-    /// units, matching the getters of the same name. Uncomputed legs
-    /// (``dva`` / ``fva`` / ``mva``) are ``NaN`` rather than absent, so the
-    /// frame keeps its schema across netting sets.
-    ///
-    /// This is the default export; one row per result, so a portfolio of
-    /// netting sets stacks with
-    /// ``pd.concat([r.to_pandas() for r in results])``. The time-indexed
-    /// exposure profiles are a separate table — see ``to_profiles_table``.
-    /// Export exposure profiles as an :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// Columns: ``times`` (year fractions), ``epe``, ``ene``, ``effective_epe``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.to_profiles_table")]
     fn to_profiles_table(&self) -> PyResult<PyArrowTable> {
         let (times, epe_vals): (Vec<f64>, Vec<f64>) =
             self.inner.epe_profile.iter().copied().unzip();
@@ -529,33 +479,18 @@ impl PyXvaResult {
 
 impl PyXvaResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let row = serde_json::json!({
-            "cva": self.inner.cva,
-            "dva": self.inner.dva,
-            "fva": self.inner.fva,
-            "mva": self.inner.mva,
-            "total_xva": self.inner.total_xva,
-            "max_epe": self.inner.max_epe,
-            "effective_epe": self.inner.effective_epe,
-        });
-        serde_object_to_single_row_arrow_table(
-            &row,
-            &[
-                ("cva", "float64"),
-                ("dva", "float64"),
-                ("fva", "float64"),
-                ("mva", "float64"),
-                ("total_xva", "float64"),
-                ("max_epe", "float64"),
-                ("effective_epe", "float64"),
-            ],
-        )
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyXvaResult);
+tabular_methods!(
+    PyXvaResult,
+    "XvaResult",
+    module = "finstack_quant.margin._xva"
+);
 
-/// Deterministic IM decay profile for MVA (Green 2015, ch. 10).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile")]
 #[pyclass(
     name = "ImDecayProfile",
     module = "finstack_quant.margin",
@@ -566,11 +501,16 @@ pub struct PyImDecayProfile {
     pub(super) inner: mva::ImDecayProfile,
 }
 
-wire_methods!(PyImDecayProfile, mva::ImDecayProfile, "ImDecayProfile");
+wire_methods!(
+    PyImDecayProfile,
+    mva::ImDecayProfile,
+    "ImDecayProfile",
+    module = "finstack_quant.margin._xva"
+);
 
 #[pymethods]
 impl PyImDecayProfile {
-    /// IM stays at today's level for the whole horizon.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile.constant")]
     #[staticmethod]
     fn constant() -> Self {
         Self {
@@ -578,21 +518,21 @@ impl PyImDecayProfile {
         }
     }
 
-    /// IM decays linearly to zero at ``maturity_years``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile.linear_to_maturity")]
     #[staticmethod]
     fn linear_to_maturity(maturity_years: f64) -> PyResult<Self> {
         let inner = mva::ImDecayProfile::linear_to_maturity(maturity_years).map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
-    /// IM decays like sqrt of remaining time to ``maturity_years``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile.sqrt_time")]
     #[staticmethod]
     fn sqrt_time(maturity_years: f64) -> PyResult<Self> {
         let inner = mva::ImDecayProfile::sqrt_time(maturity_years).map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
-    /// Decay factor at time ``t`` (years); always in ``[0, 1]``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile.factor")]
     fn factor(&self, t: f64) -> f64 {
         self.inner.factor(t)
     }
@@ -622,6 +562,12 @@ struct PyImProjectionSpec {
 }
 
 crate::bindings::macros::serde_repr!(PyImProjectionSpec, "ImProjectionSpec");
+crate::bindings::macros::wire_methods!(
+    PyImProjectionSpec,
+    mva::ImProjectionSpec,
+    "ImProjectionSpec",
+    module = "finstack_quant.margin._xva"
+);
 
 #[pymethods]
 impl PyImProjectionSpec {
@@ -642,7 +588,7 @@ impl PyImProjectionSpec {
                 currency: parse_currency(currency)?,
                 netting_set: netting_set.inner.clone(),
                 scope_source,
-                dates: dates.iter().map(py_to_date).collect::<PyResult<Vec<_>>>()?,
+                dates: dates_from_py(&dates)?,
                 decay: decay.inner.clone(),
             },
         })
@@ -662,6 +608,12 @@ struct PyMarginFundingSpread {
 }
 
 crate::bindings::macros::serde_repr!(PyMarginFundingSpread, "MarginFundingSpread");
+crate::bindings::macros::wire_methods!(
+    PyMarginFundingSpread,
+    mva::MarginFundingSpread,
+    "MarginFundingSpread",
+    module = "finstack_quant.margin._xva"
+);
 
 #[pymethods]
 impl PyMarginFundingSpread {
@@ -683,7 +635,7 @@ impl PyMarginFundingSpread {
     }
 }
 
-/// Expected initial-margin profile E[IM(t)] on a time grid.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile")]
 #[pyclass(
     name = "ImProfile",
     module = "finstack_quant.margin",
@@ -694,13 +646,19 @@ pub struct PyImProfile {
     pub(super) inner: mva::ImProfile,
 }
 
-wire_methods!(PyImProfile, mva::ImProfile, "ImProfile", validate);
+wire_methods!(
+    PyImProfile,
+    mva::ImProfile,
+    "ImProfile",
+    module = "finstack_quant.margin._xva",
+    validate
+);
 py_getters!(PyImProfile |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.currency")]
     currency -> String = s.inner.currency.to_string();
-    /// Time points in years.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.times")]
     times -> Vec<f64> = s.inner.times();
-    /// Expected IM at each time point.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.im_values")]
     im_values -> Vec<f64> = s.inner.im_values.clone();
 });
 
@@ -724,14 +682,14 @@ impl PyImProfile {
                 source_id,
                 netting_set: netting_set.inner.clone(),
             },
-            dates: dates.iter().map(py_to_date).collect::<PyResult<Vec<_>>>()?,
+            dates: dates_from_py(&dates)?,
             im_values,
         };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
-    /// Validate internal consistency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
@@ -758,18 +716,8 @@ impl PyImProfile {
             .collect()
     }
 
-    /// Number of time points.
     fn __len__(&self) -> usize {
         self.inner.dates.len()
-    }
-
-    /// Export as a pandas ``DataFrame`` with time (years) as index.
-    ///
-    /// Columns: ``date`` and ``im``.
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let table_py = Bound::new(py, self.to_arrow_table()?)?;
-        let frame = PyArrowTable::to_pandas(&table_py, py)?;
-        frame.call_method1("set_index", ("times",))
     }
 
     fn __repr__(&self) -> String {
@@ -787,12 +735,18 @@ impl PyImProfile {
     }
 }
 
-tabular_methods!(PyImProfile, custom_pandas);
+tabular_methods!(
+    PyImProfile,
+    "ImProfile",
+    module = "finstack_quant.margin._xva",
+    index = "times"
+);
 
-/// Result of an MVA computation.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult")]
 #[pyclass(
     name = "MvaResult",
     module = "finstack_quant.margin",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone)]
@@ -800,11 +754,16 @@ pub struct PyMvaResult {
     pub(super) inner: mva::MvaResult,
 }
 
-wire_methods!(PyMvaResult, mva::MvaResult, "MvaResult");
+wire_methods!(
+    PyMvaResult,
+    mva::MvaResult,
+    "MvaResult",
+    module = "finstack_quant.margin._xva"
+);
 py_getters!(PyMvaResult |s| {
-    /// MVA (positive = lifetime funding cost of posting IM).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.mva")]
     mva -> f64 = s.inner.mva;
-    /// Time-weighted average IM over the profile horizon.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.average_im")]
     average_im -> f64 = s.inner.average_im;
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.im_profile")]
     im_profile -> PyImProfile = PyImProfile {
@@ -819,23 +778,32 @@ impl PyMvaResult {
     fn intervals<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.intervals)
     }
+}
 
-    fn __repr__(&self) -> String {
-        format!(
-            "MvaResult(mva={:.4}, average_im={:.2})",
-            self.inner.mva, self.inner.average_im
-        )
+impl PyMvaResult {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
+
+crate::bindings::macros::serde_repr!(PyMvaResult, "MvaResult");
+tabular_methods!(
+    PyMvaResult,
+    "MvaResult",
+    module = "finstack_quant.margin._xva"
+);
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "im_profile_from_simm")]
 fn im_profile_from_simm(
+    py: Python<'_>,
     calculator: &PySimmCalculator,
     sensitivities: &PySimmSensitivities,
     spec: &PyImProjectionSpec,
 ) -> PyResult<PyImProfile> {
-    let inner = mva::im_profile_from_simm(&calculator.inner, &sensitivities.inner, &spec.inner)
+    let inner = py
+        .detach(|| mva::im_profile_from_simm(&calculator.inner, &sensitivities.inner, &spec.inner))
         .map_err(core_to_py)?;
     Ok(PyImProfile { inner })
 }
@@ -844,58 +812,26 @@ fn im_profile_from_simm(
 #[pyo3(signature = (im_profile, funding_spread, discount_curve, own_survival))]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "compute_mva")]
 fn compute_mva(
+    py: Python<'_>,
     im_profile: &PyImProfile,
     funding_spread: &PyMarginFundingSpread,
     discount_curve: &PyDiscountCurve,
     own_survival: Option<&PyHazardCurve>,
 ) -> PyResult<PyMvaResult> {
-    let inner = mva::compute_mva(
-        &im_profile.inner,
-        &funding_spread.inner,
-        &discount_curve.inner,
-        own_survival.map(|curve| curve.inner.as_ref()),
-    )
-    .map_err(core_to_py)?;
+    let inner = py
+        .detach(|| {
+            mva::compute_mva(
+                &im_profile.inner,
+                &funding_spread.inner,
+                &discount_curve.inner,
+                own_survival.map(|curve| curve.inner.as_ref()),
+            )
+        })
+        .map_err(core_to_py)?;
     Ok(PyMvaResult { inner })
 }
 
-/// Compute bilateral XVA: CVA, DVA, FVA, MVA, and the all-in adjustment.
-///
-/// All legs are weighted by joint (first-to-default) survival. MVA is computed
-/// only when ``funding`` carries an ``im_profile``. Bilateral DVA uses the
-/// supplied ENE measured under the elected collateral and close-out terms.
-///
-/// The result reports ``total_xva = CVA - DVA + FVA + MVA``. Uncomputed
-/// optional legs contribute zero.
-///
-/// Parameters
-/// ----------
-/// exposure_profile : ExposureProfile
-///     EPE/ENE profile from exposure simulation.
-/// counterparty_hazard_curve : HazardCurve
-///     Hazard curve for the counterparty's credit.
-/// own_hazard_curve : HazardCurve
-///     Hazard curve for the institution's own credit.
-/// discount_curve : DiscountCurve
-///     Risk-free discount curve.
-/// counterparty_recovery_rate : float
-///     Recovery rate on counterparty default, in ``[0, 1]``.
-/// own_recovery_rate : float
-///     Recovery rate on own default, in ``[0, 1]``.
-/// funding : FundingConfig | None
-///     Funding configuration driving FVA and, when it carries an
-///     ``im_profile``, MVA. ``None`` computes credit legs only.
-///
-/// Returns
-/// -------
-/// XvaResult
-///     Bilateral credit, funding, margin, and exposure results.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a profile, recovery rate, funding input, or curve evaluation is
-///     invalid, including mismatched IM and exposure horizons.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "compute_bilateral_xva")]
 #[pyfunction]
 #[pyo3(signature = (
     exposure_profile,
@@ -907,7 +843,7 @@ fn compute_mva(
     funding=None,
 ))]
 fn compute_bilateral_xva(
-    exposure_profile: &PyExposureProfile,
+    exposure_profile: PyRef<'_, PyExposureProfile>,
     counterparty_hazard_curve: &PyHazardCurve,
     own_hazard_curve: &PyHazardCurve,
     discount_curve: &PyDiscountCurve,
@@ -915,16 +851,21 @@ fn compute_bilateral_xva(
     own_recovery_rate: f64,
     funding: Option<&PyFundingConfig>,
 ) -> PyResult<PyXvaResult> {
-    let inner = cva::compute_bilateral_xva(
-        &exposure_profile.inner,
-        counterparty_hazard_curve.inner.as_ref(),
-        own_hazard_curve.inner.as_ref(),
-        &discount_curve.inner,
-        counterparty_recovery_rate,
-        own_recovery_rate,
-        funding.map(|f| &f.inner),
-    )
-    .map_err(core_to_py)?;
+    let py = exposure_profile.py();
+    let exposure_profile = &exposure_profile.inner;
+    let inner = py
+        .detach(|| {
+            cva::compute_bilateral_xva(
+                exposure_profile,
+                counterparty_hazard_curve.inner.as_ref(),
+                own_hazard_curve.inner.as_ref(),
+                &discount_curve.inner,
+                counterparty_recovery_rate,
+                own_recovery_rate,
+                funding.map(|f| &f.inner),
+            )
+        })
+        .map_err(core_to_py)?;
     Ok(PyXvaResult { inner })
 }
 

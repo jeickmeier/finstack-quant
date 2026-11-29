@@ -1,9 +1,12 @@
 """Dated leveraged buyout authoring and reporting."""
 
 from collections.abc import Sequence
-from datetime import date
+import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
+
+import pandas as pd
+import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
@@ -11,6 +14,8 @@ from finstack_quant.core.money import Money
 from finstack_quant.statements import CheckReport, FinancialModelSpec
 from finstack_quant.statements_analytics._valuation.inputs import StatementValuationCut
 from finstack_quant._wire.statements_analytics import LboAcquisition, LboQualification
+
+from finstack_quant.core.table import ArrowTable
 
 class LboEarnings:
     """Named, period-matched earnings and the corresponding valuation multiple.
@@ -95,6 +100,62 @@ class LboEarnings:
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
 
+    @property
+    def node(self) -> str:
+        """Return the statement node identifier supplying dated earnings.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The case-sensitive key of a monetary earnings observation from the verified model.
+        """
+        ...
+
+    @property
+    def period(self) -> str:
+        """Return the authored fiscal or calendar period label.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The exact statement reporting-period label containing the earnings observation.
+        """
+        ...
+
+    @property
+    def basis(self) -> Literal["as_observed", "trailing_additive"]:
+        """Return the earnings basis associated with the valuation multiple.
+
+        Returns
+        -------
+        Literal['as_observed', 'trailing_additive']
+            The wire label ``as_observed`` for an authored observation or ``trailing_additive``
+            for the trailing-year sum.
+
+        Raises
+        ------
+        ValueError
+            If the stored variant cannot be represented by its canonical label.
+        """
+        ...
+
+    @property
+    def multiple(self) -> Decimal:
+        """Return the exact price-to-earnings multiple in turns.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Decimal
+            A positive exact ratio, such as Decimal('8') for eight turns of earnings.
+        """
+        ...
+
 class LboDebtFunding:
     """One closing debt source with separate proceeds and face.
 
@@ -173,6 +234,46 @@ class LboDebtFunding:
 
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and native JSON arguments for pickle."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Return the identifier of the source debt instrument.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The exact instrument identity matched to the capital structure at entry.
+        """
+        ...
+
+    @property
+    def cash_proceeds(self) -> Money:
+        """Return the closing cash proceeds in transaction currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money
+            Actual cash credited as a source at the closing date, in the transaction currency.
+        """
+        ...
+
+    @property
+    def opening_face(self) -> Money:
+        """Return the opening contractual face in transaction currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money
+            The contractual outstanding amount immediately after closing, in the transaction
+            currency.
+        """
         ...
 
 class LboFunding:
@@ -274,6 +375,93 @@ class LboFunding:
 
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and native JSON arguments for pickle."""
+        ...
+
+    @property
+    def transaction_fees(self) -> Money:
+        """Return the cash transaction fees in transaction currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money
+            The nonnegative cash amount paid as fees at entry, in the transaction currency.
+        """
+        ...
+
+    @property
+    def closing_credits(self) -> Money:
+        """Return the credits applied against closing cash uses in transaction currency.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money
+            A nonnegative amount applied as a reduction in closing uses, in the transaction
+            currency.
+        """
+        ...
+
+    @property
+    def debt(self) -> list[LboDebtFunding]:
+        """Return the authored cash debt sources in funding order.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        list[LboDebtFunding]
+            Ordered typed records identifying debt proceeds and opening face separately.
+        """
+        ...
+
+    @property
+    def sponsor_commitment(self) -> Money | None:
+        """Return actual sponsor cash in transaction currency, or None for a sizing case.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money | None
+            Committed closing equity in the transaction currency. None leaves sponsor equity to
+            be sized.
+        """
+        ...
+
+    @property
+    def date(self) -> datetime.date:
+        """Return the effective funding and refinancing date.
+
+        Returns
+        -------
+        date
+            The effective calendar date required to match the entry cut.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
+        """
+        ...
+
+    @property
+    def acquisition(self) -> LboAcquisition:
+        """Return the acquisition terms as their tagged wire value.
+
+        Returns
+        -------
+        LboAcquisition
+            A tagged wire record identifying the purchase convention and any explicitly elected
+            seller and refinancing amounts.
+
+        Raises
+        ------
+        ValueError
+            If a stored record cannot be serialized to its canonical wire form.
+        """
         ...
 
 class LboRequest:
@@ -408,6 +596,131 @@ class LboRequest:
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
 
+    @property
+    def cut(self) -> StatementValuationCut:
+        """Return the elected dated entry observation cut.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        StatementValuationCut
+            The entry valuation date, observation cutoff, and transaction currency.
+        """
+        ...
+
+    @property
+    def entry(self) -> LboEarnings:
+        """Return the sourced entry earnings and purchase multiple.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        LboEarnings
+            The verified earnings source, period, basis, and purchase multiple at entry.
+        """
+        ...
+
+    @property
+    def funding(self) -> LboFunding:
+        """Return the authored closing uses and funding sources.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        LboFunding
+            The typed election identifying the consideration, closing uses, debt and sponsor
+            sources.
+        """
+        ...
+
+    @property
+    def exit(self) -> LboEarnings:
+        """Return the projected exit earnings and valuation multiple.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        LboEarnings
+            The projected earnings source, period, basis, and sale multiple at exit.
+        """
+        ...
+
+    @property
+    def exit_debt_node(self) -> str:
+        """Return the projected debt-face statement node.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The exact statement identity of debt face at the elected exit date.
+        """
+        ...
+
+    @property
+    def exit_cash_node(self) -> str:
+        """Return the eligible projected cash statement node.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The exact statement identity of cash admitted into the exit equity bridge.
+        """
+        ...
+
+    @property
+    def exit_claims_node(self) -> str | None:
+        """Return the nondebt claims node, or None if no claims are elected.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The exact node for claims ahead of common equity, when the request supplies one.
+        """
+        ...
+
+    @property
+    def exit_valuation_date(self) -> datetime.date:
+        """Return the elected projected exit valuation date.
+
+        Returns
+        -------
+        date
+            The projected calendar reporting date on which the exit proceeds are measured.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
+        """
+        ...
+
+    @property
+    def checks(self) -> LboQualification | None:
+        """Return the check policy and mappings, or None if no checks are elected.
+
+        Returns
+        -------
+        LboQualification | None
+            The tagged qualification policy used to admit or report the transaction. None omits
+            qualification checks.
+
+        Raises
+        ------
+        ValueError
+            If a stored record cannot be serialized to its canonical wire form.
+        """
+        ...
+
 class LboFundingResult(_FactoryOnly):
     """Reconciled closing cash sources and uses.
 
@@ -494,6 +807,55 @@ class LboFundingResult(_FactoryOnly):
         Money | None
             Uses less committed cash sources, positive for a shortage, or None for sizing.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this LboFundingResult to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> LboFundingResult:
+        """Read a LboFundingResult from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        LboFundingResult
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the LboFundingResult contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import LboFundingResult
+        >>> try:
+        ...     LboFundingResult.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
         ...
 
 class LboExitBridge(_FactoryOnly):
@@ -597,6 +959,55 @@ class LboExitBridge(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize this LboExitBridge to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> LboExitBridge:
+        """Read a LboExitBridge from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        LboExitBridge
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the LboExitBridge contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import LboExitBridge
+        >>> try:
+        ...     LboExitBridge.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
 class LboResult(_FactoryOnly):
     """Dated LBO investment and exit evidence.
 
@@ -608,7 +1019,7 @@ class LboResult(_FactoryOnly):
     """
 
     @property
-    def entry_date(self) -> date:
+    def entry_date(self) -> datetime.date:
         """Get the acquisition date.
 
         Returns
@@ -624,7 +1035,7 @@ class LboResult(_FactoryOnly):
         ...
 
     @property
-    def exit_valuation_date(self) -> date:
+    def exit_valuation_date(self) -> datetime.date:
         """Get the projected exit date.
 
         Returns
@@ -784,6 +1195,70 @@ class LboResult(_FactoryOnly):
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export the dated entry and exit measures with exact decimal amounts and currencies.
+
+        Returns
+        -------
+        ArrowTable
+            Arrow table in native row order.
+
+        Raises
+        ------
+        ValueError
+            If the export cannot be represented with the declared columns.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export the dated entry and exit measures with exact decimal amounts and currencies.
+
+        Returns
+        -------
+        pd.DataFrame
+            Pandas data frame in native row order.
+
+        Raises
+        ------
+        ValueError
+            If the export cannot be represented with the declared columns.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export the dated entry and exit measures with exact decimal amounts and currencies.
+
+        Returns
+        -------
+        pl.DataFrame
+            Polars data frame in native row order.
+
+        Raises
+        ------
+        ValueError
+            If the export cannot be represented with the declared columns.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export the dated entry and exit measures with exact decimal amounts and currencies.
+
+        Returns
+        -------
+        Any
+            Pyarrow table in native row order.
+
+        Raises
+        ------
+        ValueError
+            If the export cannot be represented with the declared columns.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
 
 def evaluate_lbo(
     model: FinancialModelSpec,

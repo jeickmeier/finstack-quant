@@ -3,7 +3,7 @@
 use crate::attribution::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionConfig, AttributionEnvelope, AttributionMethod, AttributionSpec,
-    CreditFactorDetailOptions, PnlAttribution,
+    CreditFactorDetailOptions, PnlAttribution, attribute_pnl_envelope,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, create_date};
@@ -258,8 +258,7 @@ fn run_metrics_based_with_model(model: Option<CreditFactorModel>) -> PnlAttribut
             full_cross_attribution: false,
         },
     };
-    AttributionEnvelope::new(spec)
-        .execute()
+    attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("attribution should succeed")
         .result
         .attribution

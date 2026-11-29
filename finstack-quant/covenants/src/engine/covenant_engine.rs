@@ -73,15 +73,20 @@ pub struct CovenantEngine {
 
 impl Default for CovenantEngine {
     fn default() -> Self {
-        Self::new()
+        Self::new(Vec::new())
     }
 }
 
 impl CovenantEngine {
-    /// Create a new covenant engine.
-    pub fn new() -> Self {
+    /// Create an engine with authored specifications and empty history.
+    ///
+    /// # Arguments
+    ///
+    /// * `specs` - Covenant specifications in evaluation order. Their
+    ///   thresholds and scopes are checked before evaluation.
+    pub fn new(specs: Vec<CovenantSpec>) -> Self {
         Self {
-            specs: Vec::new(),
+            specs,
             breach_history: Vec::new(),
             windows: Vec::new(),
             waivers: Vec::new(),
@@ -99,10 +104,7 @@ impl CovenantEngine {
     pub fn from_template(
         template: &crate::templates::CovenantTemplate,
     ) -> finstack_quant_core::Result<Self> {
-        let engine = Self {
-            specs: crate::templates::covenant_template(template)?,
-            ..Self::new()
-        };
+        let engine = Self::new(crate::templates::covenant_template(template)?);
         engine.validate()?;
         Ok(engine)
     }
@@ -662,7 +664,7 @@ impl CovenantEngine {
 
         let covenant_type = &spec.covenant.covenant_type;
 
-        let Some(base_threshold) = covenant_type.threshold_value() else {
+        let Some(base_threshold) = covenant_type.get_threshold() else {
             return Ok(SpecEvaluation {
                 untriggered: false,
                 passed: true,
@@ -723,7 +725,7 @@ impl CovenantEngine {
                     .as_ref()
                     .and_then(|s| s.threshold_for(date))
             })
-            .or_else(|| spec.covenant.covenant_type.threshold_value())
+            .or_else(|| spec.covenant.covenant_type.get_threshold())
     }
 
     pub(crate) fn active_waiver(&self, covenant_id: &str, as_of: Date) -> Option<&CovenantWaiver> {

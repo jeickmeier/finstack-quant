@@ -645,8 +645,13 @@ test('core.FinstackConfig selects no rounding mode or ingest scale by default', 
   try {
     assert.equal(cfg.roundingMode, undefined);
     assert.equal(cfg.ingestScale('USD'), undefined);
-    cfg.setIngestScale('USD', 2);
-    assert.equal(cfg.ingestScale('USD'), 2);
+    const scaled = cfg.withIngestScale('USD', 2);
+    try {
+      assert.equal(scaled.ingestScale('USD'), 2);
+      assert.equal(cfg.ingestScale('USD'), undefined);
+    } finally {
+      scaled.free();
+    }
   } finally {
     cfg.free();
   }

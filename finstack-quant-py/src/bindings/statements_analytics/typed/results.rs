@@ -5,7 +5,6 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis::{
     BridgeChart as RustBridgeChart, BridgeStep as RustBridgeStep, ScenarioDiff as RustScenarioDiff,
@@ -14,32 +13,7 @@ use finstack_quant_statements_analytics::analysis::{
 };
 use pyo3::prelude::*;
 
-/// Column schema for [`PyVarianceReport`] tabular exports.
-const VARIANCE_ROW_COLUMNS: [(&str, &str); 6] = [
-    ("period", "str"),
-    ("metric", "str"),
-    ("baseline", "float64"),
-    ("comparison", "float64"),
-    ("abs_var", "float64"),
-    ("pct_var", "float64"),
-];
-
-/// Column schema for the fixed part of [`PySensitivityResult`] tabular
-/// exports; one column per perturbed parameter is inserted after ``scenario``.
-const SENSITIVITY_TAIL_COLUMNS: [(&str, &str); 3] =
-    [("node_id", "str"), ("period", "str"), ("value", "float64")];
-
-/// Column schema for [`PyBridgeChart`] tabular exports.
-const BRIDGE_STEP_COLUMNS: [(&str, &str); 2] = [("driver", "str"), ("contribution", "float64")];
-
-/// One parameter's downside and upside impact in a tornado chart.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import TornadoEntry
-/// >>> entry = TornadoEntry.from_json('{"parameter_id":"revenue","downside":-5.0,"upside":7.0}')
-/// >>> entry.swing
-/// 12.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "TornadoEntry")]
 #[pyclass(
     name = "TornadoEntry",
     module = "finstack_quant.statements_analytics",
@@ -59,27 +33,25 @@ impl PyTornadoEntry {
 
 #[pymethods]
 impl PyTornadoEntry {
-    /// Deserialize one tornado entry from canonical JSON.
-    /// Statement sensitivity parameter key in ``node@period`` form; DCF entries
-    /// use assumption identifiers such as ``wacc`` or ``g``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "TornadoEntry.parameter_id")]
     #[getter]
     fn parameter_id(&self) -> &str {
         &self.inner.parameter_id
     }
 
-    /// Metric change at the parameter's minimum perturbation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "TornadoEntry.downside")]
     #[getter]
     fn downside(&self) -> f64 {
         self.inner.downside
     }
 
-    /// Metric change at the parameter's maximum perturbation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "TornadoEntry.upside")]
     #[getter]
     fn upside(&self) -> f64 {
         self.inner.upside
     }
 
-    /// Total swing magnitude, calculated as `upside - downside`.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "TornadoEntry.swing")]
     #[getter]
     fn swing(&self) -> f64 {
         self.inner.swing()
@@ -93,9 +65,14 @@ impl PyTornadoEntry {
     }
 }
 
-wire_methods!(PyTornadoEntry, RustTornadoEntry, "TornadoEntry");
+wire_methods!(
+    PyTornadoEntry,
+    RustTornadoEntry,
+    "TornadoEntry",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
-/// Typed root result for statement sensitivity analysis.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult")]
 #[pyclass(
     name = "SensitivityResult",
     module = "finstack_quant.statements_analytics",
@@ -106,20 +83,21 @@ pub struct PySensitivityResult {
     pub(crate) inner: RustSensitivityResult,
 }
 
+crate::bindings::macros::serde_repr!(PySensitivityResult, "SensitivityResult", field_order);
+
 #[pymethods]
 impl PySensitivityResult {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
     fn __len__(&self) -> usize {
         self.inner.len()
     }
 
-    /// Node identifiers of the metrics tracked by the originating config.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.target_metrics")]
     #[getter]
     fn target_metrics(&self) -> Vec<String> {
         self.inner.config.target_metrics.clone()
     }
 
-    /// Configuration the run was generated from.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.config")]
     #[getter]
     fn config(&self) -> PySensitivityConfig {
         PySensitivityConfig {
@@ -127,8 +105,7 @@ impl PySensitivityResult {
         }
     }
 
-    /// Unperturbed baseline evaluation retained by every sensitivity run;
-    /// ``None`` only when absent from an imported result document.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.baseline")]
     #[getter]
     fn baseline(&self) -> Option<PyStatementResult> {
         self.inner
@@ -137,8 +114,7 @@ impl PySensitivityResult {
             .map(|inner| PyStatementResult { inner })
     }
 
-    /// Per-scenario ``(parameter_values, results)`` pairs in generation order,
-    /// where ``parameter_values`` is a ``{"node_id@period": value}`` dict.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.scenarios")]
     #[getter]
     fn scenarios(&self) -> Vec<(std::collections::BTreeMap<String, f64>, PyStatementResult)> {
         self.inner
@@ -159,32 +135,13 @@ impl PySensitivityResult {
             .collect()
     }
 
-    /// Export the run as a long ``ArrowTable``.
-    ///
-    /// Columns: ``scenario`` (0-based index), one column per perturbed
-    /// parameter named ``node_id@period`` (null where a scenario does not
-    /// perturb it), then ``node_id``, ``period`` and ``value`` holding each
-    /// tracked metric's value in that scenario. One row per (scenario, metric,
-    /// period); when no metric is tracked, one row per scenario with the
-    /// metric columns null so the parameter grid stays visible.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str] | None
-    ///     Node identifiers to emit; ``None`` uses the config's
-    ///     ``target_metrics``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_arrow")]
     #[pyo3(signature = (metrics=None))]
     fn to_arrow(&self, metrics: Option<Vec<String>>) -> PyResult<PyArrowTable> {
         self.to_arrow_table(metrics)
     }
 
-    /// Export the run as a long pandas ``DataFrame``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str] | None
-    ///     Node identifiers to emit; ``None`` uses the config's
-    ///     ``target_metrics``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_pandas")]
     #[pyo3(signature = (metrics=None))]
     fn to_pandas<'py>(
         &self,
@@ -195,13 +152,7 @@ impl PySensitivityResult {
         PyArrowTable::to_pandas(&table, py)
     }
 
-    /// Export the run as a long Polars ``DataFrame``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str] | None
-    ///     Node identifiers to emit; ``None`` uses the config's
-    ///     ``target_metrics``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_polars")]
     #[pyo3(signature = (metrics=None))]
     fn to_polars<'py>(
         &self,
@@ -212,13 +163,7 @@ impl PySensitivityResult {
         PyArrowTable::to_polars(&table, py)
     }
 
-    /// Export the run as a long ``pyarrow.Table``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str] | None
-    ///     Node identifiers to emit; ``None`` uses the config's
-    ///     ``target_metrics``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_pyarrow")]
     #[pyo3(signature = (metrics=None))]
     fn to_pyarrow<'py>(
         &self,
@@ -229,7 +174,6 @@ impl PySensitivityResult {
         PyArrowTable::to_pyarrow(&table, py)
     }
 
-    /// Export via the Arrow PyCapsule C-stream protocol (`arrow_array_stream`).
     #[pyo3(signature = (requested_schema = None))]
     fn __arrow_c_stream__<'py>(
         &self,
@@ -240,7 +184,6 @@ impl PySensitivityResult {
         self.to_arrow_table(None)?.arrow_c_stream(py)
     }
 
-    /// Export the Arrow schema via the Arrow PyCapsule interface (`arrow_schema`).
     fn __arrow_c_schema__<'py>(
         &self,
         py: Python<'py>,
@@ -248,12 +191,14 @@ impl PySensitivityResult {
         self.to_arrow_table(None)?.arrow_c_schema(py)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.get_parameter_value")]
     fn get_parameter_value(&self, scenario_index: usize, parameter: &str) -> PyResult<Option<f64>> {
         self.inner
             .get_parameter_value(scenario_index, parameter)
             .map_err(statements_to_py)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.get_value")]
     fn get_value(
         &self,
         scenario_index: usize,
@@ -265,78 +210,29 @@ impl PySensitivityResult {
             .map_err(statements_to_py)
     }
 
-    /// Render as an HTML table preview in Jupyter notebooks.
     fn _repr_html_(&self) -> Option<String> {
         self.to_arrow_table(None).ok().map(|t| t.render_html())
-    }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a table exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("SensitivityResult", &self.inner)
     }
 }
 
 impl PySensitivityResult {
     fn to_arrow_table(&self, metrics: Option<Vec<String>>) -> PyResult<PyArrowTable> {
-        let metrics = metrics.unwrap_or_else(|| self.inner.config.target_metrics.clone());
-        let mut parameter_names: Vec<String> = Vec::new();
-        for scenario in &self.inner.scenarios {
-            for name in scenario.parameter_values.keys() {
-                if !parameter_names.contains(name) {
-                    parameter_names.push(name.clone());
-                }
-            }
-        }
-        let mut rows: Vec<serde_json::Value> = Vec::new();
-        for (index, scenario) in self.inner.scenarios.iter().enumerate() {
-            let mut base = serde_json::Map::new();
-            base.insert("scenario".to_string(), serde_json::json!(index));
-            for (parameter, value) in &scenario.parameter_values {
-                base.insert(parameter.clone(), serde_json::json!(value));
-            }
-            let mut emitted = false;
-            for metric in &metrics {
-                if let Some(series) = scenario.results.get_node(metric) {
-                    for (period, cell) in series.iter() {
-                        let mut row = base.clone();
-                        row.insert("node_id".to_string(), serde_json::json!(metric));
-                        row.insert("period".to_string(), serde_json::json!(period.to_string()));
-                        row.insert("value".to_string(), serde_json::json!(cell.numeric()));
-                        rows.push(serde_json::Value::Object(row));
-                        emitted = true;
-                    }
-                }
-            }
-            if !emitted {
-                let mut row = base;
-                row.insert("node_id".to_string(), serde_json::Value::Null);
-                row.insert("period".to_string(), serde_json::Value::Null);
-                row.insert("value".to_string(), serde_json::Value::Null);
-                rows.push(serde_json::Value::Object(row));
-            }
-        }
-        let mut columns: Vec<(&str, &str)> = vec![("scenario", "int64")];
-        columns.extend(
-            parameter_names
-                .iter()
-                .map(|name| (name.as_str(), "float64")),
-        );
-        columns.extend(SENSITIVITY_TAIL_COLUMNS);
-        serde_rows_to_arrow_table(&rows, &columns)
+        let table = self
+            .inner
+            .to_table(metrics.as_deref())
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
 wire_methods!(
     PySensitivityResult,
     RustSensitivityResult,
-    "SensitivityResult"
+    "SensitivityResult",
+    module = "finstack_quant.statements_analytics._typed.results"
 );
 
-/// One typed variance-report row.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow")]
 #[pyclass(
     name = "VarianceRow",
     module = "finstack_quant.statements_analytics",
@@ -347,59 +243,54 @@ pub struct PyVarianceRow {
     inner: RustVarianceRow,
 }
 
+crate::bindings::macros::serde_repr!(PyVarianceRow, "VarianceRow");
+crate::bindings::macros::wire_methods!(
+    PyVarianceRow,
+    RustVarianceRow,
+    "VarianceRow",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
+
 #[pymethods]
 impl PyVarianceRow {
-    /// Period this row covers, as a period-id string (e.g. ``"2025Q1"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow.period")]
     #[getter]
     fn period(&self) -> String {
         self.inner.period.to_string()
     }
 
-    /// Node identifier of the compared metric.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow.metric")]
     #[getter]
     fn metric(&self) -> &str {
         &self.inner.metric
     }
 
-    /// Metric value in the baseline scenario, in the metric's own units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow.baseline")]
     #[getter]
     fn baseline(&self) -> f64 {
         self.inner.baseline
     }
 
-    /// Metric value in the comparison scenario, in the metric's own units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow.comparison")]
     #[getter]
     fn comparison(&self) -> f64 {
         self.inner.comparison
     }
 
-    /// Absolute variance ``comparison - baseline``, in the metric's units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow.abs_var")]
     #[getter]
     fn abs_var(&self) -> f64 {
         self.inner.abs_var
     }
 
-    /// Percentage variance ``abs_var / baseline`` as a decimal fraction
-    /// (``0.1`` = +10%).
-    ///
-    /// ``None`` when the baseline is effectively zero, where a ratio would be
-    /// undefined rather than zero; fall back to ``abs_var`` in that case.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow.pct_var")]
     #[getter]
     fn pct_var(&self) -> Option<f64> {
         self.inner.pct_var
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a DataFrame exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("VarianceRow", &self.inner)
-    }
 }
 
-/// Typed root variance report.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceReport")]
 #[pyclass(
     name = "VarianceReport",
     module = "finstack_quant.statements_analytics",
@@ -410,22 +301,23 @@ pub struct PyVarianceReport {
     pub(crate) inner: RustVarianceReport,
 }
 
+crate::bindings::macros::serde_repr!(PyVarianceReport, "VarianceReport", field_order);
+
 #[pymethods]
 impl PyVarianceReport {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    /// Label for the baseline scenario (e.g. ``"management_case"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceReport.baseline_label")]
     #[getter]
     fn baseline_label(&self) -> &str {
         &self.inner.baseline_label
     }
 
-    /// Label for the comparison scenario (e.g. ``"bank_case"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceReport.comparison_label")]
     #[getter]
     fn comparison_label(&self) -> &str {
         &self.inner.comparison_label
     }
 
-    /// Per-metric, per-period variance rows, in report order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceReport.rows")]
     #[getter]
     fn rows(&self) -> Vec<PyVarianceRow> {
         self.inner
@@ -435,49 +327,29 @@ impl PyVarianceReport {
             .map(|inner| PyVarianceRow { inner })
             .collect()
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a table exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("VarianceReport", &self.inner)
-    }
 }
 
-wire_methods!(PyVarianceReport, RustVarianceReport, "VarianceReport");
+wire_methods!(
+    PyVarianceReport,
+    RustVarianceReport,
+    "VarianceReport",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
 impl PyVarianceReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .rows
-            .iter()
-            .map(|row| {
-                serde_json::json!({
-                    "period": row.period.to_string(),
-                    "metric": row.metric,
-                    "baseline": row.baseline,
-                    "comparison": row.comparison,
-                    "abs_var": row.abs_var,
-                    // Emitted explicitly (not via `VarianceRow`'s serde, which
-                    // skips a `None`) so the column exists even when every
-                    // baseline is zero.
-                    "pct_var": row.pct_var,
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &VARIANCE_ROW_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyVarianceReport);
+tabular_methods!(
+    PyVarianceReport,
+    "VarianceReport",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
-/// Typed evaluated results for a set of named scenarios.
-///
-/// Named after the canonical Rust type
-/// (`finstack_quant_statements_analytics::analysis::ScenarioResults`).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults")]
 #[pyclass(
     name = "ScenarioResults",
     module = "finstack_quant.statements_analytics",
@@ -490,52 +362,27 @@ pub struct PyScenarioResults {
 
 #[pymethods]
 impl PyScenarioResults {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    /// Evaluated scenario names, in the order the scenario set defined them.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.names")]
     #[getter]
     fn names(&self) -> Vec<String> {
-        self.inner.scenarios.keys().cloned().collect()
+        self.inner.names()
     }
 
-    /// Identify this result set in notebooks and logs.
-    ///
-    /// Rendered as the scenario count; use :meth:`names` for the full list.
     fn __repr__(&self) -> String {
         format!("ScenarioResults(scenarios={})", self.inner.scenarios.len())
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.get")]
     fn get(&self, name: &str) -> Option<PyStatementResult> {
         self.inner
-            .scenarios
             .get(name)
             .cloned()
             .map(|inner| PyStatementResult { inner })
     }
 
-    /// Build a side-by-side comparison table across every evaluated scenario.
-    ///
-    /// Columns include the period, metric, each scenario value and each
-    /// non-baseline scenario's relative change as a decimal fraction. A
-    /// near-zero baseline yields ``NaN`` for the relative change.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str]
-    ///     Node identifiers to include as rows.
-    ///
-    /// Returns
-    /// -------
-    /// ArrowTable
-    ///     One column per scenario, one row per (metric, period).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the result set or `metrics` is empty.
-    /// KeyError
-    ///     If a metric in ``metrics`` is not a node of the baseline scenario.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_arrow")]
     #[pyo3(text_signature = "($self, metrics)")]
-    fn to_comparison_table(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
+    fn to_arrow(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
         let refs: Vec<&str> = metrics.iter().map(String::as_str).collect();
         let table = self
             .inner
@@ -544,71 +391,37 @@ impl PyScenarioResults {
         PyArrowTable::from_envelope(&table)
     }
 
-    /// Export the scenario comparison as a pandas ``DataFrame``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str]
-    ///     Node identifiers to include as rows.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the result set or ``metrics`` is empty.
-    /// KeyError
-    ///     If a metric in ``metrics`` is not a node of the baseline scenario.
-    #[pyo3(text_signature = "(metrics)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_pandas")]
     fn to_pandas<'py>(&self, py: Python<'py>, metrics: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
-        let arrow = Bound::new(py, self.to_comparison_table(metrics)?)?;
+        let arrow = Bound::new(py, self.to_arrow(metrics)?)?;
         PyArrowTable::to_pandas(&arrow, py)
     }
 
-    /// Export the scenario comparison as a Polars ``DataFrame``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str]
-    ///     Node identifiers to include as rows.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the result set or ``metrics`` is empty.
-    /// KeyError
-    ///     If a metric in ``metrics`` is not a node of the baseline scenario.
-    #[pyo3(text_signature = "(metrics)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_polars")]
     fn to_polars<'py>(&self, py: Python<'py>, metrics: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
-        let arrow = Bound::new(py, self.to_comparison_table(metrics)?)?;
+        let arrow = Bound::new(py, self.to_arrow(metrics)?)?;
         PyArrowTable::to_polars(&arrow, py)
     }
 
-    /// Export the scenario comparison as a ``pyarrow.Table``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str]
-    ///     Node identifiers to include as rows.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the result set or ``metrics`` is empty.
-    /// KeyError
-    ///     If a metric in ``metrics`` is not a node of the baseline scenario.
-    #[pyo3(text_signature = "(metrics)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_pyarrow")]
     fn to_pyarrow<'py>(
         &self,
         py: Python<'py>,
         metrics: Vec<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let arrow = Bound::new(py, self.to_comparison_table(metrics)?)?;
+        let arrow = Bound::new(py, self.to_arrow(metrics)?)?;
         PyArrowTable::to_pyarrow(&arrow, py)
     }
 }
 
-wire_methods!(PyScenarioResults, ScenarioResults, "ScenarioResults");
+wire_methods!(
+    PyScenarioResults,
+    ScenarioResults,
+    "ScenarioResults",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
-/// Variance between two named scenarios in an evaluated scenario set.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioDiff")]
 #[pyclass(
     name = "ScenarioDiff",
     module = "finstack_quant.statements_analytics",
@@ -619,30 +432,23 @@ pub struct PyScenarioDiff {
     pub(crate) inner: RustScenarioDiff,
 }
 
+crate::bindings::macros::serde_repr!(PyScenarioDiff, "ScenarioDiff", field_order);
+
 #[pymethods]
 impl PyScenarioDiff {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    /// Name of the scenario used as the baseline of the diff.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioDiff.baseline")]
     #[getter]
     fn baseline(&self) -> &str {
         &self.inner.baseline
     }
 
-    /// Identify this diff in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ScenarioDiff", &self.inner)
-    }
-
-    /// Name of the scenario compared against the baseline.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioDiff.comparison")]
     #[getter]
     fn comparison(&self) -> &str {
         &self.inner.comparison
     }
 
-    /// Underlying variance report between the two named scenarios.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioDiff.variance")]
     #[getter]
     fn variance(&self) -> PyVarianceReport {
         PyVarianceReport {
@@ -651,17 +457,31 @@ impl PyScenarioDiff {
     }
 }
 
-wire_methods!(PyScenarioDiff, RustScenarioDiff, "ScenarioDiff");
+wire_methods!(
+    PyScenarioDiff,
+    RustScenarioDiff,
+    "ScenarioDiff",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
 impl PyScenarioDiff {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        self.variance().to_arrow_table()
+        let table = self
+            .inner
+            .variance
+            .to_table()
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyScenarioDiff);
+tabular_methods!(
+    PyScenarioDiff,
+    "ScenarioDiff",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
-/// One driver step in a bridge decomposition.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeStep")]
 #[pyclass(
     name = "BridgeStep",
     module = "finstack_quant.statements_analytics",
@@ -673,36 +493,30 @@ pub struct PyBridgeStep {
     pub(crate) inner: RustBridgeStep,
 }
 
+crate::bindings::macros::serde_repr!(PyBridgeStep, "BridgeStep");
+crate::bindings::macros::wire_methods!(
+    PyBridgeStep,
+    RustBridgeStep,
+    "BridgeStep",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
+
 #[pymethods]
 impl PyBridgeStep {
-    /// Driver node identifier (e.g. ``"revenue"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeStep.driver")]
     #[getter]
     fn driver(&self) -> &str {
         &self.inner.driver
     }
 
-    /// This driver's raw delta between the two scenarios, in the *driver's*
-    /// own units.
-    ///
-    /// Contributions are not sensitivities of the target metric, so they
-    /// generally do not sum to the target variance — see
-    /// ``BridgeChart.unexplained``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeStep.contribution")]
     #[getter]
     fn contribution(&self) -> f64 {
         self.inner.contribution
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a DataFrame exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("BridgeStep", &self.inner)
-    }
 }
 
-/// Bridge decomposition of a metric's variance across named drivers.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart")]
 #[pyclass(
     name = "BridgeChart",
     module = "finstack_quant.statements_analytics",
@@ -713,47 +527,47 @@ pub struct PyBridgeChart {
     pub(crate) inner: RustBridgeChart,
 }
 
+crate::bindings::macros::serde_repr!(PyBridgeChart, "BridgeChart", field_order);
+
 #[pymethods]
 impl PyBridgeChart {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    /// Node identifier of the metric this bridge decomposes (e.g.
-    /// ``"ebitda"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.target_metric")]
     #[getter]
     fn target_metric(&self) -> &str {
         &self.inner.target_metric
     }
 
-    /// Period the bridge covers, as a period-id string (e.g. ``"2025Q1"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.period")]
     #[getter]
     fn period(&self) -> String {
         self.inner.period.to_string()
     }
 
-    /// Label for the baseline scenario (e.g. ``"management_case"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.baseline_label")]
     #[getter]
     fn baseline_label(&self) -> &str {
         &self.inner.baseline_label
     }
 
-    /// Label for the comparison scenario (e.g. ``"bank_case"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.comparison_label")]
     #[getter]
     fn comparison_label(&self) -> &str {
         &self.inner.comparison_label
     }
 
-    /// Target-metric value in the baseline scenario, in the metric's units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.baseline_value")]
     #[getter]
     fn baseline_value(&self) -> f64 {
         self.inner.baseline_value
     }
 
-    /// Target-metric value in the comparison scenario, in the metric's units.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.comparison_value")]
     #[getter]
     fn comparison_value(&self) -> f64 {
         self.inner.comparison_value
     }
 
-    /// Ordered driver contributions making up the bridge.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.steps")]
     #[getter]
     fn steps(&self) -> Vec<PyBridgeStep> {
         self.inner
@@ -765,43 +579,29 @@ impl PyBridgeChart {
             .collect()
     }
 
-    /// Residual variance not explained by the driver deltas.
-    ///
-    /// Driver contributions are raw deltas in driver units rather than
-    /// sensitivities of the target metric, so they generally do not sum to
-    /// the target variance. This term makes that gap explicit.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart.unexplained")]
     #[getter]
     fn unexplained(&self) -> f64 {
         self.inner.unexplained
     }
-
-    /// Identify this value in notebooks and logs.
-    ///
-    /// Rendered from the wire representation, so the fields shown are the
-    /// fields `to_json()` names. Collections are summarised by length; use
-    /// `to_json()` or a table exit when the contents matter.
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("BridgeChart", &self.inner)
-    }
 }
 
-wire_methods!(PyBridgeChart, RustBridgeChart, "BridgeChart");
+wire_methods!(
+    PyBridgeChart,
+    RustBridgeChart,
+    "BridgeChart",
+    module = "finstack_quant.statements_analytics._typed.results"
+);
 
 impl PyBridgeChart {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .steps
-            .iter()
-            .map(|step| {
-                serde_json::json!({
-                    "driver": step.driver,
-                    "contribution": step.contribution,
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &BRIDGE_STEP_COLUMNS)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyBridgeChart);
+tabular_methods!(
+    PyBridgeChart,
+    "BridgeChart",
+    module = "finstack_quant.statements_analytics._typed.results"
+);

@@ -150,7 +150,7 @@ describe("discovered canonical fixtures", () => {
     // CovenantReport, CovenantTemplate, DatedCovenantReports, FutureBreach,
     // the five credit-scoring inputs, ArbitrageReport, MertonModel, RecoveryClaim,
     // WorkoutLgd, SeniorityCalibration, CreditAssessment,
-    // DcfOptions, DcfSensitivityResult, LboRequest, LboResult, ScenarioSet,
+    // DcfOptions, DcfShockReport, LboRequest, LboResult, ScenarioSet,
     // ScenarioDiff, SensitivityResult, BridgeChart, ForecastMetrics,
     // VarianceConfig, CapitalStructureSummary or RelativeValueReport, nor their
     // configs; every other root carries one.
@@ -176,7 +176,7 @@ describe("discovered canonical fixtures", () => {
       "schemas/capital_structure_summary.json",
       "schemas/credit_assessment.json",
       "schemas/dcf_options.json",
-      "schemas/dcf_sensitivity_result.json",
+      "schemas/dcf_shock_report.json",
       "schemas/forecast_metrics.json",
       "schemas/lbo_request.json",
       "schemas/lbo_result.json",
@@ -225,9 +225,11 @@ describe("discovered canonical fixtures", () => {
       );
     const sensitivity = await fixture("analyst-dcf-sensitivity.json");
     expect(
-      (await schema("schemas/dcf_sensitivity_result.json")).parse(sensitivity),
+      (await schema("schemas/dcf_shock_report.json")).parse(sensitivity),
     ).toEqual(sensitivity);
-    const { options } = await fixture("analyst-dcf-assumptions.json");
+    const {
+      request: { options },
+    } = await fixture("analyst-dcf-assumptions.json");
     expect((await schema("schemas/dcf_options.json")).parse(options)).toEqual(
       options,
     );

@@ -14,6 +14,68 @@ use serde_json::Value;
 /// Maximum number of object fields rendered before the tail is elided.
 const MAX_FIELDS: usize = 6;
 
+/// Render a boolean as a Python literal.
+pub(crate) fn py_bool(value: bool) -> &'static str {
+    if value { "True" } else { "False" }
+}
+
+/// Render an optional string for Python repr.
+pub(crate) fn py_opt_str(value: Option<&str>) -> String {
+    match value {
+        Some(text) => format!("'{text}'"),
+        None => "None".to_string(),
+    }
+}
+
+/// Render an `Option<T: Debug-ish>` the Python way (`None` instead of `None`/`Some(..)`).
+///
+/// # Arguments
+///
+/// * `value` - Optional display value rendered with `Display`.
+pub(crate) fn opt_repr<T: std::fmt::Display>(value: Option<T>) -> String {
+    match value {
+        Some(v) => v.to_string(),
+        None => "None".to_string(),
+    }
+}
+
+/// Render a Rust date as the Python `datetime.date(y, m, d)` literal.
+///
+/// # Arguments
+///
+/// * `date` - Calendar date to render.
+pub(crate) fn date_repr(date: finstack_quant_core::dates::Date) -> String {
+    format!(
+        "datetime.date({}, {}, {})",
+        date.year(),
+        date.month() as u8,
+        date.day()
+    )
+}
+
+/// Render `Money` the way `Money.__repr__` does (`Money(100.0, 'USD')`).
+///
+/// # Arguments
+///
+/// * `value` - Amount to render; the currency code is single-quoted.
+pub(crate) fn money_repr(value: finstack_quant_core::money::Money) -> String {
+    format!("Money({}, '{}')", value.amount_decimal(), value.currency())
+}
+
+/// Render an `f64` the way Python's `repr(float)` does for integral values
+/// (`1.0`, not `1`).
+///
+/// # Arguments
+///
+/// * `value` - Number to render.
+pub(crate) fn float_repr(value: f64) -> String {
+    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e16 {
+        format!("{value:.1}")
+    } else {
+        format!("{value}")
+    }
+}
+
 /// Render `Name(field=value, ...)` from a value's serde representation.
 ///
 /// Falls back to `Name(...)` when the value does not serialize to a JSON
@@ -42,6 +104,26 @@ pub(crate) fn repr_id_first_from_serde<T: serde::Serialize>(type_name: &str, val
         format!("{type_name}(id={})", render(&id))
     } else {
         format!("{type_name}(id={}, {rest})", render(&id))
+    }
+}
+
+/// Render an externally tagged enum as its Python constructor call.
+pub(crate) fn constructor_repr_from_serde<T: serde::Serialize>(
+    type_name: &str,
+    value: &T,
+) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(tag)) => format!("{type_name}.{tag}()"),
+        Ok(Value::Object(map)) => {
+            let Some((tag, fields)) = map.iter().next().filter(|_| map.len() == 1) else {
+                return format!("{type_name}(...)");
+            };
+            let fields = fields
+                .as_object()
+                .map_or_else(|| "...".to_string(), render_fields);
+            format!("{type_name}.{tag}({fields})")
+        }
+        _ => format!("{type_name}(...)"),
     }
 }
 
@@ -84,7 +166,7 @@ fn render_capped(map: &serde_json::Map<String, Value>, cap: usize) -> String {
 fn render(value: &Value) -> String {
     match value {
         Value::Null => "None".to_string(),
-        Value::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+        Value::Bool(b) => py_bool(*b).to_string(),
         Value::Number(n) => n.to_string(),
         Value::String(s) => format!("{s:?}"),
         Value::Array(items) => format!("[<{} items>]", items.len()),

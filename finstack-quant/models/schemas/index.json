@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_check_config.schema.json",
-      "bytes": 2949,
+      "bytes": 4222,
       "kind": "input",
       "path": "schemas/models/1/arbitrage_check_config.schema.json",
       "summary": "Configuration for the arbitrage detection suite.",
@@ -83,21 +83,12 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json",
-      "bytes": 6527,
+      "bytes": 7149,
       "kind": "output",
       "path": "schemas/models/1/arbitrage_report.schema.json",
       "summary": "Aggregated arbitrage report for a volatility surface.",
       "title": "ArbitrageReport",
       "type_name": "ArbitrageReport"
-    },
-    {
-      "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_validation_result.schema.json",
-      "bytes": 2737,
-      "kind": "output",
-      "path": "schemas/models/1/arbitrage_validation_result.schema.json",
-      "summary": "Result of arbitrage validation, containing any violations found.",
-      "title": "ArbitrageValidationResult",
-      "type_name": "ArbitrageValidationResult"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/averaging_method.schema.json",
@@ -731,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 17263,
+      "bytes": 17605,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -929,7 +920,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
-      "bytes": 3917,
+      "bytes": 4259,
       "kind": "output",
       "path": "schemas/models/1/stress_attribution.schema.json",
       "summary": "Per-position attribution of portfolio losses in tail scenarios.",

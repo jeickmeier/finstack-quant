@@ -9,8 +9,8 @@
 //! spec, while the process, discretization and RNG types remain Rust-only.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_opt_bool, js_opt_currency, js_opt_string, js_opt_u64, js_opt_uint,
-    js_u64, opt_from_js_json,
+    from_js_json, js_opt_bool, js_opt_currency, js_opt_string, js_opt_u64, js_opt_uint, js_u64,
+    opt_from_js_json,
 };
 
 use crate::utils::{to_js_err, to_js_value};
@@ -59,30 +59,6 @@ pub fn price_heston(
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&estimate)
-}
-
-/// Whether Heston parameters satisfy the Feller condition `2 * kappa * theta >= volOfVol^2`.
-/// @param kappa - Mean-reversion speed of the variance, per year.
-/// @param theta - Long-run variance level (annualized, as a decimal).
-/// @param volOfVol - Volatility of variance (annualized, as a decimal).
-/// @returns `true` when the variance process stays strictly positive.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if an argument is not a number.
-#[wasm_bindgen(js_name = hestonSatisfiesFeller)]
-pub fn heston_satisfies_feller(
-    #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] theta: JsValue,
-    #[wasm_bindgen(js_name = "volOfVol", unchecked_param_type = "number")] vol_of_vol: JsValue,
-) -> Result<bool, JsValue> {
-    Ok(
-        finstack_quant_models::monte_carlo::process::heston::heston_satisfies_feller(
-            js_f64(&kappa, "kappa")?,
-            js_f64(&theta, "theta")?,
-            js_f64(&vol_of_vol, "volOfVol")?,
-        ),
-    )
 }
 
 /// Simulate paths of any built-in process on a shared time grid.

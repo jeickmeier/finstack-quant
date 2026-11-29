@@ -5,13 +5,14 @@
 //! JSON wire string for pipelines that exchange documents.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyModule};
+use pyo3::types::{PyAny, PyDict, PyList, PyModule};
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{portfolio_to_py, serde_json_to_py};
+use crate::errors::portfolio_to_py;
 
 /// Column schema shared by [`PyBrinsonPeriodResult::to_arrow_table`] and
 /// [`PyCarinoLinkedAttribution::to_arrow_table`] (both tables are sector-effect
@@ -24,9 +25,7 @@ const SECTOR_EFFECT_COLUMNS: &[(&str, &str)] = &[
     ("total", "float64"),
 ];
 
-/// Single-period Brinson-Fachler attribution result.
-///
-/// Returned by :func:`brinson_fachler`. Sector effects preserve input order.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult")]
 #[pyclass(
     name = "BrinsonPeriodResult",
     module = "finstack_quant.portfolio",
@@ -41,48 +40,49 @@ pub struct PyBrinsonPeriodResult {
 crate::bindings::macros::wire_methods!(
     PyBrinsonPeriodResult,
     finstack_quant_portfolio::brinson::BrinsonPeriodResult,
-    "BrinsonPeriodResult"
+    "BrinsonPeriodResult",
+    module = "finstack_quant.portfolio._brinson"
 );
 
 #[pymethods]
 impl PyBrinsonPeriodResult {
-    /// Per-sector effects as a list of dicts, in the order supplied.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.sectors")]
     #[getter]
     fn sectors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.sectors)
     }
 
-    /// Sum of allocation effects across sectors.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_allocation")]
     #[getter]
     fn total_allocation(&self) -> f64 {
         self.inner.total_allocation
     }
 
-    /// Sum of selection effects across sectors.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_selection")]
     #[getter]
     fn total_selection(&self) -> f64 {
         self.inner.total_selection
     }
 
-    /// Sum of interaction effects across sectors.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_interaction")]
     #[getter]
     fn total_interaction(&self) -> f64 {
         self.inner.total_interaction
     }
 
-    /// Portfolio total return for the period.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.portfolio_return")]
     #[getter]
     fn portfolio_return(&self) -> f64 {
         self.inner.portfolio_return
     }
 
-    /// Benchmark total return for the period.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.benchmark_return")]
     #[getter]
     fn benchmark_return(&self) -> f64 {
         self.inner.benchmark_return
     }
 
-    /// Active return; equals the sum of the three effect totals.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_excess_return")]
     #[getter]
     fn total_excess_return(&self) -> f64 {
         self.inner.total_excess_return
@@ -103,11 +103,13 @@ impl PyBrinsonPeriodResult {
     }
 }
 
-tabular_methods!(PyBrinsonPeriodResult);
+tabular_methods!(
+    PyBrinsonPeriodResult,
+    "BrinsonPeriodResult",
+    module = "finstack_quant.portfolio._brinson"
+);
 
-/// Carino-linked multi-period Brinson attribution result.
-///
-/// Returned by :func:`carino_link`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution")]
 #[pyclass(
     name = "CarinoLinkedAttribution",
     module = "finstack_quant.portfolio",
@@ -122,48 +124,49 @@ pub struct PyCarinoLinkedAttribution {
 crate::bindings::macros::wire_methods!(
     PyCarinoLinkedAttribution,
     finstack_quant_portfolio::brinson::CarinoLinkedAttribution,
-    "CarinoLinkedAttribution"
+    "CarinoLinkedAttribution",
+    module = "finstack_quant.portfolio._brinson"
 );
 
 #[pymethods]
 impl PyCarinoLinkedAttribution {
-    /// Per-period decompositions as a list of dicts, in chronological order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.periods")]
     #[getter]
     fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.periods)
     }
 
-    /// Geometrically compounded portfolio return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.portfolio_return_compounded")]
     #[getter]
     fn portfolio_return_compounded(&self) -> f64 {
         self.inner.portfolio_return_compounded
     }
 
-    /// Geometrically compounded benchmark return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.benchmark_return_compounded")]
     #[getter]
     fn benchmark_return_compounded(&self) -> f64 {
         self.inner.benchmark_return_compounded
     }
 
-    /// Per-sector Carino-smoothed effects summed across periods.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_sectors")]
     #[getter]
     fn linked_sectors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.linked_sectors)
     }
 
-    /// Sum of per-sector linked allocation effects.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_allocation")]
     #[getter]
     fn linked_allocation(&self) -> f64 {
         self.inner.linked_allocation
     }
 
-    /// Sum of per-sector linked selection effects.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_selection")]
     #[getter]
     fn linked_selection(&self) -> f64 {
         self.inner.linked_selection
     }
 
-    /// Sum of per-sector linked interaction effects.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_interaction")]
     #[getter]
     fn linked_interaction(&self) -> f64 {
         self.inner.linked_interaction
@@ -184,18 +187,20 @@ impl PyCarinoLinkedAttribution {
     }
 }
 
-tabular_methods!(PyCarinoLinkedAttribution);
+tabular_methods!(
+    PyCarinoLinkedAttribution,
+    "CarinoLinkedAttribution",
+    module = "finstack_quant.portfolio._brinson"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "brinson_fachler")]
 #[pyfunction]
 #[pyo3(text_signature = "(sectors)")]
 fn brinson_fachler(py: Python<'_>, sectors: &Bound<'_, PyAny>) -> PyResult<PyBrinsonPeriodResult> {
-    let sectors = crate::bindings::extract::extract_records_json(py, sectors, "sectors")?;
+    let sectors: Vec<finstack_quant_portfolio::brinson::SectorPeriod> =
+        extract_records(py, sectors, "sectors")?;
     Ok(PyBrinsonPeriodResult {
         inner: py.detach(move || {
-            let sectors: Vec<finstack_quant_portfolio::brinson::SectorPeriod> =
-                serde_json::from_str(&sectors)
-                    .map_err(|err| serde_json_to_py(err, "invalid Brinson sectors JSON"))?;
             finstack_quant_portfolio::brinson::brinson_fachler(&sectors).map_err(portfolio_to_py)
         })?,
     })
@@ -212,12 +217,10 @@ fn carino_link(py: Python<'_>, periods: &Bound<'_, PyAny>) -> PyResult<PyCarinoL
                 .map_err(portfolio_to_py)?,
         });
     }
-    let periods = crate::bindings::extract::extract_records_json(py, periods, "periods")?;
+    let periods: Vec<finstack_quant_portfolio::brinson::BrinsonPeriodResult> =
+        extract_records(py, periods, "periods")?;
     Ok(PyCarinoLinkedAttribution {
         inner: py.detach(move || {
-            let periods: Vec<finstack_quant_portfolio::brinson::BrinsonPeriodResult> =
-                serde_json::from_str(&periods)
-                    .map_err(|err| serde_json_to_py(err, "invalid Brinson period results JSON"))?;
             finstack_quant_portfolio::brinson::carino_link(&periods).map_err(portfolio_to_py)
         })?,
     })
@@ -229,16 +232,14 @@ fn brinson_linked(
     py: Python<'_>,
     periods: &Bound<'_, PyAny>,
 ) -> PyResult<PyCarinoLinkedAttribution> {
-    let grouped_json = if let Some(records_py) =
-        crate::bindings::dataframe_utils::table_to_py_records(py, periods)?
-    {
-        let records: Vec<Bound<'_, pyo3::types::PyDict>> = records_py.extract()?;
-        let mut order: Vec<String> = Vec::new();
-        let mut groups: std::collections::HashMap<String, Vec<Bound<'_, pyo3::types::PyDict>>> =
-            std::collections::HashMap::new();
-        for row in records {
-            let copy = row.copy()?;
-            let period_key = copy
+    use finstack_quant_portfolio::brinson::{SectorPeriod, brinson_linked_from_rows};
+
+    if let Some(records) = crate::bindings::dataframe_utils::table_to_py_records(py, periods)? {
+        let rows: Vec<Bound<'_, PyDict>> = records.extract()?;
+        let mut observations = Vec::with_capacity(rows.len());
+        for row in rows {
+            let fields = row.copy()?;
+            let period = fields
                 .call_method1("pop", ("period",))
                 .map_err(|_| {
                     crate::errors::value_error(
@@ -247,28 +248,22 @@ fn brinson_linked(
                 })?
                 .str()?
                 .to_string();
-            groups
-                .entry(period_key.clone())
-                .or_insert_with(|| {
-                    order.push(period_key);
-                    Vec::new()
-                })
-                .push(copy);
+            observations.push((period, fields));
         }
-        let grouped: Vec<Vec<Bound<'_, pyo3::types::PyDict>>> = order
-            .into_iter()
-            .filter_map(|key| groups.remove(&key))
-            .collect();
-        let list = pyo3::types::PyList::new(py, grouped)?;
-        crate::bindings::module_utils::py_to_json_string(py, &list, "periods")?
-    } else {
-        crate::bindings::extract::extract_records_json(py, periods, "periods")?
-    };
+        let paired_records = PyList::new(py, observations)?;
+        let observations = crate::bindings::module_utils::py_to_serde(
+            py,
+            paired_records.as_any(),
+            "Brinson sector periods",
+        )?;
+        let inner = py
+            .detach(move || brinson_linked_from_rows(observations))
+            .map_err(portfolio_to_py)?;
+        return Ok(PyCarinoLinkedAttribution { inner });
+    }
+    let periods: Vec<Vec<SectorPeriod>> = extract_records(py, periods, "periods")?;
     Ok(PyCarinoLinkedAttribution {
         inner: py.detach(move || {
-            let periods: Vec<Vec<finstack_quant_portfolio::brinson::SectorPeriod>> =
-                serde_json::from_str(&grouped_json)
-                    .map_err(|err| serde_json_to_py(err, "invalid Brinson sector periods JSON"))?;
             finstack_quant_portfolio::brinson::brinson_linked(&periods).map_err(portfolio_to_py)
         })?,
     })

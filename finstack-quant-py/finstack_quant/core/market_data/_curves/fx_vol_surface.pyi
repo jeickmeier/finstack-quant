@@ -106,7 +106,8 @@ class FxDeltaVolSurface:
             non-finite.
         TypeError
             If ``pair`` is not a string or 2-element currency pair, or an
-            unexpected keyword argument is passed, or a required convention is missing.
+            unexpected keyword argument is passed, or a required convention is
+            missing, or a vector contains a boolean or another nonnumeric value.
 
         Examples
         --------
@@ -461,6 +462,14 @@ class FxDeltaVolSurface:
         ...
 
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...

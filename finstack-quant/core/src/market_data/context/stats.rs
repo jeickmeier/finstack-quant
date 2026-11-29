@@ -190,11 +190,11 @@ impl MarketContext {
     /// let ctx = MarketContext::new()
     ///     .insert_price("AAPL", MarketScalar::price(Money::from((180_i64, Currency::USD))));
     ///
-    /// for (id, scalar) in ctx.prices_iter() {
+    /// for (id, scalar) in ctx.prices() {
     ///     println!("{}: {:?}", id, scalar);
     /// }
     /// ```
-    pub fn prices_iter(&self) -> impl Iterator<Item = (&CurveId, &MarketScalar)> {
+    pub fn prices(&self) -> impl Iterator<Item = (&CurveId, &MarketScalar)> {
         self.prices.iter()
     }
 

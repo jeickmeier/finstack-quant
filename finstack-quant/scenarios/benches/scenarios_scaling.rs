@@ -16,7 +16,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
 use finstack_quant_scenarios::{
-    CurveKind, OperationSpec, ScenarioEngine, ScenarioSpec, TimeRollMode,
+    CurveKind, OperationSpec, ScenarioEngine, TimeRollMode, compose_scenarios,
 };
 use finstack_quant_valuations::pricer::InstrumentType;
 use fixtures::{
@@ -203,9 +203,7 @@ fn scaling_compose(c: &mut Criterion) {
         let scenarios = compose_specs(n);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| {
-                black_box(ScenarioSpec::compose(black_box(scenarios.clone())).expect("compose"))
-            });
+            b.iter(|| black_box(compose_scenarios(black_box(scenarios.clone())).expect("compose")));
         });
     }
     group.finish();

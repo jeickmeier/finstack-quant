@@ -1,6 +1,6 @@
 //! Latent-factor correlation model Python handles.
 
-use crate::bindings::macros::py_getters;
+use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::correlation_to_py;
 use pyo3::prelude::*;
@@ -34,7 +34,7 @@ impl PyLatentFactorSpec {
 impl PyLatentFactorSpec {
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorSpec.single_factor")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, volatility, mean_reversion)")]
+    #[pyo3(text_signature = "($cls, volatility, mean_reversion)")]
     fn single_factor(
         _cls: &Bound<'_, PyType>,
         volatility: f64,
@@ -47,7 +47,7 @@ impl PyLatentFactorSpec {
 
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorSpec.two_factor")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, prepay_vol, credit_vol, correlation)")]
+    #[pyo3(text_signature = "($cls, prepay_vol, credit_vol, correlation)")]
     fn two_factor(
         _cls: &Bound<'_, PyType>,
         prepay_vol: f64,
@@ -59,12 +59,6 @@ impl PyLatentFactorSpec {
             .map_err(correlation_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorSpec.num_factors")]
-    #[getter]
-    fn num_factors(&self) -> usize {
-        self.inner.num_factors()
-    }
-
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorSpec.build")]
     fn build(&self) -> PyResult<PyLatentFactorKind> {
         self.inner
@@ -72,11 +66,21 @@ impl PyLatentFactorSpec {
             .map(|inner| PyLatentFactorKind { inner })
             .map_err(correlation_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("LatentFactorSpec", &self.inner)
-    }
 }
+
+py_getters!(PyLatentFactorSpec |s| {
+    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorSpec.num_factors")]
+    num_factors -> usize = s.inner.num_factors();
+});
+
+wire_methods!(
+    PyLatentFactorSpec,
+    LatentFactorSpec,
+    "LatentFactorSpec",
+    module = "finstack_quant.models.correlation._latent"
+);
+
+crate::bindings::macros::serde_repr!(PyLatentFactorSpec, "LatentFactorSpec");
 
 #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind")]
 #[pyclass(
@@ -92,7 +96,7 @@ pub struct PyLatentFactorKind {
 #[pymethods]
 impl PyLatentFactorKind {
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind.diagonal_factor_contribution")]
-    #[pyo3(text_signature = "(self, factor_index, z)")]
+    #[pyo3(text_signature = "($self, factor_index, z)")]
     fn diagonal_factor_contribution(&self, factor_index: usize, z: f64) -> f64 {
         self.inner.diagonal_factor_contribution(factor_index, z)
     }
@@ -147,6 +151,14 @@ impl PyLatentSingleFactor {
             .map_err(correlation_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentSingleFactor.__reduce__")]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, PyType>, (f64, f64)) {
+        (
+            py.get_type::<Self>(),
+            (self.inner.volatility(), self.inner.mean_reversion()),
+        )
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "LatentSingleFactor(vol={:.4}, mr={:.4})",
@@ -189,6 +201,18 @@ impl PyLatentTwoFactor {
         LatentTwoFactor::new(prepay_vol, credit_vol, correlation)
             .map(|inner| Self { inner })
             .map_err(correlation_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.__reduce__")]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, PyType>, (f64, f64, f64)) {
+        (
+            py.get_type::<Self>(),
+            (
+                self.inner.prepay_vol(),
+                self.inner.credit_vol(),
+                self.inner.correlation(),
+            ),
+        )
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.rmbs_standard")]
@@ -268,7 +292,7 @@ impl PyLatentMultiFactor {
 
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentMultiFactor.uncorrelated")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, num_factors, volatilities)")]
+    #[pyo3(text_signature = "($cls, num_factors, volatilities)")]
     fn uncorrelated(
         _cls: &Bound<'_, PyType>,
         num_factors: usize,
@@ -280,7 +304,7 @@ impl PyLatentMultiFactor {
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentMultiFactor.generate_correlated_factors")]
-    #[pyo3(text_signature = "(self, independent_z)")]
+    #[pyo3(text_signature = "($self, independent_z)")]
     fn generate_correlated_factors(&self, independent_z: Vec<f64>) -> PyResult<Vec<f64>> {
         self.inner
             .generate_correlated_factors(&independent_z)

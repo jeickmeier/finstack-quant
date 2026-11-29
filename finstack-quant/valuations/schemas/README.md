@@ -184,9 +184,8 @@ the typed `instrument.spec` payload through a 70-branch `oneOf` at
 `$defs/InstrumentJson`. That union is **inlined**, not assembled by `$ref` to
 the per-type files: the envelope document carries its own copy of every
 instrument's definitions in `$defs`, so it is a standalone artifact rather than
-an index over its siblings. The Rust helper
-`validate_instrument_envelope_json()` still runs a second per-type validation
-step so callers get discriminator-specific error messages.
+an index over its siblings. The Rust schema validator uses the discriminator
+to report failures at the offending field inside the union.
 
 ### Shared References
 
@@ -241,13 +240,12 @@ schema `$ref`s another instrument schema, and neither does
 `cashflow/1` is therefore sufficient for every artifact under `instruments/1/`,
 the envelope included.
 
-In Rust, use `finstack_quant_valuations::schema::validate_instrument_envelope_json()`
-for runtime validation against the generated schemas (rendered on demand and
-cached in-process with format validation enabled), or
-`validate_instrument_type_json()` when the discriminator is already known. The
-umbrella crate's `finstack_quant::schema::validate()` resolves cross-crate
-`$ref`s and drills into `oneOf` failures so the reported error names the field
-that is wrong rather than the whole union.
+In Rust, use `finstack_quant_valuations::schema::validate(selector, payload)`
+with a parsed JSON value and a selector such as `instrument.schema.json` or
+`bond.schema.json`. The validator caches the generated schemas and checks
+formats. Python and WASM expose the same selectors under
+`valuations.schema.validate` through the workspace registry, whose validator
+resolves cross-crate `$ref`s. A valid payload produces an empty diagnostics list.
 
 For persistence loading, use
 `finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope::from_slice_strict`

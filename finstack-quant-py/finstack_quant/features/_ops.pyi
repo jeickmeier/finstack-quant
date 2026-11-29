@@ -2,16 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
-from collections.abc import Sequence
-from types import ModuleType
-from typing import Any
-import numpy as np
-import numpy.typing as npt
-import pandas as pd
-import polars as pl
-from finstack_quant.core.table import ArrowTable
-
 class TimeSeriesOp:
     """
     Time-series (per-entity, backward-looking) operation selector.
@@ -131,6 +121,20 @@ class TimeSeriesOp:
     def __hash__(self) -> int: ...
     def __str__(self) -> str: ...
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[type[TimeSeriesOp], tuple[str]]:
+        """
+        Support ``pickle`` by reconstructing the operation from its name.
+
+        Returns
+        -------
+        tuple[type[TimeSeriesOp], tuple[str]]
+            The operation class and its canonical snake_case name as the sole argument.
+
+        Notes
+        -----
+        This method does not raise.
+        """
+        ...
 
 class CrossSectionalOp:
     """
@@ -251,6 +255,20 @@ class CrossSectionalOp:
     def __hash__(self) -> int: ...
     def __str__(self) -> str: ...
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[type[CrossSectionalOp], tuple[str]]:
+        """
+        Support ``pickle`` by reconstructing the operation from its name.
+
+        Returns
+        -------
+        tuple[type[CrossSectionalOp], tuple[str]]
+            The operation class and its canonical snake_case name as the sole argument.
+
+        Notes
+        -----
+        This method does not raise.
+        """
+        ...
 
 class PairwiseOp:
     """
@@ -371,3 +389,17 @@ class PairwiseOp:
     def __hash__(self) -> int: ...
     def __str__(self) -> str: ...
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[type[PairwiseOp], tuple[str]]:
+        """
+        Support ``pickle`` by reconstructing the operation from its name.
+
+        Returns
+        -------
+        tuple[type[PairwiseOp], tuple[str]]
+            The operation class and its canonical snake_case name as the sole argument.
+
+        Notes
+        -----
+        This method does not raise.
+        """
+        ...

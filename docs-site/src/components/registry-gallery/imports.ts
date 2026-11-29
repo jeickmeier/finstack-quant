@@ -152,18 +152,18 @@ export const importHarnesses = {
       name: "use-covenant-template",
       modules: modules.length,
     })),
-  "use-evaluate-covenants": () =>
+  "use-assess-statement-covenants": () =>
     Promise.all([
-      import("@/hooks/covenants/use-evaluate-covenants/use-evaluate-covenants"),
+      import("@/hooks/covenants/use-assess-statement-covenants/use-assess-statement-covenants"),
     ]).then((modules) => ({
-      name: "use-evaluate-covenants",
+      name: "use-assess-statement-covenants",
       modules: modules.length,
     })),
-  "use-forecast-breaches": () =>
+  "use-forecast-statement-covenants": () =>
     Promise.all([
-      import("@/hooks/covenants/use-forecast-breaches/use-forecast-breaches"),
+      import("@/hooks/covenants/use-forecast-statement-covenants/use-forecast-statement-covenants"),
     ]).then((modules) => ({
-      name: "use-forecast-breaches",
+      name: "use-forecast-statement-covenants",
       modules: modules.length,
     })),
   "use-apply-market-scenario": () =>
@@ -613,13 +613,6 @@ export const importHarnesses = {
       import("@/hooks/statements/use-evaluate-dcf/use-evaluate-dcf"),
     ]).then((modules) => ({
       name: "use-evaluate-dcf",
-      modules: modules.length,
-    })),
-  "use-dcf-sensitivity": () =>
-    Promise.all([
-      import("@/hooks/statements/use-dcf-sensitivity/use-dcf-sensitivity"),
-    ]).then((modules) => ({
-      name: "use-dcf-sensitivity",
       modules: modules.length,
     })),
   "use-evaluate-lbo": () =>
@@ -1899,13 +1892,13 @@ export const importHarnesses = {
       name: "contract-dcf-options",
       modules: modules.length,
     })),
-  "contract-dcf-sensitivity-result": () =>
+  "contract-dcf-shock-report": () =>
     Promise.all([
-      import("@/lib/finstack/generated/schemas/dcf_sensitivity_result.json"),
-      import("@/lib/finstack/generated/types/dcf_sensitivity_result"),
-      import("@/lib/finstack/generated/meta/dcf_sensitivity_result"),
+      import("@/lib/finstack/generated/schemas/dcf_shock_report.json"),
+      import("@/lib/finstack/generated/types/dcf_shock_report"),
+      import("@/lib/finstack/generated/meta/dcf_shock_report"),
     ]).then((modules) => ({
-      name: "contract-dcf-sensitivity-result",
+      name: "contract-dcf-shock-report",
       modules: modules.length,
     })),
   "contract-forecast-metrics": () =>

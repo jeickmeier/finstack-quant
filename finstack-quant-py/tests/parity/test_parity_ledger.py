@@ -46,7 +46,6 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path
-import re
 import tomllib
 from typing import Any
 
@@ -58,53 +57,30 @@ ROOT = Path(__file__).parents[3]
 CONTRACT = tomllib.loads((Path(__file__).parents[2] / "parity_contract.toml").read_text())
 LEDGER: dict[str, Any] = CONTRACT["parity"]
 SURFACE: dict[str, dict[str, Any]] = json.loads((ROOT / "finstack-quant-wasm/facade-surface.json").read_text())
-# The package's hand-written host types; every other TypeScript type is
-# generated from the Rust JSON Schemas. Both are committed, so this test needs
-# no WASM build.
-DTS = (ROOT / "finstack-quant-wasm/src/prelude.d.ts").read_text()
-GENERATED = ROOT / "finstack-quant-wasm/types/generated"
-TS_TYPES = set(re.findall(r"^(?:export )?(?:declare )?(?:interface|type|class) (\w+)", DTS, re.M)) | {
-    name
-    for path in GENERATED.rglob("*.ts")
-    for name in re.findall(r"^export (?:interface|type) (\w+)", path.read_text(), re.M)
-}
-TS_DECLARATION = re.compile(r"^(?:export )?(?:declare )?(interface|type|class) (\w+)\b([^\n]*)", re.M)
+# gen-check verifies this compiler-derived manifest against the published wire
+# types. Reading the committed file keeps the Python suite independent of Node.
+TS_DIRECT_FIELDS: dict[str, list[str]] = json.loads((ROOT / "finstack-quant-wasm/wire-type-fields.json").read_text())
+TS_TYPES = TS_DIRECT_FIELDS.keys()
 
 
-def ts_declarations() -> dict[str, tuple[str, str, str]]:
-    """TypeScript declarations by name: (keyword, header line, text up to the next declaration).
-
-    The schema-generated types win over a same-named prelude declaration: a
-    ``types`` entry names the wire type.
-    """
-    found: dict[str, tuple[str, str, str]] = {}
-    for text in [path.read_text() for path in sorted(GENERATED.rglob("*.ts"))] + [DTS]:
-        matches = list(TS_DECLARATION.finditer(text))
-        ends = [following.start() for following in matches[1:]] + [len(text)]
-        for match, end in zip(matches, ends, strict=False):
-            found.setdefault(match.group(2), (match.group(1), match.group(3), text[match.end() : end]))
-    return found
+def ts_direct_fields(ts_type: str) -> set[str]:
+    """The compiler's directly readable wire fields for a declared type."""
+    return set(TS_DIRECT_FIELDS[ts_type])
 
 
-TS_DECLARATIONS = ts_declarations()
+def test_wire_fields_exclude_nested_variant_and_reference_fields() -> None:
+    """A variant payload or referenced type does not add outer record fields."""
+    assert ts_direct_fields("CovenantType") == set()
+    assert ts_direct_fields("PrepaymentPenalty") == {"kind"}
+    assert "annualized_return" in ts_direct_fields("HorizonSummary")
+    assert ts_direct_fields("HorizonReport") == ts_direct_fields("HorizonResult") | {"summary"}
 
 
-def ts_fields(ts_type: str, seen: frozenset[str] = frozenset()) -> set[str]:
-    """Field names a TypeScript data type carries.
-
-    An interface contributes its own keys plus those of the interfaces it
-    extends; a type alias contributes the keys of its inline object types plus
-    those of every declared type it names (a union of variants, an
-    intersection, or a plain alias).
-    """
-    if ts_type in seen or ts_type not in TS_DECLARATIONS:
-        return set()
-    keyword, header, body = TS_DECLARATIONS[ts_type]
-    fields = set(re.findall(r"^\s+(?:readonly )?(\w+)\??:", body, re.M))
-    referenced = header if keyword == "interface" else header + body
-    for name in set(re.findall(r"\b[A-Z]\w*\b", referenced)) & set(TS_DECLARATIONS):
-        fields |= ts_fields(name, seen | {ts_type})
-    return fields
+def test_wire_fields_keep_common_union_fields_but_exclude_prototypes() -> None:
+    """Only union-wide fields authored in the wire contract appear as fields."""
+    assert ts_direct_fields("PanelOperation") == {"family", "input", "name", "op", "params"}
+    assert ts_direct_fields("CFKind") == set()
+    assert ts_direct_fields("ThresholdSchedule") == set()
 
 
 REASONS = set(LEDGER["exclusion_reasons"])
@@ -340,6 +316,10 @@ def typed_classes() -> dict[str, tuple[Any, str]]:
 TYPED = typed_classes()
 
 
+def _inherited_exception_descriptor(cls: type, name: str, descriptor: Any) -> bool:
+    return issubclass(cls, BaseException) and descriptor is inspect.getattr_static(BaseException, name, None)
+
+
 def data_class_methods(cls: Any) -> set[str]:
     """Public methods (not properties) of a data class, beyond its serde exits.
 
@@ -347,12 +327,13 @@ def data_class_methods(cls: Any) -> set[str]:
     ``add_note`` / ``with_traceback`` from ``BaseException``; those belong to
     the Python exception protocol, not to the bound surface.
     """
-    inherited = set(dir(BaseException)) if issubclass(cls, BaseException) else set()
     methods = set()
     for name in dir(cls):
-        if name.startswith("_") or rule_excluded(name) or name in DATA_EXITS or name in inherited:
+        if name.startswith("_") or rule_excluded(name) or name in DATA_EXITS:
             continue
         raw = inspect.getattr_static(cls, name)
+        if _inherited_exception_descriptor(cls, name, raw):
+            continue
         if isinstance(raw, (staticmethod, classmethod)) or inspect.isroutine(raw) or inspect.ismethoddescriptor(raw):
             methods.add(name)
     return methods
@@ -367,23 +348,36 @@ def data_class_computed_properties(cls: Any, ts_type: str) -> set[str]:
     """
     if not inspect.isclass(cls):
         return set()
-    fields = ts_fields(ts_type)
+    fields = ts_direct_fields(ts_type)
     properties = set()
     for name in dir(cls):
         if name.startswith("_") or rule_excluded(name) or name in fields:
             continue
         raw = inspect.getattr_static(cls, name)
+        if _inherited_exception_descriptor(cls, name, raw):
+            continue
         if inspect.isdatadescriptor(raw) and not inspect.isroutine(raw):
             properties.add(name)
     return properties
 
 
-# Namespaces whose data-class properties are checked against the TypeScript
-# fields. The other namespaces still hold properties that are neither a field
-# of their TypeScript type nor recorded in the ledger; add a namespace here
-# once its properties are recorded (as a rename to a WASM function, or as
-# ``literal`` for a plain view of wire fields).
-PROPERTY_CHECKED_PREFIXES = ("finstack_quant.models.", "finstack_quant.cashflows.", "finstack_quant.valuations.")
+def test_exception_protocol_exclusion_keeps_overridden_descriptors() -> None:
+    """Exclude inherited protocol members and keep members the class defines."""
+
+    class CustomError(ValueError):
+        @property
+        def args(self) -> tuple[str]:
+            """Return the subclass's own wire detail."""
+            return ("custom",)
+
+        def add_note(self, note: str) -> None:
+            """Attach a note using the subclass's own API."""
+            super().add_note(note)
+
+    assert "args" not in data_class_computed_properties(ValueError, "FinstackError")
+    assert "add_note" not in data_class_methods(ValueError)
+    assert "args" in data_class_computed_properties(CustomError, "FinstackError")
+    assert "add_note" in data_class_methods(CustomError)
 
 
 LITERAL = "literal"
@@ -419,16 +413,12 @@ def test_member_ledger_names_only_bound_classes() -> None:
 def test_data_class_methods_are_accounted_for(qualified: str) -> None:
     """A TypeScript type carries the data; the computations need WASM twins too.
 
-    That covers methods and, in the namespaces listed in
-    ``PROPERTY_CHECKED_PREFIXES``, properties the TypeScript type has no field
-    for.
+    This covers methods and every property without an equivalent
+    top-level field on the TypeScript wire type.
     """
     cls, ts_type = TYPED[qualified]
     entry = MEMBERS.get(qualified, {})
     properties = data_class_computed_properties(cls, ts_type)
-    if not qualified.startswith(PROPERTY_CHECKED_PREFIXES):
-        # Outside the checked namespaces a property is a member only once the ledger records it.
-        properties &= set(entry.get("renames", {})) | set(entry.get("excluded", {})) | set(entry.get("backlog", []))
     problems = entry_problems(qualified, data_class_methods(cls) | properties, set(), entry)
     for name, rename in entry.get("renames", {}).items():
         if SURFACE.get(rename["js"], {}).get("kind") != "function":

@@ -381,3 +381,12 @@ class MetricDefinition(_FactoryOnly):
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

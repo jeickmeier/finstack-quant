@@ -15,7 +15,7 @@
 //!   chain into an entry point that still takes a `*Json` argument).
 //! - **Wire / spec / validator surfaces** — anything whose purpose is to echo a
 //!   canonical document for re-ingest — return a **JSON string** and their
-//!   names end in `Json` (`Portfolio.toJson`, `parsePortfolioSpecJson`).
+//!   names end in `Json` (`Portfolio.toJson`).
 //!
 //! The materialization entry points (`Portfolio.fromMaterialization`,
 //! `Portfolio.validateMaterialization`) return plain structured objects

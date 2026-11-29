@@ -11,8 +11,8 @@ The crate depends on all 14 domain crates plus the umbrella crate
 `finstack-quant` (for `finstack_quant::schema`) and the supporting crate
 `finstack-quant-arrow` (for `core.table`). Nothing in the Rust workspace
 depends on the bindings. Build artifacts land as a single compiled extension
-module, `finstack_quant.finstack_quant`, which the pure-Python shim packages
-under `finstack_quant/` re-export by domain.
+module, `finstack_quant.finstack_quant`, which registers each compiled domain
+under its public `finstack_quant.*` import path.
 
 `pyproject.toml` at the repository root is the maturin project file. It sets
 `module-name` to `finstack_quant.finstack_quant`, `python-source` to
@@ -21,9 +21,9 @@ Python 3.12+.
 
 ## Namespaces
 
-`import finstack_quant` binds nothing but a lazy `__getattr__`; each domain is
-imported on first attribute access, so cold start in a CLI or notebook does not
-pay for every domain's registration.
+`import finstack_quant` installs a lazy importer. The first compiled domain
+import or `__version__` access loads the extension and registers its domains.
+`finstack_quant.reporting` is importable before the extension loads.
 
 | Python namespace | Rust crate |
 |------------------|------------|
@@ -73,8 +73,7 @@ Domains that mirror a nested Rust module tree expose it as nested packages:
   market, envelope, schema}`.
 - `finstack_quant.cashflows.{accrual, aggregation, builder, primitives,
   schema}`.
-- `finstack_quant.models.factor.{credit, risk, schema}`,
-  `finstack_quant.features.dataframe`.
+- `finstack_quant.models.factor.{credit, risk, schema}`.
 
 Each of the ten schema-publishing registry domains also has a Python schema
 namespace. The factor registry lives at `finstack_quant.models.factor.schema`;
@@ -168,8 +167,7 @@ takes:
 
 A string passed where a typed object is expected raises `TypeError`. The
 functions whose subject is the text itself keep it: `from_json`
-and the validators (`validate_*`, `parse_portfolio_spec_json`,
-`pretty_instrument_json`). `scripts/check_python_input_forms.py` and
+and the validators (`validate_*`). `scripts/check_python_input_forms.py` and
 `tests/test_json_text_inputs.py` enforce the rule.
 
 ## Result-return contract
@@ -270,8 +268,8 @@ market datum raises `KeyError`, invalid input raises `ValueError`, and a failed
 computation (a dependency cycle, a solver that does not converge) raises
 `RuntimeError`. The WASM bindings report the same kind as `error.kind`. The
 Rust error chain is preserved in the message. Named exceptions inherit
-`FinstackError`, which inherits `ValueError`; they are raised only for
-validation failures, so `except ValueError` catches them.
+`FinstackError`, which inherits `ValueError`. Calibration envelope failures
+raise `CalibrationEnvelopeError` with the execution category and diagnostics.
 
 | Exception | Module | Base |
 |-----------|--------|------|
@@ -284,7 +282,7 @@ validation failures, so `except ValueError` catches them.
 | `MalformedContractSchemaError` | `finstack_quant.portfolio` | `ContractValidationError` |
 | `MissingContractVersionError` | `finstack_quant.portfolio` | `ContractValidationError` |
 | `UnsupportedContractVersionError` | `finstack_quant.portfolio` | `ContractValidationError` |
-| `CalibrationEnvelopeError` | `finstack_quant.calibration` | `RuntimeError` (deliberately outside the `FinstackError` tree) |
+| `CalibrationEnvelopeError` | `finstack_quant.calibration` | `FinstackError` |
 
 ### Determinism and the GIL
 

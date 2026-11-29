@@ -1655,14 +1655,14 @@ export interface CoreNamespace {
   /**
    * Parse a cashflow kind label into its `CFKind` wire string.
    *
-   * Parsed by Rust `CFKind::from_str`: the canonical snake_case wire string,
+   * Parsed by Rust `CFKind::from_name`: the canonical snake_case wire string,
    * ignoring surrounding whitespace and ASCII case.
    *
    * @param name - Kind label such as `"fixed"`, `"floating"` or `"pre_payment"`.
    * @returns The `CFKind` wire string, as used by the `kind` field of a `CashFlow`.
    * @throws If `name` is not a string (kind `invalid_type`) or names no cashflow kind (kind `validation`).
    */
-  readonly cfKindParse: typeof wasm.cfKindParse;
+  readonly cfKindFromName: typeof wasm.cfKindFromName;
   readonly schema: CoreSchemaNamespace;
 }
 
@@ -1913,87 +1913,41 @@ export interface AttributionSchemaNamespace {
  */
 export interface AttributionNamespace {
   /**
-   * Attribute one instrument from its canonical Rust specification.
-   *
-   * Accepts an `AttributionSpec` plain object or its JSON text. All Money fields
-   * retain decimal-string amounts; dates are ISO calendar dates. The spec carries
-   * markets, method, model snapshots, credit detail options and execution config.
-   *
-   * # Arguments
-   *
-   * * `spec` - Canonical `AttributionSpec` object or JSON text with the instrument
-   *   payload, market states, ISO calendar dates, method and optional config.
-   *
-   * # Returns
-   *
-   * The native-currency or configured reporting-currency `PnlAttribution` object.
-   *
-   * # Errors
-   *
-   * Throws a classified `FinstackError` for malformed or unknown spec fields,
-   * invalid dates, unavailable market data, pricing, currency, configuration or
-   * method failures, or a contained Rust panic. Invalid host types throw `TypeError`.
-   * @param spec - Canonical `AttributionSpec` object or JSON text with the instrument payload, market states, ISO calendar dates, method and optional config.
-   * @returns The native-currency or configured reporting-currency `PnlAttribution` object.
+   * Attribute one instrument using shared market snapshots and execution options.
+   * @param instrument - Canonical versioned instrument envelope as an object or JSON string.
+   * @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
+   * @returns The attribution result in its native or configured reporting currency.
+   * @throws FinstackError on invalid instrument, market, valuation date, method or pricing controls, missing market data, or internal execution failure.
    */
   readonly attributePnl: typeof wasm.attributePnl;
   /**
-   * Attribute one instrument and return exact Rust wire JSON.
-   *
-   * # Arguments
-   *
-   * * `spec` - Canonical `AttributionSpec` object or JSON text with the instrument
-   *   payload, market states, ISO calendar dates, method and optional config.
-   *
-   * # Returns
-   *
-   * Compact canonical `PnlAttribution` JSON, preserving decimal amounts and map order.
-   *
-   * # Errors
-   *
-   * Throws the same classified errors as `attributePnl`, or a serialization error.
-   * @param spec - Canonical `AttributionSpec` object or JSON text with the instrument payload, market states, ISO calendar dates, method and optional config.
-   * @returns Compact canonical `PnlAttribution` JSON, preserving decimal amounts and map order.
+   * Attribute one instrument and serialize the result as canonical Rust JSON.
+   * @param instrument - Canonical versioned instrument envelope as an object or JSON string.
+   * @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
+   * @returns Compact attribution JSON preserving exact decimal amounts and map order.
+   * @throws FinstackError if instrument preparation, attribution or serialization fails.
    */
   readonly attributePnlJson: typeof wasm.attributePnlJson;
   /**
-   * Run attribution from a full `AttributionEnvelope` and return the result envelope.
-   *
-   * Returns the Rust `AttributionResultEnvelope` as a plain object:
-   * `{ schema: "finstack_quant.attribution/1", result: { attribution, results_meta } }`.
-   * Use `attributePnlEnvelopeJson` for the JSON wire string.
-   *
-   * # Errors
-   *
-   * Rejects malformed, schema-incompatible, or unsupported-version `spec_json`;
-   * instrument or market reconstruction, pricing, FX, rounding, metric, or
-   * method-specific attribution failures; a caught execution panic; or
-   * failure to convert the result envelope to a JavaScript value.
-   * @param specJson - JSON-serialized AttributionEnvelope (schema `finstack_quant.attribution/1`) to validate and execute.
-   * @returns The `AttributionResultEnvelope` as a plain object.
+   * Execute an attribution request and return the result with its policy metadata.
+   * @param envelope - Versioned attribution request object with an instrument and shared inputs.
+   * @returns The attribution result envelope as a plain object.
+   * @throws FinstackError if the request violates its wire shape or attribution fails.
    */
   readonly attributePnlEnvelope: typeof wasm.attributePnlEnvelope;
   /**
-   * Run attribution from a full JSON `AttributionEnvelope` and return JSON.
-   *
-   * Wire twin of `attributePnlEnvelope` for full envelope round-trip
-   * workflows.
-   *
-   * # Errors
-   *
-   * Rejects the same conditions as `attributePnlEnvelope`, plus failure to
-   * serialize the result envelope.
-   * @param specJson - JSON-serialized AttributionEnvelope (schema `finstack_quant.attribution/1`) to validate and execute.
-   * @returns JSON attribution result envelope for the supplied spec.
+   * Execute an attribution request and serialize the result envelope as native JSON.
+   * @param envelope - Versioned attribution request object with an instrument and shared inputs.
+   * @returns Compact result-envelope JSON preserving exact decimal amounts and map order.
+   * @throws FinstackError if the request violates its wire shape, attribution fails, or the result cannot be serialized.
    */
   readonly attributePnlEnvelopeJson: typeof wasm.attributePnlEnvelopeJson;
   /**
    * Validate an attribution specification JSON.
    *
    * Deserializes against the `AttributionEnvelope` schema, checks the
-   * `schema` version tag (the same gate `execute` applies, so a payload that
-   * validates here cannot later be rejected at execution), and returns the
-   * canonical JSON.
+   * `schema` version tag used by `attributePnlEnvelope` and returns canonical
+   * JSON.
    *
    * # Errors
    *
@@ -2050,10 +2004,9 @@ export interface AttributionNamespace {
    *
    * # Arguments
    *
-   * * `inputs` - `AttributionInputs` object or JSON containing markets, dates,
-   *   method and execution options; no placeholder instrument is required.
-   * * `instruments` - Ordered array of canonical instrument envelopes, each an
-   *   object or JSON string. The array itself may also be serialized JSON.
+   * * `inputs` - Shared market states, dates, method and execution options.
+   * * `instruments` - Ordered array of versioned instrument envelopes, each
+   *   an object or JSON string.
    *
    * # Returns
    *
@@ -2063,8 +2016,8 @@ export interface AttributionNamespace {
    *
    * Throws a classified `FinstackError` for malformed inputs or envelopes,
    * or the first instrument's pricing, market-data, currency or validation error.
-   * @param inputs - `AttributionInputs` object or JSON containing markets, dates, method and execution options; no placeholder instrument is required.
-   * @param instruments - Ordered array of canonical instrument envelopes, each an object or JSON string. The array itself may also be serialized JSON.
+   * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
+   * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
    * @returns One `PnlAttribution` object per instrument, in input order.
    */
   readonly attributePnlMany: typeof wasm.attributePnlMany;
@@ -2357,24 +2310,6 @@ export interface CalibrationNamespace {
    */
   readonly calibrationEnvelopeContentHash: typeof wasm.calibrationEnvelopeContentHash;
   /**
-   * Build a calibration envelope from ordered steps with inline observations.
-   * @param id - Nonempty plan identifier.
-   * @param steps - Ordered step and quote-input pairs. An empty quote list can reference a previously defined quote set.
-   * @param settings - Optional solver and validation configuration overrides.
-   * @param priorMarket - Optional previously calibrated objects used as dependencies.
-   * @returns Canonical calibration envelope ready for validation or execution.
-   * @throws `TypeError` for a mistyped argument or `FinstackError` for invalid settings, malformed data, blank or duplicate identifiers, or duplicate quote-set definitions.
-   */
-  readonly calibrationEnvelopeFromSteps: typeof wasm.calibrationEnvelopeFromSteps;
-  /**
-   * Derive an envelope with one more step at the end of the execution order.
-   * @param envelope - Envelope whose existing steps and settings are retained.
-   * @param entry - Step and inline quotes. An empty list can reference an existing quote set.
-   * @returns Independent calibration envelope with the appended step.
-   * @throws `TypeError` for malformed argument shapes and `FinstackError` for invalid or duplicate identifiers or a redefined quote set.
-   */
-  readonly calibrationEnvelopeWithStep: typeof wasm.calibrationEnvelopeWithStep;
-  /**
    * Derive an envelope without one quote or any references to it.
    * @param envelope - Calibration envelope containing the quoted observation.
    * @param quoteId - Exact stable ID of the quote.
@@ -2424,6 +2359,27 @@ export interface CalibrationNamespace {
    */
   readonly calibrationResultStepReport: typeof wasm.calibrationResultStepReport;
   /**
+   * Restore the final calibrated market snapshot as a pricing handle.
+   * @param result - Calibration result envelope returned by `calibrate`, as an object or JSON string.
+   * @returns A market context containing the calibrated curves, surfaces, scalars and carried market data.
+   * @throws `TypeError` for an unsupported input type, `CalibrationEnvelopeError` for a malformed or oversized result, or `FinstackError` if the market cannot be restored.
+   */
+  readonly calibrationResultMarket: typeof wasm.calibrationResultMarket;
+  /**
+   * Read the identifiers of executed calibration steps in Rust string sort order.
+   * @param result - Calibration result envelope returned by `calibrate`, as an object or JSON string.
+   * @returns Step identifiers sorted lexicographically by UTF-8 byte order, including integer-like identifiers.
+   * @throws `TypeError` for an unsupported input type, `CalibrationEnvelopeError` for a malformed or oversized result, or `FinstackError` if the identifier array cannot be serialized.
+   */
+  readonly calibrationResultStepIds: typeof wasm.calibrationResultStepIds;
+  /**
+   * Read the identifiers of calibration steps in plan execution order.
+   * @param plan - Calibration plan containing ordered steps and quote-set references, as an object or JSON string.
+   * @returns Ordered step identifiers, independent of the generated market object identifiers.
+   * @throws `TypeError` for an unsupported input type or `FinstackError` if the plan is malformed or the identifiers cannot be serialized.
+   */
+  readonly calibrationPlanStepIds: typeof wasm.calibrationPlanStepIds;
+  /**
    * Per-quote fit rows of a calibration report.
    *
    * The same projection as Python `CalibrationReport.to_arrow()`. Without
@@ -2434,6 +2390,34 @@ export interface CalibrationNamespace {
    * @throws `TypeError` for invalid host shapes or `FinstackError` with `kind: "validation"` if the report does not match the schema.
    */
   readonly calibrationReportQuoteRows: typeof wasm.calibrationReportQuoteRows;
+  /**
+   * Read the effective stopping tolerance of the report's numerical solver.
+   * @param report - Calibration report as an object or JSON string. Omitted solver settings use the Rust defaults.
+   * @returns Effective solver tolerance in the solver's residual units. This is distinct from the calibration acceptance tolerance.
+   * @throws `TypeError` for an unsupported input type or `FinstackError` if the report or its solver settings are malformed.
+   */
+  readonly calibrationReportSolverTolerance: typeof wasm.calibrationReportSolverTolerance;
+  /**
+   * Read the effective iteration limit of the report's numerical solver.
+   * @param report - Calibration report as an object or JSON string. Omitted solver settings use the Rust defaults.
+   * @returns Maximum solver iterations, a positive integer.
+   * @throws `TypeError` for an unsupported input type or `FinstackError` if the report or its solver settings are malformed.
+   */
+  readonly calibrationReportSolverMaxIterations: typeof wasm.calibrationReportSolverMaxIterations;
+  /**
+   * Check whether a calibration validation report contains no structural errors.
+   * @param report - Validation report returned by `dryRun`, as an object or JSON string.
+   * @returns True when the report contains no structural validation errors.
+   * @throws `TypeError` for an unsupported input type or `FinstackError` if the validation report is malformed.
+   */
+  readonly calibrationValidationReportIsValid: typeof wasm.calibrationValidationReportIsValid;
+  /**
+   * Read the decimal rate implied by a calibrated rate quote.
+   * @param quote - Rate quote as an object or JSON string. Futures prices are quoted per 100 and the convexity adjustment is a decimal rate.
+   * @returns Stored decimal rate for a deposit, FRA or swap. For futures, returns the price-implied forward rate after subtracting the convexity adjustment.
+   * @throws `TypeError` for an unsupported input type or `FinstackError` if the quote fields are malformed or nonfinite.
+   */
+  readonly rateQuoteImpliedRate: typeof wasm.rateQuoteImpliedRate;
   /**
    * Build a money-market deposit rate quote.
    *
@@ -2523,10 +2507,8 @@ export interface CalibrationNamespace {
   /**
    * Build an upfront-plus-running-coupon CDS quote.
    *
-   * Free-function twin of Python `CdsQuote.upfront`. The object is the Rust
-   * `CdsQuote::CdsUpfront` variant without its `type` tag, which this function
-   * sets to `"cds_upfront"`; the quote is then checked with `CdsQuote::validate`.
-   * @param params - Object (or JSON text) holding every field of the variant, keyed by its snake_case serde name; all are required:
+   * Uses the Rust `CdsQuote::upfront` constructor to validate the quote.
+   * @param params - Object containing the required quote and settlement fields.
    *   - `id` (string): Unique quote identifier, the residual label.
    *   - `entity` (string): Reference entity name.
    *   - `convention` (object): CDS convention key `{ currency, doc_clause }`; `currency` is an upper-case ISO-4217 code and `doc_clause` one of `"cr14"`, `"mr14"`, `"mm14"`, `"xr14"`, `"isda_na"`, `"isda_eu"`, `"isda_as"`, `"isda_au"`, `"isda_nz"` or `"custom"`.
@@ -2539,10 +2521,10 @@ export interface CalibrationNamespace {
    *
    * # Errors
    *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `params` is neither an
-   * object nor JSON text or holds a non-finite number, and a `FinstackError`
-   * (`kind: "validation"`) if a field is missing, unknown or malformed (an
-   * unknown currency or doc clause, a bad pillar) or the quote fails validation.
+   * Throws `TypeError` (`kind: "invalid_type"`) if `params` is not an
+   * object or contains a non-finite number. Throws `FinstackError`
+   * (`kind: "validation"`) for missing, unknown or malformed fields and
+   * invalid quote terms.
    */
   readonly cdsQuoteUpfront: typeof wasm.cdsQuoteUpfront;
   /**
@@ -2699,373 +2681,12 @@ export interface CalibrationNamespace {
   /**
    * Build a calibration step from a native kind-tagged parameter object.
    * @param id - Stable step ID used in reports and as the default quote-set name.
-   * @param params - Canonical kind-tagged curve, model or surface parameters, with explicit output identifiers.
+   * @param params - Canonical kind-tagged curve, model or surface parameters. Omitted output IDs use the step ID. Hazard seniority defaults to senior unsecured and parametric model defaults to Nelson–Siegel.
    * @param quoteSet - The parent plan's named quote set. Defaults to the step ID.
    * @returns One calibration step ready for plan authoring.
    * @throws `TypeError` for invalid host shapes or `FinstackError` for missing fields, invalid parameters, or blank identifiers.
    */
   readonly calibrationStep: typeof wasm.calibrationStep;
-  /**
-   * Build a discount-curve bootstrap step.
-   *
-   * Free-function twin of Python `CalibrationStep.discount` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `curve_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `discount` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the curve currency.
-   *   - `base_date` (string, required): Curve base (spot) date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `curve_id` (string, optional, default `id`): Identifier of the produced curve.
-   *   - `method` (string | object, optional, default `"bootstrap"`): Calibration method: `"bootstrap"` or `{"global_solve": {"use_analytical_jacobian": bool}}`.
-   *   - `interpolation` (string, optional, default `"log_linear"`): Discount-factor interpolation: `"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"` or `"piecewise_quadratic_forward"`.
-   *   - `extrapolation` (string, optional, default `"extend"`): Extrapolation policy: `"flat"`, `"extend"` or `"error"`.
-   *   - `pricing_discount_id` (string | null, optional, default `null`): Separate discount curve used to price the quotes; `null` uses `curve_id`.
-   *   - `pricing_forward_id` (string | null, optional, default `null`): Forward curve used to price the quotes, if any.
-   *   - `conventions` (object, optional, default both `null`): Step-level rates conventions `{"curve_day_count": ..., "ois_compounding": ...}`; both entries default to `null` (the quote conventions apply).
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "discount"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepDiscount: typeof wasm.calibrationStepDiscount;
-  /**
-   * Build a projection (forward) curve calibration step.
-   *
-   * Free-function twin of Python `CalibrationStep.forward` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `curve_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `forward` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the curve currency.
-   *   - `base_date` (string, required): Curve base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `discount_curve_id` (string, required): Identifier of the discount curve solved in an earlier step.
-   *   - `curve_id` (string, optional, default `id`): Identifier of the produced curve.
-   *   - `index_tenor` (object, optional, default `null`): Contractual index tenor metadata attached to the calibrated curve in serde `Tenor` form (for example `{"count": 3, "unit": "months"}`).
-   *   - `method` (object, optional, default `global_solve` with a finite-difference Jacobian): Calibration method; forward curves require `global_solve` (`"bootstrap"` is rejected).
-   *   - `interpolation` (string, optional, default `"log_linear"`): Projection-factor interpolation: `"linear"`, `"log_linear"`, `"cubic_hermite"`, `"piecewise_quadratic_forward"`, or `"monotone_convex"`.
-   *   - `extrapolation` (string, optional, default `"extend"`): Tail policy beyond the last calibrated pillar (`"extend"`, `"flat"`, or `"error"`).
-   *   - `conventions` (object, optional, default both `null`): Step-level rates conventions `{"curve_day_count": ..., "ois_compounding": ...}`; both entries default to `null` (the quote conventions apply).
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "forward"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepForward: typeof wasm.calibrationStepForward;
-  /**
-   * Build a credit hazard-curve bootstrap step.
-   *
-   * Free-function twin of Python `CalibrationStep.hazard` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `curve_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `hazard` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `entity` (string, required): Reference entity identifier.
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the contract currency.
-   *   - `base_date` (string, required): Curve base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `discount_curve_id` (string, required): Identifier of the discount curve solved in an earlier step.
-   *   - `recovery_rate` (number, required): Assumed recovery as a decimal fraction of notional in `[0, 1)`.
-   *   - `seniority` (string | null, optional, default `"senior"`): Debt seniority recorded on the curve: `"senior_secured"`, `"senior"`, `"subordinated"` or `"junior"`. Omitted or `null` uses the Rust authoring default `CalibrationStep::DEFAULT_HAZARD_SENIORITY`.
-   *   - `curve_id` (string, optional, default `id`): Identifier of the produced curve.
-   *   - `notional` (number, optional, default `1.0`): Notional of the synthetic CDS repriced during calibration.
-   *   - `method` (string | object, optional, default `"bootstrap"`): Calibration method: `"bootstrap"` or `{"global_solve": {"use_analytical_jacobian": bool}}`.
-   *   - `par_interp` (string, optional, default `"linear"`): Interpolation of reported par spreads: `"linear"` or `"log_linear"`.
-   *   - `doc_clause` (string | null, optional, default `null`): CDS documentation-clause assertion; when set it must match the quote conventions.
-   *   - `cds_valuation_convention` (string | null, optional, default `null`): Synthetic-CDS valuation policy: `"isda_dirty"`, `"bloomberg_cdsw_clean"`, `"bloomberg_cdsw_clean_full_premium"` or `"quant_lib_isda_parity"`.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "hazard"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepHazard: typeof wasm.calibrationStepHazard;
-  /**
-   * Build an inflation-curve bootstrap step.
-   *
-   * Free-function twin of Python `CalibrationStep.inflation` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `curve_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `inflation` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the curve currency.
-   *   - `base_date` (string, required): Valuation and calibration-instrument start date as an ISO-8601 date string (`"YYYY-MM-DD"`), independent of the source origin.
-   *   - `discount_curve_id` (string, required): Identifier of the discount curve solved in an earlier step.
-   *   - `index` (string, required): Inflation index identifier, for example `"USA-CPI-U"`.
-   *   - `observation_lag` (string, required): Whole-month observation lag, for example `"3M"`, up to 255 months. No lag accepts `""`, `"none"`, `"0"`, `"0M"` or `"0D"` (case-insensitive); nonzero day lags are rejected.
-   *   - `base_cpi` (number, required): Contractual reference CPI denominator at the start date in index points, after observation lag and monthly interpolation.
-   *   - `source_base_date` (string, required): Original unlagged CPI source anchor date as ISO-8601.
-   *   - `source_base_cpi` (number, required): Finite positive absolute CPI level at that source origin.
-   *   - `day_count` (string, required): Explicit source clock, for example `"act_365f"`.
-   *   - `calendar_id` (string | null, optional): Registered source-clock calendar; required for Bus/252.
-   *   - `curve_id` (string, optional, default `id`): Identifier of the produced curve.
-   *   - `notional` (number, optional, default `1.0`): Notional of the synthetic inflation swaps repriced during calibration.
-   *   - `method` (string | object, optional, default `"bootstrap"`): Calibration method: `"bootstrap"` or `{"global_solve": {"use_analytical_jacobian": bool}}`.
-   *   - `interpolation` (string, required): CPI interpolation: `"linear"`, `"log_linear"` or `"cubic_hermite"`.
-   *   - `extrapolation` (string, required): Source tail policy: `"flat"`, `"extend"` or `"error"`.
-   * An immutable inflation fixing snapshot keyed by `curve_id` is required in `market_data`, even for projection-only calibration.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "inflation"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepInflation: typeof wasm.calibrationStepInflation;
-  /**
-   * Build an equity/FX SABR volatility-surface fit step from option vol quotes.
-   *
-   * Free-function twin of Python `CalibrationStep.vol_surface` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `vol_surface_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `vol_surface` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `base_date` (string, required): Surface base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `underlying_ticker` (string, required): Underlying identifier the quotes reference.
-   *   - `vol_surface_id` (string, optional, default `id`): Identifier of the produced surface.
-   *   - `discount_curve_id` (string | null, optional, default `null`): Discount curve used for forwards.
-   *   - `beta` (number, optional, default `0.5`): SABR beta.
-   *   - `target_expiries` (number[], optional, default `[]`): Expiry grid of the published surface in years.
-   *   - `target_strikes` (number[], optional, default `[]`): Strike grid of the published surface in price units.
-   *   - `spot_override` (number | null, optional, default `null`): Spot price used instead of the market scalar.
-   *   - `dividend_yield_override` (number | null, optional, default `null`): Continuous dividend yield as a decimal.
-   *   - `expiry_extrapolation` (string, optional, default `"error"`): Total-variance fill outside the calibrated expiries: `"error"` or `"clamp"`.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "vol_surface"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepVolSurface: typeof wasm.calibrationStepVolSurface;
-  /**
-   * Build a swaption volatility-cube (SABR) fit step.
-   *
-   * Free-function twin of Python `CalibrationStep.swaption_vol` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `vol_surface_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `swaption_vol` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `base_date` (string, required): Surface base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `discount_curve_id` (string, required): Identifier of the discount curve solved in an earlier step.
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the swaption currency.
-   *   - `vol_surface_id` (string, optional, default `id`): Identifier of the produced surface.
-   *   - `forward_id` (string | null, optional, default `null`): Forward curve, if different from the discount curve.
-   *   - `swap_index` (string | null, optional, default `null`): Floating index whose conventions define the underlying swaps; when omitted every quote must carry `float_leg_conventions.index`.
-   *   - `vol_convention` (string | object, optional, default `"lognormal"`): Quoting convention: `"normal"`, `"lognormal"` or `{"shifted_lognormal": ...}`.
-   *   - `sabr_beta` (number, optional, default `0.5`): SABR beta (`0.0` normal-like, `1.0` lognormal).
-   *   - `sabr_extrapolation` (string, optional, default `"error"`): SABR-parameter extrapolation across the expiry-tenor grid: `"error"` or `"clamp"`.
-   *   - `allow_sabr_missing_bucket_fallback` (boolean, optional, default `false`): Allow a nearby bucket to stand in for a missing SABR grid corner.
-   *   - `target_expiries` (number[], optional, default `[]`): Option expiries in ACT/365F years from `base_date`.
-   *   - `target_tenors` (number[], optional, default `[]`): Underlying swap tenors in years.
-   *   - `fixed_day_count` (string | null, optional, default `null`): Fixed-leg coupon accrual day count only; option expiry and variance always use ACT/365F.
-   *   - `calendar_id` (string | null, optional, default `null`): Holiday calendar for date adjustments.
-   *   - `vol_tolerance` (number | null, optional, default `null` (0.0015)): Maximum absolute error of any fitted volatility, in the quote's volatility units.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "swaption_vol"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepSwaptionVol: typeof wasm.calibrationStepSwaptionVol;
-  /**
-   * Build an index-tranche base-correlation bootstrap step.
-   *
-   * Free-function twin of Python `CalibrationStep.base_correlation` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name.
-   * @param params - Object (or JSON text) holding every wire field of the `base_correlation` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `index_id` (string, required): Credit index identifier, for example `"CDX.NA.IG"`.
-   *   - `series` (integer, required): Index series number.
-   *   - `maturity_years` (number, required): Finite positive CDS tenor in years, a whole number of months; quotes must resolve to the same convention maturity.
-   *   - `base_date` (string, required): Calibration base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `discount_curve_id` (string, required): Identifier of the discount curve solved in an earlier step.
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the tranche currency.
-   *   - `detachment_points` (number[], optional, default `[]`): Expected detachment points as decimals in `(0, 1]`; when non-empty every quote must match one point and every point must be quoted.
-   *   - `notional` (number, optional, default `1.0`): Notional of the synthetic tranches.
-   *   - `frequency` (object | null, optional, default `null`): Premium frequency as a tenor object (convention default).
-   *   - `day_count` (string | null, optional, default `null`): Premium accrual day count (convention default).
-   *   - `business_day_convention` (string | null, optional, default `null`): Schedule business-day convention.
-   *   - `calendar_id` (string | null, optional, default `null`): Holiday calendar for schedule generation.
-   *   - `date_regime` (string, required): Contractual date regime of the synthetic tranches: `"standard"` CDS roll dates (20 Mar/Jun/Sep/Dec) or `"bespoke"`.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "base_correlation"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepBaseCorrelation: typeof wasm.calibrationStepBaseCorrelation;
-  /**
-   * Build a Student-t copula degrees-of-freedom fit step for one tranche.
-   *
-   * Free-function twin of Python `CalibrationStep.student_t` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name.
-   * @param params - Object (or JSON text) holding every wire field of the `student_t` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `tranche_instrument_id` (string, required): Tranche instrument repriced during the fit; the result is written to the scalar `"{tranche_instrument_id}_STUDENT_T_DF"`.
-   *   - `base_correlation_curve_id` (string, required): Identifier of the base-correlation curve solved in an earlier step.
-   *   - `discount_curve_id` (string | null, optional, default `null`): Discount curve pricing the tranche; `null` uses the only discount curve in the market.
-   *   - `initial_df` (number, optional, default `5.0`): Starting degrees of freedom.
-   *   - `df_bounds` (number[], optional, default `[2.1, 50.0]`): Feasible `[lower, upper]` degrees of freedom (> 2).
-   *   - `correlation` (number, optional, default `0.3`): Flat correlation of the tranche.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "student_t"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepStudentT: typeof wasm.calibrationStepStudentT;
-  /**
-   * Build a Hull-White one-factor swaption calibration step.
-   *
-   * Free-function twin of Python `CalibrationStep.hull_white` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name.
-   * @param params - Object (or JSON text) holding every wire field of the `hull_white` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `curve_id` (string, required): Discount curve the model is fitted against (must already exist).
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the model currency.
-   *   - `base_date` (string, required): Model base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `fit_tolerance` (number, required): Finite positive maximum implied-quote error in the supplied volatility units (decimal rate volatility for normal quotes, relative volatility for Black quotes), separate from the solver tolerance.
-   *   - `initial_kappa` (number | null, optional, default `null`): Initial mean-reversion guess.
-   *   - `initial_sigma` (number | null, optional, default `null`): Initial short-rate volatility guess.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "hull_white"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepHullWhite: typeof wasm.calibrationStepHullWhite;
-  /**
-   * Build a Hull-White one-factor cap/floor calibration step.
-   *
-   * Free-function twin of Python `CalibrationStep.cap_floor_hull_white` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name.
-   * @param params - Object (or JSON text) holding every wire field of the `cap_floor_hull_white` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `discount_curve_id` (string, required): Discounting curve and output-key prefix. Scalar fits write `"{discount_curve_id}_CAPFLOOR_HW1F_KAPPA"` and `"{discount_curve_id}_CAPFLOOR_HW1F_SIGMA"`; piecewise fits write the same kappa scalar and the series `"{discount_curve_id}_CAPFLOOR_HW1F_SIGMA_SCHEDULE"`.
-   *   - `forward_curve_id` (string, required): Curve projecting the caplet forwards; equal to `discount_curve_id` for single-curve.
-   *   - `index_id` (string, required): Term-rate index, for example `"EUR-EURIBOR-3M"`, whose conventions set the caplet dates and accruals; overnight indices are rejected.
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the model currency; must match the index.
-   *   - `base_date` (string, required): Model base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `fit_tolerance` (number, required): Finite positive maximum implied-quote error in the supplied volatility units, separate from the solver tolerance.
-   *   - `volatility_mode` (string, optional, default `"scalar"`): `"scalar"` or `"piecewise"` sigma.
-   *   - `fixed_kappa` (number | null, optional, default `null`): Fixed mean reversion; required for a one-quote fit.
-   *   - `initial_kappa` (number | null, optional, default `null`): Initial mean-reversion guess.
-   *   - `initial_sigma` (number | null, optional, default `null`): Initial short-rate volatility guess.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "cap_floor_hull_white"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepCapFloorHullWhite: typeof wasm.calibrationStepCapFloorHullWhite;
-  /**
-   * Build an SVI volatility-surface fit step from option vol quotes.
-   *
-   * Free-function twin of Python `CalibrationStep.svi_surface` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `vol_surface_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `svi_surface` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `base_date` (string, required): Surface base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `underlying_ticker` (string, required): Underlying identifier the quotes reference.
-   *   - `vol_surface_id` (string, optional, default `id`): Identifier of the produced surface.
-   *   - `discount_curve_id` (string | null, optional, default `null`): Discount curve used for forwards.
-   *   - `target_expiries` (number[], optional, default `[]`): Expiry grid of the published surface in years.
-   *   - `target_strikes` (number[], optional, default `[]`): Strike grid of the published surface in price units.
-   *   - `spot_override` (number | null, optional, default `null`): Spot price used instead of the market scalar.
-   *   - `dividend_yield_override` (number | null, optional, default `null`): Continuous dividend yield as a decimal; `null` reads the scalar `"{underlying_ticker}-DIVYIELD"` (or a cash-dividend schedule when a discount curve is set).
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "svi_surface"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepSviSurface: typeof wasm.calibrationStepSviSurface;
-  /**
-   * Build a cross-currency basis (foreign discount curve) bootstrap step.
-   *
-   * Free-function twin of Python `CalibrationStep.xccy_basis` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `curve_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `xccy_basis` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `currency` (string, required): Upper-case ISO 4217 code of the foreign (solved) currency.
-   *   - `base_date` (string, required): Curve base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `fx_spot` (number, required): T+0 cash FX rate (domestic per foreign) used when a quote omits `spot_fx`.
-   *   - `domestic_discount_id` (string, required): Domestic discount curve solved in an earlier step.
-   *   - `curve_id` (string, optional, default `id`): Identifier of the produced foreign curve.
-   *   - `method` (string, optional, default `"bootstrap"`): Sequential `"bootstrap"`; `global_solve` is rejected.
-   *   - `interpolation` (string, optional, default `"log_linear"`): Discount-factor interpolation: `"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"` or `"piecewise_quadratic_forward"`.
-   *   - `extrapolation` (string, optional, default `"extend"`): Extrapolation policy: `"flat"`, `"extend"` or `"error"`.
-   *   - `conventions` (object, optional, default both `null`): Step-level rates conventions `{"curve_day_count": ..., "ois_compounding": ...}`; both entries default to `null` (the quote conventions apply).
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "xccy_basis"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepXccyBasis: typeof wasm.calibrationStepXccyBasis;
-  /**
-   * Build a parametric (Nelson-Siegel / Svensson) single-curve fit step.
-   *
-   * Free-function twin of Python `CalibrationStep.parametric` (Rust
-   * `CalibrationStep::from_wire_fields`). Quotes are listed in the envelope's
-   * `market_data` and named in `plan.quote_sets` rather than attached to the step.
-   * @param id - Step identifier; also the residual key in calibration reports and the default quote-set name and `curve_id`.
-   * @param params - Object (or JSON text) holding every wire field of the `parametric` step, keyed by its snake_case serde name as in the calibration JSON schema:
-   *   - `base_date` (string, required): Curve base date as an ISO-8601 date string (`"YYYY-MM-DD"`).
-   *   - `curve_id` (string, optional, default `id`): Identifier of the single discount curve fitted; every instrument discounts and projects on it.
-   *   - `model` (string | null, optional, default `"ns"`): `"ns"` (Nelson-Siegel) or `"nss"` (Svensson). Omitted or `null` uses the Rust authoring default `CalibrationStep::DEFAULT_PARAMETRIC_MODEL`.
-   *   - `initial_params` (object | null, optional, default `null`): Initial guesses as a `NelsonSiegelModel` object (`beta0`, `beta1`, `beta2`, `tau` for NS; plus `beta3`, `tau1`, `tau2` for NSS). Fit acceptance uses the discount-curve tolerance in per-notional PV units without a floor; `discount_curve_id` is not accepted.
-   * @param quoteSet - Name of the quote set in `plan.quote_sets`; defaults to `id`.
-   * @returns A `CalibrationStep` object with `kind: "parametric"`.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) if `id` or `quoteSet` is not a string or
-   * `params` is neither an object nor JSON text, and a `FinstackError` (`kind: "validation"`)
-   * if a required field is missing or a field is unknown or has the wrong shape.
-   */
-  readonly calibrationStepParametric: typeof wasm.calibrationStepParametric;
   /**
    * Fit scalar Hull-White `(kappa, sigma)` to at-the-money swaption quotes.
    *
@@ -3111,87 +2732,6 @@ export interface CalibrationNamespace {
    * @throws Error - Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and a `FinstackError` if no quotes are supplied, maturities repeat, the configuration bounds are invalid (`kind: "validation"`), or an interval's sigma cannot be bracketed or solved.
    */
   readonly bootstrapHullWhiteSigmaScheduleToCapFloors: (discount: DiscountCurve, quotes: readonly generated.calibration.CapFloorQuote[] | string, config: generated.calibration.PiecewiseSigmaCalibrationConfig | string, forward?: DiscountCurve | null) => [HullWhiteParams, generated.calibration.CalibrationReport];
-  /**
-   * Run the forward-aware calendar-spread and call-convexity checks plus the volatility bounds.
-   *
-   * Free-function twin of Python `calibration.validate_surface` (Rust `validation::validate_surface`).
-   *
-   * # Arguments
-   *
-   * * `surface` - Implied-volatility surface (expiries in years, absolute strikes).
-   * * `config` - `ValidationConfig` object; `check_arbitrage: false` skips the arbitrage checks; forward-input validation remains active.
-   * * `forwards` - Positive finite forward price for each surface expiry, in expiry order and strike units, even when arbitrage checks are disabled.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if `config` is malformed, `forwards` does not have one finite positive entry per expiry, or any check fails.
-   * @param surface - Implied-volatility surface (expiries in years, absolute strikes).
-   * @param config - `ValidationConfig` object; `check_arbitrage: false` skips the arbitrage checks; forward-input validation remains active.
-   * @param forwards - Positive finite forward price for each surface expiry, in expiry order and strike units, even when arbitrage checks are disabled.
-   */
-  readonly validateSurface: typeof wasm.validateSurface;
-  /**
-   * Check that total variance does not decrease with expiry at each forward moneyness.
-   *
-   * Free-function twin of Python `calibration.validate_calendar_spread` (Rust `validation::validate_calendar_spread`).
-   *
-   * # Arguments
-   *
-   * * `surface` - Implied-volatility surface (expiries in years, absolute strikes).
-   * * `config` - `ValidationConfig` object; `check_arbitrage: false` skips the check; forward-input validation remains active.
-   * * `forwards` - Positive finite forward price for each surface expiry, in expiry order and strike units, even when arbitrage checks are disabled.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if `config` is malformed, `forwards` does not match the expiries, or total variance decreases at fixed forward moneyness.
-   * @param surface - Implied-volatility surface (expiries in years, absolute strikes).
-   * @param config - `ValidationConfig` object; `check_arbitrage: false` skips the check; forward-input validation remains active.
-   * @param forwards - Positive finite forward price for each surface expiry, in expiry order and strike units, even when arbitrage checks are disabled.
-   */
-  readonly validateCalendarSpread: typeof wasm.validateCalendarSpread;
-  /**
-   * Check that undiscounted Black call prices are convex in strike at each expiry.
-   *
-   * Every adjacent vertical call spread must also cost between zero and its
-   * strike width; the price tolerance is `max(config.tolerance, 1e-12)` times the forward.
-   *
-   * Free-function twin of Python `calibration.validate_butterfly_spread` (Rust `validation::validate_butterfly_spread`).
-   *
-   * # Arguments
-   *
-   * * `surface` - Implied-volatility surface (expiries in years, absolute strikes).
-   * * `config` - `ValidationConfig` object; `check_arbitrage: false` skips the check; forward-input validation remains active.
-   * * `forwards` - Positive finite forward price for each surface expiry, in expiry order and strike units, even when arbitrage checks are disabled.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if `config` is malformed, `forwards` does not match the expiries, or call prices are not convex in strike.
-   * @param surface - Implied-volatility surface (expiries in years, absolute strikes).
-   * @param config - `ValidationConfig` object; `check_arbitrage: false` skips the check; forward-input validation remains active.
-   * @param forwards - Positive finite forward price for each surface expiry, in expiry order and strike units, even when arbitrage checks are disabled.
-   */
-  readonly validateButterflySpread: typeof wasm.validateButterflySpread;
-  /**
-   * Check that every surface volatility is positive and at most `config.max_volatility`.
-   *
-   * Free-function twin of Python `calibration.validate_vol_bounds` (Rust `validation::validate_vol_bounds`).
-   *
-   * # Arguments
-   *
-   * * `surface` - Implied-volatility surface (expiries in years, absolute strikes).
-   * * `config` - `ValidationConfig` object; `max_volatility` is the upper bound (annualized decimal).
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` (`kind: "invalid_type"`) for a wrong argument type and
-   * a `FinstackError` (`kind: "validation"`) if `config` is malformed or a volatility is not positive or exceeds `max_volatility`.
-   * @param surface - Implied-volatility surface (expiries in years, absolute strikes).
-   * @param config - `ValidationConfig` object; `max_volatility` is the upper bound (annualized decimal).
-   */
-  readonly validateVolBounds: typeof wasm.validateVolBounds;
   readonly schema: CalibrationSchemaNamespace;
 }
 
@@ -3395,6 +2935,22 @@ export interface CashflowsNamespace {
    */
   readonly calendarYearLadder: typeof wasm.calendarYearLadder;
   /**
+   * Return the quoted share of a coupon paid in cash.
+   *
+   * @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
+   * @returns Exact decimal share as a string: `"1"` for cash, `"0"` for PIK, or the stored cash fraction for a split. Split shares are reported as quoted.
+   * @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
+   */
+  readonly couponTypeGetCashFraction: typeof wasm.couponTypeGetCashFraction;
+  /**
+   * Return the quoted share of a coupon capitalized into principal.
+   *
+   * @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
+   * @returns Exact decimal share as a string: `"0"` for cash, `"1"` for PIK, or the stored PIK fraction for a split. Split shares are reported as quoted.
+   * @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
+   */
+  readonly couponTypeGetPikFraction: typeof wasm.couponTypeGetPikFraction;
+  /**
    * Settlement cash flows of a schedule as dated amounts.
    *
    * Validates the schedule and keeps only cash-settling rows (`pik` and
@@ -3489,6 +3045,22 @@ export interface CashflowsNamespace {
    * @throws If `rule` is not an `ExCouponRule`, `days_before_coupon` exceeds 366, the calendar id cannot be resolved, the ex-coupon date is out of range (kind `validation`), or a date is not an ISO-8601 string (kind `invalid_type` or `validation`).
    */
   readonly exCouponRuleIsExCoupon: typeof wasm.exCouponRuleIsExCoupon;
+  /**
+   * Return the balance-sampling convention for a periodic fee.
+   *
+   * @param spec - Fee specification as a tagged wire object or JSON text.
+   * @returns `"point_in_time"` for starting-balance accrual (also the default), `"time_weighted_average"` for accrual over constant-balance intervals, or `null` for a one-time fixed fee.
+   * @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
+   */
+  readonly feeSpecGetAccrualBasis: typeof wasm.feeSpecGetAccrualBasis;
+  /**
+   * Return the irregular-period convention for a periodic fee schedule.
+   *
+   * @param spec - Fee specification as a tagged wire object or JSON text.
+   * @returns The stub convention, `"short_front"` if omitted, or `null` for a one-time fixed fee.
+   * @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
+   */
+  readonly feeSpecGetStub: typeof wasm.feeSpecGetStub;
   /**
    * Whether a compounding convention builds the period rate from daily overnight
    * fixings (Rust `FloatingLegCompounding::is_overnight`).
@@ -3830,10 +3402,45 @@ export interface CovenantsNamespace {
    * Build the covenant specs of one standard package.
    *
    * @param template - `CovenantTemplate` object or JSON text: `kind` (`"lbo_standard"`, `"cov_lite"`, `"real_estate"` or `"project_finance"`) and that package's thresholds by Rust field name (ratios in turns, `min_debt_yield` and `max_ltv` as decimals, `max_capex` and `min_liquidity` in the reporting currency).
-   * @returns `CovenantSpec` wire objects in the package's documented order, ready for `CovenantEngine.fromSpecs`.
+   * @returns `CovenantSpec` wire objects in the package's documented order, ready for the `CovenantEngine` constructor.
    * @throws If the template is malformed, has an unknown kind or field, or a threshold is NaN, infinite or negative (kind `validation`).
    */
   readonly covenantTemplate: typeof wasm.covenantTemplate;
+  /**
+   * Read the comparison direction required by a monetary or ratio covenant.
+   *
+   * @param covenantType - Canonical covenant type whose variant and test determine the comparison direction.
+   * @returns `"at_most"`, `"at_least"`, or `null` for a covenant without a numeric bound.
+   * @throws If `covenantType` does not match the covenant wire type (kind `validation`).
+   */
+  readonly covenantTypeBoundKind: typeof wasm.covenantTypeBoundKind;
+  /**
+   * Render the covenant type as a human-readable condition.
+   *
+   * Python exposes this text on the type and on covenants holding that type.
+   * @param covenantType - Canonical covenant type with its threshold or requirement.
+   * @returns The Rust display text, including the bound where present.
+   * @throws If `covenantType` does not match the covenant wire type (kind `validation`).
+   */
+  readonly covenantTypeDescriptionText: typeof wasm.covenantTypeDescriptionText;
+  /**
+   * Read the stable covenant identifier used by the Rust engine.
+   *
+   * @param covenantType - Canonical covenant type whose variant selects the identifier.
+   * @returns A stable identifier independent of thresholds or a covenant instance label.
+   * @throws If `covenantType` does not match the covenant wire type (kind `validation`).
+   */
+  readonly covenantTypeId: typeof wasm.covenantTypeId;
+  /**
+   * Read the numeric bound configured by a financial or basket covenant.
+   *
+   * @param covenantType - Covenant type as a tagged wire object. Ratios are
+   * expressed in turns and monetary limits are in the covenant's currency units.
+   * @returns The configured ratio, custom test value, or basket limit. Returns
+   * `null` for affirmative and negative operating covenants.
+   * @throws If `covenantType` cannot be decoded (kind `invalid_type` or `validation`).
+   */
+  readonly covenantTypeGetThreshold: typeof wasm.covenantTypeGetThreshold;
   /**
    * Evaluate a covenant engine JSON string against a JSON metric map.
    *
@@ -4187,7 +3794,7 @@ export interface FeaturesNamespace {
   /**
    * List every accepted time-series operation name.
    *
-   * Free-function twin of Python `TimeSeriesOp.values` (Rust `TimeSeriesOp::names`).
+   * Free-function twin of Python `TimeSeriesOp.values` (Rust `TimeSeriesOp::values`).
    * @returns Snake_case operation names accepted by `transformTimeseries`, in declaration order.
    *
    * # Errors
@@ -4212,7 +3819,7 @@ export interface FeaturesNamespace {
   /**
    * List every accepted cross-sectional operation name.
    *
-   * Free-function twin of Python `CrossSectionalOp.values` (Rust `CrossSectionalOp::names`).
+   * Free-function twin of Python `CrossSectionalOp.values` (Rust `CrossSectionalOp::values`).
    * @returns Snake_case operation names accepted by `transformCrossSectional`, in declaration order.
    *
    * # Errors
@@ -4237,7 +3844,7 @@ export interface FeaturesNamespace {
   /**
    * List every accepted pairwise rolling operation name.
    *
-   * Free-function twin of Python `PairwiseOp.values` (Rust `PairwiseOp::names`).
+   * Free-function twin of Python `PairwiseOp.values` (Rust `PairwiseOp::values`).
    * @returns Snake_case operation names accepted by `transformTimeseriesPairwise`, in declaration order.
    *
    * # Errors
@@ -5281,23 +4888,6 @@ export interface ModelsLiquidityNamespace {
    */
   readonly lvarBangia: typeof wasm.lvarBangia;
   /**
-   * Estimate uniform Almgren-Chriss execution-impact components.
-   * @param positionSize - Finite signed quantity in shares or contracts.
-   * @param avgDailyVolume - Positive finite ADV in matching quantity units.
-   * @param volatility - Positive finite daily volatility as a decimal.
-   * @param executionHorizonDays - Positive finite execution horizon in trading days.
-   * @param permanentImpactCoef - Non-negative finite multiplier on permanent impact.
-   * @param temporaryImpactCoef - Positive finite multiplier on temporary impact.
-   * @param referencePrice - Optional positive finite price for notional and basis-point scaling.
-   * @returns Permanent, temporary, total, basis-point, and execution-risk impact fields.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if an input violates the stated finiteness,
-   * sign, or range contract, calculation fails, or conversion fails.
-   */
-  readonly almgrenChrissImpact: typeof wasm.almgrenChrissImpact;
-  /**
    * Estimate price-space Kyle lambda using an Amihud-ratio proxy.
    *
    * Argument order matches `amihudIlliquidity`: returns first, then volumes.
@@ -5524,18 +5114,6 @@ export interface ModelsMonteCarloNamespace {
    * ```
    */
   readonly priceHeston: typeof wasm.priceHeston;
-  /**
-   * Whether Heston parameters satisfy the Feller condition `2 * kappa * theta >= volOfVol^2`.
-   * @param kappa - Mean-reversion speed of the variance, per year.
-   * @param theta - Long-run variance level (annualized, as a decimal).
-   * @param volOfVol - Volatility of variance (annualized, as a decimal).
-   * @returns `true` when the variance process stays strictly positive.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if an argument is not a number.
-   */
-  readonly hestonSatisfiesFeller: typeof wasm.hestonSatisfiesFeller;
   /**
    * Simulate paths of any built-in process on a shared time grid.
    *
@@ -5964,8 +5542,8 @@ export interface ModelsVolatilityNamespace {
   /**
    * Black-76 (lognormal) implied volatility from an undiscounted option price.
    *
-   * Inverts the Black-76 price per unit annuity (`df = 1`); for a discounted
-   * price use `models.black76ImpliedVol`.
+   * Inverts the Black-76 price per unit annuity (`df = 1`). Divide a
+   * discounted per-unit premium by its positive discount factor before calling.
    *
    * @returns Black volatility as an annualized decimal; `0` when `price`
    * equals intrinsic value.
@@ -6181,9 +5759,15 @@ export interface ModelsVolatilityNamespace {
    */
   readonly checkLocalVolDensityGrid: typeof wasm.checkLocalVolDensityGrid;
   /**
-   * Run the configured butterfly, calendar-spread and local-vol density checks on a volatility surface.
-   * @param surface - `core.VolSurface` handle of unshifted Black lognormal volatilities on a strike axis (expiries in years, strikes in price units); it is read, not modified.
-   * @param config - `ArbitrageCheckConfig` as an object or JSON text. Every field is optional and an omitted one takes its Rust default: `check_butterfly`, `check_calendar_spread` and `check_local_vol_density` (default `true`); `forward_prices` (one finite positive forward to broadcast or one per expiry, required while any check is enabled); `tolerance` (non-negative, total-variance units, default `DEFAULT_ARBITRAGE_TOLERANCE` = 1e-10); `min_severity` (`"negligible"` default, `"minor"`, `"major"`, `"critical"`). Unknown fields are rejected.
+   * Report the requested arbitrage and volatility-bound checks on a volatility surface.
+   * @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
+   * @param config - Rust `ArbitrageCheckConfig` as a wire object or JSON text. Omitted fields use Rust defaults.
+   * The density, calendar and Dupire checks default to enabled. Optional `check_call_price_spreads`
+   * enables the Black premium checks. `calendar_probe_scope` selects earlier-row clamped probes
+   * or strict later-row overlap probes. The latter and the call-price checks require one positive
+   * finite forward per expiry. Other forward-dependent checks can broadcast one forward.
+   * An optional `max_volatility` cap uses the surface’s native annualized quote units and needs no forward data. The
+   * non-negative `tolerance` and `min_severity` set the comparison and report thresholds.
    * @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` sorted most severe first, `passed`, `counts_by_type`, `counts_by_severity`).
    *
    * # Errors
@@ -6191,8 +5775,8 @@ export interface ModelsVolatilityNamespace {
    * Throws a `validation` error if `config` has an unknown or mistyped field,
    * the forwards are missing while a check is enabled, non-finite,
    * non-positive or of the wrong length, the tolerance is negative or
-   * non-finite, or the surface is normal-quoted, shifted-Black or on a tenor
-   * axis.
+   * non-finite, or a forward-dependent check is selected for a normal-quoted,
+   * shifted-Black or tenor-axis surface.
    */
   readonly checkSurface: typeof wasm.checkSurface;
   /**
@@ -6495,26 +6079,6 @@ export interface ModelsNamespace {
    */
   readonly bsImpliedVol: typeof wasm.bsImpliedVol;
   /**
-   * Solve for Black-76 (forward-based) implied volatility.
-   *
-   * Black (1976): see docs/REFERENCES.md#black-1976.
-   * @param forward - Forward price or rate in the same quote convention as the strike.
-   * @param strike - Option strike price in the same price units as the underlying.
-   * @param df - Discount factor from valuation to expiry, expressed as a positive decimal.
-   * @param expiry - Time to expiry in years; must be positive.
-   * @param price - Observed option price in the same units as the forward.
-   * @param isCall - Whether to value a call (`true`) or put (`false`).
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if an input is non-finite; `expiry`,
-   * `forward`, `strike`, `df`, or `price` is not positive; the price is not
-   * above intrinsic value or cannot be bracketed; or the implied-volatility
-   * solver does not converge.
-   * @returns Annualized Black-76 implied volatility as a decimal.
-   */
-  readonly black76ImpliedVol: typeof wasm.black76ImpliedVol;
-  /**
    * Black-76 per-unit price of a European option on a forward: `df * Black(F, K, vol, expiry)`.
    *
    * Calls the Rust `closed_form::black76_price`, which owns the call/put
@@ -6524,7 +6088,7 @@ export interface ModelsNamespace {
    * @param forward - Forward price or rate at expiry.
    * @param strike - Strike in the same units as `forward`.
    * @param df - Discount factor from valuation to expiry; a finite decimal
-   * strictly greater than zero (the same domain `black76ImpliedVol` accepts).
+   * strictly greater than zero.
    * @param vol - Annualized lognormal (Black) volatility, decimal; non-negative.
    * @param expiry - Time to expiry in years; non-negative.
    * @param isCall - Whether to value a call (`true`) or put (`false`).
@@ -7051,6 +6615,13 @@ export interface MarginNamespace {
    */
   readonly csaSpecRegulatoryFromConfig: typeof wasm.csaSpecRegulatoryFromConfig;
   /**
+   * Whether the agreement requires initial margin under its CSA terms.
+   * @param csa - Canonical `CsaSpec` object or JSON with contractual margin and settlement terms.
+   * @returns True when the agreement includes initial-margin terms.
+   * @throws FinstackError for invalid CSA fields or contractual terms, or TypeError for a non-JSON argument.
+   */
+  readonly csaSpecRequiresIm: typeof wasm.csaSpecRequiresIm;
+  /**
    * Standard USD regulatory CSA specification (BCBS-IOSCO terms, SIMM initial margin).
    * @returns The canonical `CsaSpec` as a plain object.
    *
@@ -7069,38 +6640,6 @@ export interface MarginNamespace {
    * negative or non-finite amount, or names an unregistered calendar.
    */
   readonly csaSpecValidate: typeof wasm.csaSpecValidate;
-  /**
-   * Copy of a CSA with initial margin terms.
-   * @param csa - `CsaSpec` (object or JSON) to copy.
-   * @param methodology - `ImMethodology` wire label such as `"simm"` or `"schedule"`.
-   * @param mporDays - Margin period of risk in business days.
-   * @param threshold - IM threshold in major units of the CSA base currency.
-   * @param mta - IM minimum transfer amount in major units of the CSA base currency.
-   * @param segregated - Whether posted IM is segregated and unavailable to meet VM; omitted keeps the margin-registry default for `methodology` (`true` for SIMM and schedule IM, `false` for clearing-house and haircut IM).
-   * @returns The updated `CsaSpec` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if `csa` is malformed or invalid, the methodology label is
-   * unknown, `mpor_days` is not a non-negative integer, or an amount is
-   * rejected by the CSA validation.
-   */
-  readonly csaSpecWithIm: typeof wasm.csaSpecWithIm;
-  /**
-   * Copy of a CSA with new variation margin threshold terms.
-   * @param csa - `CsaSpec` (object or JSON) to copy.
-   * @param threshold - VM threshold in major units of the CSA base currency; exposure below it is uncollateralized.
-   * @param mta - Minimum transfer amount in major units of the CSA base currency.
-   * @param rounding - Optional rounding increment in major units of the base currency; omitted keeps the current one.
-   * @param independentAmount - Optional independent amount in major units of the base currency; omitted keeps the current one.
-   * @returns The updated `CsaSpec` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if `csa` is malformed or invalid, or an amount is non-finite,
-   * negative, or otherwise rejected by the CSA validation.
-   */
-  readonly csaSpecWithVmThreshold: typeof wasm.csaSpecWithVmThreshold;
   /**
    * BCBS-IOSCO standard eligible-collateral schedule with regulatory haircuts.
    * @returns The `EligibleCollateralSchedule` as a plain object.
@@ -7316,6 +6855,13 @@ export interface MarginNamespace {
    */
   readonly imProfileFromSimm: typeof wasm.imProfileFromSimm;
   /**
+   * Derive observation times for expected initial margin.
+   * @param imProfile - Canonical `ImProfile` object or JSON with its valuation date and ordered observation dates.
+   * @returns Elapsed ACT/365 Fixed years from the valuation date for each observation in profile order.
+   * @throws FinstackError for malformed or invalid profile records, or TypeError for a non-JSON argument.
+   */
+  readonly imProfileTimes: typeof wasm.imProfileTimes;
+  /**
    * Validate an expected initial-margin profile.
    * @param imProfile - `ImProfile` (object or JSON) with currency, scope, valuation date, calendar observations and expected IM.
    *
@@ -7442,6 +6988,13 @@ export interface MarginNamespace {
    * Throws if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
    */
   readonly marginUtilizationShortfall: typeof wasm.marginUtilizationShortfall;
+  /**
+   * Resolve the legal counterparty for a margin netting set.
+   * @param nettingSetId - Canonical bilateral or cleared `NettingSetId` object or JSON.
+   * @returns The bilateral counterparty identifier or the clearing house's CCP identifier.
+   * @throws FinstackError if the value does not match the netting-set schema, or TypeError for a non-JSON argument.
+   */
+  readonly nettingSetIdCounterpartyId: typeof wasm.nettingSetIdCounterpartyId;
   /**
    * Margined SA-CCR netting-set configuration.
    * @param nettingSetId - `NettingSetId` (object or JSON), bilateral or cleared.
@@ -7575,6 +7128,38 @@ export interface ValuationsCompositeNamespace {
    * @param historyJson - Optional chronological market-observation array or JSON for volatility or expression inputs.
    */
   readonly initialize: typeof wasm.initializeComposite;
+  /**
+   * Collect the market-data identifiers required by a resolved composite.
+   *
+   * # Arguments
+   *
+   * * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
+   *
+   * # Errors
+   *
+   * Throws if the envelope or a leg is invalid or a leg cannot enumerate its market dependencies.
+   *
+   * @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
+   * @returns Market dependencies merged across the composite legs, including its configured FX01 pair when present.
+   * @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for invalid instrument or dependency data.
+   */
+  readonly marketDependencies: typeof wasm.compositeMarketDependencies;
+  /**
+   * Return the canonical default pricing-model label for a resolved composite.
+   *
+   * # Arguments
+   *
+   * * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
+   *
+   * # Errors
+   *
+   * Throws if the argument cannot be decoded as a valid composite envelope.
+   *
+   * @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
+   * @returns The Rust instrument's default pricing-model label, currently `"discounting"`.
+   * @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for an invalid or non-composite envelope.
+   */
+  readonly defaultModel: typeof wasm.compositeDefaultModel;
   /**
    * Explicitly rebalance a resolved composite without mutating the prior state.
    *
@@ -7828,8 +7413,9 @@ export interface ValuationsInstrumentsNamespace {
    * a canonical v1 instrument envelope, or instrument validation fails.
    * @param json - Required `finstack_quant.instrument/1` envelope.
    * @param metricPricingOverrides - Plain `MetricPricingOverridesPatch` object applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
-   * @returns Canonical instrument envelope JSON after schema validation.
-   * @throws TypeError if a supplied metric patch is not a plain object, or a validation error if the merged envelope is invalid.
+   * @param typeTag - If supplied, the required canonical instrument discriminator, for example `"bond"`. Omitting it accepts every registered instrument type.
+   * @returns Canonical instrument envelope JSON after domain validation.
+   * @throws TypeError if a supplied patch is not a plain object or a supplied type tag is not a string. Throws a validation error if the merged envelope is invalid or its type differs from the requested tag.
    */
   readonly validateInstrumentJson: typeof wasm.validateInstrumentJson;
   /**
@@ -7947,6 +7533,32 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly priceInstrumentWithMarket: typeof wasm.priceInstrumentWithMarket;
   /**
+   * Compute the standard option Greeks available from the selected pricing model.
+   * @param instrumentJson - Canonical v1 option envelope as a plain object or JSON text.
+   * @param marketJson - Canonical market snapshot supplying curves, quotes, volatilities and FX rates.
+   * @param asOf - ISO-8601 valuation date used to resolve market inputs and option state.
+   * @param model - Registered model key; omit or pass "default" to use the instrument's default.
+   * @param extras - Optional pricing overrides and configuration in the same units as priceInstrument.
+   * @returns Applicable Greek values in native metric units and in STANDARD_OPTION_GREEKS order.
+   * @throws TypeError - An input has an incompatible JavaScript type.
+   * @throws Error - An input or model is invalid, required market data is missing, pricing fails, or a Greek is non-finite.
+   * @example
+   * ```typescript
+   * import init, { core, valuations } from "finstack-quant-wasm";
+   * await init();
+   * const option = valuations.instruments.EquityOption.example();
+   * const market = new core.MarketContext();
+   * market.insert(core.DiscountCurve.flat("USD-OIS", "2024-01-01", 0.04, "act_365f"));
+   * market.insertPrice("EQUITY-SPOT", 4600, "USD");
+   * market.insertPrice("EQUITY-DIVYIELD", 0.01);
+   * market.insert(new core.VolSurface("EQUITY-VOL", [0.25, 1, 2], [4000, 4500, 5000],
+   *   Array(9).fill(0.2), { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" }));
+   * const greeks = valuations.instruments.standardOptionGreeks(option.toJson(), market.toJson(), "2024-01-15");
+   * console.log((greeks.delta ?? 0) > 0); // true
+   * ```
+   */
+  readonly standardOptionGreeks: typeof wasm.standardOptionGreeks;
+  /**
    * Per-flow cashflow envelope for an instrument, as a plain object.
    *
    * Returns the Rust `InstrumentCashflowEnvelope` as a structured value.
@@ -8009,25 +7621,6 @@ export interface ValuationsInstrumentsNamespace {
    * @returns `TrancheSolveFieldUnits`: `breakeven_cdr` and `discount_margin`, each one `MetricFieldUnit`, and `oas`, one `MetricFieldUnit` per `OasResult` field in struct order.
    */
   readonly trancheSolveFieldUnits: typeof wasm.trancheSolveFieldUnits;
-  /**
-   * Historical VaR and expected shortfall of a list of instruments.
-   *
-   * Mirrors Rust `metrics::risk::calculate_var`: every instrument
-   * is repriced under every `historyJson` scenario, the per-scenario P&Ls are
-   * summed across instruments, and VaR / ES are read off that single portfolio
-   * distribution (R type-7 linear-interpolated quantile), so offsetting
-   * positions diversify. Quote-recalibrated shocks (credit spreads) use the
-   * same recalibration provider as `priceInstrument`.
-   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array returns zero VaR and ES.
-   * @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
-   * @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
-   * @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.
-   * @param config - Optional `VarConfig` (JSON string or plain object): `confidence_level` (decimal in `(0, 1)`), `method` (`"full_revaluation"` or `"taylor_approximation"`) and `reporting_currency` (required for mixed-currency portfolios). Omit for the Rust default: 95%, full revaluation, natural currency.
-   * @param model - Optional model key applied to every instrument; omit or `"default"` for each instrument's canonical pricing path.
-   * @returns `VarResult` plain object: `var`, `expected_shortfall` (losses negative), the worst-first `pnl_distribution`, `num_scenarios` and `confidence_level`.
-   * @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0, 1)`, a non-empty portfolio has no scenarios, or a mixed-currency portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
-   */
-  readonly calculateVar: typeof wasm.calculateVar;
   /**
    * List every pricing model key registered in the standard pricer registry.
    *
@@ -8946,16 +8539,6 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly cdsTrancheParamsMezzanineTranche: typeof wasm.cdsTrancheParamsMezzanineTranche;
   /**
-   * Validate a canonical envelope for one exact instrument type.
-   *
-   * Mirrors Rust `pricer::validate_typed_instrument_json`.
-   * @param typeTag - Canonical instrument discriminator expected by the caller, e.g. `"bond"`.
-   * @param json - Canonical v1 instrument envelope (JSON string or plain object).
-   * @returns The canonical envelope JSON.
-   * @throws Error - Throws with kind `validation` if `json` is malformed, fails instrument validation, or carries another instrument type.
-   */
-  readonly validateTypedInstrumentJson: typeof wasm.validateTypedInstrumentJson;
-  /**
    * Wrap a bare instrument spec in the canonical envelope after validating it.
    *
    * Mirrors Rust `pricer::instrument_envelope_from_spec`. This is the
@@ -8969,16 +8552,6 @@ export interface ValuationsInstrumentsNamespace {
    * @throws Error - Throws with kind `validation` if `spec` is not a bare object, does not deserialize as a `typeTag` instrument, or fails instrument validation; kind `invalid_type` for a wrong argument type.
    */
   readonly instrumentEnvelopeFromSpec: typeof wasm.instrumentEnvelopeFromSpec;
-  /**
-   * Pretty-print a canonical instrument envelope.
-   *
-   * Mirrors Rust `pricer::pretty_instrument_json`: validates the envelope and
-   * re-serializes it with indentation.
-   * @param json - Canonical v1 instrument envelope (JSON string or plain object).
-   * @returns Indented canonical envelope JSON.
-   * @throws Error - Throws with kind `validation` if `json` is malformed or fails instrument validation.
-   */
-  readonly prettyInstrumentJson: typeof wasm.prettyInstrumentJson;
 }
 
 /**
@@ -9055,24 +8628,6 @@ export interface ValuationsSchemaNamespace {
    * @returns Every `type` tag accepted by the instrument envelope, e.g. `"bond"`, `"interest_rate_swap"`.
    */
   readonly instrumentTypes: typeof wasm.instrumentTypes;
-  /**
-   * Validate an instrument envelope against the canonical schemas.
-   *
-   * Both the envelope schema and the schema selected by `instrument.type` are
-   * applied, as the Rust loader does when it decodes tagged instrument JSON.
-   * @param instrumentJson - A `finstack_quant.instrument/1` envelope, as JSON text or a plain object.
-   * @returns Canonical compact JSON of the validated payload.
-   * @throws Error - Throws with kind `validation` if `instrumentJson` is JSON text that does not parse, or if it violates the envelope schema or its instrument type's schema (the message lists every violation); and kind `invalid_type` if it is neither JSON text nor a plain object.
-   */
-  readonly validateInstrumentEnvelopeJson: typeof wasm.validateInstrumentEnvelopeJson;
-  /**
-   * Validate a payload against one instrument type's schema.
-   * @param instrumentType - Canonical instrument type discriminator from `instrumentTypes()`, e.g. `"bond"`.
-   * @param instrumentJson - Payload to check against that type's schema, as JSON text or a plain object.
-   * @returns Canonical compact JSON of the validated payload.
-   * @throws Error - Throws with kind `not_found` if `instrumentType` is not a registered instrument type; kind `validation` if `instrumentJson` is JSON text that does not parse or violates the type schema (the message lists every violation); and kind `invalid_type` if `instrumentType` is not a string or `instrumentJson` is neither JSON text nor a plain object.
-   */
-  readonly validateInstrumentTypeJson: typeof wasm.validateInstrumentTypeJson;
 }
 
 /**
@@ -9101,6 +8656,25 @@ export interface ValuationsNamespace {
    * @throws TypeError for a mistyped input, or FinstackError for an invalid instrument, empty set, unsupported currency, invalid version or margin period, missing market data or failed repricing.
    */
   readonly calculateSimm: typeof wasm.calculateSimm;
+  /**
+   * Historical VaR and expected shortfall of a list of instruments.
+   *
+   * Mirrors Rust `pricer::calculate_var`: every instrument
+   * is repriced under every `historyJson` scenario, the per-scenario P&Ls are
+   * summed across instruments, and VaR / ES are read off that single portfolio
+   * distribution (R type-7 linear-interpolated quantile), so offsetting
+   * positions diversify. Quote-recalibrated shocks (credit spreads) use the
+   * same recalibration provider as `priceInstrument`.
+   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array returns zero VaR and ES.
+   * @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
+   * @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
+   * @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.
+   * @param config - Optional `VarConfig` (JSON string or plain object): `confidence_level` (decimal in `(0, 1)`), `method` (`"full_revaluation"` or `"taylor_approximation"`) and `reporting_currency` (required for mixed-currency portfolios). Omit for the Rust default: 95%, full revaluation, natural currency.
+   * @param model - Optional model key applied to every instrument; omit or `"default"` for each instrument's canonical pricing path.
+   * @returns `VarResult` plain object: `var`, `expected_shortfall` (losses negative), the worst-first `pnl_distribution`, `num_scenarios` and `confidence_level`.
+   * @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0, 1)`, a non-empty portfolio has no scenarios, or a mixed-currency portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
+   */
+  readonly calculateVar: typeof wasm.calculateVar;
   /**
    * Validate and serialize a `ValuationResult` object or JSON text to canonical JSON.
    *
@@ -9142,7 +8716,7 @@ export interface ValuationsNamespace {
   /**
    * One measure of a valuation result by its metric key.
    *
-   * Twin of Python `ValuationResult.get_metric` (Rust `ValuationResult::metric_str`).
+   * Twin of Python `ValuationResult.get_metric` (Rust `ValuationResult::get_metric`).
    * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON); 64-bit fields may be `BigInt`.
    * @param key - Fully qualified metric key, e.g. `"dv01"` or `"bucketed_dv01::USD-OIS::10y"`.
    * @returns The measure value, or `undefined` when the result has no such key.
@@ -9238,8 +8812,8 @@ export interface StatementsNamespace {
   /**
    * Get the node identifiers from a model specification JSON.
    *
-   * Returns a JS array of node ID strings in declaration order. The model is
-   * validated first (Rust `FinancialModelSpec::from_json`), so a model that
+   * Calls Rust `FinancialModelSpec::node_ids` after validation by
+   * `FinancialModelSpec::from_json`, so a model that
    * `validateFinancialModelJson` rejects is rejected here too.
    *
    * # Errors
@@ -9359,7 +8933,7 @@ export interface StatementsNamespace {
    * Export every period of one evaluated node as dated cells.
    *
    * Free-function twin of Python `StatementResult.to_dated_schedule` (Rust
-   * `evaluator::node_to_dated_schedule`). Periods come from the result's own
+   * `StatementResult::to_dated_schedule`). Periods come from the result's own
    * period plan in timeline order. A period without a value stays in the
    * schedule with its status and reason. The dates are period anchors, not
    * payment dates.
@@ -9379,7 +8953,7 @@ export interface StatementsNamespace {
    * Read one monetary node as signed economic cash flows for pricing.
    *
    * Free-function twin of Python `StatementResult.to_pricing_flows` (Rust
-   * `evaluator::node_to_pricing_flows`). Every requested period must hold an
+   * `StatementResult::to_pricing_flows`). Every requested period must hold an
    * exact amount in the expected currency. Positive means cash received: an
    * `outflow_magnitude` node is negated once. No FX and no sign inference is
    * applied.
@@ -9934,7 +9508,7 @@ export interface StatementsNamespace {
    * Serde `type` tags of every built-in check a suite spec accepts.
    *
    * Free-function twin of Python `CheckSuiteSpec.builtin_check_names` (Rust
-   * `BuiltinCheckSpec::names`).
+   * `CheckSuiteSpec::builtin_check_names`).
    * @returns Tags accepted by `builtin_checks[].type`, in declaration order.
    *
    * # Errors
@@ -9956,6 +9530,125 @@ export interface StatementsNamespace {
    * tolerance or materiality threshold is negative or non-finite.
    */
   readonly checkConfigValidate: typeof wasm.checkConfigValidate;
+  /**
+   * Read whether a normalization adjustment specifies a cap.
+   * @param adjustment - Adjustment object or its JSON text.
+   * @returns `true` when a fixed or reference-based cap is present.
+   * @throws `TypeError` when `adjustment` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly adjustmentHasCap: typeof wasm.adjustmentHasCap;
+  /**
+   * List the instrument identifiers in a capital-structure cashflow schedule.
+   * @param cashflowsJson - Original capital-structure cashflows JSON text. Passing through a JavaScript object can reorder array-index keys.
+   * @returns Instrument identifiers in the serialized order of the `by_instrument` map.
+   * @throws `TypeError` when `cashflowsJson` is not a string, or `FinstackError` with kind `validation` when it is malformed.
+   */
+  readonly capitalStructureCashflowsInstrumentIds: typeof wasm.capitalStructureCashflowsInstrumentIds;
+  /**
+   * List the periods covered by capital-structure cashflows.
+   * @param cashflowsJson - Capital-structure cashflows object or its JSON text.
+   * @returns Distinct period identifiers from instrument flows and totals, in ascending Rust period order.
+   * @throws `TypeError` when `cashflowsJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly capitalStructureCashflowsPeriods: typeof wasm.capitalStructureCashflowsPeriods;
+  /**
+   * List every retained finding in a check report.
+   * @param reportJson - Check report object or its JSON text.
+   * @returns Findings in check declaration order, then in their reported order within each check.
+   * @throws `TypeError` when `reportJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly checkReportFindings: typeof wasm.checkReportFindings;
+  /**
+   * Read whether the check suite recorded a passing verdict.
+   * @param reportJson - Check report object or its JSON text.
+   * @returns `true` for a `pass` verdict. Failed, incomplete, and unevaluated reports return `false`.
+   * @throws `TypeError` when `reportJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly checkReportPassed: typeof wasm.checkReportPassed;
+  /**
+   * Count the findings retained by the check suite's reporting filters.
+   * @param reportJson - Check report object or its JSON text.
+   * @returns Number of findings in individual results, including every retained severity.
+   * @throws `TypeError` when `reportJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly checkReportTotalFindings: typeof wasm.checkReportTotalFindings;
+  /**
+   * Count the built-in checks declared by a suite.
+   * @param suite - CheckSuiteSpec object or its JSON text.
+   * @returns Number of built-in checks, or zero when the list is omitted.
+   * @throws `TypeError` when `suite` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly checkSuiteSpecBuiltinCheckCount: typeof wasm.checkSuiteSpecBuiltinCheckCount;
+  /**
+   * Count the formula checks declared by a suite.
+   * @param suite - CheckSuiteSpec object or its JSON text.
+   * @returns Number of formula checks, or zero when the list is omitted.
+   * @throws `TypeError` when `suite` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly checkSuiteSpecFormulaCheckCount: typeof wasm.checkSuiteSpecFormulaCheckCount;
+  /**
+   * List the historical periods in the model timeline.
+   * @param modelJson - Financial model object or its JSON text.
+   * @returns Historical period identifiers in timeline order.
+   * @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+   */
+  readonly financialModelActualPeriods: typeof wasm.financialModelActualPeriods;
+  /**
+   * List the forecast periods in the model timeline.
+   * @param modelJson - Financial model object or its JSON text.
+   * @returns Forecast period identifiers in timeline order.
+   * @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+   */
+  readonly financialModelForecastPeriods: typeof wasm.financialModelForecastPeriods;
+  /**
+   * Count the declared model nodes.
+   * @param modelJson - Financial model object or its JSON text.
+   * @returns Number of node definitions.
+   * @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+   */
+  readonly financialModelNodeCount: typeof wasm.financialModelNodeCount;
+  /**
+   * Count the periods in the model timeline.
+   * @param modelJson - Financial model object or its JSON text.
+   * @returns Number of actual and forecast periods together.
+   * @throws `TypeError` when `modelJson` cannot represent JSON, or `FinstackError` with kind `validation` when the model fails its wire contract or semantic checks.
+   */
+  readonly financialModelPeriodCount: typeof wasm.financialModelPeriodCount;
+  /**
+   * Count the adjustments declared by a normalization configuration.
+   * @param config - NormalizationConfig object or its JSON text.
+   * @returns Number of adjustments, including adjustments with no value in a given period.
+   * @throws `TypeError` when `config` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly normalizationConfigAdjustmentCount: typeof wasm.normalizationConfigAdjustmentCount;
+  /**
+   * Count the nodes present in evaluated statement cells.
+   * @param resultJson - Statement result object or its JSON text.
+   * @returns Number of node identifiers in `cells`.
+   * @throws `TypeError` when `resultJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly statementResultNodeCount: typeof wasm.statementResultNodeCount;
+  /**
+   * Count the warnings recorded during statement evaluation.
+   * @param resultJson - Statement result object or its JSON text.
+   * @returns Number of recorded warnings, or zero when the list is omitted.
+   * @throws `TypeError` when `resultJson` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly statementResultWarningCount: typeof wasm.statementResultWarningCount;
+  /**
+   * Read whether a waterfall configures an excess-cash-flow sweep.
+   * @param spec - WaterfallSpec object or its JSON text.
+   * @returns `true` when an excess-cash-flow sweep specification is present.
+   * @throws `TypeError` when `spec` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly waterfallSpecHasEcfSweep: typeof wasm.waterfallSpecHasEcfSweep;
+  /**
+   * Read whether a waterfall configures a payment-in-kind toggle.
+   * @param spec - WaterfallSpec object or its JSON text.
+   * @returns `true` when a payment-in-kind toggle specification is present.
+   * @throws `TypeError` when `spec` cannot represent JSON, or `FinstackError` with kind `validation` when its wire fields are malformed.
+   */
+  readonly waterfallSpecHasPikToggle: typeof wasm.waterfallSpecHasPikToggle;
   readonly schema: StatementsSchemaNamespace;
 }
 
@@ -10019,55 +9712,31 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly runVariance: typeof wasm.runVariance;
   /**
-   * Evaluate all scenarios in a scenario set against a base model.
+   * Evaluate each statement scenario against the same model and observation context.
    *
-   * Returns a structured JavaScript object mapping scenario names to their
-   * statement results. Like `Evaluator.evaluate`, a capital structure is
-   * evaluated from an empty market, which serves fixed-rate instruments; use
-   * `evaluateScenarioSetWithMarket` for instruments that need market data.
-   * A scenario's `forecast_overrides` replace whole node forecast specs.
+   * Parent overrides apply first. The optional context requires all three
+   * arguments together. With no context, the engine uses an empty market,
+   * the first model period's start as the pricing date, and the full snapshot.
    *
-   * # Errors
-   *
-   * Rejects malformed model or scenario-set JSON, an empty scenario set,
-   * invalid parent chains, overrides of missing nodes, invalid forecast
-   * overrides, a capital-structure instrument needing market data (kind
-   * `not_found`), failure to evaluate any scenario, or failure to serialize
-   * the result map to JavaScript.
-   * @param modelJson - Financial-model specification JSON.
-   * @param scenarioSetJson - Scenario-set JSON keyed by scenario name.
+   * @param modelJson - Financial model specification object or JSON text.
+   * @param scenarioSetJson - Scenario-set object or JSON text keyed by scenario name.
+   * @param market - Optional market context object or JSON text with curves, fixings and FX shared by all scenarios.
+   * @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
+   * @param observationCutoff - Optional ISO YYYY-MM-DD date for observations published through that date, inclusive. A dated cutoff requires source and availability metadata. Use `"full_snapshot"` to read all observations.
    * @returns Statement results keyed by scenario name.
+   * @throws Error with kind `validation` for malformed input, partly supplied context, missing observation provenance or invalid scenario definitions. Missing nodes or market data produce `not_found`. Evaluation and serialization failures propagate as errors.
    */
   readonly evaluateScenarioSet: typeof wasm.evaluateScenarioSet;
-  /**
-   * Evaluate all scenarios with market pricing and an explicit observation cutoff.
-   *
-   * Twin of Python `evaluate_scenario_set_with_market` (Rust
-   * `ScenarioSet::evaluate_all_with_market`). Each scenario is evaluated like
-   * `Evaluator.evaluateWithMarket`: capital-structure instruments are priced
-   * from `market` as of `asOf` (floating coupons, swaps, caps). The separate
-   * `observationCutoff` determines which published actuals each scenario can
-   * read. `evaluateScenarioSet` prices fixed-rate instruments from an empty market.
-   *
-   * @param modelJson - Financial-model specification JSON.
-   * @param scenarioSetJson - Scenario-set JSON keyed by scenario name.
-   * @param market - `MarketContext` state supplying curves, fixings and FX (object or JSON), shared by every scenario.
-   * @param asOf - ISO 8601 pricing date for capital-structure instruments.
-   * @param observationCutoff - `"full_snapshot"` reads every observation. An ISO 8601 date reads observations published on or before that date and requires a source snapshot and availability dates for actual observations.
-   * @returns Map of scenario name to `StatementResult` plain object.
-   * @throws Error with kind `validation` for malformed input, invalid dates, missing observation provenance, incompatible overrides, or invalid scenario definitions. Missing nodes or market data produce `not_found`. Evaluation or serialization failures propagate as errors.
-   */
-  readonly evaluateScenarioSetWithMarket: typeof wasm.evaluateScenarioSetWithMarket;
   /**
    * Scenario comparison table: one row per `(period, metric)` and one column
    * per scenario, plus a `<scenario>_vs_<baseline>_frac` change column for
    * every non-baseline scenario.
    *
-   * Free-function twin of Python `ScenarioResults.to_comparison_table` (Rust
-   * `ScenarioResults::to_comparison_table`). The baseline is the scenario named
-   * `"base"` when present, otherwise the first scenario; the fractional change
-   * is `(scenario - baseline) / baseline`, `0.0` when the baseline is
-   * effectively zero.
+   * Python exposes the same table through `ScenarioResults.to_arrow`. Both
+   * call Rust `ScenarioResults::to_comparison_table`. The baseline is the
+   * scenario named `"base"` when present, or the first scenario otherwise.
+   * The fractional change is `(scenario - baseline) / baseline` and is null if
+   * either value is unavailable or the baseline is effectively zero.
    * @param scenarioResultsJson - The scenario map returned by `evaluateScenarioSet` (object or JSON).
    * @param metrics - Node identifiers to include, in row order within each period.
    * @returns `TableEnvelope` with `period` and `metric` columns, one value column per scenario and the `_frac` change columns.
@@ -10075,7 +9744,8 @@ export interface StatementsAnalyticsNamespace {
    * # Errors
    *
    * Throws with kind `validation` if the results input is malformed, the
-   * result set or metric list is empty, or table construction fails.
+   * result set or metric list is empty, or table construction fails. Throws
+   * with kind `not_found` if a requested metric is absent from the baseline.
    */
   readonly scenarioComparisonTable: typeof wasm.scenarioComparisonTable;
   /**
@@ -10113,30 +9783,6 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly generateTornadoEntries: typeof wasm.generateTornadoEntries;
   /**
-   * Rank the headline DCF assumptions by enterprise-value impact.
-   *
-   * The statement model is evaluated once; each shocked point re-runs only the
-   * DCF. Returns a structured JavaScript object with the baseline enterprise
-   * value, tornado entries as deltas versus that baseline sorted by descending
-   * absolute swing, and the effective (possibly clamped) shock levels.
-   *
-   * # Errors
-   *
-   * Rejects malformed model, terminal-value or options JSON (an
-   * unknown options key included), model-evaluation failures, a missing UFCF
-   * series or model currency, inconsistent WACC or terminal-value assumptions,
-   * a missing or incomplete exit-multiple metric node, missing bridge inputs,
-   * valuation failures, or failure to serialize the sensitivity result.
-   * @param modelJson - Financial-model specification JSON.
-   * @param wacc - Baseline weighted average cost of capital in decimal form (0.10 = 10%).
-   * @param terminalValueJson - Terminal-value spec JSON selecting whether growth or the exit multiple is shocked.
-   * @param ufcfNode - Node identifier holding monetary unlevered free cash flow in model currency for the forecast periods; omitted uses the canonical "ufcf" node. Gordon Growth / H-Model terminal cash flow requires a complete contiguous calendar year at the forecast end.
-   * @param netDebtOverride - Optional net debt in model currency; otherwise requires debt and cash in that currency from a period ending on or before valuation.
-   * @param optionsJson - Optional Rust `DcfOptions` JSON; every field is optional and a missing one takes its default: `mid_year_convention` (false), `wacc_sensitivity_bump` (0.01 = +/-100 bp), `wacc_denominator_epsilon` (0.005), `max_stable_growth_rate` (0.05), `exit_multiple_bump` (`{"absolute": 1.0}` turns or `{"relative": 0.10}`), `exit_multiple_metric_node` (flow node whose complete trailing year supplies the exit-multiple metric), `equity_bridge`, `shares_outstanding`, `valuation_discounts`. Unknown keys are rejected.
-   * @returns Ranked DCF-assumption impacts on enterprise value.
-   */
-  readonly dcfSensitivity: typeof wasm.dcfSensitivity;
-  /**
    * Reconstruct a dated leveraged acquisition and calculate qualified exit returns.
    * @param model - Identified statement model containing admitted actuals and projected exit observations.
    * @param request - Closing uses, cash sources, exit assumptions and elected check suite.
@@ -10145,6 +9791,14 @@ export interface StatementsAnalyticsNamespace {
    * @throws If dates, dates of observation, monetary inputs, source data or required checks are invalid.
    */
   readonly evaluateLbo: typeof wasm.evaluateLbo;
+  /**
+   * Export the LboResult using the Rust table contract.
+   *
+   * @param result - Dated LBO result containing the reconciled entry and exit bridge.
+   * @returns Ordered table of dated measures with exact decimal amounts, currencies, and MOIC in turns.
+   * @throws If the result does not decode or its table is malformed.
+   */
+  readonly lboResultTable: typeof wasm.lboResultTable;
   /**
    * Compute weighted-average cost of capital (WACC) using exact capital weights.
    *
@@ -10228,22 +9882,13 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly plSummaryReportText: typeof wasm.plSummaryReportText;
   /**
-   * Generate a credit assessment report as formatted text.
+   * Format the assessment-period credit metrics without evaluating the statements again.
    *
-   * Trailing-year ratios step through the results' period plan and are
-   * omitted when the twelve months are incomplete; a daily plan needs every
-   * calendar day.
-   *
-   * # Errors
-   *
-   * Rejects malformed `results_json`, a `period` value that is not a valid
-   * statement period identifier, a `period` absent from the results' plan,
-   * or a ratio that requires a trailing-year window on a weekly plan.
-   * @param resultsJson - Evaluated statement-result JSON.
-   * @param period - Statement period identifier, such as `2025Q4`, in the results' own timeline and frequency.
-   * @returns Formatted text with the available credit metrics at the requested period.
+   * @param assessment - Structured report returned by `creditAssessment`, or its JSON encoding.
+   * @returns Multiline text headed by the assessment period, with available ratios in turns and free cash flow in millions.
+   * @throws FinstackError with kind `validation` if the assessment does not match its JSON schema, or TypeError if the input contains a non-JSON value.
    */
-  readonly creditAssessmentReportText: typeof wasm.creditAssessmentReportText;
+  readonly creditAssessmentToText: typeof wasm.creditAssessmentToText;
   /**
    * Measure qualified same-currency credit ratios for one borrowing in a dated statement run.
    * @param results - Statement run and capital cash flows with verified observation metadata.
@@ -10351,46 +9996,13 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly forecastStatementCovenants: typeof wasm.forecastStatementCovenants;
   /**
-   * Evaluate covenant compliance at the end of every statement result period.
+   * Export the StatementCovenantForecast using the Rust table contract.
    *
-   * Each period of `results.periods` is tested on its last calendar day with
-   * the covenants applicable on that date: a covenant window covering the date replaces the engine's
-   * top-level specifications, and waivers and threshold schedules apply. A
-   * node is read only when an applicable covenant needs it, so a node that is
-   * missing or non-finite in a period where no applicable covenant reads it
-   * (for example a trailing ratio before four quarters of history, outside the
-   * window that tests it) does not throw. The engine's breach history is not
-   * updated.
-   *
-   * @param results - Evaluated `StatementResult` (object or JSON). Node ids are the covenant metric ids (`metric_id`, or each covenant type's conventional name); ratios in turns (`3.5` means 3.5x), amounts in the model currency.
-   * @param covenants - `CovenantEngine` handle whose specifications, windows, waivers and threshold schedules are evaluated.
-   * @param nodeMapping - Optional exact metric-ID to statement-node aliases. Unlisted metrics use their own identifiers.
-   * @returns `DatedCovenantReports` rows (`{ as_of, reports }`), one per result period in timeline order, with the reports of the covenants applicable on that date keyed by covenant instance key in engine order. (Python returns the same reports as a long DataFrame.)
-   * @throws If `results` is malformed, the engine is invalid or a metric an applicable covenant reads is non-finite (kind `validation`), or such a metric has no value in the period (kind `not_found`).
+   * @param result - Qualified forecast from the elected statement run and provision terms.
+   * @returns Ordered predicted breaches with ISO dates and nullable headroom and observations.
+   * @throws If the result does not decode or its table is malformed.
    */
-  readonly evaluateCovenants: typeof wasm.evaluateCovenants;
-  /**
-   * Forecast covenant breaches over every statement result period.
-   *
-   * Published as `statements_analytics.forecastBreaches` (raw export
-   * `statementsAnalyticsForecastBreaches`; `covenants.forecastBreaches` over
-   * dated metric rows owns the bare raw name).
-   *
-   * Every period of `results.periods` is a test date (its last calendar day). Effective windows, waivers and threshold schedules are
-   * honored and non-numeric covenants are skipped. Deterministic breaches are
-   * always listed; in stochastic mode dates whose breach probability reaches
-   * `config.breach_probability_threshold` are listed too. Without
-   * `config.reference_date` the horizon starts the day before the first result
-   * period begins.
-   *
-   * @param results - Evaluated `StatementResult` (object or JSON) holding every metric the active numeric covenants read on each test date (ratios in turns).
-   * @param covenants - `CovenantEngine` handle whose effective specifications are forecast.
-   * @param config - Optional `CovenantForecastConfig` object or JSON text (JSON text keeps a uint64 `random_seed` exact); omitted means deterministic maintenance-scope forecasting.
-   * @param nodeMapping - Optional exact metric-ID to statement-node aliases. Unlisted metrics use their own identifiers.
-   * @returns `FutureBreach` wire objects sorted by breach date, then covenant id.
-   * @throws If `results` or `config` is malformed, the engine or configuration is invalid or a metric an active covenant reads is non-finite (kind `validation`), or such a metric has no value in a period (kind `not_found`).
-   */
-  readonly forecastBreaches: typeof wasm.statementsAnalyticsForecastBreaches;
+  readonly statementCovenantForecastTable: typeof wasm.statementCovenantForecastTable;
   /**
    * Run checks from a suite spec against a model.
    *
@@ -10529,16 +10141,16 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly regressionFairValue: typeof wasm.regressionFairValue;
   /**
-   * Compute a canonical valuation multiple for a company-metric bag.
+   * Compute a canonical valuation multiple for one company.
    *
    * # Errors
    *
-   * Rejects when `company_metrics` is not an object of numbers (or `null`),
+   * Rejects when `company_metrics` does not meet the `CompanyMetrics` schema,
    * `multiple` is not a supported canonical identifier, or the computed value
    * cannot be serialized. Missing, `null` or non-finite inputs and
    * non-positive denominators return `undefined`.
-   * @param companyMetrics - Flat snake_case metric object (`enterprise_value`, `ebitda`, ...) supplying numerator and denominator inputs; a `null` value means the metric is missing.
-   * @param multiple - Supported valuation multiple identifier, such as EV/EBITDA or P/E.
+   * @param companyMetrics - Canonical `CompanyMetrics` (object or JSON), with company id and numerator and denominator inputs in the same currency where monetary.
+   * @param multiple - Supported valuation multiple identifier, such as `ev_ebitda` or `pe`.
    * @returns The requested multiple, or `undefined` when inputs are missing or the denominator is not positive.
    */
   readonly computeMultiple: typeof wasm.computeMultiple;
@@ -10585,9 +10197,8 @@ export interface StatementsAnalyticsNamespace {
   /**
    * Validate a scorecard configuration.
    *
-   * Twin of Python `ScorecardConfig.validate` (Rust
-   * `CreditScorecardExtension::validate_config`). Returns `undefined` when the
-   * configuration is valid.
+   * Runs Rust `ScorecardConfig::validate` on the supplied configuration and
+   * registry. Returns `undefined` when the configuration is valid.
    * @param config - `ScorecardConfig` to check (object or JSON).
    * @param registry - Caller-supplied `RatingScaleRegistry` holding `config.rating_scale`.
    *
@@ -10638,6 +10249,13 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly computeImpairedEcl: typeof wasm.computeImpairedEcl;
   /**
+   * Export one credit-impaired allowance and its dated recovery bridge.
+   * @param result - Result produced by `computeImpairedEcl`, as an object or JSON string.
+   * @returns One-row table with exposure and recovery provenance, ISO dates, the year fraction and discount factor, and exact decimal strings for money and the annual effective rate. All money shares the stated currency.
+   * @throws If the result cannot be decoded or its money fields use mixed currencies.
+   */
+  readonly impairedEclResultTable: typeof wasm.impairedEclResultTable;
+  /**
    * Expected credit loss of one exposure under a single cumulative-PD schedule.
    *
    * Twin of Python and Rust `compute_ecl` (one scenario of weight `1.0`). The
@@ -10678,26 +10296,16 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly addVintageBuildup: typeof wasm.addVintageBuildup;
   /**
-   * Add a roll-forward with a zero opening balance.
+   * Add a roll-forward over the selected increases and decreases.
    * @param builder - Active ModelBuilder receiving the beginning and ending balance nodes.
    * @param name - Prefix for the generated balance node identifiers.
    * @param increases - Identifiers of flows added to the balance each period.
    * @param decreases - Identifiers of flows deducted from the balance each period.
-   * @throws If a parameter has the wrong type or the builder has been consumed.
-   * Generated node identifiers, formulas and references are validated by build.
+   * @param opening - Finite first-period beginning balance in the flows' own units. Defaults to zero.
+   * @throws TypeError if an argument has the wrong type.
+   * FinstackError if the builder has been consumed. Its build step validates generated formulas, including the opening balance.
    */
   readonly addRollForward: typeof wasm.addRollForward;
-  /**
-   * Add a roll-forward with an explicit opening balance.
-   * @param builder - Active ModelBuilder receiving the beginning and ending balance nodes.
-   * @param name - Prefix for the generated balance node identifiers.
-   * @param increases - Identifiers of flows added to the balance each period.
-   * @param decreases - Identifiers of flows deducted from the balance each period.
-   * @param opening - First-period beginning balance in the flows' own units.
-   * @throws If a parameter has the wrong type or the builder has been consumed.
-   * Generated node identifiers, formulas and references are validated by build.
-   */
-  readonly addRollForwardWithOpening: typeof wasm.addRollForwardWithOpening;
   /**
    * Add a net-operating-income buildup: total revenue, total expenses and NOI.
    *
@@ -10827,6 +10435,13 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly dcfSensitivityOnResults: typeof wasm.dcfSensitivityOnResults;
   /**
+   * Export the requested low and high sensitivity endpoints in native ranked order.
+   * @param report - DCF shock report with its baseline and signed changes in a single currency.
+   * @returns Table with parameter, direction, requested level, status, exact monetary text and unavailability reason.
+   * @throws Error if the report's typed fields cannot be decoded or its table cannot be serialized.
+   */
+  readonly dcfShockReportToTable: typeof wasm.dcfShockReportToTable;
+  /**
    * Reprice a rectangular grid of DCF assumptions on the same statement run.
    * @param model - Unchanged source statement model identified in the results.
    * @param results - Statement result at the requested cutoff and valuation date.
@@ -10836,15 +10451,6 @@ export interface StatementsAnalyticsNamespace {
    * @throws If the baseline or axes are invalid or pricing an admissible cell fails.
    */
   readonly dcfSensitivityGrid: typeof wasm.dcfSensitivityGrid;
-  /**
-   * Value a company's named forecast cashflows on an explicit observation cutoff.
-   * @param model - Identified model with publication dates and a reporting currency.
-   * @param request - Statement valuation date and closed observation cutoff, WACC, authored terminal horizon and basis.
-   * @param market - Optional market state for statements with linked capital-structure instruments.
-   * @returns Enterprise and common-equity values with the exact period and terminal timing.
-   * @throws If required statement evidence is missing, the currency is inconsistent, or the DCF assumptions cannot be valued.
-   */
-  readonly evaluateCorporateDcf: typeof wasm.evaluateCorporateDcf;
   /**
    * Value a company using an already evaluated statement snapshot.
    * @param model - Unchanged model that produced the supplied results.
@@ -10865,63 +10471,36 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly evaluateDcfMonteCarlo: typeof wasm.evaluateDcfMonteCarlo;
   /**
-   * Value a company with a discounted cash flow of its unlevered free cash flow.
-   *
-   * Twin of Python `evaluate_dcf` (Rust `evaluate_dcf`). The model
-   * is evaluated, the UFCF series is discounted at `wacc`, the terminal value
-   * is added, and the equity bridge turns enterprise value into equity value.
-   * @param model - `FinancialModelSpec` (object or JSON); its metadata must carry a `currency`.
-   * @param inputs - Rust `DcfInputs` (object or JSON); an unknown key is rejected: `wacc` (required; weighted average cost of capital as a decimal, `0.10` = 10%), `terminal_value` (required `TerminalValueSpec`, e.g. `{ type: "gordon_growth", stable_growth_rate: 0.02 }`), `ufcf_node` (node holding unlevered free cash flow; omitted uses the Rust default `"ufcf"`) and `net_debt_override` (flat net debt in model currency used instead of the model-derived equity bridge; omitted derives it from the model).
-   * @param options - Optional Rust `DcfOptions`; every field is optional and a missing one takes its Rust default (`mid_year_convention`, `equity_bridge`, `shares_outstanding`, `valuation_discounts`, `exit_multiple_metric_node`, ...). Unknown keys are rejected (object or JSON).
-   * @param market - Optional `MarketContext` state used for statement evaluation, not for WACC discounting (object or JSON).
-   * @param asOf - Optional ISO 8601 valuation date; required when `market` is supplied. With `market` it is also the statement visibility cutoff: an actual is hidden until its availability date, by default the period's exclusive end (the first day of the next period), so a quarter-end `"2025-03-31"` hides 2025Q1's actuals; pass `"2025-04-01"` or set the nodes' `availability_dates`. Only forecast periods ending after it are discounted.
-   * @returns `CorporateValuationResult`: enterprise value, terminal-value PV, net debt and equity value as `Money` wire objects, plus per-share value when shares are supplied, and the DCF working: `wacc`, per-period `periods` rows (flow, discount factor, present value), `pv_explicit`, the undiscounted `terminal_value` with its `terminal_discount_years`, and the `equity_bridge` (gross debt and cash separately).
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if an input is malformed, the model
-   * currency is missing, `asOf` hides an actual that a value node needs, no
-   * forecast cash flow ends after `asOf`, the WACC and terminal-value
-   * assumptions are inconsistent, or the valuation fails, and kind `not_found`
-   * if the UFCF or exit-multiple metric node is missing.
+   * Value a company's named forecast cashflows on an explicit observation cutoff.
+   * @param model - Identified model with publication dates and a reporting currency.
+   * @param request - Statement valuation date and closed observation cutoff, WACC, authored terminal horizon and basis.
+   * @param market - Optional market state for statements with linked capital-structure instruments.
+   * @returns Enterprise and common-equity values with the exact period and terminal timing.
+   * @throws If required statement evidence is missing, the currency is inconsistent, or the DCF assumptions cannot be valued.
    */
   readonly evaluateDcf: typeof wasm.evaluateDcf;
   /**
    * Run the corporate analysis pipeline: statements, optional DCF equity value and credit metrics.
    *
    * Twin of Python `run_corporate_analysis` (Rust `run_corporate_analysis`).
-   * The Python keyword arguments are the fields of `options` here.
-   * @param model - `FinancialModelSpec` (object or JSON); its metadata must carry a `currency` when a DCF is requested.
-   * @param options - Optional Rust `CorporateAnalysisOptions`; every field is optional: `wacc` (decimal; enables the DCF and requires `terminal_value`), `terminal_value`, `net_debt_override` (model currency), `cfads_node`, `interest_coverage_node` (default `"ebitda"`), `check_suite` (`CheckSuiteSpec`; DCF and capital-structure analyses need one including the `non_finite` check), `as_of` (ISO date) and `ltv_value_node`. Unknown keys are rejected (object or JSON).
-   * @param market - Optional `MarketContext` state for statement evaluation and instrument pricing; requires `options.as_of` (object or JSON).
-   * @returns `CorporateAnalysis`: the `statement` result, the `equity` valuation (or `null`), and per-instrument `credit` metrics.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if an input is malformed, `wacc` is set
-   * without `terminal_value`, `market` is supplied without `as_of`, a required
-   * check suite is missing, or the pipeline fails, and kind `not_found` if a
-   * referenced node is missing.
+   * @param model - Financial model (object or JSON), with an identified source snapshot for dated analysis.
+   * @param options - Rust `CorporateAnalysisOptions` (object or JSON). Optional fields include `dcf` (complete dated request), `cut` (observation/valuation dates and currency, agreeing with `dcf.cut` when supplied), `credit` (explicit borrowing requests), and `check_suite` (including the non-finite check for DCF, credit, or capital structure).
+   * @param market - Market prices, curves, fixings and FX (object or JSON). Requires a cut from the options or DCF request.
+   * @returns Verified statement results, optional DCF equity valuation, and credit context reports keyed by borrowing.
+   * @throws Error for malformed or duplicate requests, missing or conflicting cuts, unidentified source provenance, failed financial checks, missing nodes, or unavailable pricing inputs.
    */
   readonly runCorporateAnalysis: typeof wasm.runCorporateAnalysis;
   /**
    * Variance between two evaluated scenarios of a scenario set.
    *
-   * Twin of Python `scenario_diff` (Rust `ScenarioSet::diff`).
-   * @param scenarioSet - `ScenarioSet` that produced the results (object or JSON).
+   * Twin of Python and Rust `scenario_diff`.
    * @param results - Scenario map returned by `evaluateScenarioSet` (object or JSON).
    * @param baseline - Name of the baseline scenario.
    * @param comparison - Name of the comparison scenario.
    * @param metrics - Node identifiers to compare; at least one.
    * @param periods - Period identifiers to compare, e.g. `["2025Q1"]`; at least one.
    * @returns `ScenarioDiff`: the two scenario names and a `variance` report with one row per metric and period (absolute and fractional variance).
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if an input is malformed, `metrics` or
-   * `periods` is empty, a scenario name is unknown, or a period does not
-   * parse, and kind `not_found` if a metric is missing at a period in either
-   * scenario.
+   * @throws Error with kind `validation` for malformed inputs, empty metrics or periods, unknown scenarios, or an invalid period identifier. Missing metrics in either scenario produce kind `not_found`.
    */
   readonly scenarioDiff: typeof wasm.scenarioDiff;
   /**
@@ -11016,10 +10595,7 @@ export interface StatementsAnalyticsNamespace {
    * @param results - Scenario map returned by `evaluateScenarioSet` (object or JSON).
    * @param name - Name of the scenario to read, as keyed in the scenario set (e.g. `"base"`).
    * @returns The scenario's `StatementResult` plain object, or `undefined` when no scenario has that name.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `results` is malformed.
+   * @throws Error with kind `validation` if `results` is malformed or `name` is not a string.
    */
   readonly scenarioResultsGet: typeof wasm.scenarioResultsGet;
   /**
@@ -11097,6 +10673,98 @@ export interface StatementsAnalyticsNamespace {
    * Throws with kind `validation` if `metrics` is malformed.
    */
   readonly forecastMetricsSummaryText: typeof wasm.forecastMetricsSummaryText;
+  /**
+   * Calculate the adjustment that reconciles enterprise value to common equity.
+   *
+   * @param bridge - Equity bridge including debt, cash, other claims, assets and signed adjustments (object or JSON).
+   * @returns Amount to subtract from enterprise value, in the bridge's currency units.
+   * @throws If `bridge` cannot be decoded as `EquityBridge`.
+   */
+  readonly equityBridgeNetAdjustment: typeof wasm.equityBridgeNetAdjustment;
+  /**
+   * Count comparable companies retained in the peer set.
+   *
+   * @param peerSet - Peer set containing the subject separately from the included peer companies (object or JSON).
+   * @returns Number of retained peers, excluding the subject.
+   * @throws If `peerSet` cannot be decoded as `PeerSet`.
+   */
+  readonly peerSetPeerCount: typeof wasm.peerSetPeerCount;
+  /**
+   * List the active Stage 2 indicators of significant increase in credit risk.
+   *
+   * @param flags - Standard and custom SICR flags with any distinct objective default evidence (object or JSON).
+   * @returns Active standard flag names in policy order, followed by authored custom labels.
+   * @throws If `flags` cannot be decoded as `QualitativeFlags`.
+   */
+  readonly qualitativeFlagsActiveFlags: typeof wasm.qualitativeFlagsActiveFlags;
+  /**
+   * List evidence supporting Stage 3 credit impairment.
+   *
+   * @param flags - Objective default evidence and other qualitative flags (object or JSON).
+   * @returns Active standard default-evidence names in policy order, followed by authored additional labels.
+   * @throws If `flags` cannot be decoded as `QualitativeFlags`.
+   */
+  readonly qualitativeFlagsActiveDefaultEvidence: typeof wasm.qualitativeFlagsActiveDefaultEvidence;
+  /**
+   * Describe the explanatory metric used by a relative-value scoring dimension.
+   *
+   * @param dimension - Scoring dimension with the optional regression input and required dependent metric (object or JSON).
+   * @returns Metric name or `multiple:<name>`, or undefined when the dimension scores a distribution.
+   * @throws If `dimension` cannot be decoded as `ScoringDimension`.
+   */
+  readonly scoringDimensionX: typeof wasm.scoringDimensionX;
+  /**
+   * Describe the dependent metric used by a relative-value scoring dimension.
+   *
+   * @param dimension - Scoring dimension that selects the dependent metric for relative-value scoring (object or JSON).
+   * @returns Metric name or `multiple:<name>` for the dependent metric.
+   * @throws If `dimension` cannot be decoded as `ScoringDimension`.
+   */
+  readonly scoringDimensionY: typeof wasm.scoringDimensionY;
+  /**
+   * Count the authored parameters of a statement sensitivity sweep.
+   *
+   * @param config - Sensitivity configuration with ordered parameter specs, sweep mode, and target metrics (object or JSON).
+   * @returns Number of parameter specs, independent of the number of resulting scenarios.
+   * @throws If `config` cannot be decoded as `SensitivityConfig`.
+   */
+  readonly sensitivityConfigParameterCount: typeof wasm.sensitivityConfigParameterCount;
+  /**
+   * Collect the statement nodes used by the three-statement reconciliation.
+   *
+   * @param mapping - Three-statement check mapping with required and available optional node identifiers (object or JSON).
+   * @returns Identifiers in Rust mapping order, including duplicates when a node is mapped more than once.
+   * @throws If `mapping` cannot be decoded as `ThreeStatementMapping`.
+   */
+  readonly threeStatementMappingAllNodes: typeof wasm.threeStatementMappingAllNodes;
+  /**
+   * Calculate the signed swing of a sensitivity tornado entry.
+   *
+   * @param entry - Parameter identifier and the downside and upside impacts in the metric's units (object or JSON).
+   * @returns Upside minus downside, in the input metric's units.
+   * @throws If `entry` cannot be decoded as `TornadoEntry`.
+   */
+  readonly tornadoEntrySwing: typeof wasm.tornadoEntrySwing;
+  /**
+   * Read scenario names in the order declared in the scenario set.
+   *
+   * @param scenarioSetJson - Original `ScenarioSet` JSON text; string keys are read in text order,
+   *   including integer-like names. Keep the original text before JavaScript parses it,
+   *   because plain object key enumeration can reorder these names.
+   * @returns Scenario names in the insertion order of the supplied JSON record.
+   * @throws If the supplied value is not text or does not match the `ScenarioSet` schema.
+   */
+  readonly scenarioSetNames: typeof wasm.scenarioSetNames;
+  /**
+   * Read scenario names in the order recorded in the evaluated results.
+   *
+   * @param scenarioResultsJson - Original `ScenarioResults` JSON text; string keys are read in text order,
+   *   including integer-like names. Keep the original text before JavaScript parses it,
+   *   because plain object key enumeration can reorder these names.
+   * @returns Scenario names in the insertion order of the supplied JSON record.
+   * @throws If the supplied value is not text or does not match the `ScenarioResults` schema.
+   */
+  readonly scenarioResultsNames: typeof wasm.scenarioResultsNames;
 }
 
 /**
@@ -11296,20 +10964,6 @@ export interface PortfolioNamespace {
    * ```
    */
   readonly portfolioMargin: typeof wasm.portfolioMargin;
-  /**
-   * Parse and validate a portfolio specification from JSON.
-   *
-   * Wire/validator surface: returns the re-serialized canonical JSON **string**,
-   * suitable for storage or re-ingest by `Portfolio.fromSpec`.
-   * @param jsonStr - Canonical JSON string to validate and re-serialize.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `jsonStr` is malformed or does not match the
-   * `PortfolioSpec` schema, or if the canonical form cannot be serialized.
-   * @returns Canonical portfolio-specification JSON after validation.
-   */
-  readonly parsePortfolioSpecJson: typeof wasm.parsePortfolioSpecJson;
   /**
    * Compute a single-period Brinson-Fachler attribution from sector JSON.
    *
@@ -11701,18 +11355,10 @@ export interface PortfolioNamespace {
    */
   readonly netInCurrencyByDate: typeof wasm.netInCurrencyByDate;
   /**
-   * Net same-currency cashflow amounts per date from cashflow-ladder JSON.
-   * @param cashflowsJson - Full report or bare `{date: {ccy: {kind: money}}}` ladder as JSON text.
-   * @param currency - ISO-4217 code selecting which per-date currency bucket to net.
-   * @returns `[isoDate, netAmount]` pairs sorted by date, omitting dates with no flows in `currency`.
-   * @throws TypeError for non-string inputs and an error with kind `validation` for malformed JSON, invalid money or currency, or a non-finite total.
-   */
-  readonly netInCurrencyByDateJson: typeof wasm.netInCurrencyByDateJson;
-  /**
    * Collapse a multi-currency cashflow ladder into the base currency per date and kind.
    *
-   * Free-function twin of Python `PortfolioCashflows.collapse_to_base_by_date_kind_json`
-   * (Rust `PortfolioCashflows::collapse_to_base_by_date_kind`): each flow is
+   * Free-function twin of `PortfolioCashflows::collapse_to_base_by_date_kind`.
+   * Each flow is
    * converted at the CIP forward `F(T) = S × DF_from(T) / DF_base(T)` from the
    * `asOf` spot.
    * @param cashflowsJson - `PortfolioCashflows` from `aggregateFullCashflows` (object or JSON).
@@ -12187,6 +11833,13 @@ export interface PortfolioNamespace {
    */
   readonly portfolioOptimizationResultIsFeasible: typeof wasm.portfolioOptimizationResultIsFeasible;
   /**
+   * Whether an optimization status allows downstream use of the solution.
+   * @param status - Canonical `OptimizationStatus` value, either a status label or a tagged solver error object.
+   * @returns True only for the optimal status, which carries a usable solution.
+   * @throws FinstackError for unrecognized status labels or malformed solver errors, or TypeError for non-JSON values.
+   */
+  readonly optimizationStatusIsFeasible: typeof wasm.optimizationStatusIsFeasible;
+  /**
    * Look up one metric's portfolio-wide total, failing when it was not aggregated.
    *
    * Twin of Python `PortfolioMetrics.require_total` (Rust
@@ -12288,6 +11941,13 @@ export interface PortfolioNamespace {
    * `FinstackError` (kind `validation`) if `minShare` is outside `[0, 1]`.
    */
   readonly constraintExposureMinimum: typeof wasm.constraintExposureMinimum;
+  /**
+   * Resolve the label reported for an optimization constraint.
+   * @param constraint - Canonical `Constraint` wire object or JSON describing a budget, bound, or turnover limit.
+   * @returns The fixed `"budget"` label for budget constraints, the explicit label for another variant, or undefined when no label was provided.
+   * @throws FinstackError for malformed constraints, or TypeError for a non-JSON argument.
+   */
+  readonly constraintLabel: typeof wasm.constraintLabel;
   readonly schema: PortfolioSchemaNamespace;
 }
 
@@ -12387,11 +12047,11 @@ export interface ScenariosNamespace {
   readonly composeScenarios: typeof wasm.composeScenarios;
   /**
    * Check scenario structure and return diagnostics without applying market effects.
-   * @param scenario - Bare typed scenario object or JSON text in the canonical ScenarioSpec shape.
+   * @param json - JSON text in the canonical ScenarioSpec shape.
    * @returns Structural errors, instrument requirements and operation count.
    * @throws FinstackWasmError if the input cannot be decoded into the canonical shape or the report cannot be serialized.
    */
-  readonly validateScenarioSpec: typeof wasm.validateScenarioSpec;
+  readonly validateScenarioSpecJson: typeof wasm.validateScenarioSpecJson;
   /**
    * Get typed metadata for all built-in templates as plain JavaScript objects.
    *
@@ -12656,6 +12316,28 @@ export interface ScenariosNamespace {
    */
   readonly applicationReportEffectiveAsOf: typeof wasm.applicationReportEffectiveAsOf;
   /**
+   * Count nonfatal warnings from applying a scenario.
+   * @param report - Application report returned by `applyScenario`, as an object or JSON text.
+   * @returns Number of warning entries in the report.
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` when the argument cannot be encoded as JSON and a
+   * `FinstackError` with kind `validation` for a malformed application report.
+   */
+  readonly applicationReportWarningCount: typeof wasm.applicationReportWarningCount;
+  /**
+   * Compound the total horizon return over a 365-day year.
+   * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+   * @returns Annualized return as a decimal fraction, or `undefined` without a positive horizon day count, for an undefined total return, for a loss beyond 100%, or when the compounded result is nonfinite.
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` when the argument cannot be encoded as JSON and a
+   * `FinstackError` with kind `validation` for a malformed horizon result.
+   */
+  readonly horizonResultAnnualizedReturn: typeof wasm.horizonResultAnnualizedReturn;
+  /**
    * Render a horizon result as a multi-line text summary.
    *
    * Free-function twin of Python `HorizonResult.explain` (Rust
@@ -12686,6 +12368,17 @@ export interface ScenariosNamespace {
    * when `result` is not a `HorizonResult` or `factor` is not an accepted name.
    */
   readonly horizonResultFactorContribution: typeof wasm.horizonResultFactorContribution;
+  /**
+   * Total horizon P&L divided by the initial capital base.
+   * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+   * @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` when the argument cannot be encoded as JSON and a
+   * `FinstackError` with kind `validation` for a malformed horizon result.
+   */
+  readonly horizonResultTotalReturn: typeof wasm.horizonResultTotalReturn;
   readonly schema: ScenariosSchemaNamespace;
 }
 

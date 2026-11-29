@@ -109,6 +109,16 @@ class TornadoEntry(_FactoryOnly):
             Total swing magnitude, calculated as `upside - downside`.
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class SensitivityResult(_FactoryOnly):
     """
     Typed root result for statement sensitivity analysis.
@@ -203,15 +213,15 @@ class SensitivityResult(_FactoryOnly):
     @property
     def scenarios(self) -> list[tuple[Any, StatementResult]]:
         """
-                Per-scenario ``(parameter_values, results)`` pairs in generation order,
+        Per-scenario ``(parameter_values, results)`` pairs in generation order,
         where ``parameter_values`` is a ``{"node_id@period": value}`` dict.
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                list[tuple[Any, StatementResult]]
-                    Per-scenario ``(parameter_values, results)`` pairs in generation order, where ``parameter_values`` is a ``{"node_id@period": value}`` dict.
+        Returns
+        -------
+        list[tuple[Any, StatementResult]]
+            Per-scenario ``(parameter_values, results)`` pairs in generation order, where ``parameter_values`` is a ``{"node_id@period": value}`` dict.
         """
     def to_arrow(self, metrics: list[str] | None = None) -> ArrowTable:
         """
@@ -357,6 +367,16 @@ class SensitivityResult(_FactoryOnly):
             ``period`` is not a parsable period id.
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class VarianceRow(_FactoryOnly):
     """
     One typed variance-report row.
@@ -430,19 +450,68 @@ class VarianceRow(_FactoryOnly):
     @property
     def pct_var(self) -> float | None:
         """
-                Percentage variance ``abs_var / baseline`` as a decimal fraction
+        Percentage variance ``abs_var / baseline`` as a decimal fraction
         (``0.1`` = +10%).
 
         ``None`` when the baseline is effectively zero, where a ratio would be
         undefined rather than zero; fall back to ``abs_var`` in that case.
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                float | None
-                    Percentage variance ``abs_var / baseline`` as a decimal fraction (``0.1`` = +10%). ``None`` when the baseline is effectively zero, where a ratio would be undefined rather than zero; fall back to ``abs_var`` in that case.
+        Returns
+        -------
+        float | None
+            Percentage variance ``abs_var / baseline`` as a decimal fraction (``0.1`` = +10%). ``None`` when the baseline is effectively zero, where a ratio would be undefined rather than zero; fall back to ``abs_var`` in that case.
         """
+
+    def to_json(self) -> str:
+        """Serialize this VarianceRow to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> VarianceRow:
+        """Read a VarianceRow from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        VarianceRow
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the VarianceRow contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import VarianceRow
+        >>> try:
+        ...     VarianceRow.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
 
 class VarianceReport(_FactoryOnly):
     """
@@ -610,6 +679,15 @@ class VarianceReport(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ScenarioResults(_FactoryOnly):
     """
@@ -697,13 +775,13 @@ class ScenarioResults(_FactoryOnly):
 
         This lookup returns ``None`` for an unknown name and does not raise.
         """
-    def to_comparison_table(self, metrics: list[str]) -> ArrowTable:
+    def to_arrow(self, metrics: list[str]) -> ArrowTable:
         """Build a side-by-side comparison table across every evaluated scenario.
 
         Columns: ``period``, ``metric``, one value column per scenario and one
         ``{scenario}_vs_{baseline}_frac`` column per non-baseline scenario. The
         relative change is a decimal fraction (``0.1`` means +10%), with
-        ``NaN`` for a near-zero baseline.
+        null when a scenario value is unavailable or the baseline is near zero.
 
         Parameters
         ----------
@@ -726,7 +804,7 @@ class ScenarioResults(_FactoryOnly):
         """
         Export the scenario comparison as a pandas ``DataFrame``.
 
-        Columns match :meth:`to_comparison_table`.
+        Columns match :meth:`to_arrow`.
 
         Parameters
         ----------
@@ -793,6 +871,16 @@ class ScenarioResults(_FactoryOnly):
         KeyError
             If a metric in ``metrics`` is not a node of the baseline scenario.
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class ScenarioDiff(_FactoryOnly):
     """
@@ -954,6 +1042,15 @@ class ScenarioDiff(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class BridgeStep(_FactoryOnly):
     """
@@ -980,20 +1077,69 @@ class BridgeStep(_FactoryOnly):
     @property
     def contribution(self) -> float:
         """
-                This driver's raw delta between the two scenarios, in the *driver's*
+        This driver's raw delta between the two scenarios, in the *driver's*
         own units.
 
         Contributions are not sensitivities of the target metric, so they
         generally do not sum to the target variance — see
         ``BridgeChart.unexplained``.
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                float
-                    This driver's raw delta between the two scenarios, in the *driver's* own units. Contributions are not sensitivities of the target metric, so they generally do not sum to the target variance — see ``BridgeChart.unexplained``.
+        Returns
+        -------
+        float
+            This driver's raw delta between the two scenarios, in the *driver's* own units. Contributions are not sensitivities of the target metric, so they generally do not sum to the target variance — see ``BridgeChart.unexplained``.
         """
+
+    def to_json(self) -> str:
+        """Serialize this BridgeStep to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> BridgeStep:
+        """Read a BridgeStep from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        BridgeStep
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the BridgeStep contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import BridgeStep
+        >>> try:
+        ...     BridgeStep.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
 
 class BridgeChart(_FactoryOnly):
     """
@@ -1052,15 +1198,15 @@ class BridgeChart(_FactoryOnly):
     @property
     def target_metric(self) -> str:
         """
-                Node identifier of the metric this bridge decomposes (e.g.
+        Node identifier of the metric this bridge decomposes (e.g.
         ``"ebitda"``).
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                str
-                    Node identifier of the metric this bridge decomposes (e.g. ``"ebitda"``).
+        Returns
+        -------
+        str
+            Node identifier of the metric this bridge decomposes (e.g. ``"ebitda"``).
         """
     @property
     def period(self) -> str:
@@ -1208,16 +1354,26 @@ class BridgeChart(_FactoryOnly):
     @property
     def unexplained(self) -> float:
         """
-                Residual variance not explained by the driver deltas.
+        Residual variance not explained by the driver deltas.
 
         Driver contributions are raw deltas in driver units rather than
         sensitivities of the target metric, so they generally do not sum to
         the target variance. This term makes that gap explicit.
 
-                This property does not raise.
+        This property does not raise.
 
-                Returns
-                -------
-                float
-                    Residual variance not explained by the driver deltas. Driver contributions are raw deltas in driver units rather than sensitivities of the target metric, so they generally do not sum to the target variance. This term makes that gap explicit.
+        Returns
+        -------
+        float
+            Residual variance not explained by the driver deltas. Driver contributions are raw deltas in driver units rather than sensitivities of the target metric, so they generally do not sum to the target variance. This term makes that gap explicit.
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

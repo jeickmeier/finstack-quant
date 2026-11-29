@@ -288,7 +288,7 @@ pub struct EquityMetricsFieldUnits {
     pub nav_pct: MetricFieldUnit,
     /// Unit of each `EquityMetrics::cash_on_cash` value.
     pub cash_on_cash: MetricFieldUnit,
-    /// Unit of the `purchase_price_pct` argument of `calculate_equity_metrics`,
+    /// Unit of the `purchase_price_pct` argument of `StructuredCredit::equity_metrics`,
     /// and what omitting it means.
     pub purchase_price: MetricFieldUnit,
 }
@@ -323,7 +323,7 @@ pub fn equity_metrics_field_units(currency: Currency) -> EquityMetricsFieldUnits
         purchase_price: MetricFieldUnit {
             field: "purchase_price_pct".to_string(),
             label: "% of current balance; omitted means par".to_string(),
-            source: "valuations::calculate_equity_metrics::purchase_price_pct".to_string(),
+            source: "valuations::StructuredCredit::equity_metrics::purchase_price_pct".to_string(),
         },
     }
 }

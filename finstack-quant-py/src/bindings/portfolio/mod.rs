@@ -37,7 +37,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "portfolio")?;
     m.setattr(
         "__doc__",
-        "Portfolio construction, valuation, cashflows, scenarios, and metrics.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.portfolio", "__module__"),
     )?;
     m.add(
         "PortfolioError",
@@ -132,11 +132,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "StrategyAllocationInput",
         "WeightAllocationSpec",
         "WeightAllocationResult",
-        "parse_portfolio_spec_json",
         "aggregate_metrics",
         "value_portfolio",
         "aggregate_full_cashflows",
-        "net_in_currency_by_date_json",
         "apply_scenario_and_revalue",
         "attribute_scenario_pnl",
         "scenario_pnl",
@@ -219,11 +217,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     schema::register(py, &m)?;
     let all = PyList::new(py, exports)?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

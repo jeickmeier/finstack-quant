@@ -1,0 +1,13 @@
+{
+  "scope": "maintenance",
+  "covenant_ids": ["max_debt_to_ebitda", "min_interest_coverage"],
+  "periods": ["2025Q2", "2025Q3", "2025Q4"],
+  "observed_through": "2025-04-01",
+  "bindings": {
+    "interest_coverage": {
+      "node": "interest_coverage",
+      "unit": { "kind": "ratio" }
+    },
+    "leverage": { "node": "leverage", "unit": { "kind": "ratio" } }
+  }
+}

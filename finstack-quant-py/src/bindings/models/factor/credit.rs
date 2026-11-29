@@ -14,90 +14,33 @@ use crate::bindings::dataframe_utils::{
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, typed_or_label, wire_methods};
-use crate::bindings::module_utils::py_to_json_value;
-use crate::bindings::pickle_support::reduce_via_json;
+use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{core_to_py, kinded_to_py, serde_json_to_py, value_error};
+use crate::errors::{core_to_py, kinded_to_py, value_error};
 use finstack_quant_core::types::IssuerId;
-use finstack_quant_core::wire::serde_label;
 use finstack_quant_factor::credit::VolHorizon;
 use finstack_quant_factor::credit::calibration::{
     BucketWeighting, CovarianceStrategy, CreditCalibrationConfig, CreditCalibrationInputs,
     GenericFactorSeries, HistoryPanel, IssuerTagPanel, VolModelChoice,
 };
-use finstack_quant_factor::credit::hierarchy::{
-    CreditFactorModel, GenericFactorSpec, IssuerTags, dimension_key,
-};
-use pyo3::exceptions::PyValueError;
+use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, GenericFactorSpec, IssuerTags};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyString, PyTuple, PyType};
 use std::collections::BTreeMap;
 
-/// Column schema of `PyLevelsAtDate::to_arrow_table`, kept so a level-free
-/// snapshot still exports the documented columns.
-const LEVEL_VALUE_COLUMNS: &[(&str, &str)] = &[
-    ("date", "str"),
-    ("level_index", "int64"),
-    ("dimension", "str"),
-    ("bucket", "str"),
-    ("value", "float64"),
-];
-
-/// Column schema of `PyPeriodDecomposition::to_level_table`, kept so a
-/// level-free decomposition still exports the documented columns.
-const LEVEL_DELTA_COLUMNS: &[(&str, &str)] = &[
-    ("from_date", "str"),
-    ("to_date", "str"),
-    ("level_index", "int64"),
-    ("dimension", "str"),
-    ("bucket", "str"),
-    ("delta", "float64"),
-];
-
-/// Column schema of `PyPeriodDecomposition::to_adder_table`, kept so a
-/// decomposition with no shared issuers still exports the documented columns.
-const ADDER_DELTA_COLUMNS: &[(&str, &str)] = &[
-    ("from_date", "str"),
-    ("to_date", "str"),
-    ("issuer_id", "str"),
-    ("d_adder", "float64"),
-];
-
-/// Column schema of `PyCreditFactorModel::to_arrow_table`, kept so a model with
-/// no issuer rows still exports the documented columns.
-const ISSUER_ROW_COLUMNS: &[(&str, &str)] = &[
-    ("issuer_id", "str"),
-    ("tags", "str"),
-    ("mode", "str"),
-    ("beta_pc", "float64"),
-    ("beta_levels", "str"),
-    ("adder_at_anchor", "float64"),
-    ("adder_vol_annualized", "float64"),
-    ("adder_vol_source", "str"),
-    ("r_squared", "float64"),
-    ("n_obs", "float64"),
-    ("spread_duration", "float64"),
-];
-
-/// Deserialize `obj` into `T`, accepting a mapping / list or any object
-/// exposing ``to_dict()`` (``pandas.Series`` / ``DataFrame``). A string is a
-/// value (an enum label), not JSON text.
-fn py_to_serde_any<'py, T: serde::de::DeserializeOwned>(
+/// Decode a typed factor input, honoring its explicit `to_dict()` adapter.
+fn deserialize_factor_input<'py, T: serde::de::DeserializeOwned + Send>(
     py: Python<'py>,
     obj: &Bound<'py, PyAny>,
     label: &str,
 ) -> PyResult<T> {
-    let value = if !obj.is_instance_of::<PyDict>()
-        && obj.extract::<std::borrow::Cow<'_, str>>().is_err()
+    if !obj.is_instance_of::<PyDict>()
+        && !obj.is_instance_of::<PyString>()
         && obj.hasattr("to_dict")?
     {
-        let mapping = obj.call_method0("to_dict")?;
-        py_to_json_value(py, &mapping, label)?
-    } else {
-        py_to_json_value(py, obj, label)?
-    };
-    serde_json::from_value(value).map_err(|e| serde_json_to_py(e, &format!("invalid {label}")))
+        return py_to_serde(py, &obj.call_method0("to_dict")?, label);
+    }
+    py_to_serde(py, obj, label)
 }
 
 #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel")]
@@ -127,6 +70,11 @@ wire_methods!(
 );
 
 py_getters!(PyCreditFactorModel |s| {
+    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.panel_frequency")]
+    panel_frequency -> PyResult<String> = crate::bindings::extract::label(&s.inner.panel_frequency);
+    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.bucket_weighting")]
+    bucket_weighting -> PyResult<String> = crate::bindings::extract::label(&s.inner.bucket_weighting);
+
     #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.schema")]
     schema -> &'static str = s.inner.schema.as_str();
     #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.as_of")]
@@ -154,18 +102,6 @@ impl PyCreditFactorModel {
         let start = date_to_py(py, self.inner.calibration_window.start)?;
         let end = date_to_py(py, self.inner.calibration_window.end)?;
         PyTuple::new(py, [start, end])
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.panel_frequency")]
-    #[getter]
-    fn panel_frequency(&self) -> PyResult<String> {
-        serde_label(&self.inner.panel_frequency).map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.bucket_weighting")]
-    #[getter]
-    fn bucket_weighting(&self) -> PyResult<String> {
-        serde_label(&self.inner.bucket_weighting).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.diagnostics")]
@@ -208,24 +144,8 @@ impl PyCreditFactorModel {
 
 impl PyCreditFactorModel {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut rows: Vec<serde_json::Value> = Vec::with_capacity(self.inner.issuer_betas.len());
-        for row in &self.inner.issuer_betas {
-            let fit = row.fit_quality.as_ref();
-            rows.push(serde_json::json!({
-                "issuer_id": row.issuer_id.as_str(),
-                "tags": row.tags,
-                "mode": serde_label(&row.mode).map_err(core_to_py)?,
-                "beta_pc": row.betas.pc,
-                "beta_levels": row.betas.levels,
-                "adder_at_anchor": row.adder_at_anchor,
-                "adder_vol_annualized": row.adder_vol_annualized,
-                "adder_vol_source": serde_label(&row.adder_vol_source).map_err(core_to_py)?,
-                "r_squared": fit.map(|f| f.r_squared),
-                "n_obs": fit.map(|f| f.n_obs),
-                "spread_duration": row.spread_duration,
-            }));
-        }
-        serde_rows_to_arrow_table(&rows, ISSUER_ROW_COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -254,7 +174,7 @@ fn extract_calibration_config(
     match config {
         None => Ok(CreditCalibrationConfig::default()),
         Some(obj) if obj.is_none() => Ok(CreditCalibrationConfig::default()),
-        Some(obj) => py_to_serde_any(py, obj, "CreditCalibrationConfig"),
+        Some(obj) => deserialize_factor_input(py, obj, "CreditCalibrationConfig"),
     }
 }
 
@@ -265,9 +185,7 @@ fn extract_issuer_tags_map(
     label: &str,
 ) -> PyResult<BTreeMap<IssuerId, IssuerTags>> {
     if !is_dataframe_like(tags)? {
-        let value = py_to_json_value(py, tags, label)?;
-        return serde_json::from_value(value)
-            .map_err(|e| serde_json_to_py(e, &format!("invalid {label}")));
+        return py_to_serde(py, tags, label);
     }
 
     let tags = if tags.is_instance_of::<PyArrowTable>() {
@@ -345,13 +263,20 @@ fn extract_issuer_f64_map(
             .map(|item| item.str()?.extract::<String>())
             .collect::<PyResult<_>>()?;
         let vals = extract_numeric_table_column(obj, &cols[1])?;
-        return Ok(ids
-            .into_iter()
-            .zip(vals)
-            .map(|(k, v)| (IssuerId::new(k), v))
-            .collect());
+        let mut values_by_issuer = BTreeMap::new();
+        for (issuer, value) in ids.into_iter().zip(vals) {
+            if values_by_issuer
+                .insert(IssuerId::new(issuer.as_str()), value)
+                .is_some()
+            {
+                return Err(value_error(format!(
+                    "duplicate issuer {issuer:?} in {label} DataFrame"
+                )));
+            }
+        }
+        return Ok(values_by_issuer);
     }
-    py_to_serde_any(py, obj, label)
+    deserialize_factor_input(py, obj, label)
 }
 
 /// Convert pandas, Polars, or Arrow objects into the Rust panel types and hand
@@ -370,6 +295,10 @@ fn inputs_from_dataframe(
         date_col,
         "spreads must be a pandas DataFrame, Polars DataFrame, or Arrow table",
     )?;
+    crate::bindings::dataframe_utils::reject_duplicate_panel_columns(
+        &extracted.ticker_names,
+        "spreads frame contains duplicate issuer columns",
+    )?;
     let dates = extracted.dates;
     let mut panel: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
     for (issuer, col_vals) in extracted.ticker_names.into_iter().zip(extracted.columns) {
@@ -382,7 +311,7 @@ fn inputs_from_dataframe(
 
     let tag_map = extract_issuer_tags_map(py, tags, "issuer tags")?;
     let values = extract_f64_vec(generic, "generic")?;
-    let spec: GenericFactorSpec = py_to_serde_any(py, generic_spec, "GenericFactorSpec")?;
+    let spec: GenericFactorSpec = deserialize_factor_input(py, generic_spec, "GenericFactorSpec")?;
 
     let spread_durations: BTreeMap<IssuerId, f64> = match spread_durations {
         Some(obj) if !obj.is_none() => {
@@ -421,7 +350,7 @@ impl PyCreditCalibrator {
         inputs: &Bound<'_, PyAny>,
     ) -> PyResult<PyCreditFactorModel> {
         let inputs: CreditCalibrationInputs =
-            py_to_serde_any(py, inputs, "CreditCalibrationInputs")?;
+            deserialize_factor_input(py, inputs, "CreditCalibrationInputs")?;
         let model = py
             .detach(|| self.inner.calibrate(inputs))
             .map_err(core_to_py)?;
@@ -579,21 +508,8 @@ impl PyLevelsAtDate {
 
 impl PyLevelsAtDate {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let date = self.inner.date.to_string();
-        let mut rows: Vec<serde_json::Value> = Vec::new();
-        for level in &self.inner.by_level {
-            let dimension = dimension_key(&level.dimension);
-            for (bucket, value) in &level.values {
-                rows.push(serde_json::json!({
-                    "date": date,
-                    "level_index": level.level_index,
-                    "dimension": dimension,
-                    "bucket": bucket,
-                    "value": value,
-                }));
-            }
-        }
-        serde_rows_to_arrow_table(&rows, LEVEL_VALUE_COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -674,44 +590,15 @@ impl PyPeriodDecomposition {
     #[doc = pydoc!("finstack_quant.models.factor.credit", "PeriodDecomposition.to_level_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_level_table(&self) -> PyResult<PyArrowTable> {
-        let from_date = self.inner.from.to_string();
-        let to_date = self.inner.to.to_string();
-        let mut rows: Vec<serde_json::Value> = Vec::new();
-        for level in &self.inner.by_level {
-            let dimension = dimension_key(&level.dimension);
-            for (bucket, delta) in &level.deltas {
-                rows.push(serde_json::json!({
-                    "from_date": from_date,
-                    "to_date": to_date,
-                    "level_index": level.level_index,
-                    "dimension": dimension,
-                    "bucket": bucket,
-                    "delta": delta,
-                }));
-            }
-        }
-        serde_rows_to_arrow_table(&rows, LEVEL_DELTA_COLUMNS)
+        let table = self.inner.to_level_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "PeriodDecomposition.to_adder_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_adder_table(&self) -> PyResult<PyArrowTable> {
-        let from_date = self.inner.from.to_string();
-        let to_date = self.inner.to.to_string();
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .d_adder
-            .iter()
-            .map(|(issuer, delta)| {
-                serde_json::json!({
-                    "from_date": from_date,
-                    "to_date": to_date,
-                    "issuer_id": issuer.as_str(),
-                    "d_adder": delta,
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, ADDER_DELTA_COLUMNS)
+        let table = self.inner.to_adder_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __repr__(&self) -> String {
@@ -755,14 +642,17 @@ fn decompose_levels(
         Some(obj) if !obj.is_none() => Some(extract_issuer_tags_map(py, obj, "runtime_tags")?),
         _ => None,
     };
-    let result = finstack_quant_factor::credit::decomposition::decompose_levels(
-        &model.inner,
-        &observed_spreads,
-        observed_generic,
-        date,
-        runtime_tags.as_ref(),
-    )
-    .map_err(kinded_to_py)?;
+    let result = py
+        .detach(|| {
+            finstack_quant_factor::credit::decomposition::decompose_levels(
+                &model.inner,
+                &observed_spreads,
+                observed_generic,
+                date,
+                runtime_tags.as_ref(),
+            )
+        })
+        .map_err(kinded_to_py)?;
     Ok(PyLevelsAtDate::from_inner(result))
 }
 
@@ -787,7 +677,7 @@ typed_or_label!(
     |label| match label.trim() {
         "one_step" => Ok(VolHorizon::OneStep),
         "unconditional" => Ok(VolHorizon::Unconditional),
-        other => Err(PyValueError::new_err(format!(
+        other => Err(crate::errors::value_error(format!(
             "invalid horizon {other:?}: a string is the label \"one_step\" or \"unconditional\"; \
              build any other horizon with VolHorizon.n_steps or VolHorizon.years, or load a \
              descriptor with VolHorizon.parse"
@@ -833,28 +723,28 @@ py_getters!(PyVolHorizon |s| {
 impl PyVolHorizon {
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.one_step")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls)")]
+    #[pyo3(text_signature = "($cls)")]
     fn one_step(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(VolHorizon::OneStep)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.unconditional")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls)")]
+    #[pyo3(text_signature = "($cls)")]
     fn unconditional(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(VolHorizon::Unconditional)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.n_steps")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, n)")]
+    #[pyo3(text_signature = "($cls, n)")]
     fn n_steps(_cls: &Bound<'_, PyType>, n: usize) -> Self {
         Self::from_inner(VolHorizon::NSteps(n))
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.years")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, years)")]
+    #[pyo3(text_signature = "($cls, years)")]
     fn years(_cls: &Bound<'_, PyType>, years: f64) -> PyResult<Self> {
         VolHorizon::years(years)
             .map(Self::from_inner)
@@ -863,7 +753,7 @@ impl PyVolHorizon {
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.parse")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, s)")]
+    #[pyo3(text_signature = "($cls, s)")]
     fn parse(_cls: &Bound<'_, PyType>, s: &str) -> PyResult<Self> {
         VolHorizon::parse(s)
             .map(Self::from_inner)
@@ -873,7 +763,7 @@ impl PyVolHorizon {
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.__reduce__")]
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
         let parse = py.get_type::<Self>().getattr("parse")?;
-        reduce_via_json(parse, self.inner.descriptor())
+        Ok((parse, (self.inner.descriptor(),)))
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.__repr__")]

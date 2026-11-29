@@ -6,6 +6,7 @@ import datetime
 from typing import Any
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import PortfolioSpec
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
@@ -193,6 +194,16 @@ class Position:
     2.0
     """
 
+    def __repr__(self) -> str:
+        """Display the position identifier, instrument identifier, and signed quantity.
+
+        Returns
+        -------
+        str
+            A concise identification of this holding.
+        """
+        ...
+
     def __init__(
         self,
         position_id: str,
@@ -210,7 +221,8 @@ class Position:
             Identifier unique within the containing portfolio.
         instrument : _InstrumentInput
             Typed instrument or canonical instrument envelope dict. Its
-            instrument identifier is copied to the position.
+            instrument identifier is copied to the position. Encoded envelopes
+            are limited to 16 MiB and 96 nested JSON containers.
         quantity : float
             Finite signed holding in the selected unit. A percentage
             quantity must be between -100 and 100 inclusive.
@@ -227,7 +239,8 @@ class Position:
         TypeError
             If the instrument, arguments or attributes have incompatible types.
         ValueError
-            If instrument decoding or holding validation fails.
+            If the envelope exceeds the byte or depth limit, instrument
+            decoding fails, or the holding is invalid.
         """
         ...
 
@@ -544,7 +557,7 @@ class Portfolio(_FactoryOnly):
         ...
 
     @staticmethod
-    def from_spec(spec: dict[str, Any]) -> Portfolio:
+    def from_spec(spec: PortfolioSpec) -> Portfolio:
         """
         Build a portfolio from a ``PortfolioSpec`` dict, the form :meth:`to_spec` returns.
 
@@ -554,8 +567,8 @@ class Portfolio(_FactoryOnly):
 
         Parameters
         ----------
-        spec : dict[str, Any]
-            ``PortfolioSpec`` wire object: the portfolio id, base currency,
+        spec : PortfolioSpec
+            Portfolio wire dict: the portfolio id, base currency,
             as-of date, entities, and positions with their instrument
             envelopes. Values may be typed wrappers that have a wire form
             (``Currency``, ``datetime.date``).
@@ -901,32 +914,12 @@ class Portfolio(_FactoryOnly):
         """
         ...
 
-def parse_portfolio_spec_json(json_str: str) -> str:
-    """
-    Parse and canonicalize a ``PortfolioSpec`` from JSON.
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
 
-    Parameters
-    ----------
-    json_str : str
-        Portfolio specification JSON to validate and normalize into canonical
-        Rust serialization.
-
-    Returns
-    -------
-    str
-        Canonical compact JSON with defaults normalized and fields emitted in Rust wire order.
-
-    Raises
-    ------
-    ValueError
-        If ``json_str`` is malformed or does not match the ``PortfolioSpec`` schema.
-
-    Examples
-    --------
-    >>> import json
-    >>> from finstack_quant.portfolio import parse_portfolio_spec_json
-    >>> spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
-    >>> json.loads(parse_portfolio_spec_json(spec))["id"]
-    'empty'
-    """
-    ...
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

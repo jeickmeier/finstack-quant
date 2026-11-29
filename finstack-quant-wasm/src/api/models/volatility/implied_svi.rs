@@ -48,8 +48,8 @@ pub fn implied_vol_bachelier(
 
 /// Black-76 (lognormal) implied volatility from an undiscounted option price.
 ///
-/// Inverts the Black-76 price per unit annuity (`df = 1`); for a discounted
-/// price use `models.black76ImpliedVol`.
+/// Inverts the Black-76 price per unit annuity (`df = 1`). Divide a
+/// discounted per-unit premium by its positive discount factor before calling.
 ///
 /// @returns Black volatility as an annualized decimal; `0` when `price`
 /// equals intrinsic value.

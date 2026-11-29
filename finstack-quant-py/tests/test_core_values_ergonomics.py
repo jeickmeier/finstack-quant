@@ -51,7 +51,7 @@ class TestRateFamily:
 
 class TestCreditRating:
     def test_ctor_and_predicates(self) -> None:
-        assert CreditRating("Baa1") == CreditRating.BBB_PLUS
+        assert CreditRating.from_name("Baa1") == CreditRating.BBB_PLUS
         assert CreditRating.BBB_MINUS.is_investment_grade()
         assert CreditRating.BB_PLUS.is_speculative_grade()
         assert not CreditRating.NR.is_speculative_grade()
@@ -61,19 +61,19 @@ class TestCreditRating:
     def test_ordering_and_typed_equality(self) -> None:
         assert CreditRating.AAA < CreditRating.BBB < CreditRating.C < CreditRating.D
         # NR is unrated status: equal to itself, not ordered against a rated value.
-        assert CreditRating("unrated") == CreditRating.NR
+        assert CreditRating.from_name("unrated") == CreditRating.NR
         with pytest.raises(TypeError, match="NR"):
             _ = CreditRating.NR < CreditRating.D
         with pytest.raises(ValueError, match="NR has no ladder distance"):
             CreditRating.NR.notches_to(CreditRating.BBB)
         with pytest.raises(ValueError, match="no Moody's long-term equivalent"):
             CreditRating.D.to_moodys_string()
-        assert CreditRating("BBB") == CreditRating.BBB
-        assert CreditRating("baa2") == CreditRating.BBB
+        assert CreditRating.from_name("BBB") == CreditRating.BBB
+        assert CreditRating.from_name("baa2") == CreditRating.BBB
         assert CreditRating.BBB != "not a rating"
         assert CreditRating.BBB.notches_to(CreditRating.BB) == 3
         assert CreditRating.BB.notches_to("BBB") == -3
-        assert {CreditRating.BBB, CreditRating("BBB")} == {CreditRating.BBB}
+        assert {CreditRating.BBB, CreditRating.from_name("BBB")} == {CreditRating.BBB}
 
     def test_json_and_pickle(self) -> None:
         assert CreditRating.from_json('"BBB+"') == CreditRating.BBB_PLUS
@@ -163,7 +163,7 @@ class TestMoney:
     def test_decimal_and_config(self) -> None:
         assert Money.from_decimal(Decimal("1.25"), "EUR").amount_decimal == Decimal("1.25")
         cfg = FinstackConfig(rounding_mode="floor")
-        cfg.set_ingest_scale("USD", 1)
+        cfg = cfg.with_ingest_scale("USD", 1)
         assert Money(1.29, "USD", config=cfg) == Money.from_decimal(Decimal("1.2"), "USD")
 
     def test_config_rounds_float_and_decimal_inputs(self) -> None:
@@ -172,7 +172,7 @@ class TestMoney:
         assert cfg.ingest_scale("USD") is None
         # Record 012 #9: no override means no ingest rounding.
         assert Money(0.001, "USD", config=cfg).amount_decimal == Decimal("0.001")
-        cfg.set_ingest_scale("USD", 2)
+        cfg = cfg.with_ingest_scale("USD", 2)
         # An override without a mode is incomplete; Bankers is never inferred.
         with pytest.raises(ValueError, match="without a rounding mode"):
             Money(1.2345, "USD", config=cfg)
@@ -181,14 +181,14 @@ class TestMoney:
         with pytest.raises(ValueError, match="without a rounding mode"):
             Money(3, "USD", config=cfg)
         cfg = FinstackConfig(rounding_mode="bankers")
-        cfg.set_ingest_scale("USD", 2)
+        cfg = cfg.with_ingest_scale("USD", 2)
         assert Money(1.2345, "USD", config=cfg).amount_decimal == Decimal("1.23")
         assert Money.from_decimal(Decimal("1.2345"), "USD", config=cfg).amount_decimal == Decimal("1.23")
         assert Money(0.001, "EUR", config=cfg).amount_decimal == Decimal("0.001")
 
     def test_config_preserves_exact_decimal_before_rounding(self) -> None:
         cfg = FinstackConfig(rounding_mode="floor")
-        cfg.set_ingest_scale("USD", 2)
+        cfg = cfg.with_ingest_scale("USD", 2)
         amount = Decimal("9007199254740993.125")
         assert Money.from_decimal(amount, "USD", config=cfg).amount_decimal == Decimal("9007199254740993.12")
         assert Money.from_decimal(amount, "USD").amount_decimal == Decimal("9007199254740993.125")
@@ -198,7 +198,7 @@ class TestConfig:
     def test_scale_overrides_and_eq(self) -> None:
         cfg = FinstackConfig(rounding_mode="floor")
         assert cfg.rounding_mode == RoundingMode.FLOOR
-        cfg.set_output_scale("JPY", 2)
+        cfg = cfg.with_output_scale("JPY", 2)
         assert cfg.output_scale("JPY") == 2
         assert cfg.output_scale_overrides() == {"JPY": 2}
         assert cfg.ingest_scale_overrides() == {}

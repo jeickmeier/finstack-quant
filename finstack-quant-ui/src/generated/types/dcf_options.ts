@@ -11,20 +11,6 @@ export interface DcfOptionsWire {
    */
   equity_bridge?: D_3B4153C0B4E198Eb5A05 | null;
   /**
-   * Exit-multiple sensitivity bump (default: `ExitMultipleBump::Absolute(1.0)`).
-   *
-   * Use `ExitMultipleBump::Relative` for a proportional shock,
-   * e.g. `Relative(0.10)` for ±10% of the base multiple. Absolute
-   * bumps are clamped at zero on the downside.
-   */
-  exit_multiple_bump?:
-    | {
-        absolute: number;
-      }
-    | {
-        relative: number;
-      };
-  /**
    * Statement flow node whose complete trailing calendar year supplies the
    * [`TerminalValueSpec::ExitMultiple`] metric (default: `None`).
    *
@@ -35,15 +21,6 @@ export interface DcfOptionsWire {
    * Growth and H-Model terminals.
    */
   exit_multiple_metric_node?: string | null;
-  /**
-   * Maximum perpetual stable growth rate accepted by Gordon Growth and the
-   * H-Model (default `0.05` = 5%).
-   *
-   * This is a policy ceiling, not merely the mathematical `g < WACC`
-   * constraint. Set it to the valuation's defensible long-run nominal
-   * economy or risk-free growth assumption.
-   */
-  max_stable_growth_rate?: number;
   /**
    * Enable mid-year discounting convention (default: false).
    */
@@ -60,25 +37,6 @@ export interface DcfOptionsWire {
    * discounted equity value plus net debt when discounts are present.
    */
   valuation_discounts?: D_5C3558D5Cfe1F55Bb86C | null;
-  /**
-   * Minimum spread between WACC-down and the Gordon / H-Model growth
-   * rate in the terminal-value formula (default `0.005` = 50 bp).
-   *
-   * When `wacc - bump < growth + epsilon`, the down-shock is clamped
-   * to `growth + epsilon` so the `1/(wacc - g)` denominator stays
-   * well defined. The clamp is reported in the trace so the caller
-   * knows the bump was shortened.
-   */
-  wacc_denominator_epsilon?: number;
-  /**
-   * WACC sensitivity bump, in decimal (default `0.01` = ±100 bp).
-   *
-   * The down-shock is clamped so the terminal-value denominator
-   * `wacc - g` cannot collapse (the resulting EV would blow up and
-   * obscure the true sensitivity). See
-   * [`DcfOptions::wacc_denominator_epsilon`].
-   */
-  wacc_sensitivity_bump?: number;
 }
 /**
  * Structured equity bridge for converting Enterprise Value to Equity Value.

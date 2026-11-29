@@ -56,11 +56,7 @@ async function request(
     },
   };
 }
-it.each(
-  fixture.workbench
-    .filter((entry) => entry.ok)
-    .map((entry) => [entry.scenario, entry.name]),
-)(
+it.each(fixture.workbench.map((entry) => [entry.scenario, entry.name]))(
   "attributes the bond over %s by %s through the real worker exactly as the native fixture",
   async (scenario, name) => {
     const expected = workbench(scenario!, name!);
@@ -133,7 +129,27 @@ it("returns Rust's default waterfall order", async () => {
     native.defaultWaterfallOrder(),
   );
 });
-it("splices canonical market texts into AttributionInputs and sets nothing beyond the method", async () => {
+it("returns the native error if any instrument in the batch cannot be attributed", async () => {
+  const supplied = await request("usd-ois-50bp", "parallel");
+  const missingCurve = JSON.parse(base.instrumentJson);
+  missingCurve.instrument.spec.discount_curve_id = "UNAVAILABLE-DISCOUNT";
+  expect(
+    await harness.proxy.attributePnlMany({
+      ...supplied,
+      instrumentJsons: [
+        ...supplied.instrumentJsons,
+        JSON.stringify(missingCurve),
+      ],
+    }),
+  ).toMatchObject({
+    ok: false,
+    error: {
+      kind: "not_found",
+      message: "Curve not found: UNAVAILABLE-DISCOUNT",
+    },
+  });
+});
+it("decodes canonical market states into AttributionInputs and leaves optional fields unset", async () => {
   const attributePnlMany = vi.fn(native.attributePnlMany);
   const residual = vi.fn(native.pnlAttributionResidualWithinTolerance);
   const explain = vi.fn(native.pnlAttributionExplainText);
@@ -167,9 +183,13 @@ it("splices canonical market texts into AttributionInputs and sets nothing beyon
   } finally {
     market.free();
   }
-  expect(inputs).toBe(
-    `{"market_t0":${canonical},"market_t1":${supplied.marketT1Json},"as_of_t0":"${base.asOf}","as_of_t1":"${supplied.inputs.as_of_t1}","method":"parallel"}`,
-  );
+  expect(inputs).toEqual({
+    market_t0: JSON.parse(canonical),
+    market_t1: JSON.parse(supplied.marketT1Json),
+    as_of_t0: base.asOf,
+    as_of_t1: supplied.inputs.as_of_t1,
+    method: "parallel",
+  });
   // Rust's own tolerances and its default zero-factor hiding.
   expect(residual.mock.calls[0]!.slice(1)).toEqual([]);
   expect(explain.mock.calls[0]!.slice(1)).toEqual([]);

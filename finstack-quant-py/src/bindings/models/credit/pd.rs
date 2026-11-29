@@ -97,12 +97,13 @@ impl PyMasterScaleGrade {
             },
         }
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("MasterScaleGrade", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.__repr__")]
+    PyMasterScaleGrade,
+    "MasterScaleGrade"
+);
 
 wire_methods!(
     PyMasterScaleGrade,
@@ -141,13 +142,11 @@ py_getters!(PyMasterScaleResult |s| {
     grade_index -> usize = s.inner.grade_index;
 });
 
-#[pymethods]
-impl PyMasterScaleResult {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("MasterScaleResult", &self.inner)
-    }
-}
+    PyMasterScaleResult,
+    "MasterScaleResult"
+);
 
 impl PyMasterScaleResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -322,11 +321,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

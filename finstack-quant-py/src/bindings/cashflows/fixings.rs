@@ -8,7 +8,7 @@ use pyo3::types::PyList;
 use super::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::py_getters;
+use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.fixings", "ProjectedFixing")]
@@ -22,6 +22,13 @@ use crate::errors::core_to_py;
 pub struct PyProjectedFixing {
     pub(crate) inner: ProjectedFixing,
 }
+
+wire_methods!(
+    PyProjectedFixing,
+    ProjectedFixing,
+    "ProjectedFixing",
+    module = "finstack_quant.cashflows.fixings"
+);
 
 crate::bindings::macros::serde_repr!(PyProjectedFixing, "ProjectedFixing");
 
@@ -85,9 +92,5 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
         "__all__",
         PyList::new(py, ["ProjectedFixing", "materialize_fixings"])?,
     )?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &module,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )
+    crate::bindings::module_utils::attach_submodule(parent, &module)
 }

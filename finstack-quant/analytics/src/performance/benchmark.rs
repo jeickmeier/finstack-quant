@@ -8,7 +8,8 @@ use crate::benchmark::{
 };
 use crate::multi_factor::{MultiFactorResult, ReturnKind, multi_factor_greeks};
 use crate::returns::validate_cash;
-use finstack_quant_core::Result;
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 
 impl Performance {
     /// Annual arithmetic excess return per unit of intercept-OLS benchmark beta.
@@ -217,5 +218,129 @@ impl Performance {
             self.ann()?,
             ReturnKind::Total { risk_free_rate },
         )
+    }
+
+    /// Fit multifactor intercept OLS after aligning factors by observation date.
+    ///
+    /// Uses only dates in the ticker's active return sample. Off-sample factor
+    /// values are ignored. Factor order is preserved.
+    ///
+    /// # Arguments
+    ///
+    /// * `ticker_idx` - Zero-based panel ticker column.
+    /// * `factor_dates` - Unique observation dates, in the same row order as
+    ///   every factor column. Rows may be in any order.
+    /// * `factor_returns` - One column per factor with one decimal return per
+    ///   date. Values selected for the active sample must be finite. Factor
+    ///   returns retain their supplied convention while cash is subtracted
+    ///   from the investment return.
+    /// * `risk_free_rate` - Finite annual-effective decimal cash rate greater
+    ///   than `-1`, converted geometrically to the declared frequency.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid date alignment, malformed factor columns,
+    /// unavailable frequency, invalid cash, or an unresolved regression.
+    pub fn multi_factor_greeks_dated(
+        &self,
+        ticker_idx: usize,
+        factor_dates: &[Date],
+        factor_returns: &[&[f64]],
+        risk_free_rate: f64,
+    ) -> Result<MultiFactorResult> {
+        let positions = self.factor_row_indices(ticker_idx, factor_dates)?;
+        let aligned: Vec<Vec<f64>> = factor_returns
+            .iter()
+            .enumerate()
+            .map(|(index, column)| {
+                if column.len() != factor_dates.len() {
+                    return Err(Error::Validation(format!(
+                        "factor column {index} has {} rows but factor_dates contains {} dates",
+                        column.len(),
+                        factor_dates.len(),
+                    )));
+                }
+                Ok(positions.iter().map(|&row| column[row]).collect())
+            })
+            .collect::<Result<_>>()?;
+        let factors: Vec<&[f64]> = aligned.iter().map(Vec::as_slice).collect();
+        self.multi_factor_greeks(ticker_idx, &factors, risk_free_rate)
+    }
+
+    /// Resolve factor row indices in the order of the ticker's active dates.
+    ///
+    /// Host bindings can use these indices to select rows before coercing
+    /// factor values to Rust floats.
+    ///
+    /// # Arguments
+    ///
+    /// * `ticker_idx` - Zero-based ticker column whose active return sample sets
+    ///   the required dates and result order.
+    /// * `factor_dates` - Observation dates in source row order. Dates outside
+    ///   the active sample can be present but all dates must be unique.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an invalid ticker or a duplicate date,
+    /// and [`InputError::NotFound`] for a missing active date.
+    pub fn factor_row_indices(
+        &self,
+        ticker_idx: usize,
+        factor_dates: &[Date],
+    ) -> Result<Vec<usize>> {
+        let active_dates = self.get_active_dates_for_ticker(ticker_idx)?;
+        let mut rows = FxHashMap::default();
+        for (row, date) in factor_dates.iter().enumerate() {
+            if rows.insert(*date, row).is_some() {
+                return Err(Error::Validation(format!("duplicate factor date {date}")));
+            }
+        }
+        active_dates
+            .iter()
+            .map(|date| {
+                rows.get(date).copied().ok_or_else(|| {
+                    InputError::NotFound {
+                        id: format!("factor_returns is missing active date {date}"),
+                    }
+                    .into()
+                })
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{PanelSeriesKind, PerformancePanel};
+    use finstack_quant_core::dates::PeriodKind;
+    use time::Month;
+
+    #[test]
+    fn dated_factors_use_active_dates_and_ignore_off_sample_values() {
+        let dates = (1..=6)
+            .map(|day| Date::from_calendar_date(2025, Month::January, day).expect("valid date"))
+            .collect::<Vec<_>>();
+        let performance = Performance::new(&PerformancePanel {
+            dates: dates.clone(),
+            series: vec![vec![f64::NAN, 0.03, -0.04, 0.01, 0.02]],
+            kind: PanelSeriesKind::Returns,
+            ticker_names: vec!["A".into()],
+            benchmark_ticker: None,
+            frequency: Some(PeriodKind::Daily),
+        })
+        .expect("valid performance panel");
+
+        let factor_dates = [dates[5], dates[4], dates[3], dates[2], dates[1]];
+        let dated = [0.013, 0.002, -0.01, 0.021, f64::NAN];
+        let aligned = [0.021, -0.01, 0.002, 0.013];
+        let by_date = performance
+            .multi_factor_greeks_dated(0, &factor_dates, &[&dated], 0.0)
+            .expect("valid dated regression");
+        let positional = performance
+            .multi_factor_greeks(0, &[&aligned], 0.0)
+            .expect("valid positional regression");
+        assert_eq!(by_date.alpha.to_bits(), positional.alpha.to_bits());
+        assert_eq!(by_date.betas, positional.betas);
     }
 }

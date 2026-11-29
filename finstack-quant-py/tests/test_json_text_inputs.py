@@ -8,7 +8,7 @@ once read JSON text and pins two things: the function raises ``rejects_text``
 for the text, valid or malformed, and the loader route still works.
 
 The ``scenario_spec_validator`` case pins the text contract of
-``validate_scenario_spec`` in ``differs`` (ruling J).
+``validate_scenario_spec_json`` in ``differs`` (ruling J).
 
 The ``market_datum_*_class_loader`` cases pin a loader that does not apply. A
 datum class ``from_json`` does not read the ``kind``-tagged document that
@@ -36,7 +36,7 @@ from typing import Any
 import pytest
 
 from finstack_quant import cashflows, covenants, features
-from finstack_quant.attribution import attribute_pnl
+from finstack_quant.attribution import AttributionInputs, attribute_pnl
 from finstack_quant.calibration import (
     CalibrationConfig,
     CalibrationEnvelope,
@@ -45,6 +45,7 @@ from finstack_quant.calibration import (
     CalibrationStep,
     CdsQuote,
     CdsTrancheQuote,
+    DiscountCurveParams,
     FxSpotDatum,
     InflationQuote,
     PriceDatum,
@@ -103,7 +104,7 @@ from finstack_quant.scenarios import (
     OperationSpec,
     ScenarioSpec,
     apply_scenario,
-    validate_scenario_spec,
+    validate_scenario_spec_json,
 )
 from finstack_quant.statements import (
     CheckReport,
@@ -118,7 +119,11 @@ from finstack_quant.statements import (
 from finstack_quant.statements_analytics import (
     CompanyMetrics,
     CorkscrewReport,
+    CorporateDcfRequest,
     CreditMapping,
+    DcfInputs,
+    DcfOptions,
+    DcfProjection,
     PeerSet,
     ScenarioSet,
     ScorecardMetric,
@@ -126,11 +131,12 @@ from finstack_quant.statements_analytics import (
     ScoringDimension,
     SensitivityConfig,
     SensitivityResult,
+    StatementValuationCut,
+    TerminalFcffBasis,
     TerminalValueSpec,
     ThreeStatementMapping,
     VarianceConfig,
     capital_structure_summary,
-    dcf_sensitivity,
     evaluate_dcf,
     evaluate_scenario_set,
     generate_tornado_entries,
@@ -143,6 +149,7 @@ from finstack_quant.statements_analytics import (
     run_variance,
     score_relative_value,
 )
+from finstack_quant.valuations import calculate_var
 from finstack_quant.valuations.composite import (
     CompositeHistoryResult,
     CompositeLegSpec,
@@ -169,7 +176,6 @@ from finstack_quant.valuations.instruments import (
     RevolvingCredit,
     StructuredCredit,
     TermLoan,
-    calculate_var,
     price_instrument,
     tranche_metrics,
     validate_instrument_json,
@@ -477,21 +483,26 @@ def _peer_set() -> dict[str, Any]:
 
 def _dcf_model() -> FinancialModelSpec:
     builder = ModelBuilder("dcf")
-    builder.periods("2025..2026", None)
+    builder.periods("2025..2026", None).source_snapshot("dcf-test-forecast")
     builder.value_money("ufcf", {"2025": Money(100.0, "USD"), "2026": Money(110.0, "USD")})
     builder.with_meta("currency", "USD")
     return builder.build()
 
 
-DCF_INPUTS = {
-    "wacc": 0.10,
-    "terminal_value": {"type": "gordon_growth", "stable_growth_rate": 0.02},
-    "net_debt_override": 0.0,
-}
+def _dcf_request(terminal_value: TerminalValueSpec, options: DcfOptions | None = None) -> CorporateDcfRequest:
+    return CorporateDcfRequest(
+        cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+        inputs=DcfInputs(wacc=0.10, terminal_value=terminal_value, net_debt_override=0.0),
+        projection=DcfProjection(
+            terminal_date="2026-12-31",
+            normalized_annual_fcff=TerminalFcffBasis.trailing_additive(),
+        ),
+        options=options,
+    )
 
 
 def _calibration_plan(settings: Any = None) -> CalibrationPlan:
-    step = CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"}, quote_set="shared")
+    step = CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"), quote_set="shared")
     return CalibrationPlan([step], quote_sets={"shared": ["D"]}, settings=settings)
 
 
@@ -645,7 +656,7 @@ def _snapshots_text() -> str:
 
 def _optimization_spec(portfolio: Any) -> PortfolioOptimizationSpec:
     objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
-    return PortfolioOptimizationSpec.new(portfolio, objective)
+    return PortfolioOptimizationSpec(portfolio, objective)
 
 
 def _asset_pool() -> AssetPool:
@@ -721,7 +732,7 @@ def _covenant_reports(metrics: Any) -> dict[str, str]:
 
 
 def _validation_report(scenario: Any) -> tuple[Any, ...]:
-    report = validate_scenario_spec(scenario)
+    report = validate_scenario_spec_json(scenario)
     return (report.valid, report.errors, report.operation_count)
 
 
@@ -786,7 +797,7 @@ RULING_E = (
     "E: `market_data` takes the `kind`-tagged datum, which the class loader does not read; `json.loads` is its loader."
 )
 RULING_J = (
-    "J: `validate_scenario_spec` keeps its text form; it reports on a spec that `ScenarioSpec.from_json` rejects."
+    "J: `validate_scenario_spec_json` keeps its text form; it reports on a spec that `ScenarioSpec.from_json` rejects."
 )
 
 CASES = [
@@ -1087,10 +1098,10 @@ CASES = [
     ),
     Case(
         "terminal_value_spec",
-        lambda terminal_value: dcf_sensitivity(_dcf_model(), 0.10, terminal_value, "ufcf", 0.0),
+        lambda terminal_value: evaluate_dcf(_dcf_model(), _dcf_request(terminal_value)),
         TerminalValueSpec.from_json,
         lambda: TerminalValueSpec.gordon_growth(0.02).to_json(),
-        rejects_text=ValueError,
+        rejects_text=TypeError,
     ),
     # --- Calibration. ---
     Case(
@@ -1130,7 +1141,7 @@ CASES = [
     ],
     Case(
         "dict_prior_market_object",
-        lambda prior: CalibrationEnvelope(_calibration_plan(), prior_market=[prior]),
+        lambda prior: CalibrationEnvelope(_calibration_plan(), [], prior_market=[prior]),
         json.loads,
         _prior_curve_text,
         rejects_text=ValueError,
@@ -1164,8 +1175,6 @@ CASES = [
         lambda: json.dumps(FACTOR_MODEL),
         rejects_text=TypeError,
     ),
-    # The text arm of `PortfolioOptimizationSpec.new` keeps the parsed spec; it does
-    # not build the portfolio, which `Portfolio.from_json` does.
     Case(
         "portfolio_in_optimization_spec",
         _optimization_spec,
@@ -1192,12 +1201,12 @@ CASES = [
         ).to_json(),
         rejects_text=ValueError,
     ),
-    # `validate_scenario_spec` reports on a spec that parses but is invalid; the
+    # `validate_scenario_spec_json` reports on a spec that parses but is invalid; the
     # loader raises on the same text, so such a spec cannot be held as an object.
     Case(
         "scenario_spec_validator",
         _validation_report,
-        ScenarioSpec.from_json,
+        lambda text: ScenarioSpec.from_json(text).to_json(),
         lambda: _scenario().to_json(),
         stable=_itself,
         malformed={**MALFORMED, "empty-id": '{"id": "", "operations": []}'},
@@ -1210,22 +1219,6 @@ CASES = [
         lambda dimensions: score_relative_value(_peer_set(), dimensions),
         json.loads,
         lambda: json.dumps([SCORING_DIMENSION]),
-        rejects_text=ValueError,
-    ),
-    Case(
-        "dict_dcf_inputs",
-        lambda inputs: evaluate_dcf(_dcf_model(), inputs),
-        json.loads,
-        lambda: json.dumps(DCF_INPUTS),
-        rejects_text=ValueError,
-    ),
-    Case(
-        "dict_dcf_options",
-        lambda options: evaluate_dcf(_dcf_model(), DCF_INPUTS, options),
-        json.loads,
-        lambda: json.dumps({"mid_year_convention": True}),
-        # Every option has a default, and serde reads a struct from an array too.
-        accepted=frozenset({"empty-object", "empty-array"}),
         rejects_text=ValueError,
     ),
     Case(
@@ -1258,11 +1251,11 @@ CASES = [
         rejects_text=ValueError,
     ),
     Case(
-        "dict_attribution_inputs",
+        "attribution_inputs",
         lambda inputs: attribute_pnl(_bond(), inputs),
-        json.loads,
+        AttributionInputs.from_json,
         _attribution_inputs_text,
-        rejects_text=ValueError,
+        rejects_text=TypeError,
     ),
     Case(
         "dict_weight_allocation_spec",
@@ -1319,7 +1312,7 @@ CASES = [
         _constituents_text,
         rejects_text=ValueError,
     ),
-    # Tagged enums read by `tagged_enum_from_py`: a bare label or a `dict`.
+    # Pool policies accept a bare label or a canonical dict.
     Case(
         "dict_tagged_enum_call_exercise",
         lambda policy: _asset_pool().with_instruments(bonds=[Bond.example()], call_exercise=policy),
@@ -1435,7 +1428,6 @@ ENUM_SETTERS: list[tuple[type, str, str, frozenset[str]]] = [
     (TermLoan, "amortization", "none", frozenset({"none"})),
     (TermLoan, "upfront_fee", "amount", frozenset()),
     (CdsOption, "strike", "spread", frozenset()),
-    (RevolvingCredit, "rate", "fixed", frozenset()),
     (RevolvingCredit, "draw_repay_spec", "deterministic", frozenset()),
 ]
 
@@ -1456,11 +1448,13 @@ def test_a_string_is_a_value_not_json_text(instrument: Any, setter: str, text: s
         assert outcome[:2] == ("raises", ValueError)
 
 
-@pytest.mark.parametrize("text", ["1", "true", "null", "fixed", '"fixed"'])
-def test_term_loan_rate_rejects_text(text: str) -> None:
-    """The rate setter accepts a rate or rate spec rather than a text label."""
-    with pytest.raises(TypeError):
-        TermLoan.builder().rate(text)
+@pytest.mark.parametrize("instrument", [TermLoan, RevolvingCredit], ids=lambda cls: cls.__name__)
+@pytest.mark.parametrize("text", ["1", "true", "null", "fixed", '"fixed"', '{"fixed":{"rate":0.06}}'])
+def test_rate_setter_rejects_text(instrument: type[TermLoan] | type[RevolvingCredit], text: str) -> None:
+    """The shared rate setter requires a decimal rate or a tagged rate dictionary."""
+    with pytest.raises(TypeError, match=r"rate: expected a decimal rate.*got str") as error:
+        instrument.builder().rate(text)
+    assert error.type is TypeError
 
 
 # ---------------------------------------------------------------------------
@@ -1657,15 +1651,15 @@ def _schedule_market(with_forward_curve: bool) -> MarketContext:
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", dt.date(2024, 1, 1), 0.04, "act_365f"))
     if with_forward_curve:
         market = market.insert(
-            ForwardCurve({
-                "id": "USD-SOFR-3M",
-                "base_date": dt.date(2025, 1, 15),
-                "knots": [(0.0, 1.0), (1.0, math.exp(-0.035)), (5.0, math.exp(-0.215))],
-                "interp": "log_linear",
-                "extrapolation": "extend",
-                "day_count": "act_360",
-                "index_tenor": "3M",
-            })
+            ForwardCurve(
+                id="USD-SOFR-3M",
+                base_date=dt.date(2025, 1, 15),
+                knots=[(0.0, 1.0), (1.0, math.exp(-0.035)), (5.0, math.exp(-0.215))],
+                interp="log_linear",
+                extrapolation="extend",
+                day_count="act_360",
+                index_tenor="3M",
+            )
         )
     return market
 
@@ -1939,15 +1933,3 @@ def test_typed_form_rejects_bad_input(replacement: Replacement, label: str) -> N
     call, expected = replacement.bad[label]
     with pytest.raises(expected):
         call()
-
-
-def test_collapse_ladder_text_has_no_typed_equal() -> None:
-    """`collapse_to_base_by_date_kind_json` stays: its typed form is a float table, the text is exact."""
-    cashflows = _portfolio_cashflows()
-    ladder = json.loads(cashflows.collapse_to_base_by_date_kind_json(_market(), "USD", AS_OF))
-    table = cashflows.collapse_to_base_by_date_kind(_market(), "USD", AS_OF).to_pandas()
-    first_date = next(iter(ladder))
-    amount = next(iter(ladder[first_date].values()))["amount"]
-    assert isinstance(amount, str)
-    assert str(table["amount"].dtype) == "float64"
-    assert set(ladder) == set(table["date"])

@@ -45,12 +45,13 @@ impl PyRatingFactorTable {
         let rating = extract_credit_rating(rating)?;
         self.inner.get_factor(rating).map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RatingFactorTable", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.__repr__")]
+    PyRatingFactorTable,
+    "RatingFactorTable"
+);
 
 py_getters!(PyRatingFactorTable |s| {
     #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.agency")]

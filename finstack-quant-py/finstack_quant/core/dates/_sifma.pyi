@@ -29,6 +29,16 @@ class SifmaSettlementClass(_FactoryOnly):
     D: SifmaSettlementClass
     """Class D: balloons, ARMs, multifamily and other non-standard programs."""
 
+    def __reduce__(self) -> tuple[object, tuple[type[SifmaSettlementClass], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[SifmaSettlementClass], str]]
+            ``getattr``, the ``SifmaSettlementClass`` type, and the name of its class constant.
+        """
+        ...
+
 def sifma_settlement_date(month: int, year: int, settlement_class: SifmaSettlementClass) -> datetime.date:
     """
     Return the published SIFMA settlement date for a delivery month and class.

@@ -16,7 +16,7 @@ fn parse(result: &JsValue) -> Result<ValuationResult, JsValue> {
 
 /// One measure of a valuation result by its metric key.
 ///
-/// Twin of Python `ValuationResult.get_metric` (Rust `ValuationResult::metric_str`).
+/// Twin of Python `ValuationResult.get_metric` (Rust `ValuationResult::get_metric`).
 /// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON); 64-bit fields may be `BigInt`.
 /// @param key - Fully qualified metric key, e.g. `"dv01"` or `"bucketed_dv01::USD-OIS::10y"`.
 /// @returns The measure value, or `undefined` when the result has no such key.
@@ -26,7 +26,7 @@ pub fn valuation_result_get_metric(
     #[wasm_bindgen(unchecked_param_type = "ValuationResult | string")] result: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] key: JsValue,
 ) -> Result<Option<f64>, JsValue> {
-    Ok(parse(&result)?.metric_str(&js_string(&key, "key")?))
+    Ok(parse(&result)?.get_metric(&js_string(&key, "key")?))
 }
 
 /// Unit of every measure in a valuation result.

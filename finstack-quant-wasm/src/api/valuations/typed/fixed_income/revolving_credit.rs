@@ -38,15 +38,14 @@ impl JsRevolvingCredit {
     }
 
     /// Cashflow schedule of the facility: the contractual schedule for a
-    /// deterministic draw/repay spec, the path-averaged schedule for a
-    /// stochastic one (Rust `CashflowScheduleSource::raw_cashflow_schedule`,
-    /// the same entry Python `expected_cashflows` calls).
+    /// deterministic draw/repay spec and the path-averaged schedule for a
+    /// stochastic one. Mirrors Rust `CashflowScheduleSource::raw_cashflow_schedule`.
     /// @param marketJson - Serialized `MarketContext` with the curves the schedule projects from.
     /// @param asOf - Valuation date as an ISO-8601 string; flows are projected from here.
     /// @returns Plain `CashFlowSchedule` object with dated interest, fee and principal flows from the lender's perspective (draws negative, repayments positive).
     /// @throws Error - Throws with kind `validation` if the facility fails validation or an input is malformed, and kind `not_found` if a required curve is missing.
-    #[wasm_bindgen(js_name = expectedCashflows, unchecked_return_type = "generated.valuations.CashFlowSchedule")]
-    pub fn expected_cashflows(
+    #[wasm_bindgen(js_name = rawCashflowSchedule, unchecked_return_type = "generated.valuations.CashFlowSchedule")]
+    pub fn raw_cashflow_schedule(
         &self,
         #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
         market_json: JsValue,
@@ -65,7 +64,7 @@ impl JsRevolvingCredit {
 
     /// Price a stochastic facility with the path-retaining Monte Carlo engine.
     ///
-    /// Mirrors Rust `RevolvingCreditPricer::price_with_paths` and Python
+    /// Mirrors Rust `RevolvingCredit::price_with_paths` and Python
     /// `RevolvingCredit.price_with_paths`: every simulated path is kept with
     /// its present value, utilization and credit-spread samples, cashflows and
     /// draw option cost, next to the antithetic-aware estimates. The draw
@@ -84,12 +83,9 @@ impl JsRevolvingCredit {
     ) -> Result<JsValue, JsValue> {
         let market = parse_market(&market_json)?;
         let as_of = js_date(&as_of, "asOf")?;
-        let result =
-            finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCreditPricer::price_with_paths(
-                &self.inner,
-                &market,
-                as_of,
-            )
+        let result = self
+            .inner
+            .price_with_paths(&market, as_of)
             .map_err(to_js_err)?;
         to_js_value(&result)
     }

@@ -82,6 +82,63 @@ class LevelVolContribution(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the hierarchy level contribution to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``LevelVolContribution.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> LevelVolContribution:
+        """Restore the hierarchy level contribution from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        LevelVolContribution
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import LevelVolContribution
+        >>> LevelVolContribution.from_json('{"level_name":"region","total":1.0,"by_bucket":{"US":1.0}}').total
+        1.0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
 class PositionVolContribution(_FactoryOnly):
     """
     Per-position vol breakdown under :class:`CreditVolReport`.
@@ -165,6 +222,66 @@ class PositionVolContribution(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the position credit risk contribution to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``PositionVolContribution.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> PositionVolContribution:
+        """Restore the position credit risk contribution from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        PositionVolContribution
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import PositionVolContribution
+        >>> position = PositionVolContribution.from_json(
+        ...     '{"position_id":"p","factor_total":0.8,"idiosyncratic":0.2,"total":1.0}'
+        ... )
+        >>> position.position_id
+        'p'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
         """
         ...
 
@@ -454,6 +571,16 @@ class CreditVolReport(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

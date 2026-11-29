@@ -128,7 +128,7 @@
       "sha256": "362b8c692e41c63d86bdafa6007075fedc8c434a2bf35db3f5ba83742bb09d1b"
     },
     {
-      "path": "finstack-quant/portfolio/src/dataframe.rs",
+      "path": "finstack-quant/portfolio/src/dataframe/valuation.rs",
       "classification": "algorithm",
       "records": [
         "PORTFOLIO-EXECUTION-010"

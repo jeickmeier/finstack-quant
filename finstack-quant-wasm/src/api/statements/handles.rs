@@ -306,13 +306,13 @@ impl JsRegistry {
 
     /// Qualified identifiers of every registered metric.
     ///
-    /// Twin of Python `Registry.metric_ids` (Rust `Registry::all_metrics`).
+    /// Twin of Python `Registry.metric_ids` (Rust `Registry::metric_ids`).
     ///
     /// @returns `namespace.metric` identifiers in registration order.
     /// @throws Error only if the list cannot be converted to a JavaScript array.
     #[wasm_bindgen(js_name = metricIds, unchecked_return_type = "string[]")]
     pub fn metric_ids(&self) -> Result<JsValue, JsValue> {
-        let ids: Vec<&str> = self.inner.all_metrics().map(|(id, _)| id).collect();
+        let ids: Vec<&str> = self.inner.metric_ids().collect();
         to_js_value(&ids)
     }
 

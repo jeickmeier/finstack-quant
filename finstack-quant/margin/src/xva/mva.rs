@@ -55,6 +55,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 use crate::calculators::im::SimmCalculator;
 use crate::types::SimmSensitivities;
@@ -497,6 +498,72 @@ pub struct MvaResult {
     pub im_profile: ImProfile,
     /// Exact merged grid with start and end factors and costs contributed.
     pub intervals: Vec<MvaInterval>,
+}
+
+impl MvaResult {
+    /// Export one row per merged funding interval in chronological order.
+    ///
+    /// Start and end factors retain ISO dates, IM in major currency units,
+    /// funding spreads in basis points and decimal discount and survival
+    /// factors. Interval lengths use ACT/365 Fixed and contributions are in
+    /// the IM profile currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        type PointFactor = (&'static str, fn(&MvaPoint) -> f64);
+        type IntervalEndpoint = (&'static str, fn(&MvaInterval) -> &MvaPoint);
+
+        let read_factors: [PointFactor; 5] = [
+            ("expected_im", |point| point.expected_im),
+            ("spread_bp", |point| point.spread_bp),
+            ("discount_factor", |point| point.discount_factor),
+            ("own_survival", |point| point.own_survival),
+            ("counterparty_survival", |point| point.counterparty_survival),
+        ];
+        let select_endpoint: [IntervalEndpoint; 2] = [
+            ("start", |interval| &interval.start),
+            ("end", |interval| &interval.end),
+        ];
+        let mut columns = Vec::with_capacity(14);
+        for (label, select) in select_endpoint {
+            let points = self.intervals.iter().map(select);
+            columns.push(TableColumn::new(
+                format!("{label}_date"),
+                TableColumnData::String(
+                    points.clone().map(|point| point.date.to_string()).collect(),
+                ),
+            ));
+            for (name, read) in read_factors {
+                columns.push(TableColumn::new(
+                    format!("{label}_{name}"),
+                    TableColumnData::Float64(points.clone().map(read).collect()),
+                ));
+            }
+        }
+        columns.extend([
+            TableColumn::new(
+                "years",
+                TableColumnData::Float64(
+                    self.intervals
+                        .iter()
+                        .map(|interval| interval.years)
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "contribution",
+                TableColumnData::Float64(
+                    self.intervals
+                        .iter()
+                        .map(|interval| interval.contribution)
+                        .collect(),
+                ),
+            ),
+        ]);
+        TableEnvelope::new(columns, Default::default())
+    }
 }
 
 /// Integrate posted-IM funding with an explicit own-survival election.

@@ -77,7 +77,7 @@ export function createScenariosService(
         };
       });
     },
-    validateScenarioSpec(json) {
+    parseScenarioSpec(json) {
       return context.result(() => JSON.stringify(api.parseScenarioSpec(json)));
     },
     listBuiltinTemplateMetadata() {

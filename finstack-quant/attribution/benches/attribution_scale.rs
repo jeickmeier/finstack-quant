@@ -446,7 +446,7 @@ impl CreditFixture {
 /// Run attribution for all specs in the credit fixture.
 fn run_attribution_with_credit_model(fx: &CreditFixture) {
     for envelope in &fx.specs {
-        let result = envelope.execute().unwrap();
+        let result = finstack_quant_attribution::attribute_pnl_envelope(envelope).unwrap();
         black_box(result);
     }
 }

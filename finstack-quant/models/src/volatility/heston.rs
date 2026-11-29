@@ -247,7 +247,7 @@ impl HestonParams {
     /// issues in Monte Carlo simulation (though Fourier pricing remains valid).
     #[must_use]
     pub fn satisfies_feller(&self) -> bool {
-        crate::monte_carlo::process::heston::heston_satisfies_feller(
+        crate::monte_carlo::process::heston::satisfies_feller(
             self.kappa,
             self.theta,
             self.vol_of_vol,

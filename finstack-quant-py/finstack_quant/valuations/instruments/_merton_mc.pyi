@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/merton_mc.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/instruments/merton_mc.rs``."""
 
 from __future__ import annotations
 
@@ -708,7 +708,8 @@ class MertonMcConfig:
         Raises
         ------
         ValueError
-            If ``json`` is not valid JSON for a Merton MC configuration.
+            If ``json`` is not valid JSON for a Merton MC configuration or
+            the recovery rate lies outside the decimal fraction range ``[0, 1]``.
 
         Examples
         --------
@@ -797,6 +798,64 @@ class MertonMcResult(_FactoryOnly):
     >>> bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).clean_price_pct > 0.0
     True
     """
+
+    @staticmethod
+    def from_json(json: str) -> MertonMcResult:
+        """Restore a Merton bond Monte Carlo valuation from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        MertonMcResult
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import MertonMcResult
+        >>> MertonMcResult.from_json("{}")
+        Traceback (most recent call last):
+        ValueError: ...
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a Merton bond Monte Carlo valuation to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @property
     def clean_price_pct(self) -> float:
@@ -1101,6 +1160,66 @@ class PathStatistics(_FactoryOnly):
     >>> 0.0 <= bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).path_statistics.default_rate <= 1.0
     True
     """
+
+    @staticmethod
+    def from_json(json: str) -> PathStatistics:
+        """Restore Merton bond Monte Carlo diagnostics from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        PathStatistics
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import PathStatistics
+        >>> PathStatistics.from_json(
+        ...     '{"default_rate":0.01,"avg_default_time":0.5,"avg_terminal_notional":100.0,'
+        ...     '"avg_recovery_rate":0.4,"pik_exercise_rate":0.2}'
+        ... ).default_rate
+        0.01
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize Merton bond Monte Carlo diagnostics to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @property
     def default_rate(self) -> float:

@@ -73,6 +73,19 @@ pub enum CovenantTemplate {
     },
 }
 
+impl CovenantTemplate {
+    /// Return the canonical serde kind of this lending covenant package.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::LboStandard { .. } => "lbo_standard",
+            Self::CovLite { .. } => "cov_lite",
+            Self::RealEstate { .. } => "real_estate",
+            Self::ProjectFinance { .. } => "project_finance",
+        }
+    }
+}
+
 /// Build the covenant specs of one standard package.
 ///
 /// # Arguments
@@ -386,25 +399,32 @@ mod tests {
 
     #[test]
     fn templates_accept_valid_thresholds() {
-        assert_eq!(covenant_template(&lbo(5.0, 2.0)).unwrap().len(), 4);
+        let leveraged_buyout = lbo(5.0, 2.0);
         let cov_lite = CovenantTemplate::CovLite {
             max_leverage: 7.0,
             max_senior_leverage: 4.5,
         };
-        assert_eq!(covenant_template(&cov_lite).unwrap().len(), 3);
         let real_estate = CovenantTemplate::RealEstate {
             min_dscr: 1.25,
             min_debt_yield: 0.08,
             max_ltv: 0.75,
         };
-        assert_eq!(covenant_template(&real_estate).unwrap().len(), 3);
         let project_finance = CovenantTemplate::ProjectFinance {
             min_dscr: 1.2,
             distribution_lockup_dscr: 1.1,
             min_liquidity: 10.0,
             max_net_leverage: 7.0,
         };
-        assert_eq!(covenant_template(&project_finance).unwrap().len(), 4);
+        for (template, kind, n_specs) in [
+            (leveraged_buyout, "lbo_standard", 4),
+            (cov_lite, "cov_lite", 3),
+            (real_estate, "real_estate", 3),
+            (project_finance, "project_finance", 4),
+        ] {
+            assert_eq!(covenant_template(&template).unwrap().len(), n_specs);
+            assert_eq!(template.kind(), kind);
+            assert_eq!(serde_json::to_value(template).unwrap()["kind"], kind);
+        }
     }
 
     #[test]

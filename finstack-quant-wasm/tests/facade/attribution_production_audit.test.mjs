@@ -26,7 +26,6 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
   );
   for (const method of ['metrics_based', { taylor: {} }]) {
     const params = {
-      instrument: fixture.instrument.instrument,
       market_t0: fixture.market_t0,
       market_t1: fixture.market_t1,
       as_of_t0: fixture.as_of_t0,
@@ -34,7 +33,7 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
       method,
       full_cross_attribution: false,
     };
-    const result = attribution.attributePnl(params);
+    const result = attribution.attributePnl(fixture.instrument, params);
     assert.ok(Number(result.rates_curves_pnl.amount) === 0);
     assert.ok(Number(result.credit_curves_pnl.amount) < 0);
     assert.ok(
@@ -61,7 +60,6 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
     tolerance_pct: 0.001,
   };
   const params = {
-    instrument: bond.instrument,
     market_t0: market,
     market_t1: market,
     as_of_t0: '2025-06-17',
@@ -70,13 +68,15 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
     config,
     full_cross_attribution: false,
   };
-  const result = attribution.attributePnl(params);
-  // JSON text and the plain canonical spec execute identically.
-  assert.deepEqual(attribution.attributePnl(JSON.stringify(params)), result);
+  const result = attribution.attributePnl(bond, params);
+  assert.deepEqual(JSON.parse(attribution.attributePnlJson(bond, params)), result);
+  assert.throws(
+    () => attribution.attributePnl(bond, JSON.stringify(params)),
+    (error) => error.kind === 'invalid_type'
+  );
   assert.throws(
     () =>
-      attribution.attributePnl({
-        instrument: bond.instrument,
+      attribution.attributePnl(bond, {
         market_t0: market,
         market_t1: market,
         as_of_t0: '2025-06-17',
@@ -115,7 +115,6 @@ test('scalar volatility moves stay out of generic scalar attribution', () => {
     { taylor: {} },
   ]) {
     const params = {
-      instrument: instrument.instrument,
       market_t0: opening,
       market_t1: closing,
       as_of_t0: input.as_of,
@@ -123,7 +122,7 @@ test('scalar volatility moves stay out of generic scalar attribution', () => {
       method,
       full_cross_attribution: false,
     };
-    const result = attribution.attributePnl(params);
+    const result = attribution.attributePnl(instrument, params);
     assert.ok(Number(result.total_pnl.amount) > 0.01);
     assert.ok(Math.abs(Number(result.vol_pnl.amount) - Number(result.total_pnl.amount)) < 0.01);
     assert.ok(Math.abs(Number(result.market_scalars_pnl.amount)) < 0.01);
@@ -154,5 +153,9 @@ test('attributePnlEnvelope returns the typed twin of attributePnlEnvelopeJson', 
   assert.equal(typed.schema, 'finstack_quant.attribution/1');
   assert.ok(typed.result.results_meta);
   assert.deepEqual(typed, JSON.parse(attribution.attributePnlEnvelopeJson(envelope)));
-  assert.throws(() => attribution.attributePnlEnvelope('{}'), /missing field/);
+  assert.throws(() => attribution.attributePnlEnvelope({}), /missing field/);
+  assert.throws(
+    () => attribution.attributePnlEnvelope(JSON.stringify(envelope)),
+    /expected an AttributionEnvelope object/
+  );
 });

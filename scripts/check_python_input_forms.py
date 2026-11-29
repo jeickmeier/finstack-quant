@@ -71,7 +71,6 @@ LABEL_CLASSES: dict[str, str] = {
     "FxConversionPolicy": _VARIANT,
     "GridMode": _VARIANT,
     "HolidayCalendar": "a calendar code such as 'nyse'",
-    "ImMethodology": _VARIANT,
     "LeaseGrowthConvention": _VARIANT,
     "Money": "a decimal amount in text",
     "NodeType": _VARIANT,
@@ -92,14 +91,9 @@ LABEL_CLASSES: dict[str, str] = {
 }
 
 # Parameters whose subject is the JSON text: (stub path under the package, qualified name, parameter).
-TEXT_PARAMETERS: dict[tuple[str, str, str], str] = {
-    ("scenarios/_templates.pyi", "validate_scenario_spec", "scenario"): (
-        "reports on a spec that ScenarioSpec.from_json rejects"
-    ),
-}
+TEXT_PARAMETERS: dict[tuple[str, str, str], str] = {}
 
 _VALIDATES = "validates JSON text; the text is its subject"
-_NO_TYPED_MEMBER = "no typed member holds this field"
 
 # Public functions and members named `*_json`: (stub path under the package, qualified name).
 JSON_NAMED: dict[tuple[str, str], str] = {
@@ -109,82 +103,22 @@ JSON_NAMED: dict[tuple[str, str], str] = {
     ("covenants/_operations.pyi", "validate_covenant_engine_json"): _VALIDATES,
     ("covenants/_operations.pyi", "validate_covenant_report_json"): _VALIDATES,
     ("covenants/_operations.pyi", "validate_covenant_spec_json"): _VALIDATES,
-    ("portfolio/_cashflows.pyi", "net_in_currency_by_date_json"): (
-        "reads a bare by-date ladder that PortfolioCashflows.from_json does not load"
-    ),
-    ("portfolio/_cashflows.pyi", "PortfolioCashflows.collapse_to_base_by_date_kind_json"): (
-        "exact decimal amounts; the typed form is a float64 table"
-    ),
-    ("portfolio/_container.pyi", "parse_portfolio_spec_json"): _VALIDATES,
-    ("portfolio/_factor_model/assignment.pyi", "PositionAssignment.mappings_json"): _NO_TYPED_MEMBER,
-    ("portfolio/_factor_model/assignment.pyi", "UnmatchedEntry.dependency_json"): _NO_TYPED_MEMBER,
-    ("portfolio/_optimization/spec_result.pyi", "PortfolioOptimizationSpec.portfolio_spec_json"): _NO_TYPED_MEMBER,
-    ("valuations/instruments/_json_validation.pyi", "pretty_instrument_json"): (
-        "re-renders instrument JSON text for reading; the text is its subject"
-    ),
+    ("scenarios/_templates.pyi", "validate_scenario_spec_json"): _VALIDATES,
     ("valuations/instruments/_json_validation.pyi", "validate_instrument_json"): _VALIDATES,
-    ("valuations/instruments/_json_validation.pyi", "validate_typed_instrument_json"): _VALIDATES,
-    ("valuations/schema.pyi", "validate_instrument_envelope_json"): _VALIDATES,
-    ("valuations/schema.pyi", "validate_instrument_type_json"): _VALIDATES,
 }
 
 # The two names that carry JSON text for every type.
 _JSON_FORM_NAMES = frozenset({"to_json", "from_json"})
 
-_FEATURE_PARAMS = (
-    "the parameters of one feature operation: the Rust side reads the keys by hand from untyped JSON, "
-    "so no Rust type or schema has this shape"
-)
 _INSTRUMENTS = "valuations/instruments"
-_CALIBRATION_STEP_FIELDS = (
-    "the kind-specific authoring fields without the persisted step's tag, id, or quote-set requirement, "
-    "and with omitted output identifiers filled in by Rust; no generated type has this shape"
-)
-
 # Public parameters annotated as a dict of unnamed shape: (stub path under the package, qualified name, parameter).
 UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
-    **{
-        ("calibration/_envelope.pyi", f"CalibrationStep.{kind}", "params"): _CALIBRATION_STEP_FIELDS
-        for kind in (
-            "base_correlation",
-            "cap_floor_hull_white",
-            "discount",
-            "forward",
-            "hazard",
-            "hull_white",
-            "inflation",
-            "parametric",
-            "student_t",
-            "svi_surface",
-            "swaption_vol",
-            "vol_surface",
-            "xccy_basis",
-        )
-    },
-    ("calibration/_quotes/rates_vol.pyi", "CdsQuote.upfront", "params"): (
-        "the fields of the `cds_upfront` variant of `CdsQuote` without its `type` tag, which the binding adds; "
-        "no generated type has that shape"
-    ),
-    ("features/dataframe.pyi", "cross_sectional", "params"): _FEATURE_PARAMS,
-    ("features/dataframe.pyi", "grouped", "params"): _FEATURE_PARAMS,
-    ("features/dataframe.pyi", "neutralize", "params"): _FEATURE_PARAMS,
-    ("features/dataframe.pyi", "pairwise", "params"): _FEATURE_PARAMS,
-    ("features/dataframe.pyi", "rolling_regression_residual", "params"): _FEATURE_PARAMS,
-    ("features/dataframe.pyi", "timeseries", "params"): _FEATURE_PARAMS,
-    ("portfolio/_container.pyi", "Portfolio.from_spec", "spec"): (
-        "`PortfolioSpec` reaches every instrument and, through them, `CashFlowAccrual`, a class the host proof "
-        "has no instance of (scripts/prove_python_wire_host_types.py)"
-    ),
     ("statements/_types/forecast.pyi", "ForecastSpec.__init__", "params"): (
         "the parameters of the forecast method named by `method`: the keys differ by method, and the binding "
         "rewrites `seed` before serde"
     ),
     ("statements/_types/model.pyi", "NodeSpec.__init__", "meta"): (
         "free-form metadata: any JSON object is stored as given"
-    ),
-    (f"{_INSTRUMENTS}/_instruments/bond.pyi", "BondBuilder.custom_cashflows", "value"): (
-        "`CashFlowSchedule` reaches `CashFlowAccrual`, a class the host proof has no instance of "
-        "(scripts/prove_python_wire_host_types.py)"
     ),
     (f"{_INSTRUMENTS}/_json_validation.pyi", "instrument_envelope_from_spec", "spec"): (
         "the bare spec of the instrument named by `type_tag`: its shape differs by instrument"
@@ -210,7 +144,6 @@ _EXPOSURE_FACTOR = (
     "narrower than the generated `ExposureFactor`, as the runtime is: the exposure engine takes two of the "
     "five `curve_kind` labels"
 )
-_DCF_SHOCKS = "statements_analytics/_valuation/sensitivity.pyi"
 
 # TypedDicts written by hand in a stub: (stub path under the package, class name).
 HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
@@ -229,8 +162,6 @@ HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
     (_STEP_PARAMS, "_SwaptionVolParamsFields"): _RETURNED,
     (_STEP_PARAMS, "_VolSurfaceParamsFields"): _RETURNED,
     (_STEP_PARAMS, "_XccyBasisParamsFields"): _RETURNED,
-    ("core/market_data/_curves/forward.pyi", "_ForwardCurveOptions"): _READ_BY_HAND,
-    ("core/market_data/_curves/price.pyi", "_PriceCurveOptions"): _READ_BY_HAND,
     ("margin/_regulatory/frtb.pyi", "_DrcPositionFields"): _RETURNED,
     (_XVA, "_ExposureDiagnosticsFields"): _EXPOSURE_KWARGS,
     (_XVA, "_ExposureProfileFields"): _EXPOSURE_KWARGS,
@@ -248,19 +179,13 @@ HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
         "narrower than the generated `CreditReferenceValue`, as the runtime is: the credit context takes two of "
         "the six `measure` labels"
     ),
-    ("statements_analytics/_ecl/impaired.pyi", "_ImpairedEclOutcome"): _RETURNED,
-    (_DCF_SHOCKS, "_DcfShockReport"): _RETURNED,
-    (_DCF_SHOCKS, "_MoneyWire"): _RETURNED,
-    (_DCF_SHOCKS, "_PricedEndpoint"): _RETURNED,
-    (_DCF_SHOCKS, "_ShockPair"): _RETURNED,
-    (_DCF_SHOCKS, "_UnavailableEndpoint"): _RETURNED,
     (f"{_INSTRUMENTS}/_bond_breakeven.pyi", "BondBreakevenConfig"): (
         "narrower than the generated `BreakevenConfig`, as the runtime is: the bond ladder takes three of the five "
         "`target` labels; it is also the shape `config` returns"
     ),
-    (f"{_INSTRUMENTS}/_typed_bond_future.pyi", "BondFutureSpecs"): _RETURNED_TOO,
-    (f"{_INSTRUMENTS}/_typed_bond_future.pyi", "DeliverableBond"): _RETURNED_TOO,
-    (f"{_INSTRUMENTS}/_typed_listed.pyi", "FutureOptionFields"): _RETURNED,
+    (f"{_INSTRUMENTS}/_bond_future.pyi", "BondFutureSpecs"): _RETURNED_TOO,
+    (f"{_INSTRUMENTS}/_bond_future.pyi", "DeliverableBond"): _RETURNED_TOO,
+    (f"{_INSTRUMENTS}/_listed.pyi", "FutureOptionFields"): _RETURNED,
 }
 
 _MAPPING_NAMES = frozenset({"dict", "Dict", "Mapping", "MutableMapping"})

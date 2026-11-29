@@ -181,8 +181,8 @@ def test_cell_returns_from_reference_rejects_astronomically_large_duration() -> 
 def test_cell_returns_from_reference_denies_unknown_fields() -> None:
     """An unknown field on a ``ReferenceReturn`` entry fails closed."""
     bad_reference = [{"duration": 1.0, "total_return": 0.01, "surprise": 1.0}]
-    with pytest.raises(ValueError, match="reference JSON"):
-        cell_returns_from_reference(bad_reference, "UST", {"width": 0.5}).to_json()
+    with pytest.raises(ValueError, match=r"^invalid reference: unknown field `surprise`"):
+        cell_returns_from_reference(bad_reference, "UST", {"width": 0.5})
 
 
 # cell_returns_from_curves tests
@@ -279,8 +279,8 @@ def test_cell_returns_from_curves_rejects_cell_maturing_inside_period() -> None:
 def test_cell_returns_from_curves_denies_unknown_config_fields() -> None:
     """An unknown field on ``CellConfig`` fails closed."""
     curve = _flat_ust_curve()
-    with pytest.raises(ValueError, match="config JSON"):
-        cell_returns_from_curves(curve, curve, 0.25, 2.0, "UST", {"width": 1.0, "surprise": 1.0}).to_json()
+    with pytest.raises(ValueError, match=r"^invalid config: unknown field `surprise`"):
+        cell_returns_from_curves(curve, curve, 0.25, 2.0, "UST", {"width": 1.0, "surprise": 1.0})
 
 
 # excess_returns tests
@@ -373,8 +373,8 @@ def test_excess_returns_denies_unknown_position_fields() -> None:
     """An unknown field on an ``ExcessReturnPosition`` entry fails closed."""
     table = _lehman_b1_table()
     bad_positions = [{"id": "A", "weight": 1.0, "duration": 1.0, "total_return": 0.01, "surprise": 1.0}]
-    with pytest.raises(ValueError, match="positions JSON"):
-        excess_returns(bad_positions, table).to_json()
+    with pytest.raises(ValueError, match=r"^invalid positions: unknown field `surprise`"):
+        excess_returns(bad_positions, table)
 
 
 # grid_attribution tests
@@ -459,8 +459,8 @@ def test_grid_attribution_rejects_near_zero_net_weight_bucket() -> None:
 def test_grid_attribution_denies_unknown_position_fields() -> None:
     """An unknown field on a ``GridPosition`` entry fails closed."""
     bad_portfolio = [{**_grid_golden_portfolio()[0], "surprise": 1.0}]
-    with pytest.raises(ValueError, match="grid portfolio JSON"):
-        grid_attribution(bad_portfolio, _grid_golden_benchmark()).to_json()
+    with pytest.raises(ValueError, match=r"^invalid portfolio: unknown field `surprise`"):
+        grid_attribution(bad_portfolio, _grid_golden_benchmark())
 
 
 # grid_carino_link tests
@@ -535,8 +535,8 @@ def test_grid_carino_link_denies_unknown_period_fields() -> None:
     """An unknown top-level field on a ``GridAttributionResult`` period fails closed."""
     period = json.loads(_grid_golden_period_json())
     bad_period = {**period, "surprise": 1.0}
-    with pytest.raises(ValueError, match="grid periods JSON"):
-        grid_carino_link([bad_period]).to_json()
+    with pytest.raises(ValueError, match=r"^invalid periods: unknown field `surprise`"):
+        grid_carino_link([bad_period])
 
 
 # factor_brinson_attribution tests
@@ -584,8 +584,8 @@ def test_factor_brinson_attribution_rejects_incomplete_factor_returns() -> None:
 def test_factor_brinson_attribution_denies_unknown_input_fields() -> None:
     """An unknown field on ``FactorBrinsonInput`` fails closed."""
     bad_input = {**_factor_brinson_binary_input(), "surprise": 1.0}
-    with pytest.raises(ValueError, match="factor-Brinson input JSON"):
-        factor_brinson_attribution(bad_input, [0.02, 0.31 / 7.0]).to_json()
+    with pytest.raises(ValueError, match=r"^invalid input: unknown field `surprise`"):
+        factor_brinson_attribution(bad_input, [0.02, 0.31 / 7.0])
 
 
 # analytics constrained_least_squares tests

@@ -43,17 +43,13 @@ The source table retains opening and closing USD values and dated coupons for ea
 
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="three-period-attribution" role="build" */}
 ```python exec id=three-period-attribution role=build
-import json
 from datetime import date
-import math
 import pandas as pd
-from _shared.analyst_book import book_spec, instruments
+from _shared.analyst_book import book_spec
 from _shared.analyst_history import history_market, history_quotes, performance_history
 from finstack_quant.portfolio import (
     Portfolio, value_portfolio, aggregate_full_cashflows, brinson_fachler, carino_link,
-    FiAttributionResult, campisi_attribution, campisi_carino_link,
 )
-from finstack_quant.valuations.instruments import price_instrument
 AS_OF = date(2025, 1, 15)
 
 # The bond sleeve is fully invested and has positive capital. Its USD returns include FX.
@@ -64,15 +60,15 @@ ids = ['USD-CORP', 'EUR-GOVT']
 initial = book_spec('base')
 initial['positions'] = [p for p in initial['positions'] if p['instrument_id'] in ids]
 initial_book = Portfolio.from_spec(initial)
-cashflows = json.loads(aggregate_full_cashflows(initial_book, history_market(AS_OF)).to_json())['events']
-brinson_periods, campisi_periods, rows = [], [], []
+cashflows = aggregate_full_cashflows(initial_book, history_market(AS_OF)).events
+brinson_periods, rows = [], []
 for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
     start_spec, end_spec = dict(initial, as_of=start.isoformat()), dict(initial, as_of=end.isoformat())
     start_market, end_market = history_market(start), history_market(end)
-    begin = json.loads(value_portfolio(Portfolio.from_spec(start_spec), start_market, metrics=[]).to_json())
-    finish = json.loads(value_portfolio(Portfolio.from_spec(end_spec), end_market, metrics=[]).to_json())
-    beginning = {iid: float(begin['position_values'][iid]['value_base']['amount']) for iid in ids}
-    ending = {iid: float(finish['position_values'][iid]['value_base']['amount']) for iid in ids}
+    begin = value_portfolio(Portfolio.from_spec(start_spec), start_market, metrics=[])
+    finish = value_portfolio(Portfolio.from_spec(end_spec), end_market, metrics=[])
+    beginning = {iid: begin.position_values[iid].value_base.amount for iid in ids}
+    ending = {iid: finish.position_values[iid].value_base.amount for iid in ids}
     receipts = dict.fromkeys(ids, 0.0)
     for event in cashflows:
         when = date.fromisoformat(event['date'])
@@ -88,38 +84,18 @@ for start, end in zip(history_dates[:-1], history_dates[1:], strict=True):
                'portfolio_return': returns_by_id[iid], 'benchmark_return': returns_by_id[iid]} for iid in ids]
     bf = brinson_fachler(period)
     pnl = sum(ending.values()) + sum(receipts.values()) - total_begin
-    brinson_periods.append(json.loads(bf.to_json()))
-    p_snap, b_snap = [], []
+    brinson_periods.append(bf)
     for iid in ids:
-        risk = price_instrument(instruments('base')[iid], start_market, start, metrics=['ytm','duration_mod','z_spread','spread_duration'])
-        curve_id = 'USD-OIS' if iid=='USD-CORP' else 'EUR-OIS'
-        tenor = 5.0
-        z0 = -math.log(start_market.get_discount(curve_id).df(tenor))/tenor
-        z1 = -math.log(end_market.get_discount(curve_id).df(tenor))/tenor
-        # Model-priced no-hazard bonds have zero z-spread; this fixture's spread move is zero.
-        spread = risk.get_metric('z_spread')
-        snap = {'sector':iid,'weight':weights[iid], 'total_return':returns_by_id[iid],
-                'yield_annual':risk.get_metric('ytm'), 'modified_duration':risk.get_metric('duration_mod'),
-                'spread_duration':risk.get_metric('spread_duration'), 'spread':spread,
-                'delta_treasury_yield':z1-z0, 'delta_spread':0.0}
-        p_snap.append(snap)
-        b_snap.append(dict(snap, weight=0.5))
-        rows.append({'period_end':end,'position':iid,'opening_usd':beginning[iid],'closing_usd':ending[iid],
-                     'receipts_usd':receipts[iid],'total_return':returns_by_id[iid]})
-    cp = campisi_attribution(json.dumps(p_snap), json.dumps(b_snap), json.dumps({'period_years':(end-start).days/365}))
-    campisi_periods.append(json.loads(cp.to_json()))
+        rows.append({'period_end': end, 'position': iid, 'opening_usd': beginning[iid],
+                     'closing_usd': ending[iid], 'receipts_usd': receipts[iid],
+                     'total_return': returns_by_id[iid]})
 linked = carino_link(brinson_periods)
 active = linked.portfolio_return_compounded-linked.benchmark_return_compounded
-campisi_linked = campisi_carino_link(json.dumps(campisi_periods))
 print(pd.DataFrame(rows).to_string(index=False))
 print('Carino linked active return:',active)
-print('Campisi linked effects:',{key:value for key,value in json.loads(campisi_linked.to_json()).items() if key.startswith('linked_') and key!='linked_sectors'})
-bad = json.loads(campisi_periods[0] if isinstance(campisi_periods[0],str) else json.dumps(campisi_periods[0]))
-# Deliberately perturb a result total: arithmetic validation must expose the mismatch.
-bad['total_active_carry'] += 0.001
 coupon_period = next(row for row in rows if row['receipts_usd']>0)
 omitted_income_return = coupon_period['closing_usd']/coupon_period['opening_usd']-1
-print('Diagnosed failures: altered carry total rejected; omitted coupon error equals coupon/opening value.')
+print('Omitted coupon error equals coupon divided by the opening mark.')
 ```
 {/* /notebook-block */}
 
@@ -133,7 +109,9 @@ Use 16 January to 16 February 2025, a month with no trades, external flows or sc
 
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="native-book-waterfall" role="build" */}
 ```python exec id=native-book-waterfall role=build
-from finstack_quant.attribution import attribute_pnl, default_waterfall_order
+from _shared.analyst_book import instruments
+from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.attribution import AttributionInputs, attribute_pnl, default_waterfall_order
 from finstack_quant.reporting.charts import waterfall_chart
 from finstack_quant.reporting.theme import INSTITUTIONAL
 from pathlib import Path
@@ -146,36 +124,35 @@ instrument_rows=[]
 for iid,env in instruments("base").items():
  result=attribute_pnl(
      env,
-     {
-         "market_t0": m0,
-         "market_t1": m1,
-         "as_of_t0": a0,
-         "as_of_t1": a1,
-         "method": {"waterfall":default_waterfall_order()},
-     },
+     AttributionInputs(
+         market_t0=m0,
+         market_t1=m1,
+         as_of_t0=a0,
+         as_of_t1=a1,
+         method={"waterfall":default_waterfall_order()},
+     ),
  )
- result_wire=json.loads(result.to_json())
  p0=price_instrument(env,m0,a0).value.amount
  p1=price_instrument(env,m1,a1).value.amount
- currency=result_wire["total_pnl"]["currency"]
+ currency=result.currency
  fx0=history_quotes(a0)["eur_usd"] if currency=="EUR" else 1.0
  fx1=history_quotes(a1)["eur_usd"] if currency=="EUR" else 1.0
- for k in fields: waterfall_totals[k]+=float(result_wire[k]["amount"])*fx1
+ for k in fields: waterfall_totals[k]+=getattr(result, k)*fx1
  translation=p0*(fx1-fx0);waterfall_totals["reporting_fx_translation"]+=translation
  instrument_rows.append({"position":iid,"currency":currency,"native_pnl":result.total_pnl,"reporting_fx_usd":translation,"usd_pnl":p1*fx1-p0*fx0})
 actual_usd=sum(row["usd_pnl"] for row in instrument_rows)
 print(pd.DataFrame(instrument_rows).to_string(index=False))
 print("USD factor waterfall:",waterfall_totals)
-Path("book-pnl-waterfall.svg").write_text(waterfall_chart(list(waterfall_totals),list(waterfall_totals.values()),theme=INSTITUTIONAL))
+Path("book-pnl-waterfall.svg").write_text(waterfall_chart(list(waterfall_totals),list(waterfall_totals.values()),theme=INSTITUTIONAL) + "\n")
 taylor=attribute_pnl(
     instruments("base")["USD-CORP"],
-    {
-        "market_t0": m0,
-        "market_t1": m1,
-        "as_of_t0": a0,
-        "as_of_t1": a1,
-        "method": {"taylor":{"include_gamma":True,"rate_bump_bp":1.0,"credit_spread_bump_bp":1.0,"vol_bump":.01}},
-    },
+    AttributionInputs(
+        market_t0=m0,
+        market_t1=m1,
+        as_of_t0=a0,
+        as_of_t1=a1,
+        method={"taylor":{"include_gamma":True,"rate_bump_bp":1.0,"credit_spread_bump_bp":1.0,"vol_bump":.01}},
+    ),
 )
 print("USD bond Taylor residual, USD:",taylor.residual)
 print("Taylor residual is disclosed approximation error, not added to explained factors as skill.")
@@ -196,7 +173,7 @@ The SVG is generated from the reconciled USD factors. The explicitly displayed r
 ```python exec id=exercise-allocation-selection role=exercise
 case=[{"sector":"Equity","portfolio_weight":.7,"benchmark_weight":.5,"portfolio_return":.07,"benchmark_return":.10},{"sector":"Bonds","portfolio_weight":.3,"benchmark_weight":.5,"portfolio_return":.01,"benchmark_return":.02}]
 r=brinson_fachler(case)
-print(r.to_json())
+print(r.to_pandas().to_string(index=False))
 print("Overweight the stronger benchmark sector, yet underperform within both sectors; allocation is positive while selection is negative.")
 ```
 {/* /notebook-block */}
@@ -210,12 +187,33 @@ Allocation contributes +1.6 percentage points while selection contributes −2.0
 
 {/* notebook-block notebook="03_analytics/portfolio_returns_and_attribution.ipynb" cell="exercise-campisi-diagnosis" role="exercise" */}
 ```python exec id=exercise-campisi-diagnosis role=exercise
-clean=campisi_periods[0]
-corrupt=dict(clean);corrupt["total_active_carry"]+=.001
+from finstack_quant.core.money import Money
+from finstack_quant.portfolio import FiAttributionConfig, FiPositionSnapshot, FiReportingBasis, campisi_attribution
+
+basis = FiReportingBasis("portfolio", "benchmark", "USD total return", "dirty settlement marks", "USD native", "net of fees")
+config = FiAttributionConfig(date(2025, 1, 1), date(2025, 3, 15), "USD", basis, ["Credit"])
+holding = FiPositionSnapshot("BOND", "Credit", "1", 0.02, Money(100, "USD"), Money(5, "USD"))
+benchmark = FiPositionSnapshot("BENCH", "Credit", "1", 0.01, Money(100, "USD"), Money(4, "USD"))
+campisi = campisi_attribution([holding], [benchmark], config)
+
+# Simulate a 10 bp error in the reported active carry.
+reported_carry = campisi.total_active_carry + 0.001
+reported_active = (
+    campisi.total_allocation + reported_carry + campisi.total_active_treasury
+    + campisi.total_active_spread + campisi.total_residual
+)
+campisi_discrepancy = reported_active - campisi.active_return
+
 income_row=next(row for row in rows if row["receipts_usd"]>0)
 missing_income=income_row["receipts_usd"]/income_row["opening_usd"]
-naive=sum(period["total_excess_return"] for period in brinson_periods)
-print({"omitted_coupon_error_return":missing_income,"naive_active_sum":naive,"Carino_linked_active":active,"linking_difference":active-naive})
+naive=sum(period.total_excess_return for period in brinson_periods)
+print({
+    "campisi_discrepancy_bp": round(campisi_discrepancy * 10_000, 8),
+    "omitted_coupon_error_return": missing_income,
+    "naive_active_sum": naive,
+    "Carino_linked_active": active,
+    "linking_difference": active - naive,
+})
 ```
 {/* /notebook-block */}
 

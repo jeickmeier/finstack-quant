@@ -7,14 +7,13 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::extract::InstrumentArg;
-use crate::bindings::extract::extract_instrument;
+use crate::bindings::extract::extract_boxed_instrument;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::core_to_py;
 use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
+use crate::errors::type_error;
 use crate::errors::value_error;
 use finstack_quant_portfolio::PortfolioBuilder;
 use finstack_quant_portfolio::position::Position;
@@ -23,7 +22,6 @@ use finstack_quant_portfolio::types::AttributeValue;
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_portfolio::types::Entity;
 use indexmap::IndexMap;
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyDict;
@@ -41,7 +39,7 @@ fn position_from_py(
     attributes: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<Position> {
     let py = instrument.py();
-    let boxed = extract_position_instrument(instrument)?;
+    let boxed = extract_boxed_instrument(instrument)?;
     let instrument_id = boxed.id().to_owned();
     let unit = extract_position_unit(py, unit)?;
     let attributes: IndexMap<String, AttributeValue> = match attributes {
@@ -74,6 +72,16 @@ pub struct PyPosition {
 
 #[pymethods]
 impl PyPosition {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.__repr__")]
+    fn __repr__(&self) -> String {
+        format!(
+            "Position(position_id={:?}, instrument_id={:?}, quantity={:?})",
+            self.inner.position_id.as_str(),
+            self.inner.instrument_id,
+            self.inner.quantity
+        )
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.__init__")]
     #[new]
     #[pyo3(signature = (position_id, instrument, quantity, entity_id=None, unit=None, attributes=None))]
@@ -95,20 +103,6 @@ impl PyPosition {
                 attributes,
             )?,
         })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.from_json")]
-    #[staticmethod]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let spec = serde_json::from_str(json).map_err(display_to_py)?;
-        Position::from_spec(spec)
-            .map(|inner| Self { inner })
-            .map_err(portfolio_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.to_json")]
-    fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.inner.to_spec()).map_err(display_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.position_id")]
@@ -154,26 +148,7 @@ impl PyPosition {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyPosition, crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.__reduce__"));
-
-/// Built runtime portfolio: entities, positions with live instruments, and
-/// the derived lookup indices.
-///
-/// Cheap to clone (wraps an ``Arc``). Build it once — with
-/// ``Portfolio.builder(...)`` for typed construction, ``Portfolio.from_spec``
-/// for a ``PortfolioSpec`` dict or ``Portfolio.from_json`` for its JSON text —
-/// and reuse it across
-/// ``value_portfolio``, ``aggregate_full_cashflows``, ``aggregate_metrics``
-/// and ``scenario_pnl`` to avoid repeating position materialization and index
-/// construction.
-///
-/// Examples
-/// --------
-/// >>> import datetime as dt
-/// >>> from finstack_quant.portfolio import Portfolio
-/// >>> pf = Portfolio.builder("book", "USD", dt.date(2025, 1, 1)).build()
-/// >>> (pf.id, pf.base_currency, pf.as_of, len(pf))
-/// ('book', 'USD', datetime.date(2025, 1, 1), 0)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio")]
 #[pyclass(
     name = "Portfolio",
     module = "finstack_quant.portfolio",
@@ -221,29 +196,7 @@ impl PyPortfolio {
             .map_err(portfolio_to_py)
     }
 
-    /// Start a typed portfolio builder.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Portfolio identifier.
-    /// base_currency : Currency | str
-    ///     Reporting currency (ISO-4217 code or ``Currency``) used for every
-    ///     base-currency rollup.
-    /// as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
-    ///     Valuation date; ISO 8601 strings are accepted.
-    ///
-    /// Returns
-    /// -------
-    /// PortfolioBuilder
-    ///     Fluent builder; call ``.position(...)`` / ``.entity(...)`` /
-    ///     ``.tag(...)`` and finish with ``.build()``.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``base_currency`` is not a valid ISO-4217 code or ``as_of`` is
-    ///     not a date.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.builder")]
     #[staticmethod]
     #[pyo3(text_signature = "(id, base_currency, as_of)")]
     fn builder(
@@ -262,36 +215,12 @@ impl PyPortfolio {
         })
     }
 
-    /// Build a portfolio from the JSON text of a ``PortfolioSpec``.
-    ///
-    /// This performs position materialization, rebuilds the position and
-    /// dependency indices, and validates the result. Hold the returned
-    /// object and pass it directly to pipeline functions to avoid repeating
-    /// this work. Parsing and building both run with the GIL released.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let json = json.to_owned();
-        let spec: finstack_quant_portfolio::PortfolioSpec = py
-            .detach(move || serde_json::from_str(&json))
-            .map_err(display_to_py)?;
-        let inner = py
-            .detach(move || finstack_quant_portfolio::Portfolio::from_spec(spec))
-            .map_err(portfolio_to_py)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Build a portfolio from a ``PortfolioSpec`` dict, the form ``to_spec()``
-    /// returns (Rust ``Portfolio::from_spec``).
-    ///
-    /// Positions are materialized, the indices rebuilt and the result
-    /// validated, with the GIL released. JSON text goes through
-    /// ``from_json``; a ``str`` here raises ``TypeError``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.from_spec")]
     #[staticmethod]
     #[pyo3(text_signature = "(spec)")]
     fn from_spec(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<Self> {
         if spec.is_instance_of::<PyString>() {
-            return Err(PyTypeError::new_err(
+            return Err(type_error(
                 "Portfolio.from_spec takes the spec dict that to_spec() returns; \
                  load JSON text with Portfolio.from_json",
             ));
@@ -304,20 +233,8 @@ impl PyPortfolio {
         Ok(Self::from_inner(inner))
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through ``to_json`` / ``from_json`` — the same
-    /// strict serde round-trip as the wire format — so an unpickled portfolio
-    /// is rebuilt (positions materialized, indices rebuilt) exactly as if it
-    /// had been loaded from its canonical ``PortfolioSpec``.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let payload = self.to_json(py)?;
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, payload)
-    }
-
-    /// Structural equality: two portfolios are equal when their canonical
-    /// ``PortfolioSpec`` JSON documents are identical.
+    // Foreign operands compare unequal immediately. Portfolios with distinct backing
+    // allocations compare by canonical JSON and propagate serialization errors.
     fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         let Ok(other) = other.cast::<Self>() else {
             return Ok(false);
@@ -329,31 +246,31 @@ impl PyPortfolio {
         Ok(self.to_json(py)? == other.to_json(py)?)
     }
 
-    /// Portfolio identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.id")]
     #[getter]
     fn id(&self) -> String {
         self.inner.id.clone()
     }
 
-    /// Human-readable portfolio name, or ``None`` when unset.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.name")]
     #[getter]
     fn name(&self) -> Option<String> {
         self.inner.name.clone()
     }
 
-    /// Valuation date as a ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.as_of")]
     #[getter]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
     }
 
-    /// Base currency code.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.base_currency")]
     #[getter]
     fn base_currency(&self) -> String {
         self.inner.base_currency.to_string()
     }
 
-    /// Portfolio-level tags as a ``dict[str, str]`` in insertion order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.tags")]
     #[getter]
     fn tags<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -363,62 +280,43 @@ impl PyPortfolio {
         Ok(out)
     }
 
-    /// Portfolio-level metadata as a JSON-shaped ``dict``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
     }
 
-    /// Entity identifiers in registration order (includes the auto-created
-    /// standalone entity when any position uses it).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.entity_ids")]
     #[getter]
     fn entity_ids(&self) -> Vec<String> {
         self.inner
-            .entities
-            .keys()
+            .get_entity_ids()
             .map(|id| id.as_str().to_owned())
             .collect()
     }
 
-    /// Position identifiers in portfolio order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.position_ids")]
     #[getter]
     fn position_ids(&self) -> Vec<String> {
         self.inner
-            .positions()
-            .iter()
-            .map(|p| p.position_id.as_str().to_owned())
+            .get_position_ids()
+            .map(|id| id.as_str().to_owned())
             .collect()
     }
 
-    /// Number of positions in the portfolio.
     fn __len__(&self) -> usize {
         self.inner.positions().len()
     }
 
-    /// Canonical ``PortfolioSpec`` of the portfolio as a plain dict (Rust
-    /// ``Portfolio::to_spec``); it equals ``json.loads(to_json())``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.to_spec")]
     #[allow(clippy::wrong_self_convention)]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn to_spec<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.to_spec())
     }
 
-    /// Serialize the canonical ``PortfolioSpec`` (Rust ``Portfolio::to_spec``)
-    /// to a JSON string accepted by ``from_json``.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
-        let portfolio = self.inner.as_ref();
-        py.detach(|| serde_json::to_string(&portfolio.to_spec()))
-            .map_err(display_to_py)
-    }
-
-    /// Export the position table as an :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per position in portfolio order. Columns: ``position_id``,
-    /// ``entity_id``, ``instrument_id``, ``instrument_type``, ``quantity``,
-    /// ``unit`` (serde name, e.g. ``"units"``, ``"face_value"``), ``book_id``
-    /// (``None`` when unassigned).
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.positions_table")]
+    #[pyo3(text_signature = "($self)")]
     fn positions_table(&self) -> PyResult<PyArrowTable> {
         let positions = self.inner.positions();
         let position_ids: Vec<String> = positions
@@ -478,25 +376,6 @@ fn unit_label(unit: &PositionUnit) -> PyResult<String> {
     })
 }
 
-/// Build a validated runtime instrument from a typed instrument wrapper or a
-/// canonical envelope `dict`.
-///
-/// Envelope text keeps the plain serde decode and its error text; a typed
-/// instance is validated and boxed directly.
-pub(crate) fn extract_position_instrument(
-    instrument: &Bound<'_, PyAny>,
-) -> PyResult<Box<dyn finstack_quant_valuations::instruments::Instrument>> {
-    let payload = match extract_instrument(instrument)? {
-        InstrumentArg::Typed(payload) => *payload,
-        InstrumentArg::Envelope(json) => {
-            let envelope: finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope =
-                serde_json::from_str(&json).map_err(display_to_py)?;
-            envelope.instrument
-        }
-    };
-    payload.into_boxed().map_err(core_to_py)
-}
-
 /// Parse a position unit from ``None`` (units), a serde name string
 /// (``"units"``, ``"face_value"``, ``"percentage"``, parsed by Rust
 /// ``PositionUnit::from_str``) or a JSON-shaped dict (``{"notional": "USD"}``
@@ -506,7 +385,7 @@ pub(crate) fn extract_position_unit(
     unit: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PositionUnit> {
     match unit {
-        None => Ok(PositionUnit::Units),
+        None => Ok(PositionUnit::default()),
         Some(obj) => match obj.extract::<String>() {
             Ok(s) => s.parse().map_err(crate::errors::portfolio_to_py),
             Err(_) => py_to_serde(py, obj, "position unit"),
@@ -514,21 +393,7 @@ pub(crate) fn extract_position_unit(
     }
 }
 
-/// Fluent builder returned by ``Portfolio.builder(id, base_currency, as_of)``.
-///
-/// Every setter returns the same builder so calls chain; ``build()`` consumes
-/// the builder, validates the portfolio (entity references, quantities) and
-/// returns a reusable ``Portfolio``. Positions whose ``entity_id`` is omitted
-/// are assigned to the standalone entity, which is created automatically.
-///
-/// Examples
-/// --------
-/// >>> import datetime as dt
-/// >>> from finstack_quant.portfolio import Portfolio
-/// >>> builder = Portfolio.builder("book", "USD", dt.date(2025, 1, 1))
-/// >>> pf = builder.name("Desk book").entity("ACME").tag("desk", "rates").build()
-/// >>> (pf.name, pf.entity_ids, pf.tags)
-/// ('Desk book', ['ACME'], {'desk': 'rates'})
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder")]
 #[pyclass(
     name = "PortfolioBuilder",
     module = "finstack_quant.portfolio",
@@ -559,25 +424,16 @@ impl PyPortfolioBuilder {
         Ok(slf)
     }
 
-    /// Set the human-readable portfolio name.
-    #[pyo3(text_signature = "(self, name)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.name")]
+    #[pyo3(text_signature = "($self, name)")]
     fn name<'py>(mut slf: PyRefMut<'py, Self>, name: &str) -> PyResult<PyRefMut<'py, Self>> {
         let builder = slf.take()?;
         slf.inner = Some(builder.name(name));
         Ok(slf)
     }
 
-    /// Register an entity that positions can reference.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Entity identifier used by holdings constructed with ``Position(..., entity_id=id)``.
-    /// name : str | None
-    ///     Optional display name.
-    /// tags : dict[str, str] | None
-    ///     Optional entity tags for grouping and filtering.
-    #[pyo3(signature = (id, name=None, tags=None), text_signature = "(self, id, name=None, tags=None)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.entity")]
+    #[pyo3(signature = (id, name=None, tags=None))]
     fn entity<'py>(
         mut slf: PyRefMut<'py, Self>,
         id: &str,
@@ -596,8 +452,8 @@ impl PyPortfolioBuilder {
         Ok(slf)
     }
 
-    /// Attach a portfolio-level tag.
-    #[pyo3(text_signature = "(self, key, value)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.tag")]
+    #[pyo3(text_signature = "($self, key, value)")]
     fn tag<'py>(
         mut slf: PyRefMut<'py, Self>,
         key: &str,
@@ -608,8 +464,8 @@ impl PyPortfolioBuilder {
         Ok(slf)
     }
 
-    /// Attach a JSON-shaped metadata entry. A Python string is stored verbatim.
-    #[pyo3(text_signature = "(self, key, value)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.meta")]
+    #[pyo3(text_signature = "($self, key, value)")]
     fn meta<'py>(
         mut slf: PyRefMut<'py, Self>,
         key: &str,
@@ -622,16 +478,8 @@ impl PyPortfolioBuilder {
         Ok(slf)
     }
 
-    /// Validate and build the portfolio, consuming the builder.
-    ///
-    /// Raises
-    /// ------
-    /// PortfolioError
-    ///     If a position references an unregistered entity or another
-    ///     structural invariant fails.
-    /// ValueError
-    ///     If the builder was already consumed.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder.build")]
+    #[pyo3(text_signature = "($self)")]
     fn build(&mut self, py: Python<'_>) -> PyResult<PyPortfolio> {
         let builder = self.take()?;
         let inner = py
@@ -648,22 +496,61 @@ impl PyPortfolioBuilder {
     }
 }
 
-/// Parse a portfolio specification from JSON and return the canonical form.
-#[pyfunction]
-pub fn parse_portfolio_spec_json(py: Python<'_>, json_str: &str) -> PyResult<String> {
-    let json_str = json_str.to_owned();
-    py.detach(move || {
-        let spec: finstack_quant_portfolio::PortfolioSpec = serde_json::from_str(&json_str)?;
-        serde_json::to_string(&spec)
-    })
-    .map_err(display_to_py)
-}
-
 /// Register the container bindings on the portfolio submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPortfolio>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyPortfolioBuilder>()?;
-    m.add_function(pyo3::wrap_pyfunction!(parse_portfolio_spec_json, m)?)?;
     Ok(())
 }
+
+impl PyPosition {
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| serde_json::to_string(&self.inner.to_spec()))
+            .map_err(display_to_py)
+    }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let spec = py
+            .detach(|| serde_json::from_str(json))
+            .map_err(display_to_py)?;
+        let inner = py
+            .detach(|| Position::from_spec(spec))
+            .map_err(portfolio_to_py)?;
+        Ok(Self { inner })
+    }
+}
+
+crate::bindings::macros::wire_methods!(
+    PyPosition,
+    "Position",
+    module = "finstack_quant.portfolio._container",
+    encode = encode_json,
+    decode = decode_json
+);
+
+impl PyPortfolio {
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        let portfolio = self.inner.as_ref();
+        py.detach(|| serde_json::to_string(&portfolio.to_spec()))
+            .map_err(display_to_py)
+    }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let spec = py
+            .detach(|| serde_json::from_str(json))
+            .map_err(display_to_py)?;
+        let inner = py
+            .detach(|| finstack_quant_portfolio::Portfolio::from_spec(spec))
+            .map_err(portfolio_to_py)?;
+        Ok(Self::from_inner(inner))
+    }
+}
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolio,
+    "Portfolio",
+    module = "finstack_quant.portfolio._container",
+    encode = encode_json,
+    decode = decode_json
+);

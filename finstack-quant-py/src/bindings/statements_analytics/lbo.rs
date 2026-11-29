@@ -23,6 +23,24 @@ struct PyLboEarnings {
 
 crate::bindings::macros::serde_repr!(PyLboEarnings, "LboEarnings");
 
+crate::bindings::macros::py_getters!(PyLboEarnings |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboEarnings.node")]
+    node -> String = s.inner.node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboEarnings.period")]
+    period -> String = s.inner.period.to_string();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboEarnings.basis")]
+    basis -> PyResult<String> = crate::bindings::extract::label(&s.inner.basis);
+});
+
+#[pymethods]
+impl PyLboEarnings {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboEarnings.multiple")]
+    fn multiple<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::core::money::decimal_to_py(py, self.inner.multiple.0)
+    }
+}
+
 #[pymethods]
 impl PyLboEarnings {
     #[new]
@@ -55,6 +73,15 @@ struct PyLboDebtFunding {
 }
 
 crate::bindings::macros::serde_repr!(PyLboDebtFunding, "LboDebtFunding");
+
+crate::bindings::macros::py_getters!(PyLboDebtFunding |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboDebtFunding.name")]
+    name -> String = s.inner.name.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboDebtFunding.cash_proceeds")]
+    cash_proceeds -> PyMoney = PyMoney::from_inner(s.inner.cash_proceeds);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboDebtFunding.opening_face")]
+    opening_face -> PyMoney = PyMoney::from_inner(s.inner.opening_face);
+});
 
 #[pymethods]
 impl PyLboDebtFunding {
@@ -89,6 +116,32 @@ struct PyLboFunding {
 
 crate::bindings::macros::serde_repr!(PyLboFunding, "LboFunding");
 
+crate::bindings::macros::py_getters!(PyLboFunding |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboFunding.transaction_fees")]
+    transaction_fees -> PyMoney = PyMoney::from_inner(s.inner.transaction_fees);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboFunding.closing_credits")]
+    closing_credits -> PyMoney = PyMoney::from_inner(s.inner.closing_credits);
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboFunding.debt")]
+    debt -> Vec<PyLboDebtFunding> = s.inner.debt.iter().cloned().map(|inner| PyLboDebtFunding { inner }).collect();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboFunding.sponsor_commitment")]
+    sponsor_commitment -> Option<PyMoney> = s.inner.sponsor_commitment.map(PyMoney::from_inner);
+});
+
+#[pymethods]
+impl PyLboFunding {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboFunding.date")]
+    fn date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.date)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboFunding.acquisition")]
+    fn acquisition<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.acquisition)
+    }
+}
+
 #[pymethods]
 impl PyLboFunding {
     #[new]
@@ -122,6 +175,38 @@ struct PyLboRequest {
 
 crate::bindings::macros::serde_repr!(PyLboRequest, "LboRequest");
 
+crate::bindings::macros::py_getters!(PyLboRequest |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.cut")]
+    cut -> super::valuation::PyStatementValuationCut = super::valuation::PyStatementValuationCut { inner: s.inner.cut.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.entry")]
+    entry -> PyLboEarnings = PyLboEarnings { inner: s.inner.entry.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.funding")]
+    funding -> PyLboFunding = PyLboFunding { inner: s.inner.funding.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.exit")]
+    exit -> PyLboEarnings = PyLboEarnings { inner: s.inner.exit.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.exit_debt_node")]
+    exit_debt_node -> String = s.inner.exit_debt_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.exit_cash_node")]
+    exit_cash_node -> String = s.inner.exit_cash_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.exit_claims_node")]
+    exit_claims_node -> Option<String> = s.inner.exit_claims_node.clone();
+});
+
+#[pymethods]
+impl PyLboRequest {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.exit_valuation_date")]
+    fn exit_valuation_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.exit_valuation_date)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "LboRequest.checks")]
+    fn checks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.checks)
+    }
+}
+
 #[pymethods]
 impl PyLboRequest {
     #[new]
@@ -154,6 +239,12 @@ struct PyLboFundingResult {
 }
 
 crate::bindings::macros::serde_repr!(PyLboFundingResult, "LboFundingResult");
+crate::bindings::macros::wire_methods!(
+    PyLboFundingResult,
+    native::LboFundingResult,
+    "LboFundingResult",
+    module = "finstack_quant.statements_analytics._lbo"
+);
 
 #[pymethods]
 impl PyLboFundingResult {
@@ -207,6 +298,12 @@ struct PyLboExitBridge {
 }
 
 crate::bindings::macros::serde_repr!(PyLboExitBridge, "LboExitBridge");
+crate::bindings::macros::wire_methods!(
+    PyLboExitBridge,
+    native::LboExitBridge,
+    "LboExitBridge",
+    module = "finstack_quant.statements_analytics._lbo"
+);
 
 #[pymethods]
 impl PyLboExitBridge {
@@ -338,6 +435,19 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.statements_analytics._lbo"
 );
 
+impl PyLboResult {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    }
+}
+
+crate::bindings::macros::tabular_methods!(
+    PyLboResult,
+    "LboResult",
+    module = "finstack_quant.statements_analytics._lbo"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._lbo", "evaluate_lbo")]
 #[pyfunction]
 #[pyo3(signature = (model, request, market=None))]
@@ -347,11 +457,11 @@ fn evaluate_lbo<'py>(
     request: &PyLboRequest,
     market: Option<PyRef<'py, PyMarketContext>>,
 ) -> PyResult<PyLboResult> {
-    let model = model.inner.clone();
-    let request = request.inner.clone();
-    let market = market.map(|market| market.inner.clone());
+    let model = &model.inner;
+    let request = &request.inner;
+    let market = market.as_ref().map(|market| &market.inner);
     let inner = py
-        .detach(move || native::evaluate_lbo(&model, &request, market.as_ref()))
+        .detach(move || native::evaluate_lbo(model, request, market))
         .map_err(statements_to_py)?;
     Ok(PyLboResult { inner })
 }

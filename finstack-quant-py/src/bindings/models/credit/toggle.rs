@@ -6,7 +6,6 @@ use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-use finstack_quant_core::wire::serde_parse;
 use finstack_quant_models::credit::{
     CreditState, CreditStateVariable, ThresholdDirection, ToggleExerciseModel,
 };
@@ -51,11 +50,9 @@ impl PyCreditState {
         .map(|inner| Self { inner })
         .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CreditState", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyCreditState, "CreditState");
 
 py_getters!(PyCreditState |s| {
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.hazard_rate")]
@@ -116,8 +113,10 @@ impl PyToggleExerciseModel {
     #[staticmethod]
     #[pyo3(text_signature = "(variable, threshold, direction)")]
     fn threshold(variable: &str, threshold: f64, direction: &str) -> PyResult<Self> {
-        let variable = serde_parse::<CreditStateVariable>(variable).map_err(core_to_py)?;
-        let direction = serde_parse::<ThresholdDirection>(direction).map_err(core_to_py)?;
+        let variable =
+            crate::bindings::extract::parse_label::<CreditStateVariable>(variable, "variable")?;
+        let direction =
+            crate::bindings::extract::parse_label::<ThresholdDirection>(direction, "direction")?;
         ToggleExerciseModel::threshold(variable, threshold, direction)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
@@ -127,7 +126,8 @@ impl PyToggleExerciseModel {
     #[staticmethod]
     #[pyo3(text_signature = "(variable, intercept, sensitivity)")]
     fn stochastic(variable: &str, intercept: f64, sensitivity: f64) -> PyResult<Self> {
-        let variable = serde_parse::<CreditStateVariable>(variable).map_err(core_to_py)?;
+        let variable =
+            crate::bindings::extract::parse_label::<CreditStateVariable>(variable, "variable")?;
         ToggleExerciseModel::stochastic(variable, intercept, sensitivity)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
@@ -153,12 +153,6 @@ impl PyToggleExerciseModel {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(&self.inner).map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.params")]
     #[getter]
     fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -168,11 +162,14 @@ impl PyToggleExerciseModel {
             ToggleExerciseModel::OptimalExercise(spec) => serde_to_py(py, spec),
         }
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ToggleExerciseModel", &self.inner)
-    }
 }
+
+py_getters!(PyToggleExerciseModel |s| {
+    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.kind")]
+    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(&s.inner).map_err(core_to_py);
+});
+
+crate::bindings::macros::serde_repr!(PyToggleExerciseModel, "ToggleExerciseModel");
 
 wire_methods!(
     PyToggleExerciseModel,
@@ -180,20 +177,3 @@ wire_methods!(
     "ToggleExerciseModel",
     module = "finstack_quant.models.credit._toggle"
 );
-
-/// Render an externally-tagged enum as its Python constructor call:
-/// `"terminal"` -> `Name.terminal()`, `{"first_passage": {"k": v}}` ->
-/// `Name.first_passage(k=v)`. Never fails; falls back to `Name(...)`.
-pub(super) fn variant_repr<T: serde::Serialize>(type_name: &str, value: &T) -> String {
-    match serde_json::to_value(value) {
-        Ok(serde_json::Value::String(tag)) => format!("{type_name}.{tag}()"),
-        Ok(serde_json::Value::Object(map)) => {
-            let Some((tag, fields)) = map.iter().next().filter(|_| map.len() == 1) else {
-                return format!("{type_name}(...)");
-            };
-            let inner = crate::bindings::repr_support::repr_from_serde("", fields);
-            format!("{type_name}.{tag}{inner}")
-        }
-        _ => format!("{type_name}(...)"),
-    }
-}

@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 import json
+import pickle
 
 import pytest
 
@@ -163,3 +164,28 @@ def test_reconciliation_requires_valid_absolute_tolerance(tolerance: float) -> N
     result = campisi_attribution([position], [position], _config(["Core"]))
     with pytest.raises(PortfolioError, match="finite and nonnegative"):
         result.reconciliation_check(tolerance)
+
+
+def test_authored_fi_values_preserve_types_and_exact_amounts_when_pickled() -> None:
+    """Preserve wire units and exact Decimal amounts in authored inputs."""
+    basis = FiReportingBasis("P", "B", "reinvested", "dirty", "USD", "net")
+    config = FiAttributionConfig("2025-01-01", "2025-03-15", "USD", basis, ["Core"])
+    opening = FiQuote("UST 5Y par", 0.03)
+    leg = FiQuoteLeg("UST 5Y par", 5.0, opening, FiQuote("UST 5Y par", 0.031))
+    original = _position(
+        "BOND", "Core", "0.99999999999999999999999", 0.02, Decimal("5.00000000000000001")
+    ).with_quote_legs(treasury=leg)
+    restored = pickle.loads(pickle.dumps(original))  # noqa: S301
+    assert type(restored) is FiPositionSnapshot
+    wire = json.loads(restored.to_json())
+    assert wire["weight"] == "0.99999999999999999999999"
+    assert wire["annual_coupon"] == {"amount": "5.00000000000000001", "currency": "USD"}
+    assert wire["treasury"]["opening"] == {"basis": "UST 5Y par", "rate": 0.03}
+    assert wire["spread"] is None
+
+    for item in (original, config, basis, leg, opening):
+        restored_item = pickle.loads(pickle.dumps(item))  # noqa: S301
+        assert type(restored_item) is type(item)
+        assert restored_item.to_json() == item.to_json()
+    with pytest.raises(ValueError, match="unknown field"):
+        FiQuote.from_json('{"basis":"UST 5Y par","rate":0.03,"duration":5}')

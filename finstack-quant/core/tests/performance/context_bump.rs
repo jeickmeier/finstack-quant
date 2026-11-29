@@ -83,7 +83,7 @@ fn snapshot(market: &MarketContext) -> Value {
     encode_float_bits(&mut credit_bundles);
     let mut state = serde_json::to_value(state).expect("state serialization");
     encode_float_bits(&mut state);
-    let mut prices: Vec<_> = market.prices_iter().collect();
+    let mut prices: Vec<_> = market.prices().collect();
     prices.sort_by(|a, b| a.0.cmp(b.0));
     let exact_prices: Vec<_> = prices
         .into_iter()

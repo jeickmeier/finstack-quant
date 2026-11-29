@@ -15,5 +15,3 @@ pub(crate) mod scenario_set;
 pub(crate) mod sensitivity;
 pub(crate) mod types;
 pub(crate) mod variance;
-
-pub(crate) use types::TornadoEntry;

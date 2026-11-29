@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from finstack_quant.portfolio import ScenarioPnlBatchItem
+from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
 from finstack_quant.reporting import scenario_tearsheet
 from finstack_quant.reporting.document import TearSheet
 
@@ -141,9 +141,9 @@ def _typed_variance() -> Any:
 
 def test_scenario_tearsheet_renders_typed_rust_results() -> None:
     """PYPY-006: typed TornadoEntry / VarianceReport render instead of being dropped."""
-    sheet = scenario_tearsheet(tornado=_typed_tornado(), variance=_typed_variance(), sections=["tornado", "variance"])
-    assert [s.title for s in sheet.sections] == ["Driver Sensitivity", "Variance vs Baseline"]
-    assert "revenue" in sheet.sections[0].body
+    sheet = scenario_tearsheet(tornado=_typed_tornado(), variance=_typed_variance(), sections=["variance", "tornado"])
+    assert [s.title for s in sheet.sections] == ["Variance vs Baseline", "Driver Sensitivity"]
+    assert "revenue" in sheet.sections[1].body
 
 
 @pytest.mark.parametrize("tornado", [["bad"], [None], {"parameter_id": "x"}])
@@ -177,3 +177,14 @@ def test_scenario_comparison_uses_native_batch_labels_and_totals() -> None:
     assert batch == scenario_tearsheet(scenarios={"rates-up": 125.0}, sections=["scenarios"]).to_html()
     with pytest.raises(TypeError, match="labeled scenario batch items"):
         scenario_tearsheet(scenarios=[item.pnl], sections=["scenarios"])
+
+
+def test_scenario_comparison_requires_one_currency() -> None:
+    results = {
+        currency: ScenarioPnl.from_json(
+            json.dumps({"total": {"amount": "125", "currency": currency}, "by_position": {}})
+        )
+        for currency in ("USD", "EUR")
+    }
+    with pytest.raises(ValueError, match="one base currency"):
+        scenario_tearsheet(scenarios=results, sections=["scenarios"])

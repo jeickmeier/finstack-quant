@@ -98,6 +98,12 @@ pub struct CandidatePosition {
 }
 
 impl CandidatePosition {
+    /// Default upper bound on the optimization weight for a new candidate.
+    pub const DEFAULT_MAX_WEIGHT: f64 = 1.0;
+
+    /// Default lower bound, allowing the optimizer to omit a new candidate.
+    pub const DEFAULT_MIN_WEIGHT: f64 = 0.0;
+
     /// Create a new candidate position.
     ///
     /// # Arguments
@@ -123,8 +129,8 @@ impl CandidatePosition {
             instrument,
             unit,
             attributes: IndexMap::new(),
-            max_weight: 1.0,
-            min_weight: 0.0,
+            max_weight: Self::DEFAULT_MAX_WEIGHT,
+            min_weight: Self::DEFAULT_MIN_WEIGHT,
         }
     }
 

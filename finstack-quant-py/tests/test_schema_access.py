@@ -85,8 +85,6 @@ EXPECTED_EXPORTS: dict[str, list[str]] = {
         "index",
         "instrument_types",
         "validate",
-        "validate_instrument_envelope_json",
-        "validate_instrument_type_json",
     ],
 }
 
@@ -148,11 +146,8 @@ def test_unknown_instrument_type_raises_key_error() -> None:
     with pytest.raises(KeyError):
         valuations_schema.get("not_a_supported_instrument_type.schema.json")
 
-    with pytest.raises(KeyError):
-        valuations_schema.validate_instrument_type_json(
-            "not_a_supported_instrument_type",
-            json.dumps({}),
-        )
+    with pytest.raises(KeyError, match="not_a_supported_instrument_type"):
+        valuations_schema.validate("not_a_supported_instrument_type.schema.json", "{}")
 
 
 def _bond_example_payload() -> str:
@@ -163,31 +158,22 @@ def _bond_example_payload() -> str:
     return json.dumps(examples[0])
 
 
-def test_validators_accept_a_known_good_envelope() -> None:
-    """Both validators accept the schema's own worked bond example."""
-    payload = _bond_example_payload()
-    # Both validators echo the canonical JSON of the accepted payload.
-    envelope_echo = valuations_schema.validate_instrument_envelope_json(payload)
-    assert json.loads(envelope_echo)["schema"] == "finstack_quant.instrument/1"
-    type_echo = valuations_schema.validate_instrument_type_json("bond", payload)
-    assert json.loads(type_echo)["instrument"]["type"] == "bond"
+@pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
+def test_instrument_schema_accepts_a_known_good_envelope(selector: str) -> None:
+    assert json.loads(valuations_schema.validate(selector, _bond_example_payload())) == []
 
 
-def test_validators_reject_a_malformed_envelope() -> None:
-    """A structurally valid envelope with an empty spec fails typed validation."""
-    malformed = json.dumps({"schema": "finstack_quant.instrument/1", "instrument": {"type": "bond", "spec": {}}})
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_envelope_json(malformed)
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_type_json("bond", malformed)
+@pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
+def test_instrument_schema_reports_missing_required_fields(selector: str) -> None:
+    payload = json.dumps({"schema": "finstack_quant.instrument/1", "instrument": {"type": "bond", "spec": {}}})
+    failures = json.loads(valuations_schema.validate(selector, payload))
+    assert any(row["pointer"] == "/instrument/spec" and "maturity" in row["message"] for row in failures)
 
 
-def test_validators_reject_non_json_input() -> None:
-    """Undecodable text is reported as bad input, not silently accepted."""
-    with pytest.raises(ValueError, match="invalid instrument JSON"):
-        valuations_schema.validate_instrument_envelope_json("{not json")
-    with pytest.raises(ValueError, match="invalid instrument JSON"):
-        valuations_schema.validate_instrument_type_json("bond", "{not json")
+@pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
+def test_instrument_schema_rejects_non_json_text(selector: str) -> None:
+    with pytest.raises(ValueError, match="payload is not JSON"):
+        valuations_schema.validate(selector, "{not json")
 
 
 @pytest.mark.parametrize(
@@ -285,39 +271,24 @@ def test_compiled_instrument_types_cover_the_whole_schema_directory() -> None:
 # Validator discrimination: payloads that must be REJECTED
 
 
-def test_validate_instrument_type_json_rejects_another_types_payload() -> None:
-    """A valid bond envelope must not validate against a different type's schema.
-
-    Without this, ``validate_instrument_type_json`` could ignore the
-    discriminator entirely and every "accepts a good payload" test above would
-    still pass.
-    """
+def test_type_schema_rejects_another_types_payload() -> None:
     payload = _bond_example_payload()
-    echo = valuations_schema.validate_instrument_type_json("bond", payload)
-    assert json.loads(echo)["instrument"]["type"] == "bond"
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_type_json("interest_rate_swap", payload)
+    assert json.loads(valuations_schema.validate("bond.schema.json", payload)) == []
+    failures = json.loads(valuations_schema.validate("interest_rate_swap.schema.json", payload))
+    assert any(row["pointer"] == "/instrument/type" for row in failures)
 
 
-def test_validators_reject_an_unknown_field() -> None:
-    """Instrument specs deny unknown fields, so a typo cannot be silently dropped."""
+@pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
+def test_instrument_schema_rejects_unknown_field(selector: str) -> None:
     payload = json.loads(_bond_example_payload())
     payload["instrument"]["spec"]["not_a_real_field"] = 1
-    text = json.dumps(payload)
-
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_envelope_json(text)
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_type_json("bond", text)
+    failures = json.loads(valuations_schema.validate(selector, json.dumps(payload)))
+    assert any(row["pointer"] == "/instrument/spec" and "not_a_real_field" in row["message"] for row in failures)
 
 
-def test_validators_reject_a_bad_scalar() -> None:
-    """A wrongly typed field is rejected even though the envelope shape is fine."""
+@pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
+def test_instrument_schema_rejects_bad_scalar(selector: str) -> None:
     payload = json.loads(_bond_example_payload())
     payload["instrument"]["spec"]["notional"] = "not-money"
-    text = json.dumps(payload)
-
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_envelope_json(text)
-    with pytest.raises(ValueError, match="validation failed"):
-        valuations_schema.validate_instrument_type_json("bond", text)
+    failures = json.loads(valuations_schema.validate(selector, json.dumps(payload)))
+    assert any(row["pointer"] == "/instrument/spec/notional" for row in failures)

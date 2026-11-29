@@ -364,6 +364,16 @@ class FiAttributionResult(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class FiCarinoLinkedResult(_FactoryOnly):
     """
     Multi-period Carino-linked Campisi attribution result.
@@ -683,6 +693,16 @@ class FiCarinoLinkedResult(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class FiQuote:
     """An opening or closing quote for a selected Campisi rate experiment.
 
@@ -709,6 +729,53 @@ class FiQuote:
         TypeError
             If the basis cannot be read as text or the rate as a number.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this FiQuote to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the qualified quote basis and decimal annual rate.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FiQuote:
+        """Restore a FiQuote from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        FiQuote
+            Reconstructed value retaining the qualified quote basis and decimal annual rate.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import FiQuote
+        >>> quote = FiQuote("UST-5Y-par", 0.035)
+        >>> FiQuote.from_json(quote.to_json()).to_json() == quote.to_json()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical FiQuote JSON."""
         ...
 
 class FiQuoteLeg:
@@ -740,6 +807,54 @@ class FiQuoteLeg:
             If a term has the wrong host type. Basis and finiteness are checked
             when the report is calculated.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this FiQuoteLeg to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the opening duration and two matching rate observations.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FiQuoteLeg:
+        """Restore a FiQuoteLeg from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        FiQuoteLeg
+            Reconstructed value retaining the opening duration and two matching rate observations.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import FiQuote, FiQuoteLeg
+        >>> quote = FiQuote("UST-5Y-par", 0.035)
+        >>> leg = FiQuoteLeg("UST-5Y-par", 4.5, quote, quote)
+        >>> FiQuoteLeg.from_json(leg.to_json()).to_json() == leg.to_json()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical FiQuoteLeg JSON."""
         ...
 
 class FiReportingBasis:
@@ -776,6 +891,53 @@ class FiReportingBasis:
         TypeError
             If any convention is not supplied as text.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this FiReportingBasis to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the portfolio and benchmark series identifiers and their reporting conventions.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FiReportingBasis:
+        """Restore a FiReportingBasis from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        FiReportingBasis
+            Reconstructed value retaining the portfolio and benchmark series identifiers and their reporting conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import FiReportingBasis
+        >>> basis = FiReportingBasis("P", "B", "reinvested", "dirty", "USD", "net")
+        >>> FiReportingBasis.from_json(basis.to_json()).to_json() == basis.to_json()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical FiReportingBasis JSON."""
         ...
 
 class FiAttributionConfig:
@@ -818,6 +980,54 @@ class FiAttributionConfig:
         ValueError
             If a date or currency cannot be parsed.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this FiAttributionConfig to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the reporting interval, currency, sector axis and common valuation basis.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FiAttributionConfig:
+        """Restore a FiAttributionConfig from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        FiAttributionConfig
+            Reconstructed value retaining the reporting interval, currency, sector axis and common valuation basis.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import FiAttributionConfig, FiReportingBasis
+        >>> basis = FiReportingBasis("P", "B", "reinvested", "dirty", "USD", "net")
+        >>> config = FiAttributionConfig("2025-01-01", "2025-03-15", "USD", basis, ["Treasuries"])
+        >>> FiAttributionConfig.from_json(config.to_json()).to_json() == config.to_json()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical FiAttributionConfig JSON."""
         ...
 
 class FiPositionSnapshot:
@@ -893,6 +1103,54 @@ class FiPositionSnapshot:
         TypeError
             If a supplied leg has the wrong host type.
         """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this FiPositionSnapshot to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the holding, exact opening weight, realized return and optional quote legs.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> FiPositionSnapshot:
+        """Restore a FiPositionSnapshot from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        FiPositionSnapshot
+            Reconstructed value retaining the holding, exact opening weight, realized return and optional quote legs.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.portfolio import FiPositionSnapshot
+        >>> snapshot = FiPositionSnapshot("T1", "Treasuries", "1", 0.02, Money(80, "USD"), Money(5, "USD"))
+        >>> FiPositionSnapshot.from_json(snapshot.to_json()).to_json() == snapshot.to_json()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical FiPositionSnapshot JSON."""
         ...
 
 def campisi_attribution(

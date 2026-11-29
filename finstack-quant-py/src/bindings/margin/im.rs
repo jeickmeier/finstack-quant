@@ -17,16 +17,7 @@ use crate::errors::core_to_py;
 use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 
-/// ISDA SIMM sensitivity portfolio.
-///
-/// Signed sensitivity amounts keyed by SIMM risk class and bucket, all in
-/// ``base_currency``. Rate and credit deltas are DV01/CS01-style amounts per
-/// 1bp move; vegas are currency amounts compatible with the SIMM vega
-/// weights; curvature retains factor identity, risk tenor and option expiry. Tenor
-/// labels must be SIMM buckets (``CONSTANTS["SIMM_TENORS"]``) and commodity
-/// buckets one of the 17 ISDA buckets — ``validate()`` (run automatically by
-/// ``SimmCalculator.calculate_from_sensitivities``) rejects anything else so
-/// a typo cannot price to zero margin.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities")]
 #[pyclass(
     name = "SimmSensitivities",
     module = "finstack_quant.margin",
@@ -41,17 +32,17 @@ wire_methods!(
     PySimmSensitivities,
     fm::types::SimmSensitivities,
     "SimmSensitivities",
+    module = "finstack_quant.margin._im",
     rust_json
 );
 py_getters!(PySimmSensitivities |s| {
-    /// Base currency of the sensitivity set.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.base_currency")]
     base_currency -> String = s.inner.base_currency.to_string();
 });
 
 #[pymethods]
 impl PySimmSensitivities {
-    /// Create an empty SIMM sensitivity container in ``base_currency``
-    /// (required). Raises ``ValueError`` for an unknown currency code.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.__init__")]
     #[new]
     #[pyo3(signature = (base_currency))]
     fn new(base_currency: &str) -> PyResult<Self> {
@@ -60,30 +51,7 @@ impl PySimmSensitivities {
         })
     }
 
-    /// Bulk-load sensitivities from the long-format table ``to_pandas`` /
-    /// ``to_arrow`` emits (CRIF-style).
-    ///
-    /// Parameters
-    /// ----------
-    /// frame : pandas.DataFrame
-    ///     Columns ``risk_class``, ``kind``, ``issuer``, ``bucket``,
-    ///     ``tenor``, ``amount`` (and ``expiry_tenor`` on curvature rows)
-    ///     with the same encoding as ``to_pandas``: ``issuer`` is the
-    ///     currency for ``interest_rate``/``fx`` delta, the ``"CCY1/CCY2"``
-    ///     pair for FX vega, the issuer for credit, the underlier for equity
-    ///     and the factor for curvature; ``bucket`` is the credit sector, the
-    ///     commodity bucket or the curvature bucket; ``tenor`` is the SIMM
-    ///     tenor where the risk class has one. ``kind`` is ``delta``,
-    ///     ``vega`` or ``curvature``.
-    /// base_currency : str
-    ///     Currency in which every ``amount`` is expressed (the frame does
-    ///     not carry it).
-    ///
-    /// Rows with the same key accumulate. Decoding is the Rust
-    /// ``SimmSensitivities::from_rows``, the inverse of ``to_pandas``.
-    /// Raises ``ValueError`` for an unknown risk class, kind, sector,
-    /// currency, a missing column or value, or an invalid curvature row, and
-    /// ``AttributeError`` when ``frame`` has no ``to_dict`` method.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.from_dataframe")]
     #[staticmethod]
     #[pyo3(signature = (frame, base_currency))]
     fn from_dataframe(frame: &Bound<'_, PyAny>, base_currency: &str) -> PyResult<Self> {
@@ -95,9 +63,7 @@ impl PySimmSensitivities {
         Ok(Self { inner })
     }
 
-    /// Add an interest-rate delta: ``amount`` is a signed DV01-style
-    /// currency amount per 1bp move for ``tenor`` (a SIMM tenor bucket).
-    /// Raises ``ValueError`` for an unknown currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_ir_delta")]
     #[pyo3(signature = (currency, tenor, amount))]
     fn add_ir_delta(&mut self, currency: &str, tenor: &str, amount: f64) -> PyResult<()> {
         self.inner
@@ -105,9 +71,7 @@ impl PySimmSensitivities {
         Ok(())
     }
 
-    /// Add an interest-rate vega: ``amount`` is a signed currency vega
-    /// compatible with the SIMM IR vega weights for ``tenor``. Raises
-    /// ``ValueError`` for an unknown currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_ir_vega")]
     #[pyo3(signature = (currency, tenor, amount))]
     fn add_ir_vega(&mut self, currency: &str, tenor: &str, amount: f64) -> PyResult<()> {
         self.inner
@@ -115,10 +79,7 @@ impl PySimmSensitivities {
         Ok(())
     }
 
-    /// Add a sector-bucketed credit-qualifying delta: ``amount`` is a
-    /// signed CS01-style currency amount per 1bp move. ``sector`` is a
-    /// lower-case SIMM sector label such as ``"financial"``. Raises
-    /// ``ValueError`` for an unknown sector.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_credit_qualifying_delta")]
     #[pyo3(signature = (sector, name, tenor, amount))]
     fn add_credit_qualifying_delta(
         &mut self,
@@ -128,13 +89,11 @@ impl PySimmSensitivities {
         amount: f64,
     ) -> PyResult<()> {
         self.inner
-            .add_credit_qualifying_delta(parse_label(sector)?, name, tenor, amount);
+            .add_credit_qualifying_delta(parse_label(sector, "sector")?, name, tenor, amount);
         Ok(())
     }
 
-    /// Add a sector-bucketed credit-qualifying vega: ``amount`` is a signed
-    /// currency vega compatible with the SIMM credit-qualifying vega weight.
-    /// Raises ``ValueError`` for an unknown sector.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_credit_qualifying_vega")]
     #[pyo3(signature = (sector, name, tenor, amount))]
     fn add_credit_qualifying_vega(
         &mut self,
@@ -144,50 +103,44 @@ impl PySimmSensitivities {
         amount: f64,
     ) -> PyResult<()> {
         self.inner
-            .add_credit_qualifying_vega(parse_label(sector)?, name, tenor, amount);
+            .add_credit_qualifying_vega(parse_label(sector, "sector")?, name, tenor, amount);
         Ok(())
     }
 
-    /// Add a credit non-qualifying delta: ``amount`` is a signed CS01-style
-    /// currency amount per 1bp move for the named securitisation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_credit_non_qualifying_delta")]
     #[pyo3(signature = (name, tenor, amount))]
     fn add_credit_non_qualifying_delta(&mut self, name: &str, tenor: &str, amount: f64) {
         self.inner
             .add_credit_non_qualifying_delta(name, tenor, amount);
     }
 
-    /// Add a credit non-qualifying vega: ``amount`` is a signed currency
-    /// vega compatible with the SIMM credit-non-qualifying vega weight.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_credit_non_qualifying_vega")]
     #[pyo3(signature = (name, tenor, amount))]
     fn add_credit_non_qualifying_vega(&mut self, name: &str, tenor: &str, amount: f64) {
         self.inner
             .add_credit_non_qualifying_vega(name, tenor, amount);
     }
 
-    /// Add an equity delta: ``amount`` is a signed currency sensitivity to
-    /// the underlier (not a percentage delta).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_equity_delta")]
     #[pyo3(signature = (underlier, amount))]
     fn add_equity_delta(&mut self, underlier: &str, amount: f64) {
         self.inner.add_equity_delta(underlier, amount);
     }
 
-    /// Add an equity vega: ``amount`` is a signed currency vega.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_equity_vega")]
     #[pyo3(signature = (underlier, amount))]
     fn add_equity_vega(&mut self, underlier: &str, amount: f64) {
         self.inner.add_equity_vega(underlier, amount);
     }
 
-    /// Add an FX delta: ``amount`` is a signed currency sensitivity to the
-    /// FX risk factor ``currency``. Raises ``ValueError`` for an unknown
-    /// currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_fx_delta")]
     #[pyo3(signature = (currency, amount))]
     fn add_fx_delta(&mut self, currency: &str, amount: f64) -> PyResult<()> {
         self.inner.add_fx_delta(parse_currency(currency)?, amount);
         Ok(())
     }
 
-    /// Add an FX vega for the pair ``(ccy1, ccy2)``: ``amount`` is a signed
-    /// currency vega. Raises ``ValueError`` for an unknown currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_fx_vega")]
     #[pyo3(signature = (ccy1, ccy2, amount))]
     fn add_fx_vega(&mut self, ccy1: &str, ccy2: &str, amount: f64) -> PyResult<()> {
         self.inner
@@ -195,48 +148,37 @@ impl PySimmSensitivities {
         Ok(())
     }
 
-    /// Add a commodity delta: ``bucket`` is a SIMM commodity bucket id
-    /// (``"1"``..``"17"``) or name (``"Crude"``, ``"Precious Metals"``);
-    /// ``amount`` is signed currency P&L per 1% relative price increase.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_commodity_delta")]
     #[pyo3(signature = (bucket, amount))]
     fn add_commodity_delta(&mut self, bucket: &str, amount: f64) {
         self.inner.add_commodity_delta(bucket, amount);
     }
 
-    /// Add a commodity vega for a SIMM commodity bucket: ``amount`` is a
-    /// signed sigma times dPV/dsigma before HVR, VRW and concentration.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_commodity_vega")]
     #[pyo3(signature = (bucket, amount))]
     fn add_commodity_vega(&mut self, bucket: &str, amount: f64) {
         self.inner.add_commodity_vega(bucket, amount);
     }
 
-    /// Preserve a validated expiry-resolved input until SF is applied before netting.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_curvature")]
     #[pyo3(signature = (sensitivity))]
     fn add_curvature(&mut self, sensitivity: &PySimmCurvatureSensitivity) {
         self.inner.add_curvature(sensitivity.inner.clone());
     }
 
-    /// Add every bucket of ``other`` into this container (amounts sum), so
-    /// offsetting risk nets within a netting set. Both containers must be in
-    /// the same base currency; use ``scaled_to_currency`` first otherwise.
-    /// Raises ``ValueError`` on a base-currency mismatch.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.merge")]
     fn merge(&mut self, other: &PySimmSensitivities) -> PyResult<()> {
         self.inner.merge(&other.inner).map_err(core_to_py)
     }
 
-    /// Return a copy with every amount multiplied by the signed ``factor``
-    /// (e.g. position quantity for unit-notional trade sensitivities); the
-    /// base currency is unchanged.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.scaled")]
     fn scaled(&self, factor: f64) -> Self {
         Self {
             inner: self.inner.scaled(factor),
         }
     }
 
-    /// Return a copy re-expressed in ``target_currency``: every amount is
-    /// multiplied by ``fx_rate`` (value of one unit of the current base
-    /// currency in ``target_currency``); risk-factor keys are unchanged.
-    /// Raises ``ValueError`` for an unknown currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.scaled_to_currency")]
     #[pyo3(signature = (target_currency, fx_rate))]
     fn scaled_to_currency(&self, target_currency: &str, fx_rate: f64) -> PyResult<Self> {
         Ok(Self {
@@ -246,32 +188,26 @@ impl PySimmSensitivities {
         })
     }
 
-    /// Net IR delta summed across all currencies and tenors.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.total_ir_delta")]
     fn total_ir_delta(&self) -> f64 {
         self.inner.total_ir_delta()
     }
 
-    /// Net equity delta summed across all underliers.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.total_equity_delta")]
     fn total_equity_delta(&self) -> f64 {
         self.inner.total_equity_delta()
     }
 
-    /// Validate tenor labels, commodity buckets, identifiers and amounts.
-    ///
-    /// Raises ``ValueError`` naming the offending map when a tenor is not a
-    /// SIMM bucket, a commodity bucket is unknown, an identifier is empty or
-    /// an amount is non-finite. ``SimmCalculator.calculate_from_sensitivities``
-    /// runs this automatically.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
 
-    /// Whether the sensitivity container has no populated buckets.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.is_empty")]
     fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
 
-    /// Summarise the container by populated bucket counts per risk class.
     fn __repr__(&self) -> String {
         let s = &self.inner;
         format!(
@@ -297,14 +233,13 @@ impl PySimmSensitivities {
     }
 }
 
-tabular_methods!(PySimmSensitivities);
+tabular_methods!(
+    PySimmSensitivities,
+    "SimmSensitivities",
+    module = "finstack_quant.margin._im"
+);
 
-/// Indicative historical SIMM v2.6 calculator. USD-normalized inputs are required.
-/// Product-class, subcurve and some non-IR dimensions are incomplete; results
-/// always carry approximation=true and do not represent current regulatory SIMM.
-///
-/// Loads the registry-backed SIMM parameters for one rule version and
-/// aggregates explicit ``SimmSensitivities`` into an ``ImResult``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator")]
 #[pyclass(
     name = "SimmCalculator",
     module = "finstack_quant.margin",
@@ -316,25 +251,20 @@ pub struct PySimmCalculator {
 }
 
 py_getters!(PySimmCalculator |s| {
-    /// Supported SIMM version label (`"v2_6"`).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.version")]
     version -> &'static str = s.inner.version().as_str();
-    /// Margin period of risk in business days.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days();
 });
 
 #[pymethods]
 impl PySimmCalculator {
-    /// Create a SIMM calculator from the embedded margin registry.
-    ///
-    /// ``version`` defaults to the Rust ``SimmVersion::default()`` (currently
-    /// ``"v2_6"``); ``mpor_days`` overrides the margin period of risk in
-    /// business days stamped on results (registry default 10). Raises
-    /// ``ValueError`` for an unknown version.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.__init__")]
     #[new]
     #[pyo3(signature = (version = None, mpor_days = None))]
     fn new(version: Option<&str>, mpor_days: Option<u32>) -> PyResult<Self> {
         let version = match version {
-            Some(version) => parse_label(version)?,
+            Some(version) => parse_label(version, "version")?,
             None => fm::SimmVersion::default(),
         };
         let mut inner = fm::calculators::im::SimmCalculator::new(version).map_err(core_to_py)?;
@@ -344,40 +274,18 @@ impl PySimmCalculator {
         Ok(Self { inner })
     }
 
-    /// Create a SIMM calculator from a config's margin-registry overlay.
-    ///
-    /// Parameters
-    /// ----------
-    /// version : str
-    ///     SIMM rule-set label such as ``"v2_6"``.
-    /// config : FinstackConfig
-    ///     Config whose ``"margin.registry.v1"`` extension (if any) overlays
-    ///     the embedded margin registry; without one the result equals
-    ///     ``SimmCalculator(version)``.
-    ///
-    /// Returns
-    /// -------
-    /// SimmCalculator
-    ///     Calculator using the merged registry's SIMM parameters and its
-    ///     registry margin period of risk.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the version is unknown, or the overlay is malformed or yields
-    ///     incomplete SIMM parameters.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.from_finstack_config")]
     #[staticmethod]
     #[pyo3(signature = (version, config))]
     fn from_finstack_config(version: &str, config: PyRef<'_, PyFinstackConfig>) -> PyResult<Self> {
         let inner = fm::calculators::im::SimmCalculator::from_finstack_config(
-            parse_label(version)?,
+            parse_label(version, "version")?,
             &config.inner,
         )
         .map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
-    /// Identify this calculator in notebooks and logs.
     fn __repr__(&self) -> String {
         format!(
             "SimmCalculator(version={:?}, mpor_days={})",
@@ -386,26 +294,7 @@ impl PySimmCalculator {
         )
     }
 
-    /// Calculate SIMM initial margin from explicit sensitivities.
-    ///
-    /// Parameters
-    /// ----------
-    /// sensitivities : SimmSensitivities
-    ///     Sensitivity set to aggregate; validated first (unknown tenors or
-    ///     commodity buckets raise instead of pricing to zero).
-    /// currency : str
-    ///     Must be USD and equal sensitivities.base_currency. Concentration
-    ///     thresholds are USD-denominated; convert other-currency inputs first.
-    /// as_of : datetime.date | str
-    ///     Calculation date stamped on the result.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the sensitivities fail validation, the currency is unknown, or
-    ///     the date string is not ISO 8601.
-    /// TypeError
-    ///     If ``as_of`` is neither a string nor date-like.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.calculate_from_sensitivities")]
     #[pyo3(signature = (sensitivities, currency, as_of))]
     fn calculate_from_sensitivities(
         &self,
@@ -426,11 +315,7 @@ impl PySimmCalculator {
     }
 }
 
-/// BCBS-IOSCO regulatory schedule initial-margin calculator.
-///
-/// Applies registry-backed schedule rates (percent of notional by asset
-/// class and maturity bucket) to explicit notionals or to a
-/// single-asset-class netting set with the net-to-gross reduction.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator")]
 #[pyclass(
     name = "ScheduleImCalculator",
     module = "finstack_quant.margin",
@@ -442,15 +327,13 @@ pub struct PyScheduleImCalculator {
 }
 
 py_getters!(PyScheduleImCalculator |s| {
-    /// Margin period of risk in business days stamped on results.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days;
 });
 
 #[pymethods]
 impl PyScheduleImCalculator {
-    /// Create a schedule calculator from a registry id such as
-    /// ``CONSTANTS["BCBS_IOSCO_SCHEDULE_ID"]``. Raises ``ValueError`` for an
-    /// unknown id.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.from_registry_id")]
     #[staticmethod]
     fn from_registry_id(schedule_id: &str) -> PyResult<Self> {
         Ok(Self {
@@ -461,26 +344,7 @@ impl PyScheduleImCalculator {
         })
     }
 
-    /// Create the BCBS-IOSCO schedule calculator from a config's
-    /// margin-registry overlay.
-    ///
-    /// Parameters
-    /// ----------
-    /// config : FinstackConfig
-    ///     Config whose ``"margin.registry.v1"`` extension (if any) overlays
-    ///     the embedded registry's ``schedule_im`` section; without one the
-    ///     result equals ``from_registry_id("bcbs_iosco")``.
-    ///
-    /// Returns
-    /// -------
-    /// ScheduleImCalculator
-    ///     Calculator built from the merged ``bcbs_iosco`` schedule entry.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the overlay is malformed or the merged registry has no
-    ///     ``bcbs_iosco`` schedule.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.from_finstack_config")]
     #[staticmethod]
     #[pyo3(signature = (config))]
     fn from_finstack_config(config: PyRef<'_, PyFinstackConfig>) -> PyResult<Self> {
@@ -492,33 +356,14 @@ impl PyScheduleImCalculator {
         })
     }
 
-    /// Schedule IM rate (decimal fraction of notional, ``0.04`` = 4%) for an
-    /// asset class label and remaining maturity in years. Raises
-    /// ``ValueError`` for an unknown label.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.rate")]
     fn rate(&self, asset_class: &str, maturity_years: f64) -> PyResult<f64> {
         self.inner
-            .rate(parse_label(asset_class)?, maturity_years)
+            .rate(parse_label(asset_class, "asset_class")?, maturity_years)
             .map_err(core_to_py)
     }
 
-    /// Calculate gross schedule IM from an explicit notional.
-    ///
-    /// Parameters
-    /// ----------
-    /// notional : float
-    ///     Regulatory notional in ``currency``; the formula uses its absolute
-    ///     value.
-    /// currency : str
-    ///     ISO-4217 code for the notional and result.
-    /// asset_class : str
-    ///     Schedule asset class label (see ``with_asset_class``).
-    /// maturity_years : float
-    ///     Remaining maturity used for the rate lookup.
-    /// as_of : datetime.date | str
-    ///     Calculation date stamped on the result.
-    ///
-    /// Raises ``ValueError`` if the currency, asset class, amount or date is
-    /// invalid.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.calculate_for_notional")]
     #[pyo3(signature = (notional, currency, asset_class, maturity_years, as_of))]
     fn calculate_for_notional(
         &self,
@@ -530,7 +375,7 @@ impl PyScheduleImCalculator {
     ) -> PyResult<PyImResult> {
         let ccy = parse_currency(currency)?;
         let as_of = py_to_date(as_of)?;
-        let asset_class = parse_label(asset_class)?;
+        let asset_class = parse_label(asset_class, "asset_class")?;
         Ok(PyImResult::from_inner(
             self.inner
                 .calculate_for_notional(
@@ -543,21 +388,7 @@ impl PyScheduleImCalculator {
         ))
     }
 
-    /// Calculate trade-specific gross IM and apply one netting-set NGR.
-    ///
-    /// Parameters
-    /// ----------
-    /// positions : list[tuple[float, float, str, float]]
-    ///     ``(signed_mtm, gross_notional, asset_class, maturity_years)`` in
-    ///     ``currency``. Each trade uses its own schedule rate.
-    /// currency : str
-    ///     ISO-4217 code for every amount and the result.
-    /// as_of : datetime.date | str
-    ///     Calculation date stamped on the result.
-    ///
-    /// Returns ``None`` for an empty position list or zero gross notional.
-    /// Raises ``ValueError`` if the currency, asset class, an amount, a
-    /// maturity or the date is invalid.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.calculate_netting_set_with_ngr")]
     #[pyo3(signature = (positions, currency, as_of))]
     fn calculate_netting_set_with_ngr(
         &self,
@@ -573,7 +404,7 @@ impl PyScheduleImCalculator {
                 Ok((
                     finstack_quant_core::money::Money::new(mtm, ccy).map_err(core_to_py)?,
                     finstack_quant_core::money::Money::new(notional, ccy).map_err(core_to_py)?,
-                    parse_label(&asset_class)?,
+                    parse_label(&asset_class, "asset_class")?,
                     maturity,
                 ))
             })
@@ -595,12 +426,7 @@ impl PyScheduleImCalculator {
     }
 }
 
-/// Haircut-based initial-margin calculator.
-///
-/// ``IM = collateral_value x haircut`` with the asset-class FX add-on when
-/// the posted collateral currency differs from the exposure currency; the
-/// standard methodology for repos and securities financing. Haircuts are
-/// decimal fractions.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator")]
 #[pyclass(
     name = "HaircutImCalculator",
     module = "finstack_quant.margin",
@@ -612,27 +438,25 @@ pub struct PyHaircutImCalculator {
 }
 
 py_getters!(PyHaircutImCalculator |s| {
-    /// Eligible-collateral schedule the haircuts are read from.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.eligible_collateral")]
     eligible_collateral -> PyEligibleCollateralSchedule = PyEligibleCollateralSchedule {
         inner: s.inner.eligible_collateral().clone(),
     };
-    /// Margin period of risk in business days stamped on every result
-    /// (``CONSTANTS["HAIRCUT_MPOR_DAYS"]``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days();
 });
 
 #[pymethods]
 impl PyHaircutImCalculator {
-    /// Create a haircut calculator from an eligible-collateral schedule.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.from_schedule")]
     #[staticmethod]
     fn from_schedule(schedule: &PyEligibleCollateralSchedule) -> Self {
         Self {
-            inner: fm::calculators::im::HaircutImCalculator::new(schedule.inner.clone()),
+            inner: fm::calculators::im::HaircutImCalculator::from_schedule(schedule.inner.clone()),
         }
     }
 
-    /// Return a calculator with collateral residual maturity in years and an
-    /// optional rating (for example AAA or A-). Raises ValueError for invalid terms.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.with_collateral_terms")]
     #[pyo3(signature = (remaining_years, rating=None))]
     fn with_collateral_terms(&self, remaining_years: f64, rating: Option<&str>) -> PyResult<Self> {
         let rating = rating.map(str::parse).transpose().map_err(core_to_py)?;
@@ -645,32 +469,14 @@ impl PyHaircutImCalculator {
         })
     }
 
-    /// Base haircut (decimal, excluding the FX add-on) for a collateral
-    /// asset class or its wire label. Raises ``ValueError`` if the schedule
-    /// has no haircut for it.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.haircut_for")]
     fn haircut_for(&self, asset_class: &Bound<'_, PyAny>) -> PyResult<f64> {
         self.inner
             .haircut_for(&extract_asset_class(asset_class)?)
             .map_err(core_to_py)
     }
 
-    /// Calculate haircut IM from an explicit collateral value.
-    ///
-    /// Parameters
-    /// ----------
-    /// collateral_value : float
-    ///     Collateral market value in ``currency``.
-    /// currency : str
-    ///     ISO-4217 code for the collateral value and result.
-    /// asset_class : CollateralAssetClass | str
-    ///     Collateral asset class used for the haircut lookup.
-    /// currency_mismatch : bool
-    ///     Whether to add the asset-class FX mismatch add-on.
-    /// as_of : datetime.date | str
-    ///     Calculation date stamped on the result.
-    ///
-    /// Raises ``ValueError`` if the currency, amount, date, haircut or FX
-    /// add-on cannot be resolved.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.calculate_for_collateral")]
     #[pyo3(signature = (collateral_value, currency, asset_class, currency_mismatch, as_of))]
     fn calculate_for_collateral(
         &self,

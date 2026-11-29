@@ -7,156 +7,13 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_statements::evaluator::{Evaluator, StatementResult};
+use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::{FinancialModelSpec, NodeValueType};
 use finstack_quant_statements::{Error, Result};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::equity::dcf_equity::{
     DiscountedCashFlow, EquityBridge, ForecastTiming, TerminalValueSpec,
 };
-
-/// Evaluate a financial model using DCF methodology with optional market context.
-///
-/// `as_of` is the DCF valuation date and, when `market` is present, the
-/// statement-evaluation visibility and curve date. DCF discounting remains
-/// WACC-based; `market` is used only for statement-level instruments.
-///
-/// - `Some(market)` + `Some(as_of)` evaluates the model point-in-time and
-///   discounts future UFCF from the same date.
-/// - `Some(market)` + `None` is an error.
-/// - `None` market uses plain [`Evaluator::evaluate`]; a supplied `as_of`
-///   still anchors DCF discounting.
-/// - `None` `as_of` uses the first forecast-period start as the valuation date.
-///
-/// `wacc` and terminal growth rates use decimal fractions. Cashflows dated on
-/// or before the valuation date are excluded.
-/// Growth terminals require a complete contiguous calendar year of monetary
-/// UFCF ending at the last forecast boundary. The window can
-/// include actual periods. Partial periods are not prorated; weekly boundaries
-/// that do not align with the calendar-year start are rejected.
-///
-/// # Arguments
-///
-/// * `model` - Statement model containing forecast periods plus a currency in
-///   metadata
-/// * `inputs` - Headline assumptions: `wacc` (decimal, `0.10` means `10%`),
-///   the `terminal_value` convention applied after the explicit forecast
-///   period, the `ufcf_node` holding unlevered free cash flow for forecast
-///   periods, and an optional flat `net_debt_override` used instead of the
-///   model-derived bridge
-/// * `options` - Mid-year, bridge, share-count, exit-multiple node, and
-///   discount configuration
-/// * `market` - Optional market context for statement-level curve lookups
-/// * `as_of` - Optional DCF valuation date and statement visibility cutoff;
-///   required when `market` is `Some`, otherwise defaults to the first forecast
-///   boundary. As a visibility cutoff it hides each actual whose availability
-///   date (by default the period's exclusive end, the first day of the next
-///   period) is after it, so a quarter-end date such as `2025-03-31` hides
-///   2025Q1's actuals: pass the next period's first day (`2025-04-01`) or set
-///   the nodes' `availability_dates`. Only forecast periods ending after
-///   `as_of` are discounted
-///
-/// # Returns
-///
-/// Returns [`CorporateValuationResult`] containing enterprise value, equity
-/// value, the bridge inputs used in the calculation, and optional per-share
-/// outputs.
-///
-/// # Errors
-///
-/// Returns an error if `market` is provided without `as_of`, if the model
-/// cannot be evaluated (including a value node whose actual `as_of` hides),
-/// if `inputs.ufcf_node` has no forecast cash flows ending after `as_of`, if
-/// the model currency cannot be inferred, if monetary nodes use another currency
-/// or no opening balance is available without a net-debt override, if an
-/// exit-multiple metric node is missing or non-finite, or if the
-/// terminal-value assumptions are internally inconsistent. Growth terminals
-/// also reject missing, overlapping, or partial trailing-year UFCF history.
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_statements_analytics::analysis::{evaluate_dcf, DcfInputs, DcfOptions};
-/// use finstack_quant_statements::builder::ModelBuilder;
-/// use finstack_quant_core::{currency::Currency, dates::PeriodId, money::Money};
-/// use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let model = {
-///     let mut model_builder = ModelBuilder::new("acme");
-///     model_builder.periods("2025Q1..Q4", Some("2025Q1"))?;
-///     model_builder.value_money(
-///         "ufcf",
-///         &[
-///             (PeriodId::quarter(2025, 1).expect("valid period fixture"), Money::from((1_000_000_i64, Currency::USD))),
-///             (PeriodId::quarter(2025, 2).expect("valid period fixture"), Money::from((1_050_000_i64, Currency::USD))),
-///             (PeriodId::quarter(2025, 3).expect("valid period fixture"), Money::from((1_100_000_i64, Currency::USD))),
-///             (PeriodId::quarter(2025, 4).expect("valid period fixture"), Money::from((1_150_000_i64, Currency::USD))),
-///         ],
-///     );
-///     model_builder.with_meta("currency", serde_json::json!("USD"));
-///     model_builder.build()?
-/// };
-///
-/// let inputs = DcfInputs {
-///     wacc: 0.10,
-///     terminal_value: TerminalValueSpec::GordonGrowth { stable_growth_rate: 0.02 },
-///     ufcf_node: "ufcf".to_string(),
-///     net_debt_override: Some(4_000_000.0),
-/// };
-/// let result = evaluate_dcf(&model, &inputs, &DcfOptions::default(), None, None)?;
-///
-/// assert_eq!(result.enterprise_value.currency().to_string(), "USD");
-/// # Ok(())
-/// # }
-/// ```
-///
-/// # References
-///
-/// - Discounting and terminal-value context: `docs/REFERENCES.md#hull-options-futures`
-pub fn evaluate_dcf(
-    model: &FinancialModelSpec,
-    inputs: &DcfInputs,
-    options: &DcfOptions,
-    market: Option<&MarketContext>,
-    as_of: Option<Date>,
-) -> Result<CorporateValuationResult> {
-    // Market is for statement evaluation (curve-dependent CS nodes), not
-    // DCF discounting. Require as_of whenever a market is supplied so
-    // curves cannot be silently dropped.
-    let context = DcfEvalContext {
-        net_debt_override: inputs.net_debt_override,
-        options,
-        projection: None,
-    };
-    let mut evaluator = Evaluator::new();
-    let results = match (market, as_of) {
-        (Some(market), Some(as_of)) => evaluator.evaluate_with_market(
-            model,
-            market,
-            as_of,
-            finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
-        )?,
-        (Some(_), None) => {
-            return Err(finstack_quant_statements::Error::Eval(
-                "evaluate_dcf requires as_of when a market context is provided; \
-                 market is used for statement evaluation, not DCF discounting"
-                    .into(),
-            ));
-        }
-        (None, _) => evaluator.evaluate(model)?,
-    };
-
-    evaluate_dcf_from_results_impl(
-        model,
-        &results,
-        inputs.wacc,
-        inputs.terminal_value.clone(),
-        &inputs.ufcf_node,
-        context,
-        as_of,
-    )
-}
 
 /// Price a point-in-time corporate DCF on a verified evaluated statement run.
 ///
@@ -174,21 +31,8 @@ pub fn evaluate_dcf_from_results(
     request: &CorporateDcfRequest,
 ) -> Result<CorporateValuationResult> {
     request.cut.check_result(model, results)?;
-    let inputs = &request.inputs;
-    inputs.validate()?;
-    evaluate_dcf_from_results_impl(
-        model,
-        results,
-        inputs.wacc,
-        inputs.terminal_value.clone(),
-        &inputs.ufcf_node,
-        DcfEvalContext {
-            net_debt_override: inputs.net_debt_override,
-            options: &request.options,
-            projection: Some(&request.projection),
-        },
-        Some(request.cut.as_of),
-    )
+    request.inputs.validate()?;
+    evaluate_dcf_from_results_impl(model, results, request)
 }
 
 /// Evaluate a statement model at its elected observation cutoff, then price its DCF.
@@ -202,7 +46,7 @@ pub fn evaluate_dcf_from_results(
 /// # Errors
 /// Rejects missing source or cutoff evidence, an invalid capital structure,
 /// a missing cash flow, a currency mismatch or invalid valuation assumptions.
-pub fn evaluate_corporate_dcf(
+pub fn evaluate_dcf(
     model: &FinancialModelSpec,
     request: &CorporateDcfRequest,
     market: Option<&MarketContext>,
@@ -211,23 +55,18 @@ pub fn evaluate_corporate_dcf(
     evaluate_dcf_from_results(model, &results, request)
 }
 
-pub(crate) fn evaluate_dcf_from_results_impl(
+pub(super) fn evaluate_dcf_from_results_impl(
     model: &FinancialModelSpec,
     results: &StatementResult,
-    wacc: f64,
-    terminal_value: TerminalValueSpec,
-    ufcf_node: &str,
-    context: DcfEvalContext<'_>,
-    valuation_date: Option<Date>,
+    request: &CorporateDcfRequest,
 ) -> Result<CorporateValuationResult> {
-    let first_forecast_period = model.periods.iter().find(|period| !period.is_actual);
-    let fallback_valuation_date = first_forecast_period
-        .or_else(|| model.periods.first())
-        .map(|period| period.start)
-        .ok_or_else(|| finstack_quant_statements::Error::Eval("Model has no periods".into()))?;
-    let valuation_date = valuation_date.unwrap_or(fallback_valuation_date);
+    let valuation_date = request.cut.as_of;
+    let inputs = &request.inputs;
+    let options = &request.options;
+    let projection = &request.projection;
+    let ufcf_node = inputs.ufcf_node.as_str();
 
-    let currency = extract_currency_from_model(model)?;
+    let currency = request.cut.currency;
     match results.node_value_types.get(ufcf_node) {
         Some(NodeValueType::Monetary {
             currency: node_currency,
@@ -259,21 +98,20 @@ pub(crate) fn evaluate_dcf_from_results_impl(
         if date <= valuation_date {
             continue;
         }
-        let (node, start) = match context.projection {
-            Some(projection) if period.start < valuation_date => {
-                let node = projection.forward_remainder_node.as_deref().ok_or_else(|| {
-                    Error::invalid_input(format!(
-                        "Period {} crosses the DCF valuation date and requires a modeled forward remainder", period.id
-                    ))
-                })?;
-                if node == ufcf_node {
-                    return Err(Error::invalid_input(
-                        "DCF forward remainder must name its own modeled amount",
-                    ));
-                }
-                (node, valuation_date)
+        let (node, start) = if period.start < valuation_date {
+            let node = projection.forward_remainder_node.as_deref().ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "Period {} crosses the DCF valuation date and requires a modeled forward remainder", period.id
+                ))
+            })?;
+            if node == ufcf_node {
+                return Err(Error::invalid_input(
+                    "DCF forward remainder must name its own modeled amount",
+                ));
             }
-            _ => (ufcf_node, period.start),
+            (node, valuation_date)
+        } else {
+            (ufcf_node, period.start)
         };
         flows.push((
             date,
@@ -293,15 +131,11 @@ pub(crate) fn evaluate_dcf_from_results_impl(
     let terminal_value = resolve_exit_multiple_metric(
         model,
         results,
-        terminal_value,
-        context.options.exit_multiple_metric_node.as_deref(),
+        inputs.terminal_value.clone(),
+        options.exit_multiple_metric_node.as_deref(),
     )?;
 
-    let growth_ceiling = match context.projection {
-        Some(projection) => projection.stable_growth_ceiling,
-        None => Some(context.options.max_stable_growth_rate),
-    };
-    if let Some(ceiling) = growth_ceiling {
+    if let Some(ceiling) = projection.stable_growth_ceiling {
         if !ceiling.is_finite() {
             return Err(Error::invalid_input(
                 "DCF stable-growth ceiling must be finite",
@@ -321,43 +155,17 @@ pub(crate) fn evaluate_dcf_from_results_impl(
         }
     }
 
-    // Growth-perpetuity terminal values (Gordon, H-Model) capitalize an
-    // *annual* flow with annual WACC/g. Require a complete contiguous trailing
-    // calendar year, including for explicitly dated annual stub periods.
-    // Sparse observations or partial years cannot be substituted for that
-    // history without changing the terminal-flow basis.
     let projection_end = flows.last().map(|(end, _)| *end).ok_or_else(|| {
         Error::eval("DCF requires a terminal horizon after at least one forecast receipt")
     })?;
-    let annual_terminal_fcff = match context.projection {
-        Some(projection) => projection.normalized_fcff(
-            model,
-            results,
-            &terminal_value,
-            ufcf_node,
-            currency,
-            projection_end,
-        )?,
-        None => match &terminal_value {
-            TerminalValueSpec::GordonGrowth { .. } | TerminalValueSpec::HModel { .. } => {
-                let last_forecast = model
-                    .periods
-                    .iter()
-                    .rfind(|period| !period.is_actual)
-                    .ok_or_else(|| {
-                        Error::eval("Growth terminal value requires a forecast period")
-                    })?;
-                Some(trailing_year_metric(
-                    model,
-                    results,
-                    ufcf_node,
-                    last_forecast.end,
-                    currency,
-                )?)
-            }
-            TerminalValueSpec::ExitMultiple { .. } => None,
-        },
-    };
+    let annual_terminal_fcff = projection.normalized_fcff(
+        model,
+        results,
+        &terminal_value,
+        ufcf_node,
+        currency,
+        projection_end,
+    )?;
 
     // Determine net debt from the latest balance-sheet period ending on or
     // before the valuation date. This keeps the equity bridge on the same
@@ -370,9 +178,9 @@ pub(crate) fn evaluate_dcf_from_results_impl(
         .map(|period| period.id);
     // One EV-to-equity channel: an explicit bridge wins; otherwise a flat
     // net-debt override (debt only); otherwise debt and cash from the model.
-    let equity_bridge = if let Some(bridge) = &context.options.equity_bridge {
+    let equity_bridge = if let Some(bridge) = &options.equity_bridge {
         bridge.clone()
-    } else if let Some(override_val) = context.net_debt_override {
+    } else if let Some(override_val) = inputs.net_debt_override {
         EquityBridge {
             total_debt: override_val,
             ..EquityBridge::default()
@@ -381,10 +189,8 @@ pub(crate) fn evaluate_dcf_from_results_impl(
         equity_bridge_from_model(model, results, net_debt_period)?
     };
 
-    let terminal_date = context
-        .projection
-        .map_or(projection_end, |projection| projection.terminal_date);
-    let forecast_timing = if context.options.mid_year_convention {
+    let terminal_date = projection.terminal_date;
+    let forecast_timing = if options.mid_year_convention {
         ForecastTiming::Midpoints {
             period_starts: starts,
         }
@@ -397,7 +203,7 @@ pub(crate) fn evaluate_dcf_from_results_impl(
         .id(InstrumentId::new(format!("{}-DCF", model.id)))
         .currency(currency)
         .flows(flows)
-        .wacc(wacc)
+        .wacc(inputs.wacc)
         .terminal_value(terminal_value)
         .equity_bridge(equity_bridge)
         .valuation_date(valuation_date)
@@ -406,10 +212,10 @@ pub(crate) fn evaluate_dcf_from_results_impl(
         .normalized_annual_fcff_opt(annual_terminal_fcff)
         .attributes(Attributes::new());
 
-    if let Some(shares) = context.options.shares_outstanding {
+    if let Some(shares) = options.shares_outstanding {
         builder = builder.shares_outstanding(shares);
     }
-    if let Some(ref discounts) = context.options.valuation_discounts {
+    if let Some(ref discounts) = options.valuation_discounts {
         builder = builder.valuation_discounts(discounts.clone());
     }
 
@@ -464,7 +270,7 @@ pub(crate) fn evaluate_dcf_from_results_impl(
             .iter()
             .map(|(_, value)| value)
             .sum::<f64>();
-    let valuation_discount = if context.options.valuation_discounts.is_some() {
+    let valuation_discount = if options.valuation_discounts.is_some() {
         enterprise_value - net_debt - other_equity_claims - equity_val
     } else {
         0.0

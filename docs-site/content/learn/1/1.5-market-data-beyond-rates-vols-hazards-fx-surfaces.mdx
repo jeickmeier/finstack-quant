@@ -105,13 +105,13 @@ print({'interpolated_vol': interpolated, 'fx_25d_call_strike': strike, 'violatio
 
 ### Compare recovery assumptions without changing the question
 
-The first calculation holds hazard fixed. The second holds calibration quotes fixed and changes both the recovery input and resulting hazard curve. Serialization is included so the calibrated market remains reusable.
+The first calculation holds hazard fixed. The second holds calibration quotes fixed and changes both the recovery input and resulting hazard curve. Each calibrated market supplies the curve used to compute five-year default probability.
 
 {/* notebook-block notebook="01_foundations/market_data/hazard_curves.ipynb" cell="recovery-proof" role="build" */}
 ```python exec id=recovery-proof role=build
 from datetime import date
 import math
-from finstack_quant.core.market_data import HazardCurve, MarketContext
+from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.calibration import calibrate
 from _shared.analyst_book import single_name_calibration_envelope
 AS_OF = date(2025, 1, 15)
@@ -126,7 +126,7 @@ for recovery in (0.40, 0.25):
         if quote['kind'] == 'cds_quote':
             quote['recovery_rate'] = recovery
     result = calibrate(envelope)
-    calibrated[recovery] = MarketContext.from_json(result.market.to_json())
+    calibrated[recovery] = result.market
 print({recovery: 1 - market.get_hazard('ACME-HZD').sp(5.0) for recovery, market in calibrated.items()})
 ```
 {/* /notebook-block */}
@@ -142,10 +142,10 @@ The table separates cumulative PD from conditional annual PD. The context uses i
 ```python exec id=survival-world-snapshot role=build
 from datetime import date
 import math
-from finstack_quant.core.market_data import HazardCurve, MarketContext, VolSurface
+from finstack_quant.core.market_data import HazardCurve, VolSurface
 from _shared.analyst_book import build_market
 AS_OF = date(2025, 1, 15)
-world = MarketContext.from_json(build_market('foundations').to_json())
+world = build_market('foundations')
 world.insert(VolSurface('SPX-VOL', [0.25, 1.0], [4000.0, 5200.0, 6400.0], [[0.25, 0.20, 0.19], [0.25, 0.20, 0.19]], secondary_axis='strike', quote_type='black_lognormal', interpolation_mode='vol'))
 world.insert(HazardCurve.flat('ILLUSTRATIVE-HAZARD',AS_OF,0.02,0.4,'act_365f'))
 hazard=world.get_hazard('ILLUSTRATIVE-HAZARD')
@@ -189,7 +189,7 @@ The fixed-hazard PD is unchanged. The quote-calibrated PD falls when recovery fa
 ```python exec id=exercise-recovery-experiments role=exercise
 from datetime import date
 from finstack_quant.calibration import calibrate
-from finstack_quant.core.market_data import HazardCurve,MarketContext
+from finstack_quant.core.market_data import HazardCurve
 from _shared.analyst_book import single_name_calibration_envelope
 AS_OF = date(2025, 1, 15)
 fixed=HazardCurve.flat('FIXED',AS_OF,0.02,0.4,'act_365f')
@@ -199,8 +199,7 @@ for recovery in (0.4,0.25):
     for quote in envelope['market_data']:
         if quote['kind']=='cds_quote':quote['recovery_rate']=recovery
     fit=calibrate(envelope)
-    restored=MarketContext.from_json(fit.market.to_json())
-    pds[recovery]=1-restored.get_hazard('ACME-HZD').sp(5)
+    pds[recovery] = 1 - fit.market.get_hazard('ACME-HZD').sp(5)
 print({'fixed_hazard_5y_PD':1-fixed.sp(5),'fixed_quote_5y_PD':pds})
 ```
 {/* /notebook-block */}

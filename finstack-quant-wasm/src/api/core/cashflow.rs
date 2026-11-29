@@ -13,19 +13,17 @@ use wasm_bindgen::prelude::*;
 
 /// Parse a cashflow kind label into its `CFKind` wire string.
 ///
-/// Parsed by Rust `CFKind::from_str`: the canonical snake_case wire string,
+/// Parsed by Rust `CFKind::from_name`: the canonical snake_case wire string,
 /// ignoring surrounding whitespace and ASCII case.
 ///
 /// @param name - Kind label such as `"fixed"`, `"floating"` or `"pre_payment"`.
 /// @returns The `CFKind` wire string, as used by the `kind` field of a `CashFlow`.
 /// @throws If `name` is not a string (kind `invalid_type`) or names no cashflow kind (kind `validation`).
-#[wasm_bindgen(js_name = cfKindParse, unchecked_return_type = "generated.cashflows.CFKind")]
-pub fn cf_kind_parse(
+#[wasm_bindgen(js_name = cfKindFromName, unchecked_return_type = "generated.cashflows.CFKind")]
+pub fn cf_kind_from_name(
     #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let kind = js_string(&name, "name")?
-        .parse::<CFKind>()
-        .map_err(to_js_err)?;
+    let kind = CFKind::from_name(&js_string(&name, "name")?).map_err(to_js_err)?;
     to_js_value(&kind)
 }
 

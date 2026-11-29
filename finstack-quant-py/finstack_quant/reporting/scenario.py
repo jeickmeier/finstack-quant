@@ -22,8 +22,8 @@ import datetime as dt
 from typing import Any
 
 from . import charts, format as fmt
-from .document import KPI, Section, TearSheet, _resolve_sections
-from .statements_common import _section_variance, tornado_entries
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
+from .statements_common import _section_tornado, _section_variance
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -32,18 +32,6 @@ __all__ = [
 ]
 
 ALL_SECTIONS = ["tornado", "scenarios", "montecarlo", "variance"]
-
-
-def _section_tornado(tornado: Any, theme: Theme) -> Section | None:
-    if not tornado:
-        return None
-    entries = tornado_entries(tornado)
-    # Rows keep the Rust order (``generate_tornado_entries`` ranks by |swing|).
-    return Section(
-        "Driver Sensitivity",
-        charts.tornado_chart(entries, theme=theme),
-        subtitle="Impact of low/high driver shifts on the target metric.",
-    )
 
 
 def _section_scenarios(scenarios: Any, theme: Theme) -> Section | None:
@@ -88,9 +76,26 @@ def _section_montecarlo(monte_carlo: Any, breach_probability: Any, theme: Theme)
         return None
     body = charts.fan_chart(list(periods), p_low, p_mid, p_high, theme=theme)
     subtitle = None
-    if isinstance(breach_probability, (int, float)):
-        subtitle = f"Breach probability: {fmt.pct(breach_probability * 100)}"
+    if (probability := fmt._decimal_pct(breach_probability)) != fmt._PLACEHOLDER:
+        subtitle = f"Breach probability: {probability}"
     return Section("Monte Carlo Distribution", body, subtitle=subtitle)
+
+
+def _monte_carlo_fan(monte_carlo: Any, target_metric: str | None) -> Any:
+    if not hasattr(monte_carlo, "percentile_by_period"):
+        return monte_carlo
+    metrics = monte_carlo.metrics
+    metric = target_metric if target_metric is not None else (metrics[0] if len(metrics) == 1 else None)
+    if metric not in metrics:
+        raise ValueError("target_metric must select one of the simulated metrics")
+    periods = monte_carlo.forecast_periods
+    fan: dict[str, list[str] | list[float]] = {"periods": periods}
+    for key, level in (("p_low", 0.05), ("p_mid", 0.5), ("p_high", 0.95)):
+        values = monte_carlo.percentile_by_period(metric, level)
+        if values is None or any(period not in values for period in periods):
+            raise ValueError(f"Monte Carlo fan requires percentile {level:g} for all forecast periods")
+        fan[key] = [values[period] for period in periods]
+    return fan
 
 
 def _mc_last(monte_carlo: Any, key: str) -> float | None:
@@ -117,7 +122,7 @@ def scenario_tearsheet(
     """Build a scenario & sensitivity :class:`TearSheet`.
 
     All data inputs are optional; each section renders only when its input is
-    supplied (graceful degradation). ``sections`` controls inclusion, not order.
+    supplied (graceful degradation). ``sections`` selects sections in rendering order.
 
     Parameters
     ----------
@@ -170,33 +175,27 @@ def scenario_tearsheet(
     """
     wanted = _resolve_sections(sections, ALL_SECTIONS)
 
-    secs: list[Section] = []
-    if "tornado" in wanted and (s := _section_tornado(tornado, theme)) is not None:
-        secs.append(s)
-    if "scenarios" in wanted and (s := _section_scenarios(scenarios, theme)) is not None:
-        secs.append(s)
     if "montecarlo" in wanted:
-        if hasattr(monte_carlo, "percentile_by_period"):
-            metrics = monte_carlo.metrics
-            metric = target_metric if target_metric is not None else (metrics[0] if len(metrics) == 1 else None)
-            if metric not in metrics:
-                raise ValueError("target_metric must select one of the simulated metrics")
-            periods = monte_carlo.forecast_periods
-            fan: dict[str, list[str] | list[float]] = {"periods": periods}
-            for key, level in (("p_low", 0.05), ("p_mid", 0.5), ("p_high", 0.95)):
-                values = monte_carlo.percentile_by_period(metric, level)
-                if values is None or any(period not in values for period in periods):
-                    raise ValueError(f"Monte Carlo fan requires percentile {level:g} for all forecast periods")
-                fan[key] = [values[period] for period in periods]
-            monte_carlo = fan
-        if (s := _section_montecarlo(monte_carlo, breach_probability, theme)) is not None:
-            secs.append(s)
-    if "variance" in wanted and (s := _section_variance(variance)) is not None:
-        secs.append(s)
+        monte_carlo = _monte_carlo_fan(monte_carlo, target_metric)
+    secs = _render_sections(
+        wanted,
+        {
+            "tornado": lambda: _section_tornado(
+                tornado,
+                theme,
+                noun="tornado",
+                title="Driver Sensitivity",
+                subtitle="Impact of low/high driver shifts on the target metric.",
+            ),
+            "scenarios": lambda: _section_scenarios(scenarios, theme),
+            "montecarlo": lambda: _section_montecarlo(monte_carlo, breach_probability, theme),
+            "variance": lambda: _section_variance(variance),
+        },
+    )
 
     kpis: list[KPI] = []
     if "montecarlo" in wanted:
-        breach = fmt.pct(breach_probability * 100) if isinstance(breach_probability, (int, float)) else "·"
+        breach = fmt._decimal_pct(breach_probability)
         kpis = [
             KPI("P5 (Downside)", fmt.money(_mc_last(monte_carlo, "p_low")), ""),
             KPI("Median (P50)", fmt.money(_mc_last(monte_carlo, "p_mid")), ""),

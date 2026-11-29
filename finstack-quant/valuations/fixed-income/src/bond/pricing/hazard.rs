@@ -702,8 +702,8 @@ mod tests {
             )
             .expect("stochastic rates-credit bullet price");
         assert!(result.value.amount().is_finite());
-        assert_eq!(result.metric_str("mc_num_paths"), Some(8.0));
-        assert_eq!(result.metric_str("mc_num_simulated_paths"), Some(16.0));
+        assert_eq!(result.get_metric("mc_num_paths"), Some(8.0));
+        assert_eq!(result.get_metric("mc_num_simulated_paths"), Some(16.0));
         let Some(ValuationDetails::MonteCarlo(details)) = result.details else {
             panic!("stochastic rates-credit result must include Monte Carlo details");
         };
@@ -770,8 +770,8 @@ mod tests {
             .value_raw(&market, issue)
             .expect("canonical quoted-OAS value");
         assert!((result.value.amount() - expected_amount).abs() < 1.0e-10);
-        assert_eq!(result.metric_str("mc_num_paths"), Some(32.0));
-        assert_eq!(result.metric_str("mc_num_simulated_paths"), Some(64.0));
+        assert_eq!(result.get_metric("mc_num_paths"), Some(32.0));
+        assert_eq!(result.get_metric("mc_num_simulated_paths"), Some(64.0));
         let Some(ValuationDetails::MonteCarlo(details)) = result.details else {
             panic!("quoted OAS remains a stochastic model run with diagnostics");
         };

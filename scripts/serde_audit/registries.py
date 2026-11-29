@@ -177,6 +177,16 @@ RUNTIME_RESULT_EXCEPTIONS = (
         "src/trees/short_rate_tree/tree.rs",
         ("TreeCalibrationResult",),
     ),
+    *_classification(
+        "scenarios",
+        "src/engine/types.rs",
+        ("ApplicationResult",),
+        "runtime-result",
+        "Owns live market state and trait-object instruments, including custom instruments "
+        "without a canonical encoding. ApplicationEnvelope is the wire codec for results "
+        "whose instruments support serialization.",
+        frozenset(CAPABILITIES),
+    ),
 )
 
 REVIEWED_EXCEPTIONS = (

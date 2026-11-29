@@ -55,7 +55,7 @@ impl RegisteredTemplate {
 ///
 /// The registry preserves insertion order for listing and filtering operations
 /// so discovery APIs remain deterministic across runs.
-pub struct TemplateRegistry {
+struct TemplateRegistry {
     entries: IndexMap<String, RegisteredTemplate>,
 }
 
@@ -82,7 +82,7 @@ impl TemplateRegistry {
     ///
     /// Returns the (cached) parse or validation error when the embedded
     /// documents are malformed.
-    pub fn embedded_builtins() -> Result<&'static Self> {
+    fn embedded_builtins() -> Result<&'static Self> {
         static REGISTRY: std::sync::OnceLock<Result<TemplateRegistry>> = std::sync::OnceLock::new();
         REGISTRY
             .get_or_init(|| super::json::load_embedded_documents().and_then(Self::from_documents))
@@ -110,7 +110,7 @@ impl TemplateRegistry {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] when `template_id` is unknown.
-    pub fn build(&self, template_id: &str) -> Result<ScenarioSpec> {
+    fn build(&self, template_id: &str) -> Result<ScenarioSpec> {
         Ok(self.entry(template_id)?.composite.clone())
     }
 
@@ -130,7 +130,7 @@ impl TemplateRegistry {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] when either identifier is unknown.
-    pub fn build_component(&self, template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
+    fn build_component(&self, template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
         self.entry(template_id)?
             .components
             .get(component_id)
@@ -148,9 +148,49 @@ impl TemplateRegistry {
     ///
     /// Metadata references in the order the templates were registered.
     #[must_use]
-    pub fn list(&self) -> Vec<&TemplateMetadata> {
+    fn list(&self) -> Vec<&TemplateMetadata> {
         self.entries.values().map(|entry| &entry.metadata).collect()
     }
+}
+
+/// Build a validated, independently owned scenario from a built-in stress template.
+///
+/// # Arguments
+///
+/// - `template_id`: Identifier returned by [`list_builtin_template_metadata`].
+///
+/// # Errors
+///
+/// Returns an error when the embedded templates fail to load or the identifier
+/// is unknown.
+pub fn build_from_template(template_id: &str) -> Result<ScenarioSpec> {
+    TemplateRegistry::embedded_builtins()?.build(template_id)
+}
+
+/// Build one validated, independently owned component of a built-in stress template.
+///
+/// # Arguments
+///
+/// - `template_id`: Identifier returned by [`list_builtin_template_metadata`].
+/// - `component_id`: Component identifier from that template's metadata.
+///
+/// # Errors
+///
+/// Returns an error when the embedded templates fail to load or either identifier
+/// is unknown.
+pub fn build_template_component(template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
+    TemplateRegistry::embedded_builtins()?.build_component(template_id, component_id)
+}
+
+/// List metadata for all built-in historical stress templates in registration order.
+///
+/// References are shared from the cached registry of embedded templates.
+///
+/// # Errors
+///
+/// Returns an error when an embedded template fails parsing or validation.
+pub fn list_builtin_template_metadata() -> Result<Vec<&'static TemplateMetadata>> {
+    Ok(TemplateRegistry::embedded_builtins()?.list())
 }
 
 #[cfg(test)]

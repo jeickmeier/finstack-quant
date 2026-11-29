@@ -111,6 +111,12 @@ instrument_surface!(
     "generated.valuations.AssetBackedFacility"
 );
 
+to_builder_method!(
+    /// Copy this asset-backed facility into an independent editable builder.
+    /// @returns Builder seeded with the collateral, borrowing-base rules, financing terms and pricing overrides.
+    JsAssetBackedFacility, "AssetBackedFacility", JsAssetBackedFacilityBuilder
+);
+
 getters!(JsAssetBackedFacility, "AssetBackedFacility", |i| {
         /// Collateral pool the facility lends against.
         /// @returns The pool (asset rows, rep lines or instrument collateral).

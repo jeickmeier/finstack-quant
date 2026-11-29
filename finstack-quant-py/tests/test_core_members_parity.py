@@ -73,6 +73,7 @@ def test_day_count_and_tenor_values_match_wasm() -> None:
 def test_day_count_context_round_trips_like_wasm() -> None:
     ctx = DayCountContext("nyse", "3M", 252, (dt.date(1970, 1, 11), dt.date(1970, 1, 21)), True)
     assert DayCountContext.from_json(ctx.to_json()) == ctx
+    assert "frequency=Tenor.parse('3M')" in repr(ctx)
 
 
 def test_vol_cube_grid_index_is_checked_by_rust() -> None:

@@ -39,7 +39,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyAmortizationSpec {
-    /// No amortization (bullet).
     #[classattr]
     const NONE: Self = Self {
         inner: AmortizationSpec::None,
@@ -142,7 +141,6 @@ impl PyAmortizationSpec {
         }
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         enum_repr("AmortizationSpec", &self.inner)
     }
@@ -219,18 +217,17 @@ impl PyNotional {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.currency")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn currency(&self) -> PyCurrency {
         PyCurrency::from_inner(self.inner.currency())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.validate")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
 
-    /// Python-style representation.
     fn __repr__(&self) -> String {
         format!(
             "Notional(initial={} {}, amort={})",

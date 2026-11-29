@@ -40,53 +40,86 @@ valuation and per-instrument credit context:
 ```rust
 use finstack_quant_core::{currency::Currency, dates::PeriodId, money::Money};
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::checks::{builtins::NonFiniteCheck, CheckSuite};
-use finstack_quant_statements_analytics::analysis::CorporateAnalysisBuilder;
+use finstack_quant_statements::checks::{
+    CheckSuite,
+    builtins::{NodeSelection, NonFiniteCheck},
+};
+use finstack_quant_statements_analytics::analysis::{
+    CorporateAnalysisBuilder, CorporateDcfRequest, DcfInputs, DcfOptions, DcfProjection,
+    StatementValuationCut, TerminalFcffBasis,
+};
 use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut builder = ModelBuilder::new("lbo-demo");
+    let mut builder = ModelBuilder::new("dcf-demo");
+    builder.source_snapshot("authored-forecast-2025-01-01");
     builder.periods("2025Q1..Q4", None)?;
     builder.value_money(
-            "revenue",
-            &[
-                (PeriodId::quarter(2025, 1)?, Money::new(10_000_000.0, Currency::USD)?),
-                (PeriodId::quarter(2025, 2)?, Money::new(10_500_000.0, Currency::USD)?),
-                (PeriodId::quarter(2025, 3)?, Money::new(11_000_000.0, Currency::USD)?),
-                (PeriodId::quarter(2025, 4)?, Money::new(11_500_000.0, Currency::USD)?),
-            ],
-        );
+        "revenue",
+        &[
+            (PeriodId::quarter(2025, 1)?, Money::new(10_000_000.0, Currency::USD)?),
+            (PeriodId::quarter(2025, 2)?, Money::new(10_500_000.0, Currency::USD)?),
+            (PeriodId::quarter(2025, 3)?, Money::new(11_000_000.0, Currency::USD)?),
+            (PeriodId::quarter(2025, 4)?, Money::new(11_500_000.0, Currency::USD)?),
+        ],
+    );
     builder.compute("ebitda", "revenue * 0.25")?;
     builder.compute("ufcf", "ebitda * 0.6")?;
     builder.with_meta("currency", serde_json::json!("USD"));
     let model = builder.build()?;
 
     let checks = CheckSuite::builder("corporate")
-        .add_check(NonFiniteCheck { nodes: finstack_quant_statements::checks::builtins::NodeSelection::all() })
+        .add_check(NonFiniteCheck {
+            nodes: NodeSelection::all(),
+        })
         .build()?;
 
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let request = CorporateDcfRequest {
+        cut: StatementValuationCut {
+            as_of,
+            observed_through: as_of,
+            currency: Currency::USD,
+        },
+        inputs: DcfInputs {
+            wacc: 0.10,
+            terminal_value: TerminalValueSpec::GordonGrowth { stable_growth_rate: 0.02 },
+            ufcf_node: "ufcf".to_owned(),
+            net_debt_override: Some(20_000_000.0),
+        },
+        projection: DcfProjection {
+            terminal_date: time::macros::date!(2025 - 12 - 31),
+            normalized_annual_fcff: Some(TerminalFcffBasis::TrailingAdditive),
+            forward_remainder_node: None,
+            stable_growth_ceiling: Some(0.05),
+        },
+        options: DcfOptions::default(),
+    };
     let analysis = CorporateAnalysisBuilder::new(model)
-        .dcf(0.10, TerminalValueSpec::GordonGrowth { stable_growth_rate: 0.02 })
-        .net_debt_override(20_000_000.0)
+        .dcf(request)
         .checks(checks)
         .analyze()?;
 
-    if let Some(equity) = &analysis.equity {
-        println!("Equity value: {}", equity.equity_value);
-    }
+    let valuation = analysis.equity.expect("requested DCF valuation");
+    assert_eq!(valuation.periods.len(), 4);
+    assert_eq!(valuation.net_debt, Money::new(20_000_000.0, Currency::USD)?);
+    println!("Enterprise value: {}", valuation.enterprise_value);
+    println!("Equity value after net debt: {}", valuation.equity_value);
 
     Ok(())
 }
 ```
 
-`dcf()` reads a monetary free-cash-flow series from `ufcf`; its currency must
-match `model.meta["currency"]`. Valuation and credit analysis require a
-`CheckSuite` containing `NonFiniteCheck`; production three-statement models
-should use `three_statement_checks`. Credit analysis also requires explicit
-`.cfads_node(...)` and `.interest_coverage_node(...)` mappings. `.as_of(date)`
-is the DCF valuation date and, with `.market(ctx)`, the statement visibility and
-curve date. DCF discounting remains WACC-only. `.ltv_value_node(...)` supplies a
-same-date collateral denominator for LTV.
+The DCF reads monetary free cash flow from the request's `ufcf_node`, in the
+currency identified by both the cut and `model.meta["currency"]`. The cut sets
+the valuation date and separately limits observations to those published
+through `observed_through`. Use `.market(ctx)` when instrument pricing needs
+market data. The DCF discounts cash flows using the requested WACC.
+
+Valuation and credit analysis require a `CheckSuite` containing
+`NonFiniteCheck`. For production three-statement models, use
+`three_statement_checks`. To include credit analysis, pass an explicit
+borrowing-scoped `CorporateCreditRequest` to `.credit(request)`.
 
 ## Module layout
 
@@ -98,19 +131,19 @@ a submodule.
 
 | Area | Key exports |
 |------|-------------|
-| Valuation | `CorporateAnalysisBuilder`, `CorporateAnalysis`, `CorporateValuationResult`, `DcfPeriodRow`, `evaluate_dcf`, `DcfOptions`, `dcf_sensitivity`, `DcfSensitivityResult`, `ExitMultipleBump`, `wacc` |
+| Valuation | `CorporateAnalysisBuilder`, `CorporateAnalysis`, `CorporateValuationResult`, `DcfPeriodRow`, `evaluate_dcf`, `CorporateDcfRequest`, `DcfOptions`, `dcf_sensitivity_on_results`, `DcfShockReport`, `wacc` |
 | LBO | `evaluate_lbo`, `LboRequest`, `LboResult`, `LboFunding`, `LboDebtFunding`, `LboAcquisition`, `LboEarnings`, `LboEarningsBasis`, `LboQualification`, `LboCheckSuite`, `LboCheckMappings`, `LboFundingResult`, `LboExitBridge` |
 | Scenarios | `ScenarioSet`, `ScenarioDefinition`, `ScenarioResults`, `ScenarioDiff` |
 | Sensitivity | `run_sensitivity`, `SensitivityConfig`, `SensitivityMode`, `SensitivityResult`, `ParameterSpec`, `TornadoEntry`, `generate_tornado_entries` |
 | Variance | `run_variance`, `variance_bridge`, `VarianceConfig`, `VarianceReport`, `VarianceRow`, `BridgeChart`, `BridgeStep` |
-| Credit | `capital_structure_summary`, `CapitalStructureSummary`, `CapitalStructureSummaryConfig`, `CapitalStructureTranche`, `DebtInstrumentKind`, `MaturityWallBucket`, `compute_credit_context`, `CreditContextMetrics`, `evaluate_covenants`, `forecast_breaches`, `StatementsAdapter` |
+| Credit | `capital_structure_summary`, `CapitalStructureSummary`, `CapitalStructureSummaryConfig`, `CapitalStructureTranche`, `DebtInstrumentKind`, `MaturityWallBucket`, `evaluate_credit_context`, `CreditContextReport`, `assess_statement_covenants`, `forecast_statement_covenants` |
 | Checks | `three_statement_checks`, `credit_underwriting_checks`, `lbo_model_checks`, `ThreeStatementMapping`, `CreditMapping`, `FormulaCheckSpec`, `render_check_report_text`, `render_check_report_html`, plus reconciliation / consistency / credit check types |
 | ECL | `EclConfig`, `EclConfigBuilder`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `classify_stage_from_curves`, `compute_ecl_from_curve`, `compute_ecl_weighted_from_curves`, `StagingConfig`, `PdTermStructure` |
 | Comps | `PeerSet`, `PeerFilter`, `PeerStats`, `compute_peer_multiples`, `compute_multiple`, `regression_fair_value`, `score_relative_value`, `percentile_rank`, `z_score`, `relative_value_report`, `RelativeValueReport`, `RelativeValueReportConfig`, `RelativeValueCompany`, `RelativeValueMultiple`, `RelativeValueDimension`, `RelativeValuePoint`, `DimensionExclusion`, `CompositeExclusion` |
 | Goal seek | `goal_seek` |
 | Backtesting | `backtest_forecast`, `ForecastMetrics` |
 | Introspection | `DependencyTracer`, `DependencyTree`, `explain_formula`, `Explanation`, `render_tree_ascii`, `render_tree_detailed` |
-| Reports | `PLSummaryReport`, `CreditAssessmentReport`, `CreditAssessment` |
+| Reports | `PLSummaryReport`, `CreditAssessment`, `CreditAssessment::to_text` |
 | `extensions` | `CorkscrewExtension` + `CorkscrewConfig`/`CorkscrewReport`/`CorkscrewAccount`/`AccountType`/`CorkscrewStatus`; `CreditScorecardExtension` + `ScorecardConfig`/`ScorecardMetric`/`ScorecardReport`/`ScorecardStatus` |
 | `templates` | the `roll_forward`, `vintage`, and `real_estate` modules (free functions over `ModelBuilder`) |
 
@@ -124,13 +157,11 @@ Item-level detail is in the rustdoc:
 `AmountOrScalar` node overrides and `forecast_overrides` that replace a node's
 whole `ForecastSpec` (method, curves, seeds, volatilities, bounds). Child
 overrides win over ancestors, and `trace` shows the resolution chain.
-`evaluate_all(&model)` runs every case, with a fixed-rate capital structure
-evaluated from an empty market; `evaluate_all_with_market(&model, &market,
-as_of, observation_cutoff)` prices market-dependent instruments and reads
-observations according to the explicit cutoff;
-`diff(&results, baseline, comparison, metrics, periods)` returns a
-`ScenarioDiff`;
-`to_comparison_table` renders the set as a `TableEnvelope`.
+`evaluate_scenario_set(&model, &scenarios, None, None, None)` runs each case against the full
+snapshot with an empty market. Supply the market, pricing date, and observation
+cutoff together to price market-dependent instruments on the authored basis.
+`scenario_diff(&results, baseline, comparison, metrics, periods)` returns a
+`ScenarioDiff`. `to_comparison_table` renders the set as a `TableEnvelope`.
 `run_variance(&baseline, &comparison, &config)` yields a
 `VarianceReport`, and `variance_bridge(...)` a `BridgeChart`.
 `run_sensitivity(&model, &config)` sweeps `ParameterSpec`s and
@@ -140,20 +171,19 @@ observations according to the explicit cutoff;
 **Credit and covenants.** `capital_structure_summary` reports the debt stack by
 waterfall payment class at one period: balances, leverage and coverage through
 each class on LTM EBITDA and interest, and the maturity wall. A window short of a
-year gives null ratios, never an annualised one. `compute_credit_context` derives coverage, leverage,
-and LTV metrics from a `StatementResult` plus capital-structure cashflows.
-`CreditNumeratorNodes` separates CFADS for DSCR from EBITDA/EBIT for interest
-coverage. Instrument cashflows must already be in the reporting currency;
-mixed-currency ratios fail. LTV is debt face divided by same-date collateral value. Metrics include cash DSCR, total (PIK) DSCR, and
-fee-inclusive DSCR. `StatementsAdapter` implements the covenants crate's
-`ModelTimeSeries` bridge, so covenant forecasts do not make that crate depend
-on statements. `evaluate_covenants(&engine, &results)` tests compliance
-at the end of every period in `results.periods` and `forecast_breaches` projects breaches over the
-same periods; each period uses the covenants applicable on its end date (a
-covenant window replaces the top-level set), and a metric is read only when an
-applicable covenant needs it, so a missing or non-finite node fails only where
-it is tested. For a single covenant pass `StatementsAdapter::new(&results)` to
-`finstack_quant_covenants::forecast_covenant_generic`.
+year gives null ratios when history is incomplete. `evaluate_credit_context`
+measures selected credit ratios by borrowing and period on an identified
+statement run. Collateral or enterprise values must match the borrowing,
+currency, and closing date and identify their source. The report retains
+unavailable rows, zero-service observations, and path coverage.
+
+`assess_statement_covenants` tests selected reporting periods against a sourced
+statement run at the elected observation cutoff. The request identifies the
+covenant scope, test IDs, and the statement nodes and units that supply the
+observations. The assessment retains active terms, missing evidence and
+pass/fail reports. `forecast_statement_covenants` accepts projected test periods
+after an explicit reference date and retains their assessment and breach
+probabilities.
 
 **Comps.** `relative_value_report(&subject, &universe, &config)` filters the
 universe and returns what a comps screen draws, so a host computes nothing: one
@@ -255,9 +285,8 @@ are in [INVARIANTS.md](../../INVARIANTS.md).
   scorecard extensions, and the roll-forward / vintage / real-estate templates.
 - **WASM** — `statements_analytics` namespace in
   `finstack-quant-wasm/exports/statements_analytics.js`: `runSensitivity`,
-  `runVariance`, `evaluateScenarioSet`, `evaluateScenarioSetWithMarket`,
-  `backtestForecast`,
-  `generateTornadoEntries`, `goalSeek`, `evaluateDcf`, `dcfSensitivity`,
+  `runVariance`, `evaluateScenarioSet`, `backtestForecast`,
+  `generateTornadoEntries`, `goalSeek`, `evaluateDcf`, `dcfSensitivityOnResults`,
   `evaluateLbo`, `runCorporateAnalysis`, `wacc`, `scenarioDiff`,
   `varianceBridge`, `explainFormula`, the `DependencyTracer`,
   `CorkscrewExtension` and `CreditScorecardExtension` classes, the ECL entry

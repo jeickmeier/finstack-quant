@@ -11,7 +11,7 @@
 use super::parse::{base_money, parse_label};
 use crate::api::core::config::JsFinstackConfig;
 use crate::utils::input::js_currency;
-use crate::utils::input::{from_js_json, js_f64, js_opt_bool, js_opt_f64, js_string, js_uint};
+use crate::utils::input::{from_js_json, js_f64, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_margin as fm;
 use wasm_bindgen::prelude::*;
@@ -270,8 +270,8 @@ pub fn csa_spec_regulatory(
     let currency = js_currency(&currency, "currency")?;
     let id = js_string(&id, "id")?;
     let collateral_curve = js_string(&collateral_curve, "collateralCurve")?;
-    let csa = fm::types::CsaSpec::regulatory_for_currency(currency, &id, &collateral_curve)
-        .map_err(to_js_err)?;
+    let csa =
+        fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve).map_err(to_js_err)?;
     to_js_value(&csa)
 }
 
@@ -302,80 +302,6 @@ pub fn csa_spec_regulatory_from_config(
     let csa =
         fm::types::CsaSpec::regulatory_from_config(&config.inner, currency, &id, &collateral_curve)
             .map_err(to_js_err)?;
-    to_js_value(&csa)
-}
-
-/// Copy of a CSA with new variation margin threshold terms.
-/// @param csa - `CsaSpec` (object or JSON) to copy.
-/// @param threshold - VM threshold in major units of the CSA base currency; exposure below it is uncollateralized.
-/// @param mta - Minimum transfer amount in major units of the CSA base currency.
-/// @param rounding - Optional rounding increment in major units of the base currency; omitted keeps the current one.
-/// @param independentAmount - Optional independent amount in major units of the base currency; omitted keeps the current one.
-/// @returns The updated `CsaSpec` as a plain object.
-///
-/// # Errors
-///
-/// Throws if `csa` is malformed or invalid, or an amount is non-finite,
-/// negative, or otherwise rejected by the CSA validation.
-#[wasm_bindgen(js_name = csaSpecWithVmThreshold, unchecked_return_type = "CsaSpec")]
-pub fn csa_spec_with_vm_threshold(
-    #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] mta: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "number | null")] rounding: Option<JsValue>,
-    #[wasm_bindgen(
-        js_name = "independentAmount",
-        unchecked_optional_param_type = "number | null"
-    )]
-    independent_amount: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let csa = parse_csa(&csa, "csa")?;
-    let threshold = base_money(&csa, js_f64(&threshold, "threshold")?)?;
-    let mta = base_money(&csa, js_f64(&mta, "mta")?)?;
-    let rounding = js_opt_f64(rounding.as_ref(), "rounding")?
-        .map(|amount| base_money(&csa, amount))
-        .transpose()?;
-    let independent_amount = js_opt_f64(independent_amount.as_ref(), "independentAmount")?
-        .map(|amount| base_money(&csa, amount))
-        .transpose()?;
-    let csa = csa
-        .with_vm_threshold(threshold, mta, rounding, independent_amount)
-        .map_err(to_js_err)?;
-    to_js_value(&csa)
-}
-
-/// Copy of a CSA with initial margin terms.
-/// @param csa - `CsaSpec` (object or JSON) to copy.
-/// @param methodology - `ImMethodology` wire label such as `"simm"` or `"schedule"`.
-/// @param mporDays - Margin period of risk in business days.
-/// @param threshold - IM threshold in major units of the CSA base currency.
-/// @param mta - IM minimum transfer amount in major units of the CSA base currency.
-/// @param segregated - Whether posted IM is segregated and unavailable to meet VM; omitted keeps the margin-registry default for `methodology` (`true` for SIMM and schedule IM, `false` for clearing-house and haircut IM).
-/// @returns The updated `CsaSpec` as a plain object.
-///
-/// # Errors
-///
-/// Throws if `csa` is malformed or invalid, the methodology label is
-/// unknown, `mpor_days` is not a non-negative integer, or an amount is
-/// rejected by the CSA validation.
-#[wasm_bindgen(js_name = csaSpecWithIm, unchecked_return_type = "CsaSpec")]
-pub fn csa_spec_with_im(
-    #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "ImMethodology")] methodology: JsValue,
-    #[wasm_bindgen(js_name = "mporDays", unchecked_param_type = "number")] mpor_days: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] mta: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "boolean | null")] segregated: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let csa = parse_csa(&csa, "csa")?;
-    let methodology = parse_label::<fm::types::ImMethodology>(&methodology, "methodology")?;
-    let mpor_days: u32 = js_uint(&mpor_days, "mporDays")?;
-    let threshold = base_money(&csa, js_f64(&threshold, "threshold")?)?;
-    let mta = base_money(&csa, js_f64(&mta, "mta")?)?;
-    let segregated = js_opt_bool(segregated.as_ref(), "segregated")?;
-    let csa = csa
-        .with_im(methodology, mpor_days, threshold, mta, segregated)
-        .map_err(to_js_err)?;
     to_js_value(&csa)
 }
 
@@ -418,6 +344,33 @@ pub fn csa_spec_validate(
     #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
 ) -> Result<(), JsValue> {
     parse_csa(&csa, "csa").map(|_| ())
+}
+
+/// Whether the agreement requires initial margin under its CSA terms.
+/// @param csa - Canonical `CsaSpec` object or JSON with contractual margin and settlement terms.
+/// @returns True when the agreement includes initial-margin terms.
+/// @throws FinstackError for invalid CSA fields or contractual terms, or TypeError for a non-JSON argument.
+#[wasm_bindgen(js_name = csaSpecRequiresIm)]
+pub fn csa_spec_requires_im(
+    #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
+) -> Result<bool, JsValue> {
+    Ok(parse_csa(&csa, "csa")?.requires_im())
+}
+
+/// Resolve the legal counterparty for a margin netting set.
+/// @param nettingSetId - Canonical bilateral or cleared `NettingSetId` object or JSON.
+/// @returns The bilateral counterparty identifier or the clearing house's CCP identifier.
+/// @throws FinstackError if the value does not match the netting-set schema, or TypeError for a non-JSON argument.
+#[wasm_bindgen(js_name = nettingSetIdCounterpartyId)]
+pub fn netting_set_id_counterparty_id(
+    #[wasm_bindgen(
+        js_name = "nettingSetId",
+        unchecked_param_type = "generated.margin.NettingSetId | string"
+    )]
+    netting_set_id: JsValue,
+) -> Result<String, JsValue> {
+    let id: fm::types::NettingSetId = from_js_json(&netting_set_id, "nettingSetId")?;
+    Ok(id.counterparty_id().to_owned())
 }
 
 // ---------------------------------------------------------------------------

@@ -482,14 +482,6 @@ fn minimal_portfolio_spec_json() -> String {
 }
 
 #[wasm_bindgen_test]
-fn parse_portfolio_spec_json_roundtrip() {
-    let json = minimal_portfolio_spec_json();
-    let result = parse_portfolio_spec_json(JsValue::from(&json)).expect("parse");
-    let parsed: serde_json::Value = serde_json::from_str(&result).expect("valid json");
-    assert_eq!(parsed["id"], "test_portfolio");
-}
-
-#[wasm_bindgen_test]
 fn portfolio_from_spec_empty() {
     let json = minimal_portfolio_spec_json();
     let result = JsPortfolio::from_spec(JsValue::from(&json))
@@ -498,19 +490,6 @@ fn portfolio_from_spec_empty() {
         .expect("build");
     let parsed: serde_json::Value = serde_json::from_str(&result).expect("valid json");
     assert_eq!(parsed["id"], "test_portfolio");
-}
-
-#[wasm_bindgen_test]
-fn parse_and_rebuild_roundtrip() {
-    let json = minimal_portfolio_spec_json();
-    let canonical = parse_portfolio_spec_json(JsValue::from(&json)).expect("parse");
-    let rebuilt = JsPortfolio::from_spec(JsValue::from(&canonical))
-        .expect("portfolio")
-        .to_json()
-        .expect("rebuild");
-    let a: serde_json::Value = serde_json::from_str(&canonical).expect("a");
-    let b: serde_json::Value = serde_json::from_str(&rebuilt).expect("b");
-    assert_eq!(a["id"], b["id"]);
 }
 
 #[wasm_bindgen_test]

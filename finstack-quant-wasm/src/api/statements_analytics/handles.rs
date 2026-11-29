@@ -5,7 +5,7 @@ use crate::utils::input::{from_js_json, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::evaluator::{DependencyGraph, StatementResult};
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements_analytics::analysis::{DependencyTracer, render_tree_detailed};
+use finstack_quant_statements_analytics::analysis::DependencyTracer;
 use finstack_quant_statements_analytics::extensions::{
     CorkscrewConfig, CorkscrewExtension, CreditScorecardExtension, ScorecardConfig,
 };
@@ -100,7 +100,7 @@ impl JsDependencyTracer {
     /// Dependency tree of a node as text, annotated with evaluated values.
     ///
     /// Twin of Python `DependencyTracer.dependency_tree_detailed` (Rust
-    /// `render_tree_detailed` over `DependencyTracer::dependency_tree`).
+    /// `DependencyTracer::dependency_tree_detailed`).
     ///
     /// @param results - Evaluated `StatementResult` supplying the values (object or JSON).
     /// @param nodeId - Root node whose dependencies are traced.
@@ -117,11 +117,9 @@ impl JsDependencyTracer {
         let results: StatementResult = from_js_json(&results, "results")?;
         let period: finstack_quant_core::dates::PeriodId =
             js_string(&period, "period")?.parse().map_err(to_js_err)?;
-        let tree = self
-            .tracer()
-            .dependency_tree(&js_string(&node_id, "nodeId")?)
-            .map_err(to_js_err)?;
-        Ok(render_tree_detailed(&tree, &results, &period))
+        self.tracer()
+            .dependency_tree_detailed(&results, &js_string(&node_id, "nodeId")?, &period)
+            .map_err(to_js_err)
     }
 
     /// Nodes a node's formula references directly.
@@ -374,9 +372,8 @@ impl JsCreditScorecardExtension {
 
 /// Validate a scorecard configuration.
 ///
-/// Twin of Python `ScorecardConfig.validate` (Rust
-/// `CreditScorecardExtension::validate_config`). Returns `undefined` when the
-/// configuration is valid.
+/// Runs Rust `ScorecardConfig::validate` on the supplied configuration and
+/// registry. Returns `undefined` when the configuration is valid.
 /// @param config - `ScorecardConfig` to check (object or JSON).
 /// @param registry - Caller-supplied `RatingScaleRegistry` holding `config.rating_scale`.
 ///
@@ -396,5 +393,5 @@ pub fn validate_scorecard_config(
     registry: &crate::api::core::rating_scales::JsRatingScaleRegistry,
 ) -> Result<(), JsValue> {
     let config: ScorecardConfig = from_js_json(&config, "config")?;
-    CreditScorecardExtension::validate_config(&config, &registry.inner).map_err(to_js_err)
+    config.validate(&registry.inner).map_err(to_js_err)
 }

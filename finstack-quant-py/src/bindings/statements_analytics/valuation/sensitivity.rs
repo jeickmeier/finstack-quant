@@ -7,25 +7,16 @@ use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::bindings::statements_analytics::typed::PyTornadoEntry;
-use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
-use crate::errors::statements_to_py;
+use crate::errors::{core_to_py, statements_to_py, value_error};
+use finstack_quant_core::table::TableColumnData;
 use finstack_quant_statements_analytics::analysis::DcfDistributionResult;
 use finstack_quant_statements_analytics::analysis::{
-    CorporateValuationResult, DcfSensitivityResult,
+    CorporateValuationResult, DcfSensitivityEndpoint, DcfSensitivityPair, DcfShockReport,
 };
 use finstack_quant_statements_analytics::analysis::{
-    DcfSensitivityEndpoint, DcfSensitivityGridResult, DcfSensitivityGridSpec,
+    DcfSensitivityGridResult, DcfSensitivityGridSpec,
 };
 use pyo3::prelude::*;
-
-/// Column schema for [`PyDcfSensitivityResult`] tabular exports.
-const TORNADO_COLUMNS: [(&str, &str); 4] = [
-    ("parameter_id", "str"),
-    ("downside", "float64"),
-    ("upside", "float64"),
-    ("swing", "float64"),
-];
 
 #[pyclass(
     name = "DcfSensitivityGridSpec",
@@ -40,6 +31,20 @@ pub(super) struct PyDcfSensitivityGridSpec {
 }
 
 crate::bindings::macros::serde_repr!(PyDcfSensitivityGridSpec, "DcfSensitivityGridSpec");
+
+crate::bindings::macros::py_getters!(PyDcfSensitivityGridSpec |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridSpec.wacc_values")]
+    wacc_values -> Vec<f64> = s.inner.wacc_values.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridSpec.terminal_values")]
+    terminal_values -> Vec<f64> = s.inner.terminal_values.clone();
+});
+crate::bindings::macros::wire_methods!(
+    PyDcfSensitivityGridSpec,
+    DcfSensitivityGridSpec,
+    "DcfSensitivityGridSpec",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity",
+    validate_with = statements_to_py
+);
 
 #[pymethods]
 impl PyDcfSensitivityGridSpec {
@@ -68,6 +73,12 @@ pub(super) struct PyDcfSensitivityGridResult {
 }
 
 crate::bindings::macros::serde_repr!(PyDcfSensitivityGridResult, "DcfSensitivityGridResult");
+crate::bindings::macros::wire_methods!(
+    PyDcfSensitivityGridResult,
+    DcfSensitivityGridResult,
+    "DcfSensitivityGridResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
 
 #[pymethods]
 impl PyDcfSensitivityGridResult {
@@ -79,48 +90,35 @@ impl PyDcfSensitivityGridResult {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridResult.to_pandas")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let rows = self
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        let columns = pyo3::types::PyDict::new(py);
+        for (level, column) in self
             .inner
-            .cells
+            .axes
+            .terminal_values
             .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match cell {
-                        DcfSensitivityEndpoint::Priced {
-                            enterprise_value, ..
-                        } => Some(enterprise_value.amount()),
-                        DcfSensitivityEndpoint::Unavailable { .. } => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
+            .zip(table.columns.into_iter().skip(1))
+        {
+            let TableColumnData::NullableFloat64(values) = column.data else {
+                return Err(value_error(
+                    "expected nullable enterprise values in DCF grid",
+                ));
+            };
+            columns.set_item(*level, values)?;
+        }
         let kwargs = pyo3::types::PyDict::new(py);
         kwargs.set_item("index", &self.inner.axes.wacc_values)?;
         kwargs.set_item("columns", &self.inner.axes.terminal_values)?;
         py.import("pandas")?
             .getattr("DataFrame")?
-            .call((rows,), Some(&kwargs))
+            .call((columns,), Some(&kwargs))
     }
 }
 
 impl PyDcfSensitivityGridResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut builder = TableBuilder::new().f64("wacc", self.inner.axes.wacc_values.clone())?;
-        for (col_idx, term_val) in self.inner.axes.terminal_values.iter().enumerate() {
-            let col_vals: Vec<Option<f64>> = self
-                .inner
-                .cells
-                .iter()
-                .map(|row| match row.get(col_idx) {
-                    Some(DcfSensitivityEndpoint::Priced {
-                        enterprise_value, ..
-                    }) => Some(enterprise_value.amount()),
-                    _ => None,
-                })
-                .collect();
-            builder = builder.nullable_f64(&term_val.to_string(), col_vals)?;
-        }
-        builder.build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -139,19 +137,19 @@ pub(super) fn dcf_sensitivity_on_results<'py>(
     results: PyRef<'py, PyStatementResult>,
     request: &PyCorporateDcfRequest,
     shocks: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let model = model.inner.clone();
-    let results = results.inner.clone();
-    let request = request.inner.clone();
+) -> PyResult<PyDcfShockReport> {
+    let model = &model.inner;
+    let results = &results.inner;
+    let request = &request.inner;
     let shocks = crate::bindings::module_utils::py_to_serde(py, shocks, "DCF shocks")?;
     let report = py
         .detach(move || {
             finstack_quant_statements_analytics::analysis::dcf_sensitivity_on_results(
-                &model, &results, &request, &shocks,
+                model, results, request, &shocks,
             )
         })
         .map_err(statements_to_py)?;
-    crate::bindings::json_bridge::serde_to_py(py, &report)
+    Ok(PyDcfShockReport { inner: report })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "dcf_sensitivity_grid")]
@@ -163,14 +161,14 @@ pub(super) fn dcf_sensitivity_grid<'py>(
     request: &PyCorporateDcfRequest,
     axes: &PyDcfSensitivityGridSpec,
 ) -> PyResult<PyDcfSensitivityGridResult> {
-    let model = model.inner.clone();
-    let results = results.inner.clone();
-    let request = request.inner.clone();
-    let axes = axes.inner.clone();
+    let model = &model.inner;
+    let results = &results.inner;
+    let request = &request.inner;
+    let axes = &axes.inner;
     let inner = py
         .detach(move || {
             finstack_quant_statements_analytics::analysis::dcf_sensitivity_grid(
-                &model, &results, &request, &axes,
+                model, results, request, axes,
             )
         })
         .map_err(statements_to_py)?;
@@ -190,60 +188,26 @@ pub(super) struct PyDcfDistributionResult {
 }
 
 crate::bindings::macros::serde_repr!(PyDcfDistributionResult, "DcfDistributionResult");
+crate::bindings::macros::wire_methods!(
+    PyDcfDistributionResult,
+    DcfDistributionResult,
+    "DcfDistributionResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
 
 #[pymethods]
 impl PyDcfDistributionResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfDistributionResult.quantiles_to_table")]
     fn quantiles_to_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
-            .inner
-            .quantiles
-            .iter()
-            .map(|row| {
-                serde_json::json!({
-                    "probability": row.probability,
-                    "enterprise_value": row.enterprise_value.amount(),
-                    "equity_value": row.equity_value.amount(),
-                    "currency": row.enterprise_value.currency().to_string(),
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(
-            &rows,
-            &[
-                ("probability", "float64"),
-                ("enterprise_value", "float64"),
-                ("equity_value", "float64"),
-                ("currency", "str"),
-            ],
-        )
+        let table = self.inner.quantiles_to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
 impl PyDcfDistributionResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
-            .inner
-            .paths
-            .iter()
-            .map(|row| {
-                serde_json::json!({
-                    "path_id": row.path_id,
-                    "enterprise_value": row.enterprise_value.amount(),
-                    "equity_value": row.equity_value.amount(),
-                    "currency": row.enterprise_value.currency().to_string(),
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_rows_to_arrow_table(
-            &rows,
-            &[
-                ("path_id", "uint32"),
-                ("enterprise_value", "float64"),
-                ("equity_value", "float64"),
-                ("currency", "str"),
-            ],
-        )
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -262,32 +226,21 @@ pub(super) fn evaluate_dcf_monte_carlo<'py>(
     paths: &crate::bindings::statements::monte_carlo::PyMonteCarloResults,
     request: &PyCorporateDcfRequest,
 ) -> PyResult<PyDcfDistributionResult> {
-    let model = model.inner.clone();
-    let results = results.inner.clone();
-    let paths = paths.inner.clone();
-    let request = request.inner.clone();
+    let model = &model.inner;
+    let results = &results.inner;
+    let paths = &paths.inner;
+    let request = &request.inner;
     let inner = py
         .detach(move || {
             finstack_quant_statements_analytics::analysis::evaluate_dcf_monte_carlo(
-                &model, &results, &paths, &request,
+                model, results, paths, request,
             )
         })
         .map_err(statements_to_py)?;
     Ok(PyDcfDistributionResult { inner })
 }
 
-/// DCF outputs in the model currency.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import CorporateValuationResult
-/// >>> r = CorporateValuationResult.from_json(
-/// ...     '{"equity_value":{"amount":"90","currency":"USD"},"enterprise_value":{"amount":"100","currency":"USD"},'
-/// ...     '"net_debt":{"amount":"10","currency":"USD"},"other_equity_claims":{"amount":"0","currency":"USD"},"valuation_discount":{"amount":"0","currency":"USD"},'
-/// ...     '"terminal_value_pv":{"amount":"60","currency":"USD"},'
-/// ...     '"equity_value_per_share":null,"diluted_shares":null}')
-/// >>> r.equity_value.amount
-/// 90.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult")]
 #[pyclass(
     name = "CorporateValuationResult",
     module = "finstack_quant.statements_analytics",
@@ -298,21 +251,27 @@ pub struct PyCorporateValuationResult {
     pub(crate) inner: CorporateValuationResult,
 }
 
+crate::bindings::macros::serde_repr!(
+    PyCorporateValuationResult,
+    "CorporateValuationResult",
+    field_order
+);
+
 #[pymethods]
 impl PyCorporateValuationResult {
-    /// Equity value (EV less net debt, after discounts).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.equity_value")]
     #[getter]
     fn equity_value(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.equity_value)
     }
 
-    /// Enterprise value (PV of forecast cash flows plus terminal value).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.enterprise_value")]
     #[getter]
     fn enterprise_value(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.enterprise_value)
     }
 
-    /// Interest-bearing debt less cash in model currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.net_debt")]
     #[getter]
     fn net_debt(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.net_debt)
@@ -324,70 +283,61 @@ impl PyCorporateValuationResult {
         PyMoney::from_inner(self.inner.other_equity_claims)
     }
 
-    /// Total valuation discount (DLOM, DLOC, other) deducted after the
-    /// EV-to-equity bridge; zero without ``valuation_discounts``.
-    /// ``enterprise_value - net_debt - other_equity_claims - valuation_discount`` equals
-    /// ``equity_value``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.valuation_discount")]
     #[getter]
     fn valuation_discount(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.valuation_discount)
     }
 
-    /// Present value of the terminal value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.terminal_value_pv")]
     #[getter]
     fn terminal_value_pv(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.terminal_value_pv)
     }
 
-    /// Equity value per diluted share, or ``None`` without ``shares_outstanding``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.equity_value_per_share")]
     #[getter]
     fn equity_value_per_share(&self) -> Option<f64> {
         self.inner.equity_value_per_share
     }
 
-    /// Diluted share count, or ``None`` without ``shares_outstanding``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.diluted_shares")]
     #[getter]
     fn diluted_shares(&self) -> Option<f64> {
         self.inner.diluted_shares
     }
 
-    /// Discount rate (WACC) applied to every flow, as an annually compounded
-    /// decimal; ``None`` only for a result loaded from JSON written before
-    /// the DCF detail was recorded.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.wacc")]
     #[getter]
     fn wacc(&self) -> Option<f64> {
         self.inner.wacc
     }
 
-    /// Explicit forecast periods as a list of dicts with keys ``period_id``,
-    /// ``date``, ``free_cash_flow``, ``discount_years``, ``discount_factor``
-    /// and ``present_value`` (unrounded floats in the model currency).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.periods")]
     #[getter]
     fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.periods)
     }
 
-    /// Present value of the explicit forecast flows (the sum of the
-    /// ``present_value`` of ``periods``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.pv_explicit")]
     #[getter]
     fn pv_explicit(&self) -> Option<PyMoney> {
         self.inner.pv_explicit.map(PyMoney::from_inner)
     }
 
-    /// Terminal value at the horizon date, before discounting.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.terminal_value")]
     #[getter]
     fn terminal_value(&self) -> Option<PyMoney> {
         self.inner.terminal_value.map(PyMoney::from_inner)
     }
 
-    /// Discounting tenor of the terminal value in years (ACT/365.25).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.terminal_discount_years")]
     #[getter]
     fn terminal_discount_years(&self) -> Option<f64> {
         self.inner.terminal_discount_years
     }
 
-    /// EV-to-equity bridge behind ``net_debt``: gross debt and cash
-    /// separately, plus the other bridge components.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.equity_bridge")]
     #[getter]
     fn equity_bridge(&self) -> Option<PyEquityBridge> {
         self.inner
@@ -395,155 +345,194 @@ impl PyCorporateValuationResult {
             .clone()
             .map(|inner| PyEquityBridge { inner })
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CorporateValuationResult", &self.inner)
-    }
 }
 
 wire_methods!(
     PyCorporateValuationResult,
     CorporateValuationResult,
-    "CorporateValuationResult"
+    "CorporateValuationResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
 );
 
 impl PyCorporateValuationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        const COLUMNS: [(&str, &str); 15] = [
-            ("currency", "str"),
-            ("equity_value", "float64"),
-            ("enterprise_value", "float64"),
-            ("net_debt", "float64"),
-            ("other_equity_claims", "float64"),
-            ("valuation_discount", "float64"),
-            ("terminal_value_pv", "float64"),
-            ("equity_value_per_share", "float64"),
-            ("diluted_shares", "float64"),
-            ("wacc", "float64"),
-            ("pv_explicit", "float64"),
-            ("terminal_value", "float64"),
-            ("total_debt", "float64"),
-            ("cash", "float64"),
-            ("terminal_discount_years", "float64"),
-        ];
-        let bridge = self.inner.equity_bridge.as_ref();
-        let row = serde_json::json!({
-            "currency": self.inner.equity_value.currency().to_string(),
-            "equity_value": self.inner.equity_value.amount(),
-            "enterprise_value": self.inner.enterprise_value.amount(),
-            "net_debt": self.inner.net_debt.amount(),
-            "other_equity_claims": self.inner.other_equity_claims.amount(),
-            "valuation_discount": self.inner.valuation_discount.amount(),
-            "terminal_value_pv": self.inner.terminal_value_pv.amount(),
-            "equity_value_per_share": self.inner.equity_value_per_share,
-            "diluted_shares": self.inner.diluted_shares,
-            "wacc": self.inner.wacc,
-            "pv_explicit": self.inner.pv_explicit.map(|money| money.amount()),
-            "terminal_value": self.inner.terminal_value.map(|money| money.amount()),
-            "total_debt": bridge.map(|bridge| bridge.total_debt),
-            "cash": bridge.map(|bridge| bridge.cash),
-            "terminal_discount_years": self.inner.terminal_discount_years,
-        });
-        serde_rows_to_arrow_table(&[row], &COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyCorporateValuationResult);
+tabular_methods!(
+    PyCorporateValuationResult,
+    "CorporateValuationResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
 
-/// Tornado ranking of the headline DCF assumptions by enterprise-value impact.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import DcfSensitivityResult
-/// >>> r = DcfSensitivityResult.from_json(
-/// ...     '{"baseline_enterprise_value":{"amount":"100","currency":"USD"},'
-/// ...     '"entries":[{"parameter_id":"wacc","downside":-5.0,"upside":6.0}],'
-/// ...     '"wacc_down":0.09,"wacc_down_clamped":false,"terminal_growth_up":0.03,"terminal_growth_up_clamped":false}')
-/// >>> list(r.to_pandas()["swing"])
-/// [11.0]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint")]
 #[pyclass(
-    name = "DcfSensitivityResult",
+    name = "DcfSensitivityEndpoint",
     module = "finstack_quant.statements_analytics",
-    from_py_object
+    frozen,
+    skip_from_py_object
 )]
 #[derive(Clone)]
-pub struct PyDcfSensitivityResult {
-    pub(crate) inner: DcfSensitivityResult,
+pub(super) struct PyDcfSensitivityEndpoint {
+    inner: DcfSensitivityEndpoint,
 }
 
+crate::bindings::macros::serde_repr!(PyDcfSensitivityEndpoint, "DcfSensitivityEndpoint");
+
 #[pymethods]
-impl PyDcfSensitivityResult {
-    /// Unshocked enterprise value.
+impl PyDcfSensitivityEndpoint {
     #[getter]
-    fn baseline_enterprise_value(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.baseline_enterprise_value)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.status")]
+    fn status(&self) -> &'static str {
+        match self.inner {
+            DcfSensitivityEndpoint::Priced { .. } => "priced",
+            DcfSensitivityEndpoint::Unavailable { .. } => "unavailable",
+        }
     }
 
-    /// Tornado entries sorted by descending absolute swing (EV deltas versus
-    /// the baseline).
     #[getter]
-    fn entries(&self) -> Vec<PyTornadoEntry> {
-        self.inner
-            .entries
-            .iter()
-            .cloned()
-            .map(PyTornadoEntry::from_inner)
-            .collect()
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.level")]
+    fn level(&self) -> f64 {
+        match self.inner {
+            DcfSensitivityEndpoint::Priced { level, .. }
+            | DcfSensitivityEndpoint::Unavailable { level, .. } => level,
+        }
     }
 
-    /// WACC used for the downside shock, in decimal form.
     #[getter]
-    fn wacc_down(&self) -> f64 {
-        self.inner.wacc_down
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.enterprise_value")]
+    fn enterprise_value(&self) -> Option<PyMoney> {
+        match self.inner {
+            DcfSensitivityEndpoint::Priced {
+                enterprise_value, ..
+            } => Some(PyMoney::from_inner(enterprise_value)),
+            DcfSensitivityEndpoint::Unavailable { .. } => None,
+        }
     }
 
-    /// Whether the WACC downside was clamped to keep ``wacc - g`` positive.
     #[getter]
-    fn wacc_down_clamped(&self) -> bool {
-        self.inner.wacc_down_clamped
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.change")]
+    fn change(&self) -> Option<PyMoney> {
+        match self.inner {
+            DcfSensitivityEndpoint::Priced { change, .. } => Some(PyMoney::from_inner(change)),
+            DcfSensitivityEndpoint::Unavailable { .. } => None,
+        }
     }
 
-    /// Terminal growth used for the upside shock (decimal), or ``None`` for
-    /// an exit-multiple terminal.
     #[getter]
-    fn terminal_growth_up(&self) -> Option<f64> {
-        self.inner.terminal_growth_up
-    }
-
-    /// Whether the terminal-growth upside was clamped.
-    #[getter]
-    fn terminal_growth_up_clamped(&self) -> bool {
-        self.inner.terminal_growth_up_clamped
-    }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("DcfSensitivityResult", &self.inner)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.reason")]
+    fn reason(&self) -> Option<&str> {
+        match &self.inner {
+            DcfSensitivityEndpoint::Priced { .. } => None,
+            DcfSensitivityEndpoint::Unavailable { reason, .. } => Some(reason),
+        }
     }
 }
 
 wire_methods!(
-    PyDcfSensitivityResult,
-    DcfSensitivityResult,
-    "DcfSensitivityResult"
+    PyDcfSensitivityEndpoint,
+    DcfSensitivityEndpoint,
+    "DcfSensitivityEndpoint",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
 );
 
-impl PyDcfSensitivityResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .entries
-            .iter()
-            .map(|entry| {
-                serde_json::json!({
-                    "parameter_id": entry.parameter_id,
-                    "downside": entry.downside,
-                    "upside": entry.upside,
-                    "swing": entry.swing(),
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &TORNADO_COLUMNS)
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair")]
+#[pyclass(
+    name = "DcfSensitivityPair",
+    module = "finstack_quant.statements_analytics",
+    frozen,
+    skip_from_py_object
+)]
+#[derive(Clone)]
+pub(super) struct PyDcfSensitivityPair {
+    inner: DcfSensitivityPair,
+}
+
+crate::bindings::macros::serde_repr!(PyDcfSensitivityPair, "DcfSensitivityPair");
+
+#[pymethods]
+impl PyDcfSensitivityPair {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair.parameter_id")]
+    fn parameter_id(&self) -> &str {
+        &self.inner.parameter_id
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair.low")]
+    fn low(&self) -> PyDcfSensitivityEndpoint {
+        PyDcfSensitivityEndpoint {
+            inner: self.inner.low.clone(),
+        }
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair.high")]
+    fn high(&self) -> PyDcfSensitivityEndpoint {
+        PyDcfSensitivityEndpoint {
+            inner: self.inner.high.clone(),
+        }
     }
 }
 
-tabular_methods!(PyDcfSensitivityResult);
+wire_methods!(
+    PyDcfSensitivityPair,
+    DcfSensitivityPair,
+    "DcfSensitivityPair",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfShockReport")]
+#[pyclass(
+    name = "DcfShockReport",
+    module = "finstack_quant.statements_analytics",
+    frozen,
+    skip_from_py_object
+)]
+#[derive(Clone)]
+pub(super) struct PyDcfShockReport {
+    inner: DcfShockReport,
+}
+
+crate::bindings::macros::serde_repr!(PyDcfShockReport, "DcfShockReport");
+
+#[pymethods]
+impl PyDcfShockReport {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfShockReport.baseline_enterprise_value")]
+    fn baseline_enterprise_value(&self) -> PyMoney {
+        PyMoney::from_inner(self.inner.baseline_enterprise_value)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfShockReport.pairs")]
+    fn pairs(&self) -> Vec<PyDcfSensitivityPair> {
+        self.inner
+            .pairs
+            .iter()
+            .cloned()
+            .map(|inner| PyDcfSensitivityPair { inner })
+            .collect()
+    }
+}
+
+wire_methods!(
+    PyDcfShockReport,
+    DcfShockReport,
+    "DcfShockReport",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
+
+impl PyDcfShockReport {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table())
+    }
+}
+
+tabular_methods!(
+    PyDcfShockReport,
+    "DcfShockReport",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);

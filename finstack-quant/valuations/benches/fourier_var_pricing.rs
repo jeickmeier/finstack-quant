@@ -12,7 +12,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var;
+use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var_with_dispatch;
 use finstack_quant_valuations::metrics::risk::{
     MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, VarConfig, VarMethod,
 };
@@ -101,7 +101,7 @@ fn bench_taylor_var(c: &mut Criterion) {
             support::bench(
                 b,
                 || {
-                    calculate_var(
+                    calculate_var_with_dispatch(
                         black_box(&[&bond as &dyn Instrument]),
                         &market,
                         &history,

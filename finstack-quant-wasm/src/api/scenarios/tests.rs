@@ -18,11 +18,9 @@ fn parse_and_compose_helpers_return_typed_specs() {
     let parsed = finstack_quant_scenarios::ScenarioSpec::from_json(&json).expect("parse");
     assert_eq!(parsed.id, "parsed");
 
-    let composed = finstack_quant_scenarios::ScenarioSpec::compose(vec![
-        empty_spec("a", 0),
-        empty_spec("b", 1),
-    ])
-    .expect("compose");
+    let composed =
+        finstack_quant_scenarios::compose_scenarios(vec![empty_spec("a", 0), empty_spec("b", 1)])
+            .expect("compose");
     assert!(!composed.id.is_empty());
 }
 
@@ -42,7 +40,7 @@ fn compose_helper_rejects_duplicate_time_rolls() {
     second.operations = operations("3M");
     second.resolution_mode = ResolutionMode::Cumulative;
 
-    let error = finstack_quant_scenarios::ScenarioSpec::compose(vec![first, second])
+    let error = finstack_quant_scenarios::compose_scenarios(vec![first, second])
         .expect_err("duplicate time rolls should be rejected");
     let error = error.to_string();
     assert!(
@@ -53,16 +51,15 @@ fn compose_helper_rejects_duplicate_time_rolls() {
 
 #[test]
 fn builtin_registry_builds_typed_templates_and_components() {
-    let registry =
-        finstack_quant_scenarios::TemplateRegistry::embedded_builtins().expect("registry");
-    assert!(!registry.list().is_empty());
-    for metadata in registry.list() {
-        let built = registry.build(&metadata.id).expect("template");
+    let metadata = finstack_quant_scenarios::list_builtin_template_metadata().expect("metadata");
+    assert!(!metadata.is_empty());
+    for metadata in metadata {
+        let built = finstack_quant_scenarios::build_from_template(&metadata.id).expect("template");
         assert_eq!(built.id, metadata.id);
         for component_id in &metadata.components {
-            let component = registry
-                .build_component(&metadata.id, component_id)
-                .expect("component");
+            let component =
+                finstack_quant_scenarios::build_template_component(&metadata.id, component_id)
+                    .expect("component");
             assert_eq!(&component.id, component_id);
         }
     }

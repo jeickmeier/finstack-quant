@@ -60,9 +60,7 @@ it.each(
   async (name) => {
     // The spec as the builder writes it, canonicalized natively.
     const built = unwrap(
-      await harness.proxy.validateScenarioSpec(
-        JSON.stringify(entry(name).spec),
-      ),
+      await harness.proxy.parseScenarioSpec(JSON.stringify(entry(name).spec)),
     );
     expect(built).toBe(entry(name).scenarioJson);
     const result = unwrap(await harness.proxy.horizonReturn(request(name)));

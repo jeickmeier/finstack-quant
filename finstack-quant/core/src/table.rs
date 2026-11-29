@@ -9,9 +9,13 @@
 //! `finstack-quant-arrow` crate (`finstack_quant_arrow::to_record_batch`).
 //! That crate is export-only and is not re-exported by the umbrella package.
 
+use std::collections::HashSet;
+
+use crate::dates::Date;
 use crate::{Error, Result};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// Serializable columnar table envelope.
 ///
@@ -268,6 +272,21 @@ pub enum TableColumnData {
     NullableInt64(Vec<Option<i64>>),
     /// Non-null boolean column.
     Boolean(Vec<bool>),
+    /// Nullable boolean column. A missing flag is distinct from `false`.
+    NullableBoolean(Vec<Option<bool>>),
+    /// Non-null civil calendar date column, encoded as ISO dates in JSON.
+    Date(
+        #[cfg_attr(feature = "json-schema", schemars(with = "Vec<crate::wire::DateWire>"))]
+        Vec<Date>,
+    ),
+    /// Nullable civil calendar date column, with missing dates represented by `None`.
+    NullableDate(
+        #[cfg_attr(
+            feature = "json-schema",
+            schemars(with = "Vec<Option<crate::wire::DateWire>>")
+        )]
+        Vec<Option<Date>>,
+    ),
 }
 
 impl TableColumnData {
@@ -284,6 +303,9 @@ impl TableColumnData {
             Self::Int64(values) => values.len(),
             Self::NullableInt64(values) => values.len(),
             Self::Boolean(values) => values.len(),
+            Self::NullableBoolean(values) => values.len(),
+            Self::Date(values) => values.len(),
+            Self::NullableDate(values) => values.len(),
         }
     }
 
@@ -322,6 +344,166 @@ impl TableColumnRole {
             Self::Measure => "measure",
             Self::Attribute => "attribute",
         }
+    }
+}
+
+/// Storage kind of a nullable column projected from JSON report rows.
+#[derive(Debug, Clone, Copy)]
+pub enum JsonColumnKind {
+    /// Text, preserving strings and rendering other present values as compact JSON.
+    Utf8,
+    /// Signed or unsigned JSON numbers converted to double precision.
+    Float64,
+    /// Integers representable as signed 64-bit values.
+    Int64,
+    /// Integers representable as unsigned 32-bit values.
+    UInt32,
+    /// True and false.
+    Boolean,
+}
+
+impl JsonColumnKind {
+    /// Project borrowed JSON cells into one nullable column.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label, used in table schemas and conversion errors.
+    /// * `cells` - Ordered cell values. Absent cells and explicit JSON nulls remain missing.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a non-null cell of the wrong type or
+    /// an integer outside the selected column's range.
+    pub fn to_column<'a>(
+        self,
+        name: &str,
+        cells: impl IntoIterator<Item = Option<&'a Value>>,
+    ) -> Result<TableColumn> {
+        let values = cells
+            .into_iter()
+            .map(|cell| cell.filter(|value| !value.is_null()));
+        let data = match self {
+            Self::Utf8 => TableColumnData::NullableString(
+                values
+                    .map(|cell| {
+                        cell.map(|value| match value {
+                            Value::String(text) => text.clone(),
+                            other => other.to_string(),
+                        })
+                    })
+                    .collect(),
+            ),
+            Self::Float64 => TableColumnData::NullableFloat64(project_cells(
+                values,
+                name,
+                "float",
+                Value::as_f64,
+            )?),
+            Self::Int64 => {
+                TableColumnData::NullableInt64(project_cells(values, name, "int64", to_i64)?)
+            }
+            Self::UInt32 => {
+                TableColumnData::NullableUInt32(project_cells(values, name, "uint32", |value| {
+                    value.as_u64().and_then(|number| u32::try_from(number).ok())
+                })?)
+            }
+            Self::Boolean => TableColumnData::NullableBoolean(project_cells(
+                values,
+                name,
+                "bool",
+                Value::as_bool,
+            )?),
+        };
+        Ok(TableColumn::new(name, data))
+    }
+}
+
+fn project_cells<'a, T>(
+    cells: impl Iterator<Item = Option<&'a Value>>,
+    name: &str,
+    kind: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<Option<T>>> {
+    cells
+        .map(|cell| {
+            cell.map(|value| {
+                read(value).ok_or_else(|| {
+                    Error::Validation(format!(
+                        "column '{name}' expected {kind} or null, got {value}"
+                    ))
+                })
+            })
+            .transpose()
+        })
+        .collect()
+}
+
+fn to_i64(value: &Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_u64().and_then(|number| i64::try_from(number).ok()))
+}
+
+fn infer_column_kind(rows: &[&Map<String, Value>], name: &str) -> JsonColumnKind {
+    let mut saw_bool = false;
+    let mut saw_int = false;
+    let mut saw_float = false;
+
+    for value in rows.iter().filter_map(|row| row.get(name)) {
+        match value {
+            Value::Null => {}
+            Value::Bool(_) => saw_bool = true,
+            Value::Number(number) if number.is_i64() || number.is_u64() => saw_int = true,
+            Value::Number(_) => saw_float = true,
+            _ => return JsonColumnKind::Utf8,
+        }
+    }
+
+    match (saw_bool, saw_int, saw_float) {
+        (true, false, false) => JsonColumnKind::Boolean,
+        (false, true, false) => JsonColumnKind::Int64,
+        (false, _, _) => JsonColumnKind::Float64,
+        (true, _, _) => JsonColumnKind::Utf8,
+    }
+}
+
+impl TableEnvelope {
+    /// Project JSON rows into ordered nullable columns without re-encoding them.
+    ///
+    /// # Arguments
+    ///
+    /// * `rows` - One JSON object per row. Absent or explicit null fields
+    ///   become missing values.
+    /// * `columns` - Ordered names and storage kinds for declared columns.
+    ///   Additional row keys are appended in first-seen order. Additional
+    ///   columns infer their type from non-null values and use floating-point
+    ///   storage when all their values are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a non-object row, incompatible cells,
+    /// or invalid column names.
+    pub fn from_json_rows(rows: &[Value], columns: &[(&str, JsonColumnKind)]) -> Result<Self> {
+        let rows = rows
+            .iter()
+            .map(|row| {
+                row.as_object()
+                    .ok_or_else(|| Error::Validation("table rows must be JSON objects".into()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut seen = HashSet::with_capacity(columns.len());
+        let mut projection = columns.to_vec();
+        seen.extend(columns.iter().map(|(name, _)| *name));
+        for name in rows.iter().flat_map(|row| row.keys()) {
+            if seen.insert(name.as_str()) {
+                projection.push((name.as_str(), infer_column_kind(&rows, name)));
+            }
+        }
+        let projected = projection
+            .into_iter()
+            .map(|(name, kind)| kind.to_column(name, rows.iter().map(|row| row.get(name))))
+            .collect::<Result<Vec<_>>>()?;
+        Self::new(projected, Default::default())
     }
 }
 
@@ -374,6 +556,42 @@ mod tests {
         assert_eq!(restored.row_count, 2);
         assert_eq!(restored.metadata.get("orientation"), Some(&json!("long")));
         assert_eq!(restored.column("period_id").map(TableColumn::len), Some(2));
+    }
+
+    #[test]
+    fn date_and_nullable_flag_columns_round_trip() {
+        let date = time::macros::date!(1969 - 12 - 31);
+        let table = TableEnvelope::new(
+            vec![
+                TableColumn::new("date", TableColumnData::Date(vec![date; 2])),
+                TableColumn::new(
+                    "date_opt",
+                    TableColumnData::NullableDate(vec![Some(date), None]),
+                ),
+                TableColumn::new(
+                    "flag_opt",
+                    TableColumnData::NullableBoolean(vec![Some(false), None]),
+                ),
+            ],
+            Default::default(),
+        )
+        .expect("valid table");
+
+        let json = serde_json::to_value(&table).expect("serialize table");
+        assert_eq!(
+            json["columns"][0]["data"],
+            json!({"type": "date", "values": ["1969-12-31", "1969-12-31"]})
+        );
+        assert_eq!(
+            json["columns"][1]["data"],
+            json!({"type": "nullable_date", "values": ["1969-12-31", null]})
+        );
+        assert_eq!(
+            json["columns"][2]["data"],
+            json!({"type": "nullable_boolean", "values": [false, null]})
+        );
+        let restored: TableEnvelope = serde_json::from_value(json).expect("restore table");
+        assert_eq!(restored, table);
     }
 
     #[test]

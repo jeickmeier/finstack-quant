@@ -60,7 +60,7 @@ pub fn parallel_bp_many(
     discount_curve_id: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let ids = js_string_seq(&curve_ids, "curveIds")?;
-    let operations = OperationSpec::parallel_bp_many(
+    let operations = finstack_quant_scenarios::parallel_bp_many(
         label(&curve_kind, "curveKind")?,
         ids,
         js_f64(&bp, "bp")?,

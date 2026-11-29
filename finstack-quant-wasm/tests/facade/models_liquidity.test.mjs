@@ -17,7 +17,6 @@ await facade.default({ module_or_path: readFileSync(wasmBg) });
 
 const { liquidity } = facade.models;
 const expected = [
-  'almgrenChrissImpact',
   'amihudIlliquidity',
   'daysToLiquidate',
   'kyleLambda',
@@ -65,10 +64,25 @@ test('models.liquidity preserves estimator and risk results', () => {
   assert.deepEqual(Object.keys(lvar).sort(), ['lvar', 'lvar_ratio', 'spread_cost', 'var']);
   assert.ok(lvar.lvar <= lvar.var);
 
+  const profile = {
+    instrument_id: 'AC',
+    mid: 100,
+    bid: 99.9,
+    ask: 100.1,
+    avg_daily_volume: 1_000_000,
+    avg_trade_size: 1,
+    spread_volatility: 0,
+    spread_volatility_kind: 'relative',
+    observation_days: 20,
+  };
+  const calibrated = liquidity.AlmgrenChrissModel.fromProfile(profile, 0.02);
+  const model = new liquidity.AlmgrenChrissModel(0, 0.01 * calibrated.eta, 0.5);
   const impact = structured(
-    liquidity.almgrenChrissImpact(10_000, 1_000_000, 0.02, 1, 0, 0.01, 100),
-    'almgrenChrissImpact result'
+    model.estimateCost({ quantity: 10_000, horizon_days: 1, daily_volatility: 0.02, profile }),
+    'estimateCost result'
   );
+  model.free();
+  calibrated.free();
   assert.deepEqual(Object.keys(impact).sort(), [
     'cost_bp',
     'execution_risk',

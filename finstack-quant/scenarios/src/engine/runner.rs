@@ -6,17 +6,20 @@ use super::effects::{
     should_parallel_replace_curves,
 };
 use super::hierarchy::{ExpansionOutcome, expand_hierarchy_operations, verify_active_target};
+use super::types::ApplicationResult;
 use super::*;
 use crate::error::Result;
 use crate::spec::{OperationSpec, RateBindingSpec, ScenarioSpec};
 use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
-use finstack_quant_core::dates::HolidayCalendar;
+use finstack_quant_core::config::FinstackConfig;
+use finstack_quant_core::dates::{Date, HolidayCalendar};
 use finstack_quant_core::market_data::bumps::MarketBump;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::NodeId;
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::recalibration::RecalibrationProvider;
 use std::sync::Arc;
 
@@ -156,6 +159,53 @@ pub(super) const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scope
     (instrument_price_pct_by_*, instrument_spread_bp_by_*, asset_correlation_pts, \
     prepay_default_correlation_pts) but no instruments were supplied; supply the \
     instrument inventory or remove those operations";
+
+/// Apply a scenario to owned contexts and return the updated state and report.
+///
+/// The engine uses its default recalibration provider. For explicit rate
+/// bindings, a holiday calendar, or a shared provider, use
+/// [`ScenarioEngine::apply`] with a configured engine and execution context.
+///
+/// # Arguments
+///
+/// * `scenario` - Validated market, model, or instrument shocks in application order.
+/// * `market` - Opening market snapshot, consumed and returned with scenario changes.
+/// * `as_of` - Opening valuation date used to resolve tenor and date operations.
+/// * `model` - Optional statement forecast model consumed and returned after model shocks.
+/// * `instruments` - Optional inventory consumed and returned in input order. Instrument
+///   shocks require an inventory. An empty inventory remains distinct from an absent one.
+/// * `config` - Numerical and rounding policy stamped into the report. `None` uses
+///   [`FinstackConfig::default`].
+///
+/// # Errors
+///
+/// Propagates scenario validation, missing data, or recalibration errors from
+/// [`ScenarioEngine::apply`].
+pub fn apply_scenario(
+    scenario: &ScenarioSpec,
+    mut market: MarketContext,
+    as_of: Date,
+    mut model: Option<FinancialModelSpec>,
+    mut instruments: Option<Vec<Box<dyn Instrument>>>,
+    config: Option<FinstackConfig>,
+) -> Result<ApplicationResult> {
+    let mut context = ExecutionContext {
+        market: &mut market,
+        model: model.as_mut(),
+        instruments: instruments.as_mut(),
+        rate_bindings: None,
+        calendar: None,
+        as_of,
+    };
+    let report =
+        ScenarioEngine::with_config(config.unwrap_or_default()).apply(scenario, &mut context)?;
+    Ok(ApplicationResult {
+        market,
+        model,
+        instruments,
+        report,
+    })
+}
 
 /// Deterministic scenario applicator.
 ///

@@ -1243,6 +1243,21 @@ class CorrelatedBernoulli:
         """
         ...
 
+    def __reduce__(self) -> tuple[type[CorrelatedBernoulli], tuple[float, float, float]]:
+        """Return the pickle reconstruction tuple for this distribution.
+
+        Returns
+        -------
+        tuple[type[CorrelatedBernoulli], tuple[float, float, float]]
+            The validated constructor with both marginal probabilities and the
+            correlation. Reconstruction recomputes the joint probabilities.
+
+        Notes
+        -----
+        This method does not raise; it returns the stored constructor arguments.
+        """
+        ...
+
     def joint_probabilities(self) -> tuple[float, float, float, float]:
         """
         All four joint probabilities ``(p11, p10, p01, p00)``.

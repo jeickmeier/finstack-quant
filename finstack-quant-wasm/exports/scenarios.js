@@ -13,7 +13,7 @@ import { schema } from './scenarios/schema.js';
 export const scenarios = {
   parseScenarioSpec: wasm.parseScenarioSpec,
   composeScenarios: wasm.composeScenarios,
-  validateScenarioSpec: wasm.validateScenarioSpec,
+  validateScenarioSpecJson: wasm.validateScenarioSpecJson,
   listBuiltinTemplateMetadata: wasm.listBuiltinTemplateMetadata,
   buildFromTemplate: wasm.buildFromTemplate,
   buildTemplateComponent: wasm.buildTemplateComponent,
@@ -28,7 +28,10 @@ export const scenarios = {
   scenarioSpecRequiresInstruments: wasm.scenarioSpecRequiresInstruments,
   scenarioSpecMutatesInstruments: wasm.scenarioSpecMutatesInstruments,
   applicationReportEffectiveAsOf: wasm.applicationReportEffectiveAsOf,
+  applicationReportWarningCount: wasm.applicationReportWarningCount,
+  horizonResultAnnualizedReturn: wasm.horizonResultAnnualizedReturn,
   horizonResultExplainText: wasm.horizonResultExplainText,
   horizonResultFactorContribution: wasm.horizonResultFactorContribution,
+  horizonResultTotalReturn: wasm.horizonResultTotalReturn,
   schema,
 };

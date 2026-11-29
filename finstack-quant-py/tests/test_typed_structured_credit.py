@@ -80,7 +80,7 @@ class TestStructuredCreditTyped:
                 .attach_pct(50.0)
                 .detach_pct(10.0)
                 .seniority("senior")
-                .original_balance(Money(1.0, Currency("USD")))
+                .balance(Money(1.0, Currency("USD")))
                 .coupon({"fixed": {"rate": 0.05}})
                 .maturity(datetime.date(2031, 1, 15))
                 .build()
@@ -247,6 +247,7 @@ def test_simulation_returns_complete_result() -> None:
     run = deal.run_simulation(market, as_of)
     assert isinstance(run, SimulationRun)
     assert "CLONOTES-A" in run.tranches
+    assert list(run.tranches) == sorted(run.tranches)
     assert run.diagnostics.periods
     restored = SimulationRun.from_json(run.to_json())
     assert restored.to_dict() == run.to_dict()

@@ -43,7 +43,7 @@ import type { MetricValueRow } from "@/components/finstack/valuations/components
 import type { TrancheScheduleValue } from "@/components/finstack/valuations/components/tranche-analytics/tranche-analytics";
 import type { CreditAssessmentWire } from "@/lib/finstack/generated/types/credit_assessment";
 import type { DatedCovenantReportsWire } from "@/lib/finstack/generated/types/dated_covenant_reports";
-import type { DcfSensitivityResultWire } from "@/lib/finstack/generated/types/dcf_sensitivity_result";
+import type { statements_analytics as statementsAnalyticsWire } from "finstack-quant-wasm/types";
 import type { FutureBreachWire } from "@/lib/finstack/generated/types/future_breach";
 import type { InstrumentCashflowWire } from "@/lib/finstack/generated/types/instrument_cashflow";
 import type { LboRequestWire } from "@/lib/finstack/generated/types/lbo_request";
@@ -276,9 +276,8 @@ export const statementCreditAssessment =
 export const statementDcf =
   data.statementDcf as unknown as CorporateValuationResultWire;
 export const statementDcfSensitivity =
-  data.statementDcfSensitivity as unknown as DcfSensitivityResultWire;
-export const statementLbo =
-  data.statementLbo as unknown as LboResultWire;
+  data.statementDcfSensitivity as unknown as statementsAnalyticsWire.DcfShockReport;
+export const statementLbo = data.statementLbo as unknown as LboResultWire;
 export const statementLboRequest =
   data.statementLboRequest as unknown as LboRequestWire;
 export const statementSensitivity =

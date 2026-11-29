@@ -12,8 +12,11 @@ Examples:
 
 from __future__ import annotations
 
+from decimal import Decimal
 import html
 import math
+from numbers import Integral, Real
+import sys
 from typing import Any
 
 __all__ = [
@@ -35,13 +38,54 @@ def _dates_of(df: Any) -> list[Any]:
     return [ix.date() if hasattr(ix, "date") else ix for ix in df.index]
 
 
+def _as_pandas(value: Any) -> Any:
+    """Convert a table to pandas when it exposes a conversion method."""
+    if hasattr(value, "to_pandas") and not hasattr(value, "iterrows"):
+        return value.to_pandas()
+    return value
+
+
 def _missing(x: Any) -> bool:
     if x is None:
         return True
+    if isinstance(x, Decimal):
+        return x.is_nan()
+    if isinstance(x, Real) and not isinstance(x, Integral):
+        return math.isnan(x)
+    pandas = sys.modules.get("pandas")
+    return pandas is not None and (x is pandas.NA or x is pandas.NaT)
+
+
+def _money_parts(value: Any) -> tuple[float | None, str | None]:
+    """Read a typed Money value or its canonical wire object."""
+    if isinstance(value, dict):
+        amount, currency = value.get("amount"), value.get("currency")
+    else:
+        amount = getattr(value, "amount_decimal", None)
+        if amount is None:
+            amount = getattr(value, "amount", None)
+        currency = getattr(value, "currency", None)
+    parsed = None if amount is None or _missing(amount) else float(amount)
+    if parsed is not None and not math.isfinite(parsed):
+        parsed = None
+    return parsed, str(currency) if currency else None
+
+
+def _decimal_pct(value: Any, dp: int = 1, signed: bool = False) -> str:
+    """Format a decimal rate or return as a percentage."""
+    if not isinstance(value, (Real, Decimal)) or _missing(value):
+        return _PLACEHOLDER
+    return pct(value * 100, dp=dp, signed=signed)
+
+
+def _tenor_years(label: str) -> float | None:
+    """Return a tenor's approximate year fraction when the label is recognized."""
+    from finstack_quant.core.dates import Tenor
+
     try:
-        return isinstance(x, float) and math.isnan(x)
-    except TypeError:
-        return False
+        return Tenor.parse(label).to_years_approx()
+    except ValueError:
+        return None
 
 
 def pct(x: Any, dp: int = 1, signed: bool = False) -> str:

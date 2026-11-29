@@ -80,29 +80,10 @@ pub fn net_in_currency_by_date(
     to_js_value(&rows)
 }
 
-/// Net same-currency cashflow amounts per date from cashflow-ladder JSON.
-/// @param cashflowsJson - Full report or bare `{date: {ccy: {kind: money}}}` ladder as JSON text.
-/// @param currency - ISO-4217 code selecting which per-date currency bucket to net.
-/// @returns `[isoDate, netAmount]` pairs sorted by date, omitting dates with no flows in `currency`.
-/// @throws TypeError for non-string inputs and an error with kind `validation` for malformed JSON, invalid money or currency, or a non-finite total.
-#[wasm_bindgen(js_name = netInCurrencyByDateJson, unchecked_return_type = "[string, number][]")]
-pub fn net_in_currency_by_date_json(
-    #[wasm_bindgen(js_name = "cashflowsJson", unchecked_param_type = "string")]
-    cashflows_json: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let rows = finstack_quant_portfolio::cashflows::net_in_currency_by_date_json(
-        &js_string(&cashflows_json, "cashflowsJson")?,
-        &js_string(&currency, "currency")?,
-    )
-    .map_err(to_js_err)?;
-    to_js_value(&rows)
-}
-
 /// Collapse a multi-currency cashflow ladder into the base currency per date and kind.
 ///
-/// Free-function twin of Python `PortfolioCashflows.collapse_to_base_by_date_kind_json`
-/// (Rust `PortfolioCashflows::collapse_to_base_by_date_kind`): each flow is
+/// Free-function twin of `PortfolioCashflows::collapse_to_base_by_date_kind`.
+/// Each flow is
 /// converted at the CIP forward `F(T) = S × DF_from(T) / DF_base(T)` from the
 /// `asOf` spot.
 /// @param cashflowsJson - `PortfolioCashflows` from `aggregateFullCashflows` (object or JSON).

@@ -149,294 +149,239 @@ pub struct ScenarioDiff {
     pub variance: VarianceReport,
 }
 
-impl ScenarioSet {
-    /// Evaluate all scenarios against a base financial model.
-    ///
-    /// Parent scenarios are resolved first, with child overrides applied
-    /// last. Each scenario is evaluated independently starting from the
-    /// provided `base_model`, like [`Evaluator::evaluate`]: a capital
-    /// structure is evaluated from an empty market, which serves fixed-rate
-    /// instruments. Use [`ScenarioSet::evaluate_all_with_market`] when
-    /// instruments need market data.
-    ///
-    /// # Arguments
-    ///
-    /// * `base_model` - Baseline model that each scenario overrides
-    ///
-    /// # Returns
-    ///
-    /// Returns [`ScenarioResults`] keyed by scenario name in insertion order.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the scenario set is empty, if parent chains are
-    /// invalid, if overrides reference missing nodes or are incompatible with
-    /// them, if a forecast override has invalid parameters, or if model
-    /// evaluation fails for any scenario (including a capital-structure
-    /// instrument that needs market data).
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_core::dates::PeriodId;
-    /// use finstack_quant_statements::builder::ModelBuilder;
-    /// use finstack_quant_statements::types::AmountOrScalar;
-    /// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
-    /// use indexmap::IndexMap;
-    ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    /// let model = {
-    ///     let mut model_builder = ModelBuilder::new("scenario-model");
-    ///     model_builder.periods("2025Q1..Q1", None)?;
-    ///     model_builder.value("revenue", &[(period, AmountOrScalar::scalar(100.0))]);
-    ///     model_builder.build()?
-    /// };
-    ///
-    /// let mut scenarios = IndexMap::new();
-    /// scenarios.insert(
-    ///     "base".to_string(),
-    ///     ScenarioDefinition {
-    ///         parent: None,
-    ///         period_overrides: IndexMap::new(),
-    ///         forecast_overrides: IndexMap::new(),
-    ///         overrides: IndexMap::new(),
-    ///     },
-    /// );
-    /// scenarios.insert(
-    ///     "downside".to_string(),
-    ///     ScenarioDefinition {
-    ///         parent: Some("base".to_string()),
-    ///         period_overrides: IndexMap::new(),
-    ///         forecast_overrides: IndexMap::new(),
-    ///         overrides: IndexMap::from([(
-    ///             "revenue".to_string(),
-    ///             AmountOrScalar::scalar(90.0),
-    ///         )]),
-    ///     },
-    /// );
-    ///
-    /// let results = ScenarioSet { scenarios }.evaluate_all(&model)?;
-    /// assert_eq!(results.len(), 2);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn evaluate_all(&self, base_model: &FinancialModelSpec) -> Result<ScenarioResults> {
-        self.evaluate_each(base_model, |evaluator, model| evaluator.evaluate(model))
-    }
-
-    /// Evaluate all scenarios with market pricing and an explicit observation cutoff.
-    ///
-    /// Each scenario is evaluated like [`Evaluator::evaluate_with_market`]:
-    /// capital-structure instruments generate their cashflows from `market`
-    /// as of `as_of`. The cutoff selects which published actuals each scenario
-    /// may read. A dated cutoff requires source snapshot and observation
-    /// availability metadata. [`ScenarioSet::evaluate_all`] uses an empty
-    /// market for fixed-rate instruments.
-    ///
-    /// # Arguments
-    ///
-    /// * `base_model` - Baseline model that each scenario overrides.
-    /// * `market` - Curves, fixings and FX the capital-structure instruments
-    ///   are priced from; shared unchanged by every scenario.
-    /// * `as_of` - Valuation date for pricing capital-structure instruments.
-    /// * `observation_cutoff` - Read the full snapshot or only observations
-    ///   published on or before the given date, inclusive.
-    ///
-    /// # Returns
-    ///
-    /// Returns [`ScenarioResults`] keyed by scenario name in insertion order.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the scenario set is empty, a parent chain is
-    /// invalid, an override references a missing node or is incompatible with
-    /// it, a forecast override has invalid parameters, an instrument needs
-    /// market data `market` lacks, a dated cutoff lacks required provenance,
-    /// or evaluation fails for any scenario.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_core::dates::PeriodId;
-    /// use finstack_quant_core::market_data::context::MarketContext;
-    /// use finstack_quant_statements::builder::ModelBuilder;
-    /// use finstack_quant_statements::evaluator::ObservationCutoff;
-    /// use finstack_quant_statements::types::AmountOrScalar;
-    /// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
-    /// use indexmap::IndexMap;
-    /// use time::macros::date;
-    ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let period = PeriodId::quarter(2025, 1)?;
-    /// let model = {
-    ///     let mut model_builder = ModelBuilder::new("scenario-model");
-    ///     model_builder.periods("2025Q1..Q1", None)?;
-    ///     model_builder.value("revenue", &[(period, AmountOrScalar::scalar(100.0))]);
-    ///     model_builder.build()?
-    /// };
-    /// let set = ScenarioSet {
-    ///     scenarios: IndexMap::from([("base".to_string(), ScenarioDefinition::default())]),
-    /// };
-    ///
-    /// let results = set.evaluate_all_with_market(
-    ///     &model,
-    ///     &MarketContext::new(),
-    ///     date!(2025 - 01 - 01),
-    ///     ObservationCutoff::FullSnapshot,
-    /// )?;
-    /// assert_eq!(results.len(), 1);
-    /// # Ok(())
-    /// # }
-    /// ```
-    ///
-    /// [`Evaluator::evaluate_with_market`]: finstack_quant_statements::evaluator::Evaluator::evaluate_with_market
-    pub fn evaluate_all_with_market(
-        &self,
-        base_model: &FinancialModelSpec,
-        market: &MarketContext,
-        as_of: Date,
-        observation_cutoff: ObservationCutoff,
-    ) -> Result<ScenarioResults> {
-        self.evaluate_each(base_model, |evaluator, model| {
-            evaluator.evaluate_with_market(model, market, as_of, observation_cutoff)
-        })
-    }
-
-    /// Apply each scenario's resolved overrides to a copy of `base_model` and
-    /// evaluate it with `evaluate`.
-    fn evaluate_each(
-        &self,
-        base_model: &FinancialModelSpec,
-        evaluate: impl Fn(&mut Evaluator, &FinancialModelSpec) -> Result<StatementResult>,
-    ) -> Result<ScenarioResults> {
-        if self.scenarios.is_empty() {
+/// Evaluate all scenarios against a base financial model.
+///
+/// Parent scenarios are resolved first, with child overrides applied
+/// last. Each scenario is evaluated independently starting from the
+/// provided `base_model`. Omit all three context inputs to read the
+/// full snapshot with an empty market and the model's first period start
+/// as the pricing date. Supply the three together to price instruments
+/// against the authored market and select visible observations.
+///
+/// # Arguments
+///
+/// * `base_model` - Baseline model that each scenario overrides.
+/// * `scenario_set` - Authored scenarios and their inheritance and overrides, in evaluation order.
+/// * `market` - Optional common curves, fixings and FX for pricing
+///   capital-structure cashflows. Requires both `as_of` and `observation_cutoff`.
+/// * `as_of` - Optional pricing date, shared unchanged by every scenario.
+/// * `observation_cutoff` - Read the full snapshot or only observations
+///   published on or before the selected date. A dated cutoff requires
+///   a source snapshot and publication dates for all actual observations.
+///
+/// # Returns
+///
+/// Returns [`ScenarioResults`] keyed by scenario name in insertion order.
+///
+/// # Errors
+///
+/// Returns an error if the scenario set is empty, if parent chains are
+/// invalid, if overrides reference missing nodes or are incompatible with
+/// them, if a forecast override has invalid parameters, or if model
+/// evaluation fails for any scenario. Supplying a partial market context,
+/// a market missing required data or a dated cutoff without required
+/// source and observation metadata also fails.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::dates::PeriodId;
+/// use finstack_quant_statements::builder::ModelBuilder;
+/// use finstack_quant_statements::types::AmountOrScalar;
+/// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet, evaluate_scenario_set};
+/// use indexmap::IndexMap;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
+/// let model = {
+///     let mut model_builder = ModelBuilder::new("scenario-model");
+///     model_builder.periods("2025Q1..Q1", None)?;
+///     model_builder.value("revenue", &[(period, AmountOrScalar::scalar(100.0))]);
+///     model_builder.build()?
+/// };
+///
+/// let mut scenarios = IndexMap::new();
+/// scenarios.insert(
+///     "base".to_string(),
+///     ScenarioDefinition {
+///         parent: None,
+///         period_overrides: IndexMap::new(),
+///         forecast_overrides: IndexMap::new(),
+///         overrides: IndexMap::new(),
+///     },
+/// );
+/// scenarios.insert(
+///     "downside".to_string(),
+///     ScenarioDefinition {
+///         parent: Some("base".to_string()),
+///         period_overrides: IndexMap::new(),
+///         forecast_overrides: IndexMap::new(),
+///         overrides: IndexMap::from([(
+///             "revenue".to_string(),
+///             AmountOrScalar::scalar(90.0),
+///         )]),
+///     },
+/// );
+///
+/// let results = evaluate_scenario_set(&model, &ScenarioSet { scenarios }, None, None, None)?;
+/// assert_eq!(results.len(), 2);
+/// # Ok(())
+/// # }
+/// ```
+pub fn evaluate_scenario_set(
+    base_model: &FinancialModelSpec,
+    scenario_set: &ScenarioSet,
+    market: Option<&MarketContext>,
+    as_of: Option<Date>,
+    observation_cutoff: Option<ObservationCutoff>,
+) -> Result<ScenarioResults> {
+    let context = match (market, as_of, observation_cutoff) {
+        (None, None, None) => None,
+        (Some(market), Some(as_of), Some(cutoff)) => Some((market, as_of, cutoff)),
+        _ => {
             return Err(Error::invalid_input(
-                "ScenarioSet.scenarios cannot be empty",
+                "Scenario market, pricing date and observation cutoff must be supplied together",
             ));
         }
-
-        let mut out = IndexMap::new();
-
-        for name in self.scenarios.keys() {
-            let merged_overrides = self.resolve_overrides(name)?;
-            let mut model = base_model.clone();
-            apply_overrides(&mut model, &merged_overrides)?;
-
-            let results = evaluate(&mut Evaluator::new(), &model)?;
-            out.insert(name.clone(), results);
-        }
-
-        Ok(ScenarioResults { scenarios: out })
+    };
+    if scenario_set.scenarios.is_empty() {
+        return Err(Error::invalid_input(
+            "ScenarioSet.scenarios cannot be empty",
+        ));
     }
 
-    /// Compute a variance-style diff between two evaluated scenarios.
-    ///
-    /// This delegates to [`run_variance`] under the hood so that
-    /// scenario diffs share the same semantics as other variance reports.
-    ///
-    /// # Arguments
-    ///
-    /// * `results` - Previously evaluated scenario outputs
-    /// * `baseline` - Scenario name to treat as the base case
-    /// * `comparison` - Scenario name to treat as the comparison case
-    /// * `metrics` - Node ids to compare
-    /// * `periods` - Periods to include in the diff
-    ///
-    /// # Returns
-    ///
-    /// Returns a [`ScenarioDiff`] wrapping the underlying [`VarianceReport`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if either scenario is missing, or if `metrics` or
-    /// `periods` is empty, or if the variance calculation fails.
-    ///
-    /// # References
-    ///
-    /// - One-pass variance decomposition context: `docs/REFERENCES.md#welford-1962`
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_core::dates::PeriodId;
-    /// use finstack_quant_statements::builder::ModelBuilder;
-    /// use finstack_quant_statements::types::AmountOrScalar;
-    /// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
-    /// use indexmap::IndexMap;
-    ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
-    /// let model = {
-    ///     let mut model_builder = ModelBuilder::new("scenario-model");
-    ///     model_builder.periods("2025Q1..Q1", None)?;
-    ///     model_builder.value("revenue", &[(period, AmountOrScalar::scalar(100.0))]);
-    ///     model_builder.build()?
-    /// };
-    ///
-    /// let scenarios = IndexMap::from([
-    ///     ("base".to_string(), ScenarioDefinition {
-    ///         parent: None,
-    ///         period_overrides: IndexMap::new(),
-    ///         forecast_overrides: IndexMap::new(),
-    ///         overrides: IndexMap::new(),
-    ///     }),
-    ///     ("downside".to_string(), ScenarioDefinition {
-    ///         parent: Some("base".to_string()),
-    ///         period_overrides: IndexMap::new(),
-    ///         forecast_overrides: IndexMap::new(),
-    ///         overrides: IndexMap::from([(
-    ///             "revenue".to_string(),
-    ///             AmountOrScalar::scalar(90.0),
-    ///         )]),
-    ///     }),
-    /// ]);
-    ///
-    /// let set = ScenarioSet { scenarios };
-    /// let results = set.evaluate_all(&model)?;
-    /// let diff = set.diff(&results, "base", "downside", &["revenue".to_string()], &[period])?;
-    /// assert_eq!(diff.baseline, "base");
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn diff(
-        &self,
-        results: &ScenarioResults,
-        baseline: &str,
-        comparison: &str,
-        metrics: &[String],
-        periods: &[PeriodId],
-    ) -> Result<ScenarioDiff> {
-        if metrics.is_empty() {
-            return Err(Error::invalid_input("metrics cannot be empty"));
-        }
+    let mut out = IndexMap::new();
 
-        if periods.is_empty() {
-            return Err(Error::invalid_input("periods cannot be empty"));
-        }
+    for name in scenario_set.scenarios.keys() {
+        let merged_overrides = scenario_set.resolve_overrides(name)?;
+        let mut model = base_model.clone();
+        apply_overrides(&mut model, &merged_overrides)?;
 
-        let baseline_results = results.scenarios.get(baseline).ok_or_else(|| {
-            Error::invalid_input(format!("Unknown baseline scenario '{baseline}'"))
-        })?;
+        let mut evaluator = Evaluator::new();
+        let results = match context {
+            Some((market, as_of, cutoff)) => {
+                evaluator.evaluate_with_market(&model, market, as_of, cutoff)?
+            }
+            None => evaluator.evaluate(&model)?,
+        };
+        out.insert(name.clone(), results);
+    }
 
-        let comparison_results = results.scenarios.get(comparison).ok_or_else(|| {
-            Error::invalid_input(format!("Unknown comparison scenario '{comparison}'"))
-        })?;
+    Ok(ScenarioResults { scenarios: out })
+}
 
-        let config = VarianceConfig::new(
-            baseline.to_string(),
-            comparison.to_string(),
-            metrics.to_vec(),
-            periods.to_vec(),
-        );
+/// Compute a variance-style diff between two evaluated scenarios.
+///
+/// This delegates to [`run_variance`] under the hood so that
+/// scenario diffs share the same semantics as other variance reports.
+///
+/// # Arguments
+///
+/// * `results` - Previously evaluated scenario outputs
+/// * `baseline` - Scenario name to treat as the base case
+/// * `comparison` - Scenario name to treat as the comparison case
+/// * `metrics` - Node ids to compare
+/// * `periods` - Periods to include in the diff
+///
+/// # Returns
+///
+/// Returns a [`ScenarioDiff`] wrapping the underlying [`VarianceReport`].
+///
+/// # Errors
+///
+/// Returns an error if either scenario is missing, or if `metrics` or
+/// `periods` is empty, or if the variance calculation fails.
+///
+/// # References
+///
+/// - One-pass variance decomposition context: `docs/REFERENCES.md#welford-1962`
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::dates::PeriodId;
+/// use finstack_quant_statements::builder::ModelBuilder;
+/// use finstack_quant_statements::types::AmountOrScalar;
+/// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet, evaluate_scenario_set, scenario_diff};
+/// use indexmap::IndexMap;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
+/// let model = {
+///     let mut model_builder = ModelBuilder::new("scenario-model");
+///     model_builder.periods("2025Q1..Q1", None)?;
+///     model_builder.value("revenue", &[(period, AmountOrScalar::scalar(100.0))]);
+///     model_builder.build()?
+/// };
+///
+/// let scenarios = IndexMap::from([
+///     ("base".to_string(), ScenarioDefinition {
+///         parent: None,
+///         period_overrides: IndexMap::new(),
+///         forecast_overrides: IndexMap::new(),
+///         overrides: IndexMap::new(),
+///     }),
+///     ("downside".to_string(), ScenarioDefinition {
+///         parent: Some("base".to_string()),
+///         period_overrides: IndexMap::new(),
+///         forecast_overrides: IndexMap::new(),
+///         overrides: IndexMap::from([(
+///             "revenue".to_string(),
+///             AmountOrScalar::scalar(90.0),
+///         )]),
+///     }),
+/// ]);
+///
+/// let set = ScenarioSet { scenarios };
+/// let results = evaluate_scenario_set(&model, &set, None, None, None)?;
+/// let diff = scenario_diff(&results, "base", "downside", &["revenue".to_string()], &[period])?;
+/// assert_eq!(diff.baseline, "base");
+/// # Ok(())
+/// # }
+/// ```
+pub fn scenario_diff(
+    results: &ScenarioResults,
+    baseline: &str,
+    comparison: &str,
+    metrics: &[String],
+    periods: &[PeriodId],
+) -> Result<ScenarioDiff> {
+    if metrics.is_empty() {
+        return Err(Error::invalid_input("metrics cannot be empty"));
+    }
 
-        let variance = run_variance(baseline_results, comparison_results, &config)?;
+    if periods.is_empty() {
+        return Err(Error::invalid_input("periods cannot be empty"));
+    }
 
-        Ok(ScenarioDiff {
-            baseline: baseline.to_string(),
-            comparison: comparison.to_string(),
-            variance,
-        })
+    let baseline_results = results
+        .get(baseline)
+        .ok_or_else(|| Error::invalid_input(format!("Unknown baseline scenario '{baseline}'")))?;
+
+    let comparison_results = results.get(comparison).ok_or_else(|| {
+        Error::invalid_input(format!("Unknown comparison scenario '{comparison}'"))
+    })?;
+
+    let config = VarianceConfig::new(
+        baseline.to_string(),
+        comparison.to_string(),
+        metrics.to_vec(),
+        periods.to_vec(),
+    );
+
+    let variance = run_variance(baseline_results, comparison_results, &config)?;
+
+    Ok(ScenarioDiff {
+        baseline: baseline.to_string(),
+        comparison: comparison.to_string(),
+        variance,
+    })
+}
+
+impl ScenarioSet {
+    /// Return scenario names in stored insertion order.
+    pub fn names(&self) -> Vec<String> {
+        self.scenarios.keys().cloned().collect()
     }
 
     /// Return the lineage of a scenario from root ancestor to the given name.
@@ -556,6 +501,24 @@ struct ResolvedOverrides {
 }
 
 impl ScenarioResults {
+    /// Return scenario names in stored insertion order.
+    pub fn names(&self) -> Vec<String> {
+        self.scenarios.keys().cloned().collect()
+    }
+
+    /// Borrow the evaluated statements for a named scenario.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact scenario label from the authored set, such as `"base"`.
+    ///
+    /// # Returns
+    ///
+    /// The scenario's statement results, or `None` for an unrecognized label.
+    pub fn get(&self, name: &str) -> Option<&StatementResult> {
+        self.scenarios.get(name)
+    }
+
     /// Return the number of scenarios.
     ///
     /// # Returns
@@ -604,8 +567,8 @@ impl ScenarioResults {
     /// - One Float64 column per scenario (named by scenario).
     /// - For each non-baseline scenario, an additional Float64 column
     ///   `<scenario>_vs_<baseline>_frac` computed as:
-    ///   `(scenario - baseline) / baseline`, with `0.0` used when the
-    ///   baseline is effectively zero to avoid infinities/NaNs.
+    ///   `(scenario - baseline) / baseline`. The change is null when either
+    ///   source value is unavailable or the baseline is effectively zero.
     ///
     /// The baseline scenario is chosen as:
     /// - `"base"` if present, otherwise
@@ -622,8 +585,8 @@ impl ScenarioResults {
     ///
     /// # Errors
     ///
-    /// Returns an error if the result set or metric list is empty, or if table
-    /// construction invariants fail.
+    /// Returns an error if the result set or metric list is empty, if a metric
+    /// is missing from the baseline, or if table construction invariants fail.
     ///
     /// # Examples
     ///
@@ -631,7 +594,7 @@ impl ScenarioResults {
     /// use finstack_quant_core::dates::PeriodId;
     /// use finstack_quant_statements::builder::ModelBuilder;
     /// use finstack_quant_statements::types::AmountOrScalar;
-    /// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
+    /// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet, evaluate_scenario_set};
     /// use indexmap::IndexMap;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -659,7 +622,7 @@ impl ScenarioResults {
     ///         )]),
     ///     }),
     /// ]);
-    /// let results = ScenarioSet { scenarios }.evaluate_all(&model)?;
+    /// let results = evaluate_scenario_set(&model, &ScenarioSet { scenarios }, None, None, None)?;
     ///
     /// let table = results.to_comparison_table(&["revenue"])?;
     /// assert!(!table.columns.is_empty());

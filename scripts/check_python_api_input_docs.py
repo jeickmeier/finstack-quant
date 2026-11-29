@@ -277,38 +277,6 @@ def fabricated_doc_messages(docstring: str) -> list[str]:
     return [message for message, pattern in FABRICATED_DOC_PATTERNS if pattern.search(normalized) is not None]
 
 
-def delegated_module_docstring(path: Path, tree: ast.Module) -> str | None:
-    """Read a matching stub for an explicit compiled-extension doc delegation."""
-    if path.suffix != ".py":
-        return None
-    native_aliases = {
-        alias.asname or alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "finstack_quant.finstack_quant"
-        for alias in node.names
-    }
-    for node in tree.body:
-        if not (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id == "__doc__"
-            and isinstance(node.value, ast.Attribute)
-            and node.value.attr == "__doc__"
-        ):
-            continue
-        owner = node.value.value
-        while isinstance(owner, ast.Attribute):
-            owner = owner.value
-        if not (isinstance(owner, ast.Name) and owner.id in native_aliases):
-            continue
-        stub = path.with_suffix(".pyi")
-        if not stub.is_file():
-            return None
-        return ast.get_docstring(ast.parse(stub.read_text(encoding="utf-8")))
-    return None
-
-
 def is_private_fragment(path: Path) -> bool:
     """Return whether ``path`` is a private stub fragment such as ``_foo.pyi`` or ``_dir/foo.pyi``.
 
@@ -349,8 +317,6 @@ class PublicCallableVisitor:
             self.inspect_body(tree.body)
             return
         docstring = ast.get_docstring(tree)
-        if docstring is None:
-            docstring = delegated_module_docstring(self.path, tree)
         if docstring is None:
             self.errors.append(DocumentationError(self.path, 1, "module", "missing module docstring"))
         elif not has_summary(docstring):

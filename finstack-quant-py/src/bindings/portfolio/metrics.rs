@@ -16,9 +16,7 @@ use pyo3::types::PyModule;
 
 type PyMetricSeriesEntry = (Vec<String>, f64, Py<PyDict>);
 
-/// Aggregated portfolio metrics: portfolio-wide totals by metric id, the raw
-/// per-position values they were summed from, and the diagnostics recording
-/// what was skipped or not summable.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics")]
 #[pyclass(
     name = "PortfolioMetrics",
     module = "finstack_quant.portfolio",
@@ -38,58 +36,20 @@ impl PyPortfolioMetrics {
 
 #[pymethods]
 impl PyPortfolioMetrics {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let payload = self.to_json(py)?;
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, payload)
-    }
-
-    /// Parse aggregate portfolio metrics from canonical JSON.
-    #[staticmethod]
-    #[pyo3(text_signature = "(metrics_json)")]
-    fn from_json(py: Python<'_>, metrics_json: &str) -> PyResult<Self> {
-        let metrics_json = metrics_json.to_owned();
-        let inner = py
-            .detach(move || serde_json::from_str(&metrics_json))
-            .map_err(display_to_py)?;
-        Ok(Self { inner })
-    }
-
-    /// Serialize aggregate portfolio metrics to canonical JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
-        let metrics = &self.inner;
-        py.detach(|| serde_json::to_string(metrics))
-            .map_err(display_to_py)
-    }
-
-    /// Portfolio-wide aggregated metrics keyed by metric id.
-    ///
-    /// Each value carries ``metric_id``, ``total`` and the ``by_entity``
-    /// breakdown, in canonical Rust ``IndexMap`` insertion order. Only summable
-    /// metrics are aggregated.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.aggregated")]
     #[getter]
     fn aggregated<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.aggregated)
     }
 
-    /// Raw per-position metric values keyed by position id.
-    ///
-    /// Each value carries the position's native ``currency`` — non-summable
-    /// metrics are quoted in it — and its ``metrics`` mapping.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.by_position")]
     #[getter]
     fn by_position<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.by_position)
     }
 
-    /// One aggregated metric (``{"metric_id", "total", "by_entity"}``) or
-    /// ``None`` when ``metric_id`` was not aggregated.
-    #[pyo3(text_signature = "(self, metric_id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.get_metric")]
+    #[pyo3(text_signature = "($self, metric_id)")]
     fn get_metric<'py>(
         &self,
         py: Python<'py>,
@@ -101,9 +61,8 @@ impl PyPortfolioMetrics {
             .transpose()
     }
 
-    /// One position's raw metrics (``{"currency", "metrics"}``) or ``None``
-    /// when ``position_id`` is absent.
-    #[pyo3(text_signature = "(self, position_id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.get_position_metrics")]
+    #[pyo3(text_signature = "($self, position_id)")]
     fn get_position_metrics<'py>(
         &self,
         py: Python<'py>,
@@ -115,51 +74,25 @@ impl PyPortfolioMetrics {
             .transpose()
     }
 
-    /// Portfolio total of one aggregated metric, or ``None`` when absent.
-    #[pyo3(text_signature = "(self, metric_id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.get_total")]
+    #[pyo3(text_signature = "($self, metric_id)")]
     fn get_total(&self, metric_id: &str) -> Option<f64> {
         self.inner.get_total(metric_id)
     }
 
-    /// Portfolio total of one aggregated metric, raising when it is absent.
-    ///
-    /// Binds the Rust method ``PortfolioMetrics::require_total``.
-    ///
-    /// Parameters
-    /// ----------
-    /// metric_id : str
-    ///     Fully qualified metric identifier (for example ``"dv01"`` or
-    ///     ``"bucketed_dv01::USD-OIS::10y"``).
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     The aggregated portfolio total in the portfolio base currency.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If no aggregate was produced for ``metric_id``.
-    #[pyo3(text_signature = "(self, metric_id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.require_total")]
+    #[pyo3(text_signature = "($self, metric_id)")]
     fn require_total(&self, metric_id: &str) -> PyResult<f64> {
         self.inner.require_total(metric_id).map_err(portfolio_to_py)
     }
 
-    /// Metric values excluded from aggregation because they were non-finite.
-    ///
-    /// A non-empty list means aggregation is incomplete; each entry records the
-    /// ``position_id``, ``metric_id`` and the offending ``value``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.skipped_metrics")]
     #[getter]
     fn skipped_metrics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.skipped_metrics)
     }
 
-    /// Positions that carried no risk measures because their valuation fell
-    /// back to PV-only.
-    ///
-    /// Such positions contribute zero to every total without producing a
-    /// ``skipped_metrics`` entry, so a non-empty list is the only signal that
-    /// the aggregate is partial.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.degraded_positions")]
     #[getter]
     fn degraded_positions(&self) -> Vec<String> {
         self.inner
@@ -169,25 +102,8 @@ impl PyPortfolioMetrics {
             .collect()
     }
 
-    /// Metric identifiers present in ``by_position`` that were not aggregated
-    /// into a portfolio total because they are not summable across positions
-    /// (for example ``ytm`` or ``duration``). Sorted and de-duplicated.
-    #[getter]
-    fn unaggregated_metrics(&self) -> Vec<String> {
-        self.inner.unaggregated_metrics.clone()
-    }
-
-    /// Decoded components, total, and ordered entity breakdown by base metric.
-    ///
-    /// Despite the ``_series`` suffix (which mirrors the Rust name) this is a
-    /// plain ``list`` of tuples, not a :class:`pandas.Series`. Use
-    /// :meth:`to_pandas` / :meth:`to_arrow` for the tabular view.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the base metric key is not canonically encoded.
-    #[pyo3(text_signature = "(self, base)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.metric_series")]
+    #[pyo3(text_signature = "($self, base)")]
     fn metric_series(&self, py: Python<'_>, base: &str) -> PyResult<Vec<PyMetricSeriesEntry>> {
         let base = base.parse().map_err(core_to_py)?;
         self.inner
@@ -234,18 +150,8 @@ impl PyPortfolioMetrics {
         )
     }
 
-    /// Export the raw per-position metric values as a long-format
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per ``(position, metric)`` pair — the row count is the total
-    /// number of metric values across positions, not the number of positions.
-    /// Built from the canonical
-    /// ``finstack_quant_portfolio::dataframe::metrics_to_table`` envelope so the
-    /// table cannot drift from the Rust export.
-    ///
-    /// Columns: ``metric_id``, ``position_id``, ``currency`` (the position's
-    /// native currency; non-summable metrics are quoted in it), ``value``.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.to_position_table")]
+    #[pyo3(text_signature = "($self)")]
     fn to_position_table(&self) -> PyResult<PyArrowTable> {
         let table = finstack_quant_portfolio::dataframe::metrics_to_table(&self.inner)
             .map_err(core_to_py)?;
@@ -269,26 +175,13 @@ impl PyPortfolioMetrics {
     }
 }
 
-tabular_methods!(PyPortfolioMetrics);
+tabular_methods!(
+    PyPortfolioMetrics,
+    "PortfolioMetrics",
+    module = "finstack_quant.portfolio._metrics"
+);
 
-/// Aggregate portfolio metrics from a valuation.
-///
-/// The aggregation currency and FX date are the valuation's own base currency
-/// and ``as_of``.
-///
-/// Parameters
-/// ----------
-/// valuation : PortfolioValuation
-///     A :class:`PortfolioValuation`.
-/// market : MarketContext
-///     A ``MarketContext`` supplying the FX spots used
-///     to convert out-of-base metrics.
-///
-/// Returns
-/// -------
-/// PortfolioMetrics
-///     Typed aggregate-metrics wrapper. Use :meth:`to_json`
-///     for the raw wire string.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "aggregate_metrics")]
 #[pyfunction]
 #[pyo3(text_signature = "(valuation, market)")]
 pub fn aggregate_metrics(
@@ -312,3 +205,15 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(aggregate_metrics, m)?)?;
     Ok(())
 }
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioMetrics,
+    finstack_quant_portfolio::metrics::PortfolioMetrics,
+    "PortfolioMetrics",
+    module = "finstack_quant.portfolio._metrics"
+);
+
+crate::bindings::macros::py_getters!(PyPortfolioMetrics |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.unaggregated_metrics")]
+    unaggregated_metrics -> Vec<String> = item.inner.unaggregated_metrics.clone();
+});

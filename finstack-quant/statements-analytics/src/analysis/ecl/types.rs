@@ -11,6 +11,7 @@
 //! - [`RatingPdMap`] -- rating-keyed map of [`RawPdCurve`] values
 
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, Interpolator, LinearStrategy};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
 use indexmap::IndexMap;
@@ -254,6 +255,41 @@ pub struct Exposure {
 }
 
 impl Exposure {
+    /// Project the reporting exposure into one ordered table row.
+    ///
+    /// Drawn EAD and undrawn commitment are amounts in the exposure currency;
+    /// CCF, LGD and EIR are decimal ratios. Remaining maturity is in years and
+    /// past due is in days. Unknown ratings are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the projected columns fail table-envelope validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let float = |name, value| TableColumn::new(name, TableColumnData::Float64(vec![value]));
+        let columns = vec![
+            TableColumn::new("id", TableColumnData::String(vec![self.id.clone()])),
+            float("ead", self.ead),
+            float("undrawn", self.undrawn),
+            float("ccf", self.ccf),
+            float("lgd", self.lgd),
+            float("eir", self.eir),
+            float("remaining_maturity_years", self.remaining_maturity_years),
+            TableColumn::new(
+                "days_past_due",
+                TableColumnData::Int64(vec![i64::from(self.days_past_due)]),
+            ),
+            TableColumn::new(
+                "current_rating",
+                TableColumnData::NullableString(vec![self.current_rating.clone()]),
+            ),
+            TableColumn::new(
+                "origination_rating",
+                TableColumnData::NullableString(vec![self.origination_rating.clone()]),
+            ),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
     /// Validate that the exposure's numeric invariants hold before it enters
     /// the ECL engine.
     ///

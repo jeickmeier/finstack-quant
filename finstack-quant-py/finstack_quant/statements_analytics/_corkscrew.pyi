@@ -35,7 +35,7 @@ class AccountType(_FactoryOnly):
         Parameters
         ----------
         value : str
-            Case-insensitive ``"asset"``, ``"liability"``, or ``"equity"`` value.
+            Exact snake-case label: ``"asset"``, ``"liability"``, or ``"equity"``.
 
         Returns
         -------
@@ -68,6 +68,16 @@ class AccountType(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[type[AccountType], str]]:
+        """Return the reconstruction callable and class-member lookup for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[AccountType], str]]
+            The ``getattr`` callable, the ``AccountType`` class, and this member's name.
         """
         ...
 
@@ -263,6 +273,16 @@ class CorkscrewAccount:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class CorkscrewConfig:
     """
     Configure corkscrew roll-forward validation across balance accounts.
@@ -402,6 +422,16 @@ class CorkscrewConfig:
         >>> CorkscrewConfig.from_json(config.to_json()).tolerance
         0.05
 
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -661,6 +691,16 @@ class CorkscrewReport(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class CorkscrewExtension:
     """
     Corkscrew extension for balance-sheet roll-forward validation.
@@ -672,6 +712,16 @@ class CorkscrewExtension:
     0.01
 
     """
+
+    def __repr__(self) -> str:
+        """Display the account count, tolerance, and validation error policy.
+
+        Returns
+        -------
+        str
+            A summary of the extension's configuration.
+        """
+        ...
 
     def __init__(self, config: CorkscrewConfig) -> None:
         """

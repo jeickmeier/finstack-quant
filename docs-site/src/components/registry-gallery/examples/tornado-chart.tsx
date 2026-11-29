@@ -2,20 +2,16 @@
 import type { ExampleProps } from "./props";
 import type { TornadoEntry } from "finstack-quant-wasm";
 import { TornadoChart } from "@/components/finstack/statements/components/tornado-chart/tornado-chart";
-import data from "../data.json";
+import { statementSensitivity } from "../fixtures";
 
-// Captured native statements_analytics.dcfSensitivity entries of the analyst
-// model; this item needs no worker.
-const entries = data.statementDcfSensitivity.entries as TornadoEntry[];
-const currency =
-  data.statementDcfSensitivity.baseline_enterprise_value.currency;
+const entries = statementSensitivity.tornado as TornadoEntry[];
 
 export function Example({ density = "compact" }: ExampleProps) {
   return (
     <TornadoChart
       entries={entries}
-      valueLabel={`Enterprise value change (${currency})`}
-      caption="Enterprise value change by DCF assumption"
+      valueLabel="Change in target metric"
+      caption="Statement sensitivity by assumption"
       density={density}
     />
   );

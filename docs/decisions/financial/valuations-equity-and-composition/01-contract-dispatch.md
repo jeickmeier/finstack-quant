@@ -111,7 +111,7 @@ The equity family registers Black-labelled vanilla, Heston Fourier, Heston MC, t
 
 ### Limitations, failures and alternatives
 
-A registered alternative is selectable but not automatically calibrated or domain-approved. `pretty_instrument_json` only parses and pretty-prints JSON; it does not validate an instrument. Schema examples are construction evidence, not price benchmarks. Direct native APIs and serialized routes may have different construction paths; the alternative of one permissive decoder is deliberately absent in these implementations.
+A registered alternative is selectable but not automatically calibrated or domain-approved. Schema examples are construction evidence, not price benchmarks. Direct native APIs and serialized routes may have different construction paths; the alternative of one permissive decoder is deliberately absent in these implementations.
 
 ### Evidence
 

@@ -61,6 +61,15 @@ class FxConversionPolicy(_FactoryOnly):
 
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[type[FxConversionPolicy], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[FxConversionPolicy], str]]
+            ``getattr``, the ``FxConversionPolicy`` type, and the name of its class constant.
+        """
+        ...
 
 class FxRateResult(_FactoryOnly):
     """
@@ -225,7 +234,15 @@ class FxRateResult(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
     def __float__(self) -> float: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...
 
@@ -322,6 +339,21 @@ class FxPairConvention:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[type[FxPairConvention], tuple[str, str, float]]:
+        """Return the pickle reconstruction tuple for this ordered FX pair.
+
+        Returns
+        -------
+        tuple[type[FxPairConvention], tuple[str, str, float]]
+            The validated constructor with the base and quote ISO currency codes
+            and the pip size in quote units per base unit.
+
+        Notes
+        -----
+        This method does not raise; it returns the stored constructor arguments.
         """
         ...
 

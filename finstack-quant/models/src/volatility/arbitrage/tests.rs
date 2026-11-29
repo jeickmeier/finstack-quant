@@ -397,6 +397,40 @@ fn report_has_correct_counts() {
 }
 
 #[test]
+fn bounds_only_accepts_a_normal_volatility_tenor_surface() {
+    let surface = VolSurface::builder("normal-swaptions")
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[5.0, 10.0])
+        .secondary_axis(VolSurfaceAxis::Tenor)
+        .quote_type(VolQuoteType::Normal)
+        .interpolation_mode(finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol)
+        .rows(&[vec![0.01, 0.02], vec![0.01, 0.01]])
+        .build()
+        .expect("normal tenor surface");
+    let config = ArbitrageCheckConfig {
+        check_butterfly: false,
+        check_calendar_spread: false,
+        check_local_vol_density: false,
+        check_call_price_spreads: false,
+        max_volatility: Some(0.015),
+        ..Default::default()
+    };
+    let report = check_surface(&surface, &config).expect("normal volatility bounds");
+    assert_eq!(report.violations.len(), 1);
+    let finding = &report.violations[0];
+    assert_eq!(finding.violation_type, ArbitrageType::VolatilityBounds);
+    assert_eq!(finding.location.strike, 10.0);
+    assert!((finding.magnitude - 0.005).abs() < 1e-12);
+
+    let with_calendar_spreads = ArbitrageCheckConfig {
+        check_calendar_spread: true,
+        forward_prices: Some(vec![0.02, 0.03]),
+        ..config
+    };
+    assert!(check_surface(&surface, &with_calendar_spreads).is_err());
+}
+
+#[test]
 fn config_rejects_enabled_checks_without_forwards() {
     let surface = flat_surface();
     let config = ArbitrageCheckConfig {
@@ -438,6 +472,7 @@ fn config_serialization_round_trip() {
         forward_prices: Some(vec![100.0, 101.0]),
         tolerance: 1e-8,
         min_severity: ArbitrageSeverity::Minor,
+        ..Default::default()
     };
 
     let json = serde_json::to_string(&config).expect("config should serialize");

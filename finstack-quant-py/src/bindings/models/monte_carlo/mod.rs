@@ -37,28 +37,23 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let all = PyList::new(
         py,
         [
-            "MoneyEstimate",
             "Estimate",
-            "PathSummary",
-            "LrmGreeks",
-            "simulate_paths",
-            "heston_satisfies_feller",
             "EuropeanPricer",
             "ExerciseBoundaryPoint",
-            "PathDependentPricer",
+            "LrmGreeks",
             "LsmcPricer",
             "LsmcResult",
-            "price_heston",
+            "MoneyEstimate",
+            "PathDependentPricer",
+            "PathSummary",
             "finite_diff_delta",
             "finite_diff_gamma",
+            "price_heston",
+            "simulate_paths",
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

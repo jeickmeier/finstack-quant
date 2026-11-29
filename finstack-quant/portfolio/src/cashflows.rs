@@ -27,7 +27,6 @@ use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::pricer::InstrumentType;
 use indexmap::IndexMap;
 use std::collections::HashMap;
-use std::str::FromStr;
 
 /// Options for [`aggregate_full_cashflows`].
 ///
@@ -235,94 +234,33 @@ impl PortfolioCashflows {
     /// * `currency` - ISO currency whose kind buckets are summed at each date.
     /// # Errors
     ///
-    /// Returns [`Error::Core`] if summing flows overflows finite `f64` range.
+    /// Returns [`Error::InvalidInput`] if a flow amount's currency disagrees
+    /// with its bucket, including buckets outside the requested currency.
+    /// Returns [`Error::Core`] if the sum overflows the finite `f64` range.
     pub fn net_in_currency_by_date(&self, currency: Currency) -> Result<Vec<(Date, f64)>> {
-        net_by_date(&self.by_date, currency)
-    }
-}
-
-/// The netting kernel shared by [`PortfolioCashflows::net_in_currency_by_date`]
-/// and [`net_in_currency_by_date_json`]: the Neumaier sum of every kind bucket
-/// in `currency` at each date, skipping dates without such a bucket.
-fn net_by_date<K>(
-    by_date: &IndexMap<Date, IndexMap<Currency, IndexMap<K, Money>>>,
-    currency: Currency,
-) -> Result<Vec<(Date, f64)>> {
-    let mut rows = Vec::new();
-    for (date, per_currency) in by_date {
-        let Some(per_kind) = per_currency
-            .get(&currency)
-            .filter(|kinds| !kinds.is_empty())
-        else {
-            continue;
-        };
-        let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for money in per_kind.values() {
-            acc.add(money.amount())?;
-        }
-        rows.push((*date, acc.get_total()?));
-    }
-    Ok(rows)
-}
-
-/// Classified totals keyed by payment date, currency and an opaque kind label.
-type ByDateWire = IndexMap<Date, IndexMap<Currency, IndexMap<String, Money>>>;
-
-/// Net same-currency cashflow amounts from a classified `by_date` JSON object.
-///
-/// Accepts either a full [`PortfolioCashflows`] payload or a bare `by_date`
-/// map. Kind keys are opaque strings (reporting fixtures may use mixed-case
-/// labels such as `"Notional"`). Money values use the canonical decimal-string
-/// amount and ISO currency representation. The map is deserialized into the
-/// typed `{date: {currency: {kind: Money}}}` structure and netted by the same
-/// kernel as [`PortfolioCashflows::net_in_currency_by_date`]; rows are sorted
-/// by date.
-///
-/// # Errors
-///
-/// Returns [`Error::InvalidInput`] when `cashflows_json` is not JSON or does
-/// not match that structure (an invalid date, currency key or money value), when
-/// `currency` is not a known ISO code, or when a money currency disagrees with
-/// its bucket. Every bucket is validated, including currencies other than the
-/// requested output currency.
-///
-/// # Arguments
-///
-/// * `cashflows_json` - Full cashflow-ladder JSON or a `{date: {ccy: {kind: money}}}`
-///   object (optionally wrapped as `{"by_date": ...}`).
-/// * `currency` - ISO-4217 code selecting which per-date currency bucket to net.
-pub fn net_in_currency_by_date_json(
-    cashflows_json: &str,
-    currency: &str,
-) -> Result<Vec<(String, f64)>> {
-    let currency = Currency::from_str(currency).map_err(|e| Error::InvalidInput(e.to_string()))?;
-    let mut value: serde_json::Value = serde_json::from_str(cashflows_json)
-        .map_err(|e| Error::InvalidInput(format!("invalid cashflow JSON: {e}")))?;
-    let by_date = match value.get_mut("by_date") {
-        Some(by_date) => by_date.take(),
-        None => value,
-    };
-    let by_date: ByDateWire = serde_json::from_value(by_date)
-        .map_err(|e| Error::InvalidInput(format!("invalid cashflow by_date ladder: {e}")))?;
-    for (date, per_currency) in &by_date {
-        for (bucket_currency, per_kind) in per_currency {
-            if let Some((kind, money)) = per_kind
-                .iter()
-                .find(|(_, money)| money.currency() != *bucket_currency)
-            {
-                return Err(Error::InvalidInput(format!(
-                    "cashflow money at '{date}/{bucket_currency}/{kind}' has currency {}, expected {bucket_currency}",
-                    money.currency()
-                )));
+        let mut rows = Vec::new();
+        for (date, per_currency) in &self.by_date {
+            for (bucket_currency, per_kind) in per_currency {
+                let matched = *bucket_currency == currency && !per_kind.is_empty();
+                let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+                for (kind, money) in per_kind {
+                    if money.currency() != *bucket_currency {
+                        return Err(Error::invalid_input(format!(
+                            "cashflow money at '{date}/{bucket_currency}/{kind}' has currency {}, expected {bucket_currency}",
+                            money.currency()
+                        )));
+                    }
+                    if matched {
+                        acc.add(money.amount())?;
+                    }
+                }
+                if matched {
+                    rows.push((*date, acc.get_total()?));
+                }
             }
         }
+        Ok(rows)
     }
-    let mut rows = net_by_date(&by_date, currency)?;
-    rows.sort_by_key(|row| row.0);
-    Ok(rows
-        .into_iter()
-        .map(|(date, amount)| (date.to_string(), amount))
-        .collect())
 }
 
 /// Aggregate contractual portfolio cashflows while preserving `CFKind` classification.
@@ -1151,38 +1089,67 @@ mod tests {
     }
 
     #[test]
-    fn net_in_currency_by_date_json_sums_kinds_and_sorts_dates() {
-        let json = r#"{
-            "by_date": {
-                "2025-04-15": {"USD": {"fixed": {"amount": "1011250", "currency": "USD"}}},
-                "2025-01-15": {"USD": {"Notional": {"amount": "-3000000", "currency": "USD"}}},
-                "2025-07-15": {"EUR": {"fixed": {"amount": "1", "currency": "EUR"}}}
-            }
-        }"#;
-        let rows = net_in_currency_by_date_json(json, "USD").expect("net ladder");
+    fn net_in_currency_by_date_uses_typed_ladder_order_and_sums_kinds() {
+        let later = date!(2025 - 04 - 15);
+        let earlier = date!(2025 - 01 - 15);
+        let mut ladder = empty_test_ladder();
+        ladder.by_date = IndexMap::from([
+            (
+                later,
+                IndexMap::from([(
+                    Currency::USD,
+                    IndexMap::from([
+                        (CFKind::Fixed, Money::from((100_i64, Currency::USD))),
+                        (CFKind::Notional, Money::from((900_i64, Currency::USD))),
+                    ]),
+                )]),
+            ),
+            (
+                earlier,
+                IndexMap::from([(
+                    Currency::USD,
+                    IndexMap::from([(CFKind::Notional, Money::from((-200_i64, Currency::USD)))]),
+                )]),
+            ),
+        ]);
         assert_eq!(
-            rows,
-            vec![
-                ("2025-01-15".to_string(), -3_000_000.0),
-                ("2025-04-15".to_string(), 1_011_250.0),
-            ]
+            ladder
+                .net_in_currency_by_date(Currency::USD)
+                .expect("net ladder"),
+            vec![(later, 1_000.0), (earlier, -200.0)],
         );
     }
+
     #[test]
-    fn json_netting_rejects_invalid_dates_money_and_bucket_currencies() {
-        for json in [
-            r#"{"not-a-date":{"USD":{"fixed":{"amount":"1","currency":"USD"}}}}"#,
-            r#"{"2025-02-30":{"USD":{"fixed":{"amount":"1","currency":"USD"}}}}"#,
-            r#"{"2025-01-01":{"USD":{"fixed":{"amount":"NaN","currency":"USD"}}}}"#,
-            r#"{"2025-01-01":{"USD":{"fixed":{"amount":"1","currency":"EUR"}}}}"#,
-            r#"{"2025-01-01":{"USD":{"fixed":{"amount":"1"}}}}"#,
-            r#"{"2025-01-01":{"USD":[]}}"#,
-            r#"{"2025-01-01":{"USD":{},"EUR":{"fixed":{"amount":"bad","currency":"EUR"}}}}"#,
-        ] {
-            assert!(
-                net_in_currency_by_date_json(json, "USD").is_err(),
-                "accepted {json}"
-            );
+    fn net_in_currency_by_date_validates_every_currency_bucket() {
+        let mut ladder = empty_test_ladder();
+        ladder.by_date = IndexMap::from([(
+            date!(2025 - 01 - 15),
+            IndexMap::from([
+                (
+                    Currency::USD,
+                    IndexMap::from([(CFKind::Fixed, Money::from((100_i64, Currency::USD)))]),
+                ),
+                (
+                    Currency::EUR,
+                    IndexMap::from([(CFKind::Fixed, Money::from((200_i64, Currency::GBP)))]),
+                ),
+            ]),
+        )]);
+        let error = ladder
+            .net_in_currency_by_date(Currency::USD)
+            .expect_err("currency mismatch");
+        assert!(error.to_string().contains("has currency GBP, expected EUR"));
+    }
+
+    fn empty_test_ladder() -> PortfolioCashflows {
+        PortfolioCashflows {
+            events: Vec::new(),
+            by_position: IndexMap::new(),
+            by_date: IndexMap::new(),
+            position_summaries: IndexMap::new(),
+            issues: Vec::new(),
+            fx_collapse_policy: CashflowFxPolicy::CipForward,
         }
     }
 }

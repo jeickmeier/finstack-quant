@@ -4,6 +4,8 @@ from collections.abc import Callable
 import datetime
 from decimal import Decimal
 import json
+import pickle
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -13,30 +15,50 @@ from finstack_quant.calibration import (
     CalibrationPlan,
     CalibrationResultEnvelope,
     CalibrationStep,
+    CapFloorHullWhiteStepParams,
     CdsQuote,
     CdsTrancheQuote,
+    DiscountCurveParams,
     FxSpotDatum,
+    HazardCurveParams,
+    InflationCurveParams,
     InflationQuote,
+    ParametricCurveParams,
     PriceDatum,
     RateQuote,
     SolverConfig,
-    StepWithQuotes,
     ValidationConfig,
     VolQuote,
+    VolSurfaceParams,
     XccyQuote,
     calibrate,
+    calibrate_bermudan_lmm_base_vol,
     dry_run,
-    validate_butterfly_spread,
-    validate_calendar_spread,
     validate_calibration,
-    validate_surface,
-    validate_vol_bounds,
 )
 from finstack_quant.calibration.hull_white import CapFloorQuote, SwaptionQuote
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext, VolSurface
 from finstack_quant.core.money import Money
+from finstack_quant.models.volatility import check_surface
 from finstack_quant.portfolio import ContractLimitExceededError
+from finstack_quant.valuations.instruments import BermudanSwaption, FxOption
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.models import ArbitrageCheckConfig
+
+
+def test_bermudan_lmm_accepts_typed_and_envelope_inputs() -> None:
+    """Both inputs reach the same Rust market lookup."""
+    swaption = BermudanSwaption.example()
+    market = MarketContext()
+    as_of = "2025-01-01"
+    for instrument in (swaption, json.loads(swaption.to_json())):
+        with pytest.raises(KeyError, match="USD-OIS"):
+            calibrate_bermudan_lmm_base_vol(instrument, market, as_of)
+
+    with pytest.raises(ValueError, match="bermudan_swaption"):
+        calibrate_bermudan_lmm_base_vol(FxOption.example(), market, as_of)  # type: ignore[invalid-argument-type]
 
 
 def test_price_datum_and_market_context_preserve_exact_money() -> None:
@@ -45,7 +67,8 @@ def test_price_datum_and_market_context_preserve_exact_money() -> None:
     for currency in (None, Currency("USD")):
         datum = PriceDatum("ASSET", money, currency)
         context = MarketContext().insert_price("ASSET", money, currency)
-        assert (datum.value, datum.currency) == context.get_price("ASSET") == (amount, "USD")
+        assert (datum.value, datum.currency) == (amount, "USD")
+        assert context.get_price("ASSET") == money
         restored = PriceDatum.from_json(datum.to_json())
         assert (restored.value, restored.currency) == (amount, "USD")
 
@@ -69,7 +92,7 @@ def test_swap_quote_preserves_finite_or_absent_spread(spread: float | None) -> N
     result = calibrate(
         CalibrationEnvelope(
             CalibrationPlan(
-                [CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-09-30"})],
+                [CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-09-30"))],
                 quote_sets={"USD-OIS": [quote.id]},
             ),
             market_data=[quote],
@@ -81,22 +104,22 @@ def test_swap_quote_preserves_finite_or_absent_spread(spread: float | None) -> N
 @pytest.mark.parametrize("seasonal_factors", [None, {"monthly_adjustments": [0.01, -0.01] * 6}])
 def test_inflation_step_rejects_removed_seasonal_factors(seasonal_factors: object) -> None:
     with pytest.raises(ValueError, match="seasonal_factors"):
-        CalibrationStep.inflation(
+        CalibrationStep(
             "USD-CPI",
-            {
-                "currency": "USD",
-                "base_date": "2026-09-30",
-                "discount_curve_id": "USD-OIS",
-                "index": "USA-CPI-U",
-                "observation_lag": "3M",
-                "base_cpi": 320.0,
-                "source_base_date": "2026-06-01",
-                "source_base_cpi": 320.0,
-                "day_count": "act_365f",
-                "interpolation": "linear",
-                "extrapolation": "extend",
-                "seasonal_factors": seasonal_factors,
-            },
+            InflationCurveParams(
+                currency="USD",
+                base_date="2026-09-30",
+                discount_curve_id="USD-OIS",
+                index="USA-CPI-U",
+                observation_lag="3M",
+                base_cpi=320.0,
+                source_base_date="2026-06-01",
+                source_base_cpi=320.0,
+                day_count="act_365f",
+                interpolation="linear",
+                extrapolation="extend",
+                seasonal_factors=seasonal_factors,
+            ),
             quote_set="cpi-quotes",
         )
 
@@ -110,14 +133,16 @@ def test_cap_floor_step_preserves_required_index_and_rejects_frequency_override(
         "base_date": "2026-09-30",
         "fit_tolerance": 1e-4,
     }
-    step = CalibrationStep.cap_floor_hull_white("HW-CAPS", params, quote_set="caps")
+    step = CalibrationStep("HW-CAPS", CapFloorHullWhiteStepParams(**params), quote_set="caps")
     encoded = json.loads(step.to_json())
     assert encoded["index_id"] == "EUR-EURIBOR-3M"
     assert "payment_frequency" not in encoded
     assert CalibrationStep.from_json(step.to_json()).params["index_id"] == "EUR-EURIBOR-3M"
 
     with pytest.raises(ValueError, match="payment_frequency"):
-        CalibrationStep.cap_floor_hull_white("HW-CAPS", {**params, "payment_frequency": "quarterly"}, quote_set="caps")
+        CalibrationStep(
+            "HW-CAPS", CapFloorHullWhiteStepParams(**params, payment_frequency="quarterly"), quote_set="caps"
+        )
 
     del encoded["index_id"]
     with pytest.raises(ValueError, match="index_id"):
@@ -132,8 +157,19 @@ def test_solver_config_constructor_and_json_reject_invalid_settings(settings: di
         SolverConfig.from_json(json.dumps(settings))
 
 
+def test_request_and_result_pickle_preserve_the_wire_envelopes() -> None:
+    request = CalibrationEnvelope(CalibrationPlan([], id="pickle"), [])
+    for original in (request, calibrate(request)):
+        wire = original.to_json()
+        restored = type(original).from_json(json=wire)
+        unpickled = pickle.loads(pickle.dumps(original))  # noqa: S301
+        assert type(unpickled) is type(original)
+        assert restored.to_json() == unpickled.to_json() == wire
+        assert restored.content_hash() == unpickled.content_hash() == original.content_hash()
+
+
 def test_result_loading_rejects_metadata_beyond_canonical_depth_limit() -> None:
-    payload = json.loads(calibrate(CalibrationEnvelope(CalibrationPlan([]))).to_json())
+    payload = json.loads(calibrate(CalibrationEnvelope(CalibrationPlan([]), [])).to_json())
     metadata: dict = {"leaf": 1}
     for _ in range(110):
         metadata = {"child": metadata}
@@ -154,29 +190,24 @@ def test_cap_floor_quote_rejects_lognormal_construction_and_json() -> None:
         )
 
 
-def test_omitted_optional_fields_take_the_rust_authoring_defaults_and_accept_none() -> None:
-    """CFCC-003: optional authoring fields reach the Rust consts; None is the omitted value."""
+def test_omitted_optional_fields_take_the_rust_authoring_defaults() -> None:
+    """Optional quote and typed step fields use Rust defaults."""
     futures = json.loads(RateQuote.futures("F", "CME:SR3", "2026-09-15", 96.5, convexity_adjustment=None).to_json())
     assert futures["convexity_adjustment"] == 0.0
     option = json.loads(VolQuote.option_vol("O", "AAPL", "2027-05-08", 155.0, 0.28, option_type=None).to_json())
     assert option["option_vol"]["option_type"] == "call"
-    hazard = CalibrationStep.hazard(
+    hazard = CalibrationStep(
         "ACME",
-        {
-            "entity": "ACME",
-            "currency": "USD",
-            "base_date": "2026-05-08",
-            "discount_curve_id": "USD-OIS",
-            "recovery_rate": 0.4,
-            "seniority": None,
-        },
+        HazardCurveParams(
+            entity="ACME", currency="USD", base_date="2026-05-08", discount_curve_id="USD-OIS", recovery_rate=0.4
+        ),
     )
     assert hazard.params["seniority"] == "senior"
     surface = {"base_date": "2026-05-08", "underlying_ticker": "AAPL"}
-    assert "model" not in CalibrationStep.vol_surface("V", surface).params
+    assert "model" not in CalibrationStep("V", VolSurfaceParams(**surface)).params
     with pytest.raises(ValueError, match=r"unknown field.*model"):
-        CalibrationStep.vol_surface("V", {**surface, "model": "sabr"})
-    assert CalibrationStep.parametric("P", {"base_date": "2026-05-08", "model": None}).params["model"] == "ns"
+        CalibrationStep("V", VolSurfaceParams(**surface, model="sabr"))
+    assert CalibrationStep("P", ParametricCurveParams(base_date="2026-05-08")).params["model"] == "ns"
 
 
 def test_hull_white_quote_flags_are_required() -> None:
@@ -208,7 +239,7 @@ def test_typed_market_data_feeds_the_envelope() -> None:
         RateQuote.swap("USD-SWAP-2Y", "USD-SOFR-OIS", "2Y", 0.049),
     ]
     plan = CalibrationPlan(
-        [CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"})],
+        [CalibrationStep("USD-OIS", DiscountCurveParams(currency="USD", base_date="2026-05-08"))],
         quote_sets={"USD-OIS": [quote.id for quote in quotes]},
         settings={"fx": {"pivot_currency": None}},
     )
@@ -288,23 +319,33 @@ def test_typed_quotes_expose_fields_and_reject_invalid_inputs() -> None:
     assert FxSpotDatum("EURUSD", "EUR", "USD", 1.1).from_ == "EUR"
 
 
-def test_surface_validators_accept_a_clean_surface_and_reject_arbitrage() -> None:
-    """CFCC-009: the Rust vol-surface checks run on a standalone surface."""
+def _overlap_checks(forwards: list[float]) -> "ArbitrageCheckConfig":
+    return {
+        "check_butterfly": False,
+        "check_calendar_spread": True,
+        "check_local_vol_density": False,
+        "calendar_probe_scope": "later_overlap",
+        "forward_prices": forwards,
+        "tolerance": 1e-8,
+    }
+
+
+def test_model_surface_checks_distinguish_findings_from_invalid_inputs() -> None:
     clean = _surface([[0.205, 0.20, 0.205], [0.215, 0.21, 0.215]])
-    config = ValidationConfig()
-    validate_vol_bounds(clean, config)
-    validate_surface(clean, config, [100.0, 100.0])
-    validate_calendar_spread(clean, config, [100.0, 100.0])
-    validate_butterfly_spread(clean, config, [100.0, 100.0])
+    config = _overlap_checks([100.0, 100.0]) | {"check_call_price_spreads": True}
+    assert check_surface(clean, config).passed
 
     inverted = _surface([[0.30, 0.30, 0.30], [0.10, 0.10, 0.10]])
-    with pytest.raises(ValueError, match=r"(?i)calendar"):
-        validate_calendar_spread(inverted, config, [100.0, 100.0])
-    validate_calendar_spread(inverted, ValidationConfig(check_arbitrage=False), [100.0, 100.0])
-    with pytest.raises(ValueError, match="forward"):
-        validate_surface(clean, config, [100.0])
-    with pytest.raises(ValueError, match="volatility"):
-        validate_vol_bounds(clean, ValidationConfig(max_volatility=0.1))
+    report = check_surface(inverted, config)
+    assert not report.passed
+    assert report.by_type["calendar_spread"] > 0
+    bounds = {
+        "check_butterfly": False,
+        "check_calendar_spread": False,
+        "check_local_vol_density": False,
+        "max_volatility": 0.1,
+    }
+    assert check_surface(clean, bounds).by_type == {"volatility_bounds": 6}
 
 
 @pytest.mark.parametrize(
@@ -386,7 +427,7 @@ def test_calibration_currency_conversion_uses_the_core_contract() -> None:
 @pytest.mark.parametrize(
     "factory",
     [
-        lambda currency: CalibrationStep.discount("USD-OIS", {"currency": currency, "base_date": "2026-05-08"}),
+        lambda currency: CalibrationStep("USD-OIS", DiscountCurveParams(currency=currency, base_date="2026-05-08")),
         lambda currency: CdsQuote.upfront({
             "id": "CDS",
             "entity": "ACME",
@@ -421,16 +462,13 @@ def test_calibration_params_objects_take_currency_wire_codes(
         factory("NOT-A-CURRENCY")
 
 
-@pytest.mark.parametrize("check_arbitrage", [False, True])
 @pytest.mark.parametrize(
     "forwards", [[], [100.0], [100.0, 0.0], [100.0, -1.0], [100.0, float("nan")], [100.0, float("inf")]]
 )
-def test_surface_validation_requires_forward_inputs(check_arbitrage: bool, forwards: list[float]) -> None:
+def test_sampled_model_checks_require_one_positive_forward_per_expiry(forwards: list[float]) -> None:
     surface = _surface([[0.20, 0.20, 0.20], [0.21, 0.21, 0.21]])
-    config = ValidationConfig(check_arbitrage=check_arbitrage)
-    for validate in (validate_surface, validate_calendar_spread, validate_butterfly_spread):
-        with pytest.raises(ValueError, match="forward"):
-            validate(surface, config, forwards)
+    with pytest.raises(ValueError, match=r"forward|finite|JSON|number"):
+        check_surface(surface, _overlap_checks(forwards))
 
 
 def test_surface_calendar_uses_forward_moneyness() -> None:
@@ -443,69 +481,48 @@ def test_surface_calendar_uses_forward_moneyness() -> None:
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    config = ValidationConfig()
-    validate_calendar_spread(surface, config, [100.0, 100.0])
-    with pytest.raises(ValueError, match="fixed forward-moneyness"):
-        validate_calendar_spread(surface, config, [100.0, 200.0])
-    validate_calendar_spread(surface, ValidationConfig(tolerance=0.09), [100.0, 200.0])
-    with pytest.raises(ValueError, match="volatility"):
-        validate_surface(surface, ValidationConfig(check_arbitrage=False, max_volatility=0.1), [100.0, 200.0])
+    assert check_surface(surface, _overlap_checks([100.0, 100.0])).passed
+    drift = _overlap_checks([100.0, 200.0])
+    report = check_surface(surface, drift)
+    assert not report.passed
+    assert report.by_type["calendar_spread"] > 0
+    assert check_surface(surface, drift | {"tolerance": 0.09}).passed
 
 
 def test_calibration_params_objects_take_python_dates() -> None:
     """A ``datetime.date`` in a params object serializes to its ISO string."""
-    as_date = CalibrationStep.discount("D", {"currency": "USD", "base_date": datetime.date(2026, 5, 8)})
-    as_text = CalibrationStep.discount("D", {"currency": "USD", "base_date": "2026-05-08"})
+    as_date = CalibrationStep("D", DiscountCurveParams(currency="USD", base_date=datetime.date(2026, 5, 8)))
+    as_text = CalibrationStep("D", DiscountCurveParams(currency="USD", base_date="2026-05-08"))
     assert as_date.to_json() == as_text.to_json()
-    with pytest.raises(ValueError, match="invalid discount step"):
-        CalibrationStep.discount("D", {"currency": "USD", "base_date": datetime.datetime(2026, 5, 8, 12)})
+    with pytest.raises(ValueError, match="invalid DiscountCurveParams"):
+        CalibrationStep("D", DiscountCurveParams(currency="USD", base_date=datetime.datetime(2026, 5, 8, 12)))
 
 
-def test_inline_calibration_inputs_match_explicit_envelope() -> None:
-    step = CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-09-30"})
+def test_calibration_plan_preserves_shared_quote_inputs_and_derives_quote_shocks() -> None:
+    params = DiscountCurveParams(currency="USD", base_date="2026-09-30")
+    first = CalibrationStep("USD-OIS", params, quote_set="deposits")
+    next_step = CalibrationStep("USD-OIS-2", params, quote_set="deposits")
     quote = RateQuote.deposit("USD-DEP-3M", "USD-SOFR-OIS", "3M", 0.04)
-    explicit = CalibrationEnvelope(
-        CalibrationPlan([step], id="inline", quote_sets={"USD-OIS": [quote.id]}),
-        market_data=[quote],
-    )
-    authored = CalibrationEnvelope.from_steps("inline", [StepWithQuotes(step, [quote])])
-    assert authored.content_hash() == explicit.content_hash()
-    assert calibrate(authored).success
-
-
-def test_inline_calibration_preserves_quote_set_reuse_and_rejects_duplicate_inputs() -> None:
-    params = {"currency": "USD", "base_date": "2026-09-30"}
-    first = CalibrationStep.discount("USD-OIS", params, quote_set="deposits")
-    next_step = CalibrationStep.discount("USD-OIS-2", params, quote_set="deposits")
-    quote = RateQuote.deposit("USD-DEP-3M", "USD-SOFR-OIS", "3M", 0.04)
-    envelope = CalibrationEnvelope.from_steps("reuse", [StepWithQuotes(first, [quote]), StepWithQuotes(next_step, [])])
-    assert envelope.plan.quote_sets == {"deposits": ["USD-DEP-3M"]}
+    plan = CalibrationPlan([first, next_step], id="reuse", quote_sets={"deposits": [quote.id]})
+    envelope = CalibrationEnvelope(plan, market_data=[quote])
+    assert envelope.plan.quote_sets == {"deposits": [quote.id]}
     assert len(envelope.market_data) == 1
-    original = CalibrationEnvelope.from_steps("reuse", [StepWithQuotes(first, [quote])])
-    assert original.with_step(StepWithQuotes(next_step, [])).content_hash() == envelope.content_hash()
-    with pytest.raises(ValueError, match="Duplicate definition of calibration quote set"):
-        original.with_step(StepWithQuotes(next_step, [quote]))
-    assert len(original.plan.steps) == 1
+    assert calibrate(envelope).success
+
     bumped = envelope.bump_quotes_bp(2.5, quote_set="deposits")
-    shifted = RateQuote.deposit("USD-DEP-3M", "USD-SOFR-OIS", "3M", 0.04025)
-    expected = CalibrationEnvelope.from_steps(
-        "reuse", [StepWithQuotes(first, [shifted]), StepWithQuotes(next_step, [])]
-    )
-    assert bumped.content_hash() == expected.content_hash()
-    assert original.with_step(StepWithQuotes(next_step, [])).content_hash() == envelope.content_hash()
+    shifted = RateQuote.deposit(quote.id, "USD-SOFR-OIS", "3M", 0.04025)
+    assert bumped.content_hash() == CalibrationEnvelope(plan, [shifted]).content_hash()
+    assert envelope.market_data[0]["rate"] == 0.04
     removed = envelope.without_quote(quote.id)
     assert removed.plan.quote_sets == {"deposits": []}
     assert not removed.market_data
     with pytest.raises(ValueError, match="bump must be finite"):
         envelope.bump_quotes_bp(float("nan"))
-
-    with pytest.raises(ValueError, match="duplicate calibration market input"):
-        CalibrationEnvelope.from_steps("duplicate", [StepWithQuotes(first, [quote, quote])])
+    with pytest.raises(CalibrationEnvelopeError, match="duplicate"):
+        validate_calibration(CalibrationEnvelope(plan, [quote, quote]))
 
 
 def test_native_step_parameters_use_distinct_output_and_quote_ids() -> None:
-    from finstack_quant.calibration import DiscountCurveParams
-
     fields = DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date="2026-05-08")
     step = CalibrationStep("discount-front", fields, "on-the-run")
     wire = json.loads(step.to_json())
@@ -522,7 +539,7 @@ def test_native_step_parameters_use_distinct_output_and_quote_ids() -> None:
 
 @pytest.mark.parametrize("read", [dry_run, validate_calibration, calibrate])
 def test_execution_requires_a_typed_envelope_or_dict(read: Callable[[object], object]) -> None:
-    envelope = CalibrationEnvelope(CalibrationPlan([], id="smoke"))
+    envelope = CalibrationEnvelope(CalibrationPlan([], id="smoke"), [])
     wire = json.loads(envelope.to_json())
 
     class EnvelopeLike:
@@ -536,12 +553,9 @@ def test_execution_requires_a_typed_envelope_or_dict(read: Callable[[object], ob
             read(value)
 
 
-def test_step_with_quotes_requires_a_sequence() -> None:
-    step = CalibrationStep.discount("USD-OIS", {"currency": "USD", "base_date": "2026-05-08"})
-    assert StepWithQuotes(step, ()).step.id == "USD-OIS"
-    for quotes in (None, "", b"", bytearray(), {}, iter(())):
-        with pytest.raises(TypeError, match="quotes"):
-            StepWithQuotes(step, quotes)
+def test_calibration_envelope_requires_market_data() -> None:
+    with pytest.raises(TypeError, match="market_data"):
+        CalibrationEnvelope(CalibrationPlan([]))
 
 
 @pytest.mark.parametrize(("base", "quote", "rate"), [("EUR", "EUR", 1.0), ("EUR", "USD", 0.0), ("EUR", "USD", -1.0)])
@@ -578,13 +592,13 @@ def test_fx_spot_rejects_boolean_rate() -> None:
         FxSpotDatum("spot", "EUR", "USD", True)
 
 
-def test_step_factories_and_serde_reject_blank_identifiers() -> None:
+def test_step_constructor_and_serde_reject_blank_identifiers() -> None:
     params = {"currency": "USD", "base_date": "2026-05-08"}
     for step_id, quote_set in ((" ", "quotes"), ("USD-OIS", " ")):
         with pytest.raises(ValueError, match="IDs must be nonempty"):
-            CalibrationStep.discount(step_id, params, quote_set)
+            CalibrationStep(step_id, DiscountCurveParams(**params), quote_set)
 
-    step = CalibrationStep.discount("USD-OIS", params)
+    step = CalibrationStep("USD-OIS", DiscountCurveParams(**params))
     assert step.quote_set == "USD-OIS"
     assert step.params["curve_id"] == "USD-OIS"
     for field in ("id", "quote_set"):

@@ -61,7 +61,7 @@ impl InstrumentMutator for MockInstrument {
 /// consequence, and both covenants must appear in the report map.
 #[test]
 fn project_finance_lockup_breach_blocks_distributions_without_default() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     let template = templates::CovenantTemplate::ProjectFinance {
         min_dscr: 1.05,
         distribution_lockup_dscr: 1.25,
@@ -128,7 +128,7 @@ fn project_finance_lockup_breach_blocks_distributions_without_default() {
 
 #[test]
 fn duplicate_instance_keys_are_rejected_at_evaluation() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     // Two same-type covenants without labels collide on "min_dscr".
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
@@ -159,7 +159,7 @@ fn duplicate_instance_keys_are_rejected_at_evaluation() {
 
 #[test]
 fn negative_ebitda_leverage_breaches_max_ratio_covenant() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -192,7 +192,7 @@ fn negative_ebitda_leverage_breaches_max_ratio_covenant() {
 fn negative_metric_still_passes_custom_maximum() {
     // Custom maximum covenants keep plain IEEE semantics: negative values
     // may be legitimate (e.g. net-short exposure caps).
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::Custom {
@@ -214,7 +214,7 @@ fn negative_metric_still_passes_custom_maximum() {
 
 #[test]
 fn relative_headroom_keeps_sign_for_negative_threshold() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::Custom {
@@ -253,7 +253,7 @@ fn relative_headroom_keeps_sign_for_negative_threshold() {
 
 #[test]
 fn persistent_breach_is_one_episode_with_one_consequence_application() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -307,7 +307,7 @@ fn persistent_breach_is_one_episode_with_one_consequence_application() {
 
 #[test]
 fn recovery_before_cure_deadline_marks_breach_cured() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -351,7 +351,7 @@ fn recovery_before_cure_deadline_marks_breach_cured() {
 
 #[test]
 fn validation_rejects_negative_cure_duplicate_schedule_and_overlapping_windows() {
-    let mut negative_cure = CovenantEngine::new();
+    let mut negative_cure = CovenantEngine::default();
     negative_cure.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -370,7 +370,7 @@ fn validation_rejects_negative_cure_duplicate_schedule_and_overlapping_windows()
     let non_finite_schedule = ThresholdSchedule::new(vec![(d(2025, 1, 1), f64::NAN)]);
     assert!(non_finite_schedule.is_err());
 
-    let mut overlapping = CovenantEngine::new();
+    let mut overlapping = CovenantEngine::default();
     let spec = CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },
@@ -394,7 +394,7 @@ fn validation_rejects_negative_cure_duplicate_schedule_and_overlapping_windows()
 
 #[test]
 fn window_fallback_to_base_specs_is_explicit() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::MaxDebtToEbitda { threshold: 4.0 },

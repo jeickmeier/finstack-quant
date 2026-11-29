@@ -36,7 +36,7 @@ const requests = [
     calendarId: null,
   },
 ];
-// The worker's ScenariosApi.validateScenarioSpec.
+// The worker's ScenariosApi.parseScenarioSpec.
 const canonical = (spec) =>
   JSON.stringify(native.parseScenarioSpec(JSON.stringify(spec)));
 // The worker's ScenariosApi.horizonReturn.

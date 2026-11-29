@@ -4,12 +4,15 @@ Validates that the Python bindings produce results consistent with the
 underlying Rust implementation.
 """
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from inspect import signature
 import json
 import math
+import pickle
 
+import numpy as np
 import pytest
 
 from finstack_quant.core.currency import Currency
@@ -35,10 +38,12 @@ from finstack_quant.core.market_data import (
     FxMatrix,
     FxPairConvention,
     HazardCurve,
+    InflationCurve,
     InflationExpectedRelease,
     InflationIndex,
     InflationObservation,
     MarketContext,
+    PriceCurve,
     ScalarTimeSeries,
     VolSurface,
     invert_fx_rate,
@@ -46,6 +51,117 @@ from finstack_quant.core.market_data import (
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, CreditRating, Rate
 from finstack_quant.models.credit import RatingFactorTable
+
+
+@pytest.mark.parametrize(
+    ("constructor", "args", "options"),
+    [
+        (
+            DiscountCurve,
+            ("curve", "2025-01-01", [(0.0, 1.0), (1.0, 0.95)]),
+            {"day_count": DayCount.ACT_365F, "interp": "log_linear", "extrapolation": "flat"},
+        ),
+        (
+            ForwardCurve,
+            ("curve", "2025-01-01", [(0.0, 1.0), (1.0, 0.95)]),
+            {
+                "day_count": DayCount.ACT_365F,
+                "interp": "log_linear",
+                "extrapolation": "flat",
+                "index_tenor": Tenor.monthly(),
+            },
+        ),
+        (
+            HazardCurve,
+            ("curve", "2025-01-01", [(1.0, 0.02)]),
+            {"day_count": DayCount.ACT_365F, "recovery_rate": 0.4, "currency": Currency("USD")},
+        ),
+        (
+            InflationCurve,
+            ("curve", "2025-01-01", [(0.0, 300.0), (1.0, 306.0)]),
+            {"day_count": DayCount.ACT_365F, "interp": "linear", "extrapolation": "flat"},
+        ),
+        (
+            PriceCurve,
+            ("curve", "2025-01-01", [(0.0, 70.0), (1.0, 71.0)]),
+            {"day_count": DayCount.ACT_365F, "interp": "linear", "extrapolation": "flat", "kind": "price"},
+        ),
+        (
+            VolSurface,
+            ("curve", [1.0], [5.0], [[0.002]]),
+            {"secondary_axis": "tenor", "quote_type": "normal", "interpolation_mode": "vol"},
+        ),
+        (
+            FxDeltaVolSurface,
+            ("curve", ("EUR", Currency("USD")), [1.0], [0.09], [0.015], [0.007]),
+            {
+                "delta_convention": "forward_unadjusted",
+                "atm_convention": "delta_neutral_straddle",
+                "butterfly_convention": "smile",
+            },
+        ),
+    ],
+)
+def test_curve_constructors_reject_unknown_keywords(
+    constructor: Callable[
+        ..., DiscountCurve | ForwardCurve | HazardCurve | InflationCurve | PriceCurve | VolSurface | FxDeltaVolSurface
+    ],
+    args: tuple[object, ...],
+    options: dict[str, object],
+) -> None:
+    assert constructor(*args, **options).id == "curve"
+    with pytest.raises(TypeError, match="unexpected keyword argument 'unrecognized'"):
+        constructor(*args, **options, unrecognized=True)
+
+
+@pytest.mark.parametrize("boolean", [True, np.bool_(True)], ids=["bool", "numpy-bool"])
+@pytest.mark.parametrize(
+    ("constructor", "options"),
+    [
+        (DiscountCurve, {"interp": "log_linear", "extrapolation": "flat"}),
+        (ForwardCurve, {"interp": "log_linear", "extrapolation": "flat"}),
+        (HazardCurve, {"recovery_rate": 0.4}),
+        (InflationCurve, {"interp": "linear", "extrapolation": "flat"}),
+        (PriceCurve, {"interp": "linear", "extrapolation": "flat", "kind": "price"}),
+    ],
+)
+def test_dated_curve_constructors_reject_boolean_knots(
+    constructor: Callable[..., DiscountCurve | ForwardCurve | HazardCurve | InflationCurve | PriceCurve],
+    options: dict[str, object],
+    boolean: bool | np.bool_,
+) -> None:
+    with pytest.raises(TypeError, match="knot time must be numeric, not bool"):
+        constructor("curve", "2025-01-01", [(boolean, 0.95)], day_count="act_365f", **options)
+    with pytest.raises(TypeError, match="knot value must be numeric, not bool"):
+        constructor("curve", "2025-01-01", [(1.0, boolean)], day_count="act_365f", **options)
+
+
+@pytest.mark.parametrize("boolean", [True, np.bool_(True)], ids=["bool", "numpy-bool"])
+def test_hazard_curve_rejects_boolean_recovery(boolean: bool | np.bool_) -> None:
+    with pytest.raises(TypeError, match="recovery_rate must be numeric, not bool"):
+        HazardCurve("HZ", "2025-01-01", [(1.0, 0.02)], recovery_rate=boolean, day_count="act_365f")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("boolean", [True, np.bool_(True)], ids=["bool", "numpy-bool"])
+@pytest.mark.parametrize("field", ["expiries", "atm_vols", "rr_25d", "bf_25d", "rr_10d", "bf_10d"])
+def test_fx_delta_vol_surface_rejects_boolean_quotes(field: str, boolean: bool | np.bool_) -> None:
+    quotes = {
+        "expiries": [1.0],
+        "atm_vols": [0.09],
+        "rr_25d": [0.015],
+        "bf_25d": [0.007],
+        "rr_10d": [0.02],
+        "bf_10d": [0.01],
+    }
+    with pytest.raises(TypeError, match=rf"{field} must be numeric, not bool"):
+        FxDeltaVolSurface(
+            "EURUSD",
+            "EUR/USD",
+            delta_convention="forward_unadjusted",
+            atm_convention="delta_neutral_straddle",
+            butterfly_convention="smile",
+            **{**quotes, field: [boolean]},  # type: ignore[arg-type]
+        )
 
 
 def test_quantile_invalid_probability_raises_and_empty_returns_none() -> None:
@@ -329,8 +445,8 @@ class TestCoreTypesParity:
             linalg.symmetric_eigen([[1.0, 0.5], [0.4, 1.0]])
 
     def test_credit_rating_notches_are_preserved_and_models_owns_warf(self) -> None:
-        assert CreditRating("BBB+") == CreditRating.BBB_PLUS
-        assert CreditRating("Baa1") == CreditRating.BBB_PLUS
+        assert CreditRating.from_name("BBB+") == CreditRating.BBB_PLUS
+        assert CreditRating.from_name("Baa1") == CreditRating.BBB_PLUS
         assert str(CreditRating.BBB_PLUS) == "BBB+"
         assert RatingFactorTable.from_registry_id("moodys_standard").get_factor(CreditRating.BBB_PLUS) > 0.0
 
@@ -638,7 +754,7 @@ class TestForwardCurveParity:
             "index_tenor": "3M",
         }
         options.update(overrides)
-        return ForwardCurve(options)  # type: ignore[arg-type]
+        return ForwardCurve(**options)  # type: ignore[arg-type]
 
     def test_construction(self) -> None:
         """ID, base date, index tenor and the prepended unit factor survive construction."""
@@ -654,9 +770,9 @@ class TestForwardCurveParity:
         assert self._curve().df(1.0) == pytest.approx(math.exp(-0.045), abs=1e-15)
 
     def test_constructor_rejects_incomplete_or_unknown_options(self) -> None:
-        with pytest.raises(TypeError, match="missing ForwardCurve option 'base_date'"):
-            ForwardCurve({"id": "USD-SOFR"})  # type: ignore[arg-type]
-        with pytest.raises(TypeError, match="unknown ForwardCurve option 'extrapoltion'"):
+        with pytest.raises(TypeError, match="base_date"):
+            ForwardCurve(id="USD-SOFR")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="unexpected keyword argument 'extrapoltion'"):
             self._curve(extrapoltion="flat")
 
     def test_index_tenor_is_optional_and_readonly(self) -> None:
@@ -671,19 +787,21 @@ class TestForwardCurveParity:
         t_6m = 183.0 / 360.0
         p_3m = 1.0 / (1.0 + 0.04 * t_3m)
         p_6m = p_3m / (1.0 + 0.045 * (t_6m - t_3m))
-        curve = ForwardCurve({
-            "id": "USD-SOFR",
-            "base_date": date(2024, 1, 1),
-            "knots": [(t_3m, p_3m), (t_6m, p_6m)],
-            "interp": "log_linear",
-            "extrapolation": "extend",
-            "day_count": "act_360",
-        })
+        curve = ForwardCurve(
+            id="USD-SOFR",
+            base_date=date(2024, 1, 1),
+            knots=[(t_3m, p_3m), (t_6m, p_6m)],
+            interp="log_linear",
+            extrapolation="extend",
+            day_count="act_360",
+        )
         assert curve.rate_between(0.0, t_3m, t_3m) == pytest.approx(0.04, abs=1e-14)
         assert curve.rate_between(t_3m, t_6m, t_6m - t_3m) == pytest.approx(0.045, abs=1e-14)
 
     def test_constructor_runtime_signature_matches_stub(self) -> None:
-        assert str(signature(ForwardCurve)) == "(options)"
+        assert str(signature(ForwardCurve)) == (
+            "(id, base_date, knots, *, interp, extrapolation, day_count, calendar_id=None, index_tenor=None)"
+        )
 
     def test_bus252_uses_the_constructor_calendar(self) -> None:
         curve = self._curve(day_count="bus_252", calendar_id="usny")
@@ -950,17 +1068,14 @@ class TestMarketContextParity:
         )
         assert curve.recovery_rate == recovery
 
-    def test_insert_and_get_price_returns_value_and_optional_currency(self) -> None:
+    def test_insert_and_get_price_matches_prices(self) -> None:
         mc = MarketContext()
         mc.insert_price("EQUITY-SPOT", 185.25, "USD")
         mc.insert_price("DIVIDEND-YIELD", 0.005)
 
-        spot_value, spot_currency = mc.get_price("EQUITY-SPOT")
-        dividend_value, dividend_currency = mc.get_price("DIVIDEND-YIELD")
-        assert spot_value == Decimal("185.25")
-        assert spot_currency == "USD"
-        assert dividend_value == pytest.approx(0.005)
-        assert dividend_currency is None
+        prices = mc.prices()
+        assert mc.get_price("EQUITY-SPOT") == prices["EQUITY-SPOT"] == Money.from_decimal(Decimal("185.25"), "USD")
+        assert mc.get_price("DIVIDEND-YIELD") == prices["DIVIDEND-YIELD"] == pytest.approx(0.005)
 
     @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
     def test_insert_price_rejects_non_finite_values(self, value: float) -> None:
@@ -983,16 +1098,14 @@ class TestMarketContextParity:
         mc.insert_price("EQUITY-SPOT", Decimal("185.2500000000000000001"), Currency("USD"))
 
         restored = MarketContext.from_json(mc.to_json())
-        value, currency = restored.get_price("EQUITY-SPOT")
-        assert value == Decimal("185.2500000000000000001")
-        assert currency == "USD"
+        assert restored.get_price("EQUITY-SPOT") == Money.from_decimal(Decimal("185.2500000000000000001"), "USD")
 
     def test_unitless_price_converts_decimal_to_nearest_float(self) -> None:
         mc = MarketContext()
         mc.insert_price("EXACT", Decimal("0.5"))
         mc.insert_price("NEAREST", Decimal("0.1"))
-        assert mc.get_price("EXACT") == (0.5, None)
-        assert mc.get_price("NEAREST") == (0.1, None)
+        assert mc.get_price("EXACT") == 0.5
+        assert mc.get_price("NEAREST") == 0.1
 
     @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
     def test_unitless_price_finiteness_comes_from_rust(self, value: float) -> None:
@@ -1046,7 +1159,7 @@ class TestMarketContextParity:
         index = InflationIndex("I", [InflationObservation("2024-01-01", value, "2024-02-13")], "USD", "2024-03-01")
         assert index.get_observation("2024-01-01").value == float(value)
         context = MarketContext().insert_price("P", value)
-        assert context.get_price("P") == (float(value), None)
+        assert context.get_price("P") == float(value)
 
     def test_scalar_time_series_json_roundtrip(self) -> None:
         series = ScalarTimeSeries(
@@ -1249,10 +1362,10 @@ def test_insert_price_preserves_large_int_and_money_handles() -> None:
     mc.insert_price("MONEY-HANDLE", Money.from_decimal(Decimal("123.456789012345678901"), "EUR"))
     mc.insert_price("MONEY-MATCHING-CCY", Money(42.5, "GBP"), "GBP")
 
-    assert mc.get_price("LARGE-INT") == (Decimal(exact_int), "USD")
-    assert mc.get_price("STR-PRICE") == (Decimal("9007199254740993.25"), "USD")
-    assert mc.get_price("MONEY-HANDLE") == (Decimal("123.456789012345678901"), "EUR")
-    assert mc.get_price("MONEY-MATCHING-CCY") == (Decimal("42.5"), "GBP")
+    assert mc.get_price("LARGE-INT") == Money.from_decimal(Decimal(exact_int), "USD")
+    assert mc.get_price("STR-PRICE") == Money.from_decimal(Decimal("9007199254740993.25"), "USD")
+    assert mc.get_price("MONEY-HANDLE") == Money.from_decimal(Decimal("123.456789012345678901"), "EUR")
+    assert mc.get_price("MONEY-MATCHING-CCY") == Money.from_decimal(Decimal("42.5"), "GBP")
 
     with pytest.raises(ValueError, match="currency argument"):
         mc.insert_price("CONFLICT", Money(10.0, "USD"), "EUR")
@@ -1459,6 +1572,27 @@ def test_ols_rectangular_design_and_strided_numpy_predictors() -> None:
         ols([[0, 0], [1], [2, 4], [3, 6]], [5, 7, 2, 4])
     with pytest.raises(ValueError, match="finite"):
         ols([[0], [1], [2]], [5, float("nan"), 2])
+
+
+def test_ols_result_pickle_and_arrow_preserve_residual_order() -> None:
+    from finstack_quant.core.math.stats import OlsResult, ols
+
+    result = ols([[0], [1], [2], [3]], [1, 3, 4, 8])
+    loaded = OlsResult.from_json(result.to_json())
+    restored = pickle.loads(pickle.dumps(result))  # noqa: S301
+    assert loaded == restored == result
+    rows = restored.to_arrow().to_records()
+    assert [row["observation"] for row in rows] == [0, 1, 2, 3]
+    assert [row["residual"] for row in rows] == pytest.approx([0.3, 0.1, -1.1, 0.7])
+
+
+def test_pickled_calendar_metadata_resolves_the_registry_entry() -> None:
+    for calendar_id in available_calendars():
+        metadata = HolidayCalendar(calendar_id).metadata
+        assert metadata is not None
+        restored = pickle.loads(pickle.dumps(metadata))  # noqa: S301
+        assert restored == metadata
+        assert restored.id == calendar_id
 
 
 def test_dated_price_curve_preserves_signed_levels_on_leap_year_clock() -> None:

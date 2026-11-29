@@ -1,29 +1,10 @@
 //! `HierarchyTarget` wrapper for hierarchy-targeted scenario operations.
 
-use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, TagFilter};
+use crate::bindings::module_utils::opt_py_to_serde;
+use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
 use pyo3::prelude::*;
 
-/// Path into the market-data hierarchy, with an optional tag filter, that a
-/// hierarchy-targeted operation resolves against the execution context's
-/// ``MarketDataHierarchy``.
-///
-/// Parameters
-/// ----------
-/// path : list[str]
-///     Hierarchy path from the root, e.g. ``["Credit", "US", "IG"]``. Every
-///     curve in that subtree is targeted.
-/// tag_filter : dict[str, Any] | None, default None
-///     Canonical ``{"predicates": [...]}`` filter with equals, in or exists
-///     predicates combined with AND semantics; omit to match the whole subtree.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.scenarios import HierarchyTarget
-/// >>> target = HierarchyTarget(["Credit", "US"], {"predicates": [{"equals": {"key": "sector", "value": "financials"}}]})
-/// >>> target.path
-/// ['Credit', 'US']
-/// >>> HierarchyTarget.from_json(target.to_json()) == target
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.hierarchy", "HierarchyTarget")]
 #[pyclass(
     name = "HierarchyTarget",
     module = "finstack_quant.scenarios",
@@ -45,27 +26,13 @@ impl PyHierarchyTarget {
         path: Vec<String>,
         tag_filter: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let tag_filter = tag_filter
-            .map(|value| {
-                let json: String = py
-                    .import("json")?
-                    .call_method1("dumps", (value,))?
-                    .extract()?;
-                serde_json::from_str::<TagFilter>(&json).map_err(crate::errors::display_to_py)
-            })
-            .transpose()?;
+        let tag_filter = opt_py_to_serde(py, tag_filter, "HierarchyTarget.tag_filter")?;
         Ok(Self {
             inner: HierarchyTarget::new(path, tag_filter).map_err(crate::errors::core_to_py)?,
         })
     }
 
-    /// Hierarchy path from the root.
-    #[getter]
-    fn path(&self) -> Vec<String> {
-        self.inner.path.clone()
-    }
-
-    /// Complete canonical tag filter, including equals, in and exists predicates.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.hierarchy", "HierarchyTarget.tag_filter")]
     #[getter]
     fn tag_filter<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -73,25 +40,6 @@ impl PyHierarchyTarget {
             .as_ref()
             .map(|filter| crate::bindings::json_bridge::serde_to_py(py, filter))
             .transpose()
-    }
-
-    /// Serialize to canonical JSON (``{"path": [...], "tag_filter": {...}}``).
-    fn to_json(&self) -> PyResult<String> {
-        self.inner.to_json().map_err(crate::errors::core_to_py)
-    }
-
-    /// Deserialize from canonical JSON, including ``in`` / ``exists`` tag
-    /// predicates accepted by the constructor.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the JSON does not match the ``HierarchyTarget`` contract.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json)")]
-    fn from_json(json: &str) -> PyResult<Self> {
-        let inner = HierarchyTarget::from_json(json).map_err(crate::errors::core_to_py)?;
-        Ok(Self { inner })
     }
 
     fn __repr__(&self) -> String {
@@ -106,4 +54,15 @@ impl PyHierarchyTarget {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyHierarchyTarget);
+crate::bindings::macros::py_getters!(PyHierarchyTarget |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.hierarchy", "HierarchyTarget.path")]
+    path -> Vec<String> = s.inner.path.clone();
+});
+
+crate::bindings::macros::wire_methods!(
+    PyHierarchyTarget,
+    HierarchyTarget,
+    "HierarchyTarget",
+    module = "finstack_quant.scenarios._operation_spec.hierarchy",
+    rust_json
+);

@@ -29,6 +29,7 @@ from finstack_quant.portfolio import (
     PortfolioCashflows,
     PortfolioError,
     PortfolioMetrics,
+    PortfolioOptimizationSpec,
     PortfolioResult,
     PortfolioValuation,
     Position,
@@ -40,7 +41,6 @@ from finstack_quant.portfolio import (
     aggregate_metrics,
     apply_scenario_and_revalue,
     mwr_xirr,
-    net_in_currency_by_date_json,
     scenario_pnl,
     twrr_modified_dietz,
     value_portfolio,
@@ -213,56 +213,36 @@ class TestCashflows:
         assert cfs.issues == []
         assert cfs.to_issues_table().num_rows == 0
         net = cfs.net_in_currency_by_date("USD")
-        assert net == net_in_currency_by_date_json(cfs.to_json(), "USD")
-        with pytest.raises(TypeError):
-            net_in_currency_by_date_json(cfs, "USD")
+        assert net == PortfolioCashflows.from_json(cfs.to_json()).net_in_currency_by_date("USD")
         frame = cfs.collapse_to_base_by_date_kind(_market(), "USD", AS_OF).to_pandas()
         assert list(frame.columns) == ["date", "kind", "amount", "currency"]
-        ladder = json.loads(cfs.collapse_to_base_by_date_kind_json(_market(), "USD", AS_OF))
-        assert len(ladder) == frame["date"].nunique()
+        assert str(frame["amount"].dtype) == "float64"
+        assert frame.groupby("date", sort=False)["amount"].sum().to_dict() == pytest.approx(dict(net))
 
-    @pytest.mark.parametrize("date", ["wrong-date", "2025-02-30"])
-    def test_json_netting_rejects_invalid_payment_dates(self, date: str) -> None:
-        payload = {date: {"USD": {"coupon": {"amount": "100", "currency": "USD"}}}}
-        with pytest.raises(PortfolioError, match="invalid cashflow by_date ladder"):
-            net_in_currency_by_date_json(json.dumps(payload), "USD")
-
-    @pytest.mark.parametrize(
-        "money",
-        [
-            {"amount": "oops", "currency": "USD"},
-            {"amount": "NaN", "currency": "USD"},
-            {"amount": "inf", "currency": "USD"},
-            {"amount": 100, "currency": "USD"},
-            {"amount": "100"},
-            {"amount": "100", "currency": "EUR"},
-        ],
-    )
-    def test_json_netting_rejects_invalid_money_without_partial_totals(self, money: dict[str, object]) -> None:
-        payload = {
-            "by_date": {
-                "2025-01-15": {
-                    "USD": {
-                        "coupon": {"amount": "100", "currency": "USD"},
-                        "principal": money,
-                    }
-                }
-            }
+    @pytest.mark.parametrize("payment_date", ["wrong-date", "2025-02-30"])
+    def test_cashflow_wire_loader_rejects_invalid_payment_dates(self, payment_date: str) -> None:
+        report = json.loads(aggregate_full_cashflows(_portfolio(), _market()).to_json())
+        report["by_date"] = {
+            payment_date: {"USD": {"fixed": {"amount": "100", "currency": "USD"}}},
         }
-        with pytest.raises(PortfolioError, match=r"invalid cashflow by_date ladder|cashflow money at"):
-            net_in_currency_by_date_json(json.dumps(payload), "USD")
+        with pytest.raises(ValueError, match=r"component could not be parsed|not in range"):
+            PortfolioCashflows.from_json(json.dumps(report))
 
-    def test_json_netting_validates_currencies_outside_the_requested_output(self) -> None:
-        payload = {
-            "2025-01-15": {
-                "USD": {"Coupon": {"amount": "100", "currency": "USD"}},
-                "EUR": {"Principal": {"amount": "invalid", "currency": "EUR"}},
-            }
-        }
-        with pytest.raises(PortfolioError, match='invalid decimal "invalid"'):
-            net_in_currency_by_date_json(json.dumps(payload), "USD")
-        payload["2025-01-15"]["EUR"]["Principal"]["amount"] = "200"
-        assert net_in_currency_by_date_json(json.dumps(payload), "USD") == [("2025-01-15", 100.0)]
+    @pytest.mark.parametrize("amount", ["oops", "NaN", "inf", 100])
+    def test_cashflow_wire_loader_rejects_invalid_money(self, amount: str | int) -> None:
+        report = json.loads(aggregate_full_cashflows(_portfolio(), _market()).to_json())
+        buckets = next(iter(report["by_date"].values()))
+        buckets["EUR"] = {"fixed": {"amount": amount, "currency": "EUR"}}
+        with pytest.raises(ValueError, match=r"invalid decimal|expected an exact decimal string"):
+            PortfolioCashflows.from_json(json.dumps(report))
+
+    def test_typed_netting_rejects_a_mislabeled_amount_in_another_currency_bucket(self) -> None:
+        report = json.loads(aggregate_full_cashflows(_portfolio(), _market()).to_json())
+        buckets = next(iter(report["by_date"].values()))
+        buckets["EUR"] = {"fixed": {"amount": "7", "currency": "GBP"}}
+        cashflows = PortfolioCashflows.from_json(json.dumps(report))
+        with pytest.raises(PortfolioError, match="has currency GBP, expected EUR"):
+            cashflows.net_in_currency_by_date("USD")
 
 
 class TestOptimizationInputs:
@@ -287,13 +267,10 @@ class TestOptimizationInputs:
         rebuilt = TradeUniverse.from_json(universe.to_json())
         assert [c.id for c in rebuilt.candidates] == ["C1"]
         assert rebuilt.allow_short_candidates
-        spec = (
-            __import__("finstack_quant.portfolio", fromlist=["PortfolioOptimizationSpec"])
-            .PortfolioOptimizationSpec.new(
-                _portfolio(), Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
-            )
-            .with_trade_universe(universe)
-        )
+        portfolio = _portfolio()
+        objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
+        spec = PortfolioOptimizationSpec(portfolio, objective).with_trade_universe(universe)
+        assert spec.portfolio_spec == portfolio.to_spec()
         assert spec.trade_universe is not None
         assert json.loads(spec.to_json())["trade_universe"]["allow_short_candidates"] is True
 
@@ -376,8 +353,9 @@ class TestOptimizationAndResultsAudit:
         )
 
         spec = (
-            PortfolioOptimizationSpec
-            .new(_portfolio(), Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base())))
+            PortfolioOptimizationSpec(
+                _portfolio(), Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
+            )
             .with_constraint(Constraint.budget(1.0))
             .with_constraint(Constraint.weight_bounds(PositionFilter.all(), 0.0, 0.1))
         )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import pickle
 import subprocess
 import sys
 
@@ -79,3 +80,26 @@ def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
     assert low["id"] == "low_vol"
     assert low["weight"] > high["weight"]
     assert low["weight"] + high["weight"] == pytest.approx(1.0)
+
+
+def test_allocation_inputs_pickle_through_canonical_json() -> None:
+    strategy = StrategyAllocationInput("credit", fixed_weight=1.0)
+    request = WeightAllocationSpec("fixed", 500.0, [strategy], money_decimal_places=2)
+
+    wire = request.to_json()
+    rebuilt = pickle.loads(pickle.dumps(WeightAllocationSpec.from_json(wire)))  # noqa: S301
+    assert isinstance(rebuilt, WeightAllocationSpec)
+    assert rebuilt.to_json() == wire
+    assert rebuilt.scheme == "fixed"
+    assert rebuilt.total_capital == 500.0
+    assert rebuilt.money_decimal_places == 2
+    assert rebuilt.covariance is None
+    assert rebuilt.strategies[0].id == "credit"
+    assert rebuilt.strategies[0].fixed_weight == 1.0
+    assert rebuilt.strategies[0].returns == []
+    assert rebuilt.strategies[0].risk_budget is None
+
+    restored_strategy = pickle.loads(pickle.dumps(strategy))  # noqa: S301
+    assert isinstance(restored_strategy, StrategyAllocationInput)
+    assert restored_strategy.to_json() == strategy.to_json()
+    assert allocate_weights(rebuilt).to_json() == allocate_weights(request).to_json()

@@ -28,6 +28,7 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.table import ArrowTable
 
 SeriesInput = Sequence[float] | npt.NDArray[Any] | pd.Series | pl.Series
 MatrixInput = Sequence[Sequence[float]] | npt.NDArray[Any] | pd.DataFrame | pl.DataFrame | Any
@@ -652,6 +653,139 @@ class OlsResult(_FactoryOnly):
     >>> round(fit.coefficients[0], 10), round(fit.intercept or 0, 10)
     (2.0, 1.0)
     """
+
+    @staticmethod
+    def from_json(json: str) -> OlsResult:
+        """Restore a least-squares fit from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        OlsResult
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.math.stats import OlsResult
+        >>> from finstack_quant.core.math.stats import ols
+        >>> fit = ols([[0], [1], [2]], [1, 3, 5])
+        >>> OlsResult.from_json(fit.to_json()).n_obs
+        3
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a least-squares fit to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Export fitted residuals as a ArrowTable.
+
+        The table contains a zero-based observation index and residuals in the response units.
+
+        Returns
+        -------
+        ArrowTable
+            Fitted residuals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export fitted residuals as a pandas.DataFrame.
+
+        The table contains a zero-based observation index and residuals in the response units.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Fitted residuals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        ImportError
+            If pandas is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export fitted residuals as a polars.DataFrame.
+
+        The table contains a zero-based observation index and residuals in the response units.
+
+        Returns
+        -------
+        polars.DataFrame
+            Fitted residuals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        ImportError
+            If polars is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export fitted residuals as a pyarrow.Table.
+
+        The table contains a zero-based observation index and residuals in the response units.
+
+        Returns
+        -------
+        pyarrow.Table
+            Fitted residuals in their original order.
+
+        Raises
+        ------
+        ValueError
+            If the stored column lengths or identifiers are invalid.
+        ImportError
+            If pyarrow is unavailable.
+        """
+        ...
 
     @property
     def coefficients(self) -> list[float]:

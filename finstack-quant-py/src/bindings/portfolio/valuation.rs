@@ -7,22 +7,15 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::portfolio::container::PyPortfolio;
-use crate::bindings::table_builders::TableBuilder;
 use crate::bindings::valuations::PyValuationResult;
 use crate::errors::core_to_py;
-use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
-use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyDict;
 use pyo3::types::PyModule;
 
-/// Valuation of a single position inside a ``PortfolioValuation``.
-///
-/// Carries the native- and base-currency values, the linear scale applied to
-/// summable risk metrics, and the risk-completeness diagnostics recorded when
-/// a position fell back to PV-only valuation.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue")]
 #[pyclass(
     name = "PositionValue",
     module = "finstack_quant.portfolio",
@@ -37,77 +30,25 @@ pub struct PyPositionValue {
 crate::bindings::macros::wire_methods!(
     PyPositionValue,
     finstack_quant_portfolio::valuation::PositionValue,
-    "PositionValue"
+    "PositionValue",
+    module = "finstack_quant.portfolio._valuation"
 );
 
 #[pymethods]
 impl PyPositionValue {
-    /// Position identifier.
-    #[getter]
-    fn position_id(&self) -> String {
-        self.inner.position_id.as_str().to_owned()
-    }
-
-    /// Owning entity identifier.
-    #[getter]
-    fn entity_id(&self) -> String {
-        self.inner.entity_id.as_str().to_owned()
-    }
-
-    /// Value in the instrument's native currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.value_native")]
     #[getter]
     fn value_native(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.value_native)
     }
 
-    /// Value converted to the portfolio base currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.value_base")]
     #[getter]
     fn value_base(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.value_base)
     }
 
-    /// Spot FX rate applied to convert ``value_native`` into ``value_base``:
-    /// base-currency units per one unit of the native currency, so
-    /// ``value_native.amount * fx_rate == value_base.amount`` up to base
-    /// currency rounding. ``None`` when the native currency is the base
-    /// currency (no FX lookup is made).
-    #[getter]
-    fn fx_rate(&self) -> Option<f64> {
-        self.inner.fx_rate
-    }
-
-    /// Whether ``fx_rate`` was triangulated through the FX matrix's pivot
-    /// currency (``True``) or read from a direct or inverse quote (``False``).
-    /// ``None`` exactly when ``fx_rate`` is ``None``.
-    #[getter]
-    fn fx_triangulated(&self) -> Option<bool> {
-        self.inner.fx_triangulated
-    }
-
-    /// Linear scale applied to summable risk metrics (position size and sign).
-    #[getter]
-    fn metric_scale(&self) -> f64 {
-        self.inner.metric_scale
-    }
-
-    /// Whether every risk metric requested *of this position* was computed.
-    ///
-    /// Metrics narrowed away as inapplicable were never requested, so they do
-    /// not clear this flag; see ``inapplicable_metrics``.
-    #[getter]
-    fn risk_metrics_complete(&self) -> bool {
-        self.inner.risk_metrics_complete
-    }
-
-    /// Original metric-failure message when the valuation fell back to
-    /// PV-only, otherwise ``None``.
-    #[getter]
-    fn risk_error(&self) -> Option<String> {
-        self.inner.risk_error.clone()
-    }
-
-    /// Requested metrics this position's instrument type has no calculator
-    /// for, in request order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.inapplicable_metrics")]
     #[getter]
     fn inapplicable_metrics(&self) -> Vec<String> {
         self.inner
@@ -141,16 +82,11 @@ impl PyPositionValue {
     }
 }
 
-/// Complete portfolio valuation: per-position values, entity rollups and the
-/// base-currency total, plus the FX policy stamp and degraded-risk
-/// diagnostics.
-///
-/// Avoids re-parsing the (potentially large) valuation JSON every time a
-/// downstream function (``aggregate_metrics``, ``PortfolioResult``) needs to
-/// read from it.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation")]
 #[pyclass(
     name = "PortfolioValuation",
     module = "finstack_quant.portfolio",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone)]
@@ -168,61 +104,19 @@ impl PyPortfolioValuation {
 
 #[pymethods]
 impl PyPortfolioValuation {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let payload = self.to_json(py)?;
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, payload)
-    }
-
-    /// Parse a valuation from a JSON string.
-    #[staticmethod]
-    #[pyo3(text_signature = "(valuation_json)")]
-    fn from_json(py: Python<'_>, valuation_json: &str) -> PyResult<Self> {
-        let valuation_json = valuation_json.to_owned();
-        let inner: finstack_quant_portfolio::valuation::PortfolioValuation = py
-            .detach(move || serde_json::from_str(&valuation_json))
-            .map_err(display_to_py)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Serialize back to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
-        let valuation = &self.inner;
-        py.detach(|| serde_json::to_string(valuation))
-            .map_err(display_to_py)
-    }
-
-    /// Total portfolio value in the base currency (amount).
-    #[getter]
-    fn total_value(&self) -> f64 {
-        self.inner.total_base_currency.amount()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.total_base_currency")]
     #[getter]
     fn total_base_currency(&self) -> PyMoney {
         PyMoney::from_inner(self.inner.total_base_currency)
     }
 
-    /// Base currency of the total.
-    #[getter]
-    fn base_currency(&self) -> String {
-        self.inner.total_base_currency.currency().to_string()
-    }
-
-    /// Valuation date as a ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.as_of")]
     #[getter]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
     }
 
-    /// Per-position valuations keyed by position id, in valuation order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.position_values")]
     #[getter]
     fn position_values<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -237,7 +131,7 @@ impl PyPortfolioValuation {
         Ok(out)
     }
 
-    /// Base-currency totals by entity id, in valuation order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.by_entity")]
     #[getter]
     fn by_entity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
@@ -247,8 +141,7 @@ impl PyPortfolioValuation {
         Ok(out)
     }
 
-    /// Positions whose valuation fell back to PV-only because a requested
-    /// risk metric could not be computed.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.degraded_positions")]
     #[getter]
     fn degraded_positions(&self) -> Vec<String> {
         self.inner
@@ -258,38 +151,32 @@ impl PyPortfolioValuation {
             .collect()
     }
 
-    /// FX conversion policy stamped on the base-currency rollups (serde
-    /// name, e.g. ``"cashflow_date"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.fx_collapse_policy")]
     #[getter]
     fn fx_collapse_policy(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.fx_collapse_policy).map_err(core_to_py)
+        crate::bindings::extract::label(&self.inner.fx_collapse_policy)
     }
 
-    /// Look up one position's valuation.
-    ///
-    /// Raises ``KeyError`` when ``position_id`` is not in the valuation.
-    #[pyo3(text_signature = "(self, position_id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_position_value")]
+    #[pyo3(text_signature = "($self, position_id)")]
     fn get_position_value(&self, position_id: &str) -> PyResult<PyPositionValue> {
         self.inner
             .get_position_value(position_id)
             .map(|value| PyPositionValue {
                 inner: value.clone(),
             })
-            .ok_or_else(|| PyKeyError::new_err(format!("position '{position_id}' not valued")))
+            .ok_or_else(|| crate::errors::key_error(format!("position '{position_id}' not valued")))
     }
 
-    /// Look up one entity's base-currency total.
-    ///
-    /// Raises ``KeyError`` when ``entity_id`` has no positions.
-    #[pyo3(text_signature = "(self, entity_id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_entity_value")]
+    #[pyo3(text_signature = "($self, entity_id)")]
     fn get_entity_value(&self, entity_id: &str) -> PyResult<PyMoney> {
         self.inner
             .get_entity_value(entity_id)
             .map(|money| PyMoney::from_inner(*money))
-            .ok_or_else(|| PyKeyError::new_err(format!("entity '{entity_id}' not valued")))
+            .ok_or_else(|| crate::errors::key_error(format!("entity '{entity_id}' not valued")))
     }
 
-    /// Number of position valuations in the result.
     fn __len__(&self) -> usize {
         self.inner.position_values.len()
     }
@@ -308,78 +195,19 @@ impl PyPortfolioValuation {
 
 impl PyPortfolioValuation {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let n = self.inner.position_values.len();
-        let mut position_ids: Vec<String> = Vec::with_capacity(n);
-        let mut entity_ids: Vec<String> = Vec::with_capacity(n);
-        let mut values_native: Vec<f64> = Vec::with_capacity(n);
-        let mut values_base: Vec<f64> = Vec::with_capacity(n);
-        let mut currencies_native: Vec<String> = Vec::with_capacity(n);
-        let mut currencies_base: Vec<String> = Vec::with_capacity(n);
-        let mut fx_rates: Vec<Option<f64>> = Vec::with_capacity(n);
-        let mut fx_triangulated: Vec<Option<bool>> = Vec::with_capacity(n);
-        let mut risk_metrics_complete: Vec<bool> = Vec::with_capacity(n);
-        let mut risk_errors: Vec<Option<String>> = Vec::with_capacity(n);
-
-        for (position_id, value) in &self.inner.position_values {
-            position_ids.push(position_id.as_str().to_owned());
-            entity_ids.push(value.entity_id.as_str().to_owned());
-            values_native.push(value.value_native.amount());
-            values_base.push(value.value_base.amount());
-            currencies_native.push(value.value_native.currency().to_string());
-            currencies_base.push(value.value_base.currency().to_string());
-            fx_rates.push(value.fx_rate);
-            fx_triangulated.push(value.fx_triangulated);
-            risk_metrics_complete.push(value.risk_metrics_complete);
-            risk_errors.push(value.risk_error.clone());
-        }
-
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .utf8("entity_id", entity_ids)?
-            .f64("value_native", values_native)?
-            .f64("value_base", values_base)?
-            .utf8("currency_native", currencies_native)?
-            .utf8("currency_base", currencies_base)?
-            .nullable_f64("fx_rate", fx_rates)?
-            .nullable_bool("fx_triangulated", fx_triangulated)?
-            .bool("risk_metrics_complete", risk_metrics_complete)?
-            .nullable_utf8("risk_error", risk_errors)?
-            .build()
+        let table = finstack_quant_portfolio::dataframe::positions_to_table(&self.inner)
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyPortfolioValuation);
+tabular_methods!(
+    PyPortfolioValuation,
+    "PortfolioValuation",
+    module = "finstack_quant.portfolio._valuation"
+);
 
-/// Value a portfolio.
-///
-/// Parameters
-/// ----------
-/// portfolio : Portfolio
-///     A built :class:`Portfolio`.
-/// market : MarketContext
-///     A ``MarketContext``.
-/// strict_risk : bool | None
-///     ``None`` uses the Rust ``PortfolioValuationOptions`` default, ``True``:
-///     any risk metric failure aborts the entire valuation. Set ``False``
-///     only for an intentional PV-preserving fallback that records failed
-///     metrics as diagnostics.
-/// metrics : list[str] | None
-///     Risk metrics to offer every position. ``None`` requests the standard
-///     set (PV plus ``dv01``, which every rate-sensitive pricer supports);
-///     an empty list performs PV-only valuation. Pricer-specific metrics
-///     such as ``theta``, ``cs01`` or the Greeks must be listed explicitly.
-///     Names resolve exactly as in ``price_instrument``: every id
-///     ``list_standard_metrics()`` returns is accepted, and an unknown name
-///     raises ``ValueError`` listing the closest standard metrics. The list is
-///     a menu: each position is asked for the entries its instrument can
-///     compute (a composite: the additive entries at least one leg supports)
-///     and the rest appear on its ``inapplicable_metrics``.
-///
-/// Returns
-/// -------
-/// PortfolioValuation
-///     Typed valuation wrapper that can be passed directly to
-///     ``aggregate_metrics`` without a JSON round-trip.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "value_portfolio")]
 #[pyfunction]
 #[pyo3(signature = (portfolio, market, strict_risk=None, metrics=None))]
 fn value_portfolio(
@@ -398,7 +226,7 @@ fn value_portfolio(
         metrics: finstack_quant_portfolio::valuation::RequestedMetrics::try_from_metric_names(
             metrics,
         )
-        .map_err(crate::errors::core_to_py)?,
+        .map_err(core_to_py)?,
         ..Default::default()
     };
     if let Some(strict_risk) = strict_risk {
@@ -431,3 +259,34 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(value_portfolio, m)?)?;
     Ok(())
 }
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioValuation,
+    finstack_quant_portfolio::valuation::PortfolioValuation,
+    "PortfolioValuation",
+    module = "finstack_quant.portfolio._valuation"
+);
+
+crate::bindings::macros::py_getters!(PyPositionValue |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.position_id")]
+    position_id -> String = item.inner.position_id.as_str().to_owned();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.entity_id")]
+    entity_id -> String = item.inner.entity_id.as_str().to_owned();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.fx_rate")]
+    fx_rate -> Option<f64> = item.inner.fx_rate;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.fx_triangulated")]
+    fx_triangulated -> Option<bool> = item.inner.fx_triangulated;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.metric_scale")]
+    metric_scale -> f64 = item.inner.metric_scale;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.risk_metrics_complete")]
+    risk_metrics_complete -> bool = item.inner.risk_metrics_complete;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PositionValue.risk_error")]
+    risk_error -> Option<String> = item.inner.risk_error.clone();
+});
+
+crate::bindings::macros::py_getters!(PyPortfolioValuation |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.total_value")]
+    total_value -> f64 = item.inner.total_base_currency.amount();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.base_currency")]
+    base_currency -> String = item.inner.total_base_currency.currency().to_string();
+});

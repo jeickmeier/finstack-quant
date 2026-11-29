@@ -1,17 +1,9 @@
 //! Host-facing authoring constructors for quotes and calibration steps.
 //!
-//! The Python and WASM bindings expose one named constructor per quote type
-//! and per step kind (`RateQuote.deposit`, `CalibrationStep.discount`, ...).
-//! Quote constructors call the typed constructors here directly without a JSON
-//! round-trip; step constructors pass the host's wire-field object to
-//! [`CalibrationStep::from_wire_fields`]. Quote types whose constructor would
-//! only restate the struct (`CdsQuote::CdsUpfront`, [`crate::quotes::CdsTrancheQuote`]) are
-//! built as literals (or deserialized) and checked with their `validate()`.
+//! Typed constructors share Rust validation across Rust and host languages.
 
 use crate::api::market_datum::MarketDatum;
-use crate::api::prior_market::PriorMarketObject;
-use crate::api::schema::{CalibrationEnvelope, CalibrationPlan, CalibrationStep, StepWithQuotes};
-use crate::config::CalibrationConfig;
+use crate::api::schema::{CalibrationEnvelope, CalibrationStep, StepParams};
 use crate::quotes::CdsQuote;
 use crate::quotes::InflationQuote;
 use crate::quotes::RateQuote;
@@ -21,95 +13,16 @@ use crate::quotes::{Pillar, QuoteId};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_core::types::{IndexId, UnderlyingId};
+use finstack_quant_core::types::{CurveId, IndexId, UnderlyingId};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::market::conventions::ids::{
     CdsConventionKey, CdsDocClause, InflationSwapConventionId, IrFutureContractId,
     SwaptionConventionId, XccyConventionId,
 };
-use indexmap::IndexMap;
-use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 impl CalibrationEnvelope {
-    /// Author a calibration envelope from ordered steps with inline inputs.
-    ///
-    /// Each quote appears once in the envelope. A later step can reference an
-    /// already registered quote set by supplying the same set identifier and
-    /// an empty quote list. The normal calibration validator checks that each
-    /// step receives the required market inputs and dependencies.
-    ///
-    /// # Arguments
-    /// * `id` - Nonempty identifier for the new calibration plan.
-    /// * `steps` - Ordered native steps with inline market inputs.
-    /// * `settings` - Global solver and validation policy for the plan.
-    /// * `prior_market` - Previously calibrated objects available as dependencies.
-    ///
-    /// # Errors
-    /// Rejects blank plan, step, set or input identifiers, duplicate steps or
-    /// market input identifiers, and duplicate definitions of a quote set.
-    pub fn from_steps(
-        id: impl Into<String>,
-        steps: Vec<StepWithQuotes>,
-        settings: CalibrationConfig,
-        prior_market: Vec<PriorMarketObject>,
-    ) -> Result<Self> {
-        let id = id.into();
-        if id.trim().is_empty() {
-            return Err(Error::Validation(
-                "Calibration plan id must be nonempty".into(),
-            ));
-        }
-        let mut plan = CalibrationPlan {
-            id,
-            description: None,
-            quote_sets: IndexMap::new(),
-            steps: Vec::with_capacity(steps.len()),
-            settings,
-        };
-        let mut step_ids = HashSet::new();
-        let mut datum_ids = HashSet::new();
-        let mut market_data = Vec::new();
-        for entry in steps {
-            append_step(
-                &mut plan,
-                &mut market_data,
-                &mut step_ids,
-                &mut datum_ids,
-                entry,
-            )?;
-        }
-        Ok(Self::new(plan, market_data, prior_market))
-    }
-
-    /// Derive an envelope with one more step at the end of the execution order.
-    ///
-    /// # Arguments
-    /// * `entry` - Step and inline market inputs. An empty list references an
-    ///   existing quote set when the step names that set.
-    ///
-    /// # Errors
-    /// Rejects blank or duplicate step and quote identifiers, and duplicate
-    /// quote-set definitions. The original envelope stays available on error.
-    pub fn with_step(&self, entry: StepWithQuotes) -> Result<Self> {
-        let mut next = self.clone();
-        let mut step_ids = next.plan.steps.iter().map(|step| step.id.clone()).collect();
-        let mut datum_ids = next
-            .market_data
-            .iter()
-            .map(|datum| datum.id().to_owned())
-            .collect();
-        append_step(
-            &mut next.plan,
-            &mut next.market_data,
-            &mut step_ids,
-            &mut datum_ids,
-            entry,
-        )?;
-        Ok(next)
-    }
-
     /// Derive an envelope with one quoted observation and all its set references removed.
     ///
     /// # Arguments
@@ -205,78 +118,6 @@ fn bump_quote(datum: &mut MarketDatum, bp: f64) -> Result<()> {
             datum.id()
         ))),
     }
-}
-
-fn append_step(
-    plan: &mut CalibrationPlan,
-    market_data: &mut Vec<MarketDatum>,
-    step_ids: &mut HashSet<String>,
-    datum_ids: &mut HashSet<String>,
-    entry: StepWithQuotes,
-) -> Result<()> {
-    let StepWithQuotes { step, quotes } = entry;
-    if step.id.trim().is_empty() || step.quote_set.trim().is_empty() {
-        return Err(Error::Validation(
-            "Calibration steps require nonempty step and quote set ids".into(),
-        ));
-    }
-    if !step_ids.insert(step.id.clone()) {
-        return Err(Error::Validation(format!(
-            "Duplicate calibration step '{}'",
-            step.id
-        )));
-    }
-    if !quotes.is_empty() || !plan.quote_sets.contains_key(&step.quote_set) {
-        if plan.quote_sets.contains_key(&step.quote_set) {
-            return Err(Error::Validation(format!(
-                "Duplicate definition of calibration quote set '{}'",
-                step.quote_set
-            )));
-        }
-        let mut ids = Vec::with_capacity(quotes.len());
-        for quote in quotes {
-            let id = quote.id();
-            if id.trim().is_empty() || !datum_ids.insert(id.to_owned()) {
-                return Err(Error::Validation(format!(
-                    "Invalid or duplicate calibration market input '{id}'"
-                )));
-            }
-            ids.push(QuoteId::from(id));
-            market_data.push(quote);
-        }
-        plan.quote_sets.insert(step.quote_set.clone(), ids);
-    }
-    plan.steps.push(step);
-    Ok(())
-}
-
-/// Step kinds whose produced object is identified by `curve_id`.
-const CURVE_ID_KINDS: [&str; 6] = [
-    "discount",
-    "forward",
-    "hazard",
-    "inflation",
-    "xccy_basis",
-    "parametric",
-];
-
-/// Step kinds whose produced object is identified by `vol_surface_id`.
-const VOL_SURFACE_ID_KINDS: [&str; 3] = ["vol_surface", "swaption_vol", "svi_surface"];
-
-/// Set `key` to `value` when the field is absent or `null`.
-fn default_field(fields: &mut Map<String, Value>, key: &str, value: Value) {
-    match fields.get(key) {
-        Some(existing) if !existing.is_null() => {}
-        _ => {
-            fields.insert(key.to_string(), value);
-        }
-    }
-}
-
-/// Strictly deserialize a wire object, labelling the failure.
-fn from_wire<T: serde::de::DeserializeOwned>(value: Value, label: &str) -> Result<T> {
-    serde_json::from_value(value)
-        .map_err(|error| Error::Validation(format!("invalid {label}: {error}")))
 }
 
 fn parse_cds_convention(currency: &str, doc_clause: &str) -> Result<CdsConventionKey> {
@@ -683,22 +524,39 @@ impl CalibrationStep {
     ///
     /// # Arguments
     /// * `id` - Nonempty stable identifier for step selection and fit reporting.
-    /// * `params` - Native curve, surface or model parameters including explicit output identifiers.
+    /// * `params` - Native curve, surface or model parameters. Omitted output IDs
+    ///   on curve and surface steps use `id`. An input curve ID (including
+    ///   Hull–White's `curve_id`) remains required where the step needs it.
     /// * `quote_set` - Optional nonempty named quote set. Omit it to use the step ID.
     ///
     /// # Errors
     /// Rejects blank step or quote-set identifiers. Calibration validates
     /// dependencies and financial parameters against its quote universe.
-    pub fn new(
-        id: &str,
-        params: crate::api::schema::StepParams,
-        quote_set: Option<&str>,
-    ) -> Result<Self> {
+    pub fn new(id: &str, mut params: StepParams, quote_set: Option<&str>) -> Result<Self> {
         let quote_set = quote_set.unwrap_or(id);
-        if id.trim().is_empty() || quote_set.trim().is_empty() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Calibration step and quote-set IDs must be nonempty".into(),
-            ));
+        Self::validate_identifiers(id, quote_set)?;
+
+        let curve_id = match &mut params {
+            StepParams::Discount(params) => Some(&mut params.curve_id),
+            StepParams::Forward(params) => Some(&mut params.curve_id),
+            StepParams::Hazard(params) => Some(&mut params.curve_id),
+            StepParams::Inflation(params) => Some(&mut params.curve_id),
+            StepParams::XccyBasis(params) => Some(&mut params.curve_id),
+            StepParams::Parametric(params) => Some(&mut params.curve_id),
+            _ => None,
+        };
+        if let Some(curve_id) = curve_id.filter(|curve_id| curve_id.as_str().is_empty()) {
+            *curve_id = CurveId::from(id);
+        }
+
+        let surface_id = match &mut params {
+            StepParams::VolSurface(params) => Some(&mut params.vol_surface_id),
+            StepParams::SwaptionVol(params) => Some(&mut params.vol_surface_id),
+            StepParams::SviSurface(params) => Some(&mut params.vol_surface_id),
+            _ => None,
+        };
+        if let Some(surface_id) = surface_id.filter(|surface_id| surface_id.is_empty()) {
+            *surface_id = id.to_owned();
         }
         Ok(Self {
             id: id.into(),
@@ -707,86 +565,23 @@ impl CalibrationStep {
         })
     }
 
-    /// Seniority label of a hazard step authored without one.
-    pub const DEFAULT_HAZARD_SENIORITY: &'static str = "senior";
-    /// Parametric family label of a `parametric` step authored without one.
-    pub const DEFAULT_PARAMETRIC_MODEL: &'static str = "ns";
-
-    /// Build a calibration step from its kind label and serde wire fields.
-    ///
-    /// # Arguments
-    ///
-    /// * `kind` - Step kind label (`"discount"`, `"forward"`, `"hazard"`,
-    ///   `"inflation"`, `"vol_surface"`, `"swaption_vol"`,
-    ///   `"base_correlation"`, `"student_t"`, `"hull_white"`,
-    ///   `"cap_floor_hull_white"`, `"svi_surface"`, `"xccy_basis"` or
-    ///   `"parametric"`). It becomes the `kind` discriminator, replacing any
-    ///   `kind` entry in `fields`.
-    /// * `id` - Step identifier. It replaces any `id` entry in `fields` and is
-    ///   the fallback for the quote-set name and the produced object's
-    ///   identifier.
-    /// * `quote_set` - Name of the quote set in the parent plan's
-    ///   `quote_sets`; `None` uses `id`.
-    /// * `fields` - Kind-specific wire fields of the matching `StepParams`
-    ///   variant (dates as ISO-8601 strings, currencies as ISO-4217 codes).
-    ///   Omitted or `null` entries take the authoring defaults: `curve_id`
-    ///   (curve kinds) or `vol_surface_id` (surface kinds) is `id`, a hazard
-    ///   `seniority` is [`Self::DEFAULT_HAZARD_SENIORITY`], a `parametric`
-    ///   `model` is [`Self::DEFAULT_PARAMETRIC_MODEL`]. Remaining optional
-    ///   fields keep their serde defaults; unknown fields are rejected.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a blank identifier, unknown `kind`, or
-    /// a missing, unknown, or mistyped field.
-    pub fn from_wire_fields(
-        kind: &str,
-        id: &str,
-        quote_set: Option<&str>,
-        mut fields: Map<String, Value>,
-    ) -> Result<Self> {
-        if CURVE_ID_KINDS.contains(&kind) {
-            default_field(&mut fields, "curve_id", Value::from(id));
+    pub(in crate::api) fn validate_identifiers(id: &str, quote_set: &str) -> Result<()> {
+        if id.trim().is_empty() || quote_set.trim().is_empty() {
+            return Err(Error::Validation(
+                "Calibration step and quote-set IDs must be nonempty".into(),
+            ));
         }
-        if VOL_SURFACE_ID_KINDS.contains(&kind) {
-            default_field(&mut fields, "vol_surface_id", Value::from(id));
-        }
-        match kind {
-            "hazard" => default_field(
-                &mut fields,
-                "seniority",
-                Value::from(Self::DEFAULT_HAZARD_SENIORITY),
-            ),
-            "parametric" => default_field(
-                &mut fields,
-                "model",
-                Value::from(Self::DEFAULT_PARAMETRIC_MODEL),
-            ),
-            _ => {}
-        }
-        fields.insert("kind".to_string(), Value::String(kind.to_string()));
-        fields.remove("id");
-        fields.remove("quote_set");
-        let params = from_wire(Value::Object(fields), &format!("{kind} step"))?;
-        Self::new(id, params, quote_set)
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::schema::StepParams;
     use crate::quotes::CdsTrancheQuote;
     use finstack_quant_core::currency::Currency;
     use serde_json::json;
     use time::macros::date;
-
-    fn map(value: Value) -> Map<String, Value> {
-        match value {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        }
-    }
 
     #[test]
     fn rate_quote_constructors_build_and_validate() {
@@ -981,111 +776,48 @@ mod tests {
     }
 
     #[test]
-    fn step_defaults_identifiers_from_the_step_id() {
-        let step = CalibrationStep::from_wire_fields(
-            "discount",
-            "USD-OIS",
-            None,
-            map(json!({"currency": "USD", "base_date": "2026-05-08", "curve_id": null})),
-        )
-        .expect("discount step");
-        assert_eq!(step.id, "USD-OIS");
-        assert_eq!(step.quote_set, "USD-OIS");
-        let StepParams::Discount(params) = &step.params else {
-            panic!("expected a discount step");
-        };
-        assert_eq!(params.curve_id.as_str(), "USD-OIS");
-
-        let named = CalibrationStep::from_wire_fields(
-            "discount",
-            "step",
-            Some("quotes"),
-            map(json!({"currency": "USD", "base_date": "2026-05-08", "curve_id": "USD-OIS"})),
-        )
-        .expect("named discount step");
-        assert_eq!(named.quote_set, "quotes");
-        let wire = serde_json::to_value(&named).expect("wire");
-        assert_eq!(wire["curve_id"], "USD-OIS");
-        assert_eq!(wire["kind"], "discount");
-    }
-
-    #[test]
-    fn step_defaults_labels_per_kind() {
-        let hazard = CalibrationStep::from_wire_fields(
-            "hazard",
-            "ACME",
-            None,
-            map(
-                json!({"entity": "ACME", "currency": "USD", "base_date": "2026-05-08",
-                       "discount_curve_id": "USD-OIS", "recovery_rate": 0.4}),
-            ),
-        )
-        .expect("hazard step");
-        assert_eq!(
-            serde_json::to_value(&hazard).expect("wire")["seniority"],
-            "senior"
-        );
-
-        let surface = CalibrationStep::from_wire_fields(
-            "vol_surface",
-            "AAPL-VOL",
-            None,
-            map(json!({"base_date": "2026-05-08", "underlying_ticker": "AAPL"})),
-        )
-        .expect("vol surface step");
-        let wire = serde_json::to_value(&surface).expect("wire");
-        assert!(wire.get("model").is_none());
-        assert_eq!(wire["vol_surface_id"], "AAPL-VOL");
-
-        let parametric = CalibrationStep::from_wire_fields(
-            "parametric",
-            "USD-NS",
-            None,
-            map(json!({"base_date": "2026-05-08"})),
-        )
-        .expect("parametric step");
-        let wire = serde_json::to_value(&parametric).expect("wire");
-        assert_eq!(wire["model"], "ns");
-        assert_eq!(wire["curve_id"], "USD-NS");
-    }
-
-    #[test]
-    fn step_rejects_unknown_kinds_and_fields() {
-        assert!(CalibrationStep::from_wire_fields("bogus", "x", None, Map::new()).is_err());
-        let error = CalibrationStep::from_wire_fields(
-            "discount",
-            "USD-OIS",
-            None,
-            map(json!({"currency": "USD", "base_date": "2026-05-08", "bogus": 1})),
-        )
-        .expect_err("unknown field");
-        assert!(error.to_string().contains("invalid discount step"));
-    }
-
-    #[test]
-    fn step_identifiers_must_be_nonempty_in_authoring_and_serde() {
-        let fields = json!({
-            "currency": "USD", "base_date": "2026-05-08", "curve_id": "USD-OIS"
-        });
-        let step =
-            CalibrationStep::from_wire_fields("discount", "USD-OIS", None, map(fields.clone()))
-                .expect("valid authoring fields");
-        let wire = serde_json::to_value(step).expect("serialize step");
-        for (id, quote_set, field) in [(" ", "quotes", "id"), ("USD-OIS", " ", "quote_set")] {
-            let error = CalibrationStep::from_wire_fields(
+    fn step_authoring_defaults_preserve_the_persisted_required_fields() {
+        for (kind, fields, missing, expected) in [
+            (
                 "discount",
-                id,
-                Some(quote_set),
-                map(fields.clone()),
-            )
-            .expect_err("blank identifier must be rejected");
-            assert!(error.to_string().contains("IDs must be nonempty"));
-
-            let mut invalid_wire = wire.clone();
-            invalid_wire[field] = json!(" ");
-            let error = serde_json::from_value::<CalibrationStep>(invalid_wire)
-                .expect_err("serde must reject the same identifier");
-            assert!(error.to_string().contains("IDs must be nonempty"));
+                json!({"currency": "USD", "base_date": "2026-05-08"}),
+                "curve_id",
+                "step",
+            ),
+            (
+                "vol_surface",
+                json!({"base_date": "2026-05-08", "underlying_ticker": "AAPL"}),
+                "vol_surface_id",
+                "step",
+            ),
+            (
+                "hazard",
+                json!({
+                    "curve_id": "ACME", "entity": "ACME", "currency": "USD",
+                    "base_date": "2026-05-08", "discount_curve_id": "USD-OIS",
+                    "recovery_rate": 0.4
+                }),
+                "seniority",
+                "senior",
+            ),
+            (
+                "parametric",
+                json!({"base_date": "2026-05-08", "curve_id": "USD-NS"}),
+                "model",
+                "ns",
+            ),
+        ] {
+            let mut raw = fields;
+            raw["kind"] = json!(kind);
+            let params: StepParams = serde_json::from_value(raw.clone()).expect("authoring params");
+            let step = CalibrationStep::new("step", params, None).expect("step");
+            let wire = serde_json::to_value(step).expect("canonical wire");
+            assert_eq!(wire[missing], expected);
+            assert!(serde_json::from_value::<CalibrationStep>(wire).is_ok());
+            raw["id"] = json!("step");
+            raw["quote_set"] = json!("step");
+            let error = serde_json::from_value::<CalibrationStep>(raw).expect_err("missing field");
+            assert!(error.to_string().contains(missing));
         }
     }
 }

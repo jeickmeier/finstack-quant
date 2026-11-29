@@ -90,8 +90,9 @@ fn utilization_zero_requirement_survives_json_roundtrip() {
 fn haircut_enforces_maturity_rating_and_contractual_fx_addon() {
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
         .expect("date");
-    let calc =
-        HaircutImCalculator::new(EligibleCollateralSchedule::us_treasuries().expect("registry"));
+    let calc = HaircutImCalculator::from_schedule(
+        EligibleCollateralSchedule::us_treasuries().expect("registry"),
+    );
     assert!(
         calc.calculate_for_collateral(
             usd(1e6),

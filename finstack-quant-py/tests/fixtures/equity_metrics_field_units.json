@@ -27,6 +27,6 @@
   "purchase_price": {
     "field": "purchase_price_pct",
     "label": "% of current balance; omitted means par",
-    "source": "valuations::calculate_equity_metrics::purchase_price_pct"
+    "source": "valuations::StructuredCredit::equity_metrics::purchase_price_pct"
   }
 }

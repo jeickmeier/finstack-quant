@@ -778,6 +778,15 @@ class SaCcrTrade:
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class SaCcrNettingSetConfig(_FactoryOnly):
     """
@@ -931,7 +940,8 @@ class SaCcrNettingSetConfig(_FactoryOnly):
         ------
         ValueError
             If ``json`` is malformed or does not match the serialized
-            ``SaCcrNettingSetConfig`` schema.
+            ``SaCcrNettingSetConfig`` schema, the threshold or minimum
+            transfer amount is negative, or MPOR is below the applicable floor.
 
         Examples
         --------
@@ -1160,6 +1170,15 @@ class SaCcrNettingSetConfig(_FactoryOnly):
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class SaCcrEngine:
     """

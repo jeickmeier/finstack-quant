@@ -363,6 +363,10 @@ class ForecastMethod(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the zero-argument native variant factory and its pickle arguments."""
+        ...
+
 class ForecastSpec:
     """
     Forecast configuration for a statement node.
@@ -878,5 +882,15 @@ class ForecastSpec:
         >>> from finstack_quant.statements import ForecastSpec
         >>> ForecastSpec.time_series([100.0, 105.0, 110.0], "linear").method.kind
         'time_series'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...

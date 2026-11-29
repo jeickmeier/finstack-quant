@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/convertible_spot_ladder.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/instruments/convertible_spot_ladder.rs``."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.valuations.instruments._typed_convertible import ConvertibleBond
+from finstack_quant.valuations.instruments._convertible import ConvertibleBond
 
 class ConvertibleSpotRow(_FactoryOnly):
     """

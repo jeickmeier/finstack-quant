@@ -366,7 +366,7 @@ const cases = {
     };
     return {
       parse: ['fixed', 'pre_payment', 'collateral_substitution_out'].map((name) =>
-        core.cfKindParse(name)
+        core.cfKindFromName(name)
       ),
       interest_like: ['fixed', 'floating', 'fee', 'notional'].map((kind) =>
         core.cfKindIsCoupon(kind)
@@ -712,8 +712,11 @@ test('spec functions validate through Rust and reject wrong host types', () => {
       }),
     kind('validation', /reset_date must not be after payment date/)
   );
-  assert.throws(() => core.cfKindParse('coupon-ish'), kind('validation', /unknown cashflow kind/));
-  assert.throws(() => core.cfKindParse(3), kind('invalid_type', /^name: /));
+  assert.throws(
+    () => core.cfKindFromName('coupon-ish'),
+    kind('validation', /unknown cashflow kind/)
+  );
+  assert.throws(() => core.cfKindFromName(3), kind('invalid_type', /^name: /));
   assert.throws(
     () => core.cfKindIsCoupon('coupon-ish'),
     kind('validation', /kind: unknown variant `coupon-ish`/)

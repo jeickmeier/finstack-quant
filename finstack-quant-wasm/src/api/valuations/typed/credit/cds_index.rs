@@ -29,6 +29,12 @@ instrument_surface!(
     "generated.valuations.CdsIndex"
 );
 
+to_builder_method!(
+    /// Copy this CDS index into an independent editable builder.
+    /// @returns Builder seeded with the constituents, index factor, trade conventions and pricing overrides.
+    JsCdsIndex, "CdsIndex", JsCdsIndexBuilder
+);
+
 getters!(JsCdsIndex, "CdsIndex", |i| {
         /// Same-day premium and actual upfront cash election.
         /// @returns True when payments dated on the valuation date are still owed.

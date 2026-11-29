@@ -119,6 +119,63 @@ class ReplayConfig:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the historical replay configuration to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``ReplayConfig.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ReplayConfig:
+        """Restore the historical replay configuration from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        ReplayConfig
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import ReplayConfig
+        >>> ReplayConfig.from_json('{"mode":"pv_and_pnl","on_error":"best_effort"}').on_error
+        'best_effort'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
 class ReplayStep(_FactoryOnly):
     """Single dated valuation with its associated mark-to-market change.
 
@@ -205,6 +262,66 @@ class ReplayStep(_FactoryOnly):
         Notes
         -----
         This accessor does not raise.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the historical replay step to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``ReplayStep.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ReplayStep:
+        """Restore the historical replay step from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        ReplayStep
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ReplayConfig, ReplayStep, replay_portfolio
+        >>> portfolio = Portfolio.builder("replay", "USD", "2025-01-15").build()
+        >>> run = replay_portfolio(portfolio, [("2025-01-15", MarketContext())], ReplayConfig("pv_only"))
+        >>> ReplayStep.from_json(run.steps[0].to_json()).date.isoformat()
+        '2025-01-15'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
         """
         ...
 
@@ -407,6 +524,66 @@ class ReplaySummary(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the historical replay summary to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``ReplaySummary.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ReplaySummary:
+        """Restore the historical replay summary from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        ReplaySummary
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ReplayConfig, ReplaySummary, replay_portfolio
+        >>> portfolio = Portfolio.builder("replay", "USD", "2025-01-15").build()
+        >>> run = replay_portfolio(portfolio, [("2025-01-15", MarketContext())], ReplayConfig("pv_only"))
+        >>> ReplaySummary.from_json(run.summary.to_json()).num_steps
+        1
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
 class ReplayResult(_FactoryOnly):
     """
     Full output of a historical portfolio replay run.
@@ -599,6 +776,16 @@ class ReplayResult(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

@@ -264,15 +264,29 @@ impl std::str::FromStr for CFKind {
     type Err = crate::Error;
 
     fn from_str(s: &str) -> crate::Result<Self> {
-        crate::wire::serde_parse_with_context(
-            "unknown cashflow kind",
-            s,
-            &s.trim().to_ascii_lowercase(),
-        )
+        Self::from_name(s)
     }
 }
 
 impl CFKind {
+    /// Parse a cashflow kind by its wire label.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Snake-case label such as `"fixed"` or `"pre_payment"`.
+    ///   Leading and trailing whitespace and ASCII case are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the label is unknown.
+    pub fn from_name(name: &str) -> crate::Result<Self> {
+        crate::wire::serde_parse_with_context(
+            "unknown cashflow kind",
+            name,
+            &name.trim().to_ascii_lowercase(),
+        )
+    }
+
     /// Returns `true` for the four ordinary coupon kinds: fixed, floating,
     /// inflation-linked and stub coupons (record CORE-CONVENTIONS-015 #3).
     ///
@@ -475,16 +489,30 @@ impl CashFlowAccrual {
     ///
     /// * `start` - Inclusive accrual start in the first nominal period.
     /// * `end` - Exclusive accrual end in the last nominal period.
+    /// * `day_count` - Declared day-count convention. Must be `ActActIsma`
+    ///   (ACT/ACT ICMA) for explicit nominal periods.
     /// * `projected_index_rate` - Optional decimal floating index rate before spread and gearing.
     /// * `context` - Contractual coupon frequency without a single reference period.
     /// * `nominal_dates` - Ordered unadjusted boundaries of all nominal periods touched by the coupon.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the declared convention is not ACT/ACT
+    /// ICMA, fewer than three nominal dates are supplied, or the accrual or
+    /// nominal boundaries fail [`Self::validate`].
     pub fn from_nominal_dates(
         start: Date,
         end: Date,
+        day_count: DayCount,
         projected_index_rate: Option<f64>,
         context: DayCountContextState,
         nominal_dates: Vec<Date>,
     ) -> crate::Result<Self> {
+        if day_count != DayCount::ActActIsma {
+            return Err(crate::Error::Validation(
+                "nominal_dates requires ACT/ACT ICMA".into(),
+            ));
+        }
         if nominal_dates.len() < 3 {
             return Err(crate::Error::Validation(
                 "multi-period ICMA requires at least three nominal dates".into(),
@@ -493,7 +521,7 @@ impl CashFlowAccrual {
         Self::from_fields(
             start,
             end,
-            DayCount::ActActIsma,
+            day_count,
             projected_index_rate,
             context,
             nominal_dates,
@@ -692,6 +720,7 @@ impl CashFlowAccrual {
             Self::from_nominal_dates(
                 start,
                 end,
+                self.day_count,
                 self.projected_index_rate,
                 context,
                 dates.to_vec(),

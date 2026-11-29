@@ -11,9 +11,11 @@ use std::sync::Arc;
 use crate::instruments::Instrument;
 use crate::instruments::pricing_overrides::MetricPricingOverrides;
 use crate::metrics::MetricId;
+use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::InstrumentId;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -122,6 +124,77 @@ pub struct CompositeExposureReport {
     pub paths: Vec<PrimitiveExposure>,
     /// Primitive aggregates ordered by identifier.
     pub aggregates: Vec<PrimitiveAggregate>,
+}
+
+impl CompositeExposureReport {
+    /// Export one row per primitive instrument aggregate.
+    ///
+    /// Quantity and numeric market-value amounts follow the aggregate order.
+    /// The currency is the aggregate's net-value currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the export table rejects its columns.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.aggregates;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "instrument_id",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|row| Some(row.instrument_id.to_string()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "instrument_type",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|row| Some(row.instrument_type.clone()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "net_quantity",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|row| Some(row.net_quantity)).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "gross_quantity",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|row| Some(row.gross_quantity)).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "net_value",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|row| Some(row.net_value.amount()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "gross_value",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|row| Some(row.gross_value.amount()))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::NullableString(
+                        rows.iter()
+                            .map(|row| Some(row.net_value.currency().to_string()))
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Rich structured details attached to composite valuation results.

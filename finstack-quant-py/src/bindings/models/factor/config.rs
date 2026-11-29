@@ -1,11 +1,7 @@
 //! Factor-model covariance matrix and configuration wrappers.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::dataframe_utils::{
-    extract_2d_f64, extract_numeric_table_column, has_arrow_c_stream, is_polars_dataframe,
-    materialize_arrow_input, table_column_names, table_column_to_pylist,
-    transpose_cols_to_row_major,
-};
+use crate::bindings::dataframe_utils::{LabeledSquareMatrix, extract_labeled_square_dataframe};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -51,64 +47,19 @@ impl PyFactorCovarianceMatrix {
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.from_dataframe")]
     #[staticmethod]
     fn from_dataframe(df: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
-            let df = &materialize_arrow_input(df)?;
-            let cols = table_column_names(df)?;
-            if cols.is_empty() {
-                return Self::new(Vec::new(), df);
-            }
-            let nrows: usize = if is_polars_dataframe(df)? {
-                df.getattr("height")?.extract()?
-            } else {
-                df.getattr("num_rows")?.extract()?
-            };
-            if nrows == cols.len() {
-                let (flat, _, _) = extract_2d_f64(df, "data")?
-                    .ok_or_else(|| value_error("expected a Polars DataFrame or Arrow table"))?;
-                let ids: Vec<FactorId> = cols.into_iter().map(FactorId::new).collect();
-                let inner = FactorCovarianceMatrix::new(ids, flat).map_err(core_to_py)?;
-                return Ok(Self { inner });
-            }
-            if nrows + 1 == cols.len() {
-                let row_labels: Vec<String> = table_column_to_pylist(df, &cols[0])?
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|item| item.str()?.extract::<String>())
-                    .collect::<PyResult<_>>()?;
-                let names = cols[1..].to_vec();
-                if row_labels != names {
-                    return Err(value_error(
-                        "DataFrame row and column factor identifiers must match in order",
-                    ));
-                }
-                let col_data = names
-                    .iter()
-                    .map(|name| extract_numeric_table_column(df, name))
-                    .collect::<PyResult<Vec<_>>>()?;
-                let (flat, _, _) = transpose_cols_to_row_major(&col_data);
-                let ids: Vec<FactorId> = names.into_iter().map(FactorId::new).collect();
-                let inner = FactorCovarianceMatrix::new(ids, flat).map_err(core_to_py)?;
-                return Ok(Self { inner });
-            }
-            return Err(value_error(format!(
-                "expected square (n x n) or labeled (n x (n + 1)) DataFrame, got ({nrows} x {})",
-                cols.len()
-            )));
-        }
-        let pandas = df.py().import("pandas")?;
-        if !df.is_instance(&pandas.getattr("DataFrame")?)? {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
-                "df must be a pandas DataFrame, Polars DataFrame, or Arrow table",
-            ));
-        }
-        let names: Vec<String> = df.getattr("columns")?.call_method0("tolist")?.extract()?;
-        let rows: Vec<String> = df.getattr("index")?.call_method0("tolist")?.extract()?;
-        if rows != names {
+        let LabeledSquareMatrix {
+            row_labels,
+            column_labels,
+            data,
+        } = extract_labeled_square_dataframe(df)?;
+        if row_labels != column_labels {
             return Err(value_error(
                 "DataFrame row and column factor identifiers must match in order",
             ));
         }
-        Self::new(names, df)
+        let ids = column_labels.into_iter().map(FactorId::new).collect();
+        let inner = FactorCovarianceMatrix::new(ids, data).map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.variance")]

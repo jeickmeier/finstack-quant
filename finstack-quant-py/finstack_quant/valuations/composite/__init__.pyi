@@ -60,11 +60,14 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant._wire.valuations import InstrumentEnvelope
+from finstack_quant._wire.valuations import CompositeInstrument as _CompositeInstrumentDict
+from finstack_quant._wire.valuations import MarketDependencies as _MarketDependencies
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant.core.types import Attributes
 
 DateLike = datetime.date | datetime.datetime | pd.Timestamp | str
 Observations = list[dict[str, Any]]
@@ -1162,6 +1165,73 @@ class CompositeInstrument(_FactoryOnly):
         ------
         ValueError
             If canonical serialization fails.
+        """
+        ...
+
+    def to_dict(self) -> _CompositeInstrumentDict:
+        """Return the resolved composite as a plain dictionary.
+
+        Returns
+        -------
+        CompositeInstrument
+            Canonical bare specification and resolved state stored under
+            ``instrument.spec`` in the instrument envelope.
+
+        Raises
+        ------
+        ValueError
+            If serialization of the stored instrument fails.
+        """
+        ...
+
+    def market_dependencies(self) -> _MarketDependencies:
+        """Report the merged market data dependencies of the composite legs.
+
+        Returns
+        -------
+        MarketDependencies
+            Serde market inputs merged from the validated underlying legs,
+            including the explicit FX sensitivity pair when configured.
+
+        Raises
+        ------
+        KeyError
+            If dependency enumeration requires a missing identifier.
+        ValueError
+            If a leg is invalid or the dependencies cannot be serialized.
+        RuntimeError
+            If dependency enumeration fails during a Rust computation.
+        """
+        ...
+
+    @property
+    def default_model(self) -> str:
+        """Return the default model key of the resolved composite.
+
+        Returns
+        -------
+        str
+            ``"discounting"``. Each leg retains its own pricing model.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def attributes(self) -> Attributes:
+        """Read attributes from the composite specification.
+
+        Returns
+        -------
+        Attributes
+            Independent copy of the tags and metadata used in scenario
+            selection.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 

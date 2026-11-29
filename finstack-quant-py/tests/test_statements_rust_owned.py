@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import json
 import pickle
+from typing import TYPE_CHECKING
 
 import pytest
 
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.statements import (
     CheckConfig,
     CheckSuiteSpec,
@@ -23,15 +25,23 @@ from finstack_quant.statements import (
     PikToggleSpec,
 )
 from finstack_quant.statements_analytics import (
+    CompanyMetrics,
+    CorporateDcfRequest,
+    DcfInputs,
+    DcfOptions,
+    DcfProjection,
+    DcfShockReport,
     DependencyTracer,
     DependencyTree,
     ForecastMetrics,
     GoalSeekResult,
     GoalSeekSpec,
+    StatementValuationCut,
+    TerminalValueSpec,
     ThreeStatementMapping,
     backtest_forecast,
     compute_multiple,
-    dcf_sensitivity,
+    dcf_sensitivity_on_results,
     evaluate_dcf,
     explain_formula,
     goal_seek,
@@ -39,6 +49,9 @@ from finstack_quant.statements_analytics import (
     run_checks,
     run_credit_underwriting_checks,
 )
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.statements_analytics import DcfSensitivityShocks
 
 
 def usd(amount: float) -> dict[str, str]:
@@ -76,6 +89,7 @@ def dcf_model() -> FinancialModelSpec:
 
     document = json.dumps({
         "id": "dcf",
+        "source_snapshot": "dcf-test-forecast",
         "schema_version": 1,
         "meta": {"currency": "USD"},
         "periods": {"calendar": "gregorian", "periods": [annual(2025), annual(2026)]},
@@ -87,7 +101,7 @@ def dcf_model() -> FinancialModelSpec:
     return FinancialModelSpec.from_json(document)
 
 
-EXIT_MULTIPLE = {"type": "exit_multiple", "terminal_metric": 999.0, "multiple": 8.0}
+EXIT_MULTIPLE = TerminalValueSpec.exit_multiple(8.0, 999.0)
 
 
 def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None:
@@ -168,31 +182,45 @@ def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None
         )
 
 
-def test_dcf_sensitivity_takes_the_rust_dcf_options() -> None:
-    explicit = dcf_sensitivity(dcf_model(), 0.1, EXIT_MULTIPLE, "ufcf", 0.0)
-    by_node = dcf_sensitivity(dcf_model(), 0.1, EXIT_MULTIPLE, "ufcf", 0.0, {"exit_multiple_metric_node": "ebitda"})
-    assert by_node.baseline_enterprise_value.amount != explicit.baseline_enterprise_value.amount
-    # ufcf_node defaults to the Rust DEFAULT_UFCF_NODE ("ufcf").
-    defaulted = dcf_sensitivity(
-        dcf_model(), 0.1, EXIT_MULTIPLE, net_debt_override=0.0, options={"exit_multiple_metric_node": "ebitda"}
+def _dcf_request(net_debt: float = 0.0, options: DcfOptions | None = None) -> CorporateDcfRequest:
+    return CorporateDcfRequest(
+        cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
+        inputs=DcfInputs(wacc=0.1, terminal_value=EXIT_MULTIPLE, net_debt_override=net_debt),
+        projection=DcfProjection(terminal_date="2026-12-31"),
+        options=options,
     )
-    assert defaulted.to_json() == by_node.to_json()
-    relative = dcf_sensitivity(dcf_model(), 0.1, EXIT_MULTIPLE, "ufcf", 0.0, {"exit_multiple_bump": {"relative": 0.1}})
-    assert relative.entries
-    with pytest.raises(ValueError, match="exit_multiple"):
-        dcf_sensitivity(dcf_model(), 0.1, EXIT_MULTIPLE, "ufcf", 0.0, {"exit_multiple": 1})
+
+
+def test_dcf_shocks_take_the_rust_dcf_options() -> None:
+    model = dcf_model()
+    results = Evaluator().evaluate_with_market(model, MarketContext(), "2025-01-01", "2025-01-01")
+    shocks: DcfSensitivityShocks = {
+        "wacc": {"low": "0.01", "high": "0.01"},
+        "terminal": {"parameter": "exit_multiple", "shocks": {"kind": "absolute", "low": "1", "high": "1"}},
+    }
+
+    explicit = dcf_sensitivity_on_results(model, results, _dcf_request(), shocks)
+    request = _dcf_request(options=DcfOptions(exit_multiple_metric_node="ebitda"))
+    by_node = dcf_sensitivity_on_results(model, results, request, shocks)
+    assert by_node.baseline_enterprise_value.amount != explicit.baseline_enterprise_value.amount
+
+    pair = next(pair for pair in by_node.pairs if pair.parameter_id == "exit_multiple")
+    assert (pair.low.level, pair.high.level) == (7, 9)
+    low, high = pair.low.change, pair.high.change
+    assert low is not None
+    assert high is not None
+    assert low.amount < 0 < high.amount
+    restored = DcfShockReport.from_json(by_node.to_json())
+    assert restored.to_json() == by_node.to_json()
+    assert pickle.loads(pickle.dumps(by_node)).to_json() == by_node.to_json()  # noqa: S301
+    table = by_node.to_arrow().to_pyarrow()
+    assert table["direction"].to_pylist() == ["low", "high", "low", "high"]
+    with pytest.raises(ValueError, match="exit_multiple_bump"):
+        DcfOptions.from_json('{"exit_multiple_bump":{"relative":0.1}}')
 
 
 def test_evaluate_dcf_exports_the_working_behind_enterprise_value() -> None:
-    result = evaluate_dcf(
-        dcf_model(),
-        {
-            "wacc": 0.1,
-            "terminal_value": EXIT_MULTIPLE,
-            "ufcf_node": "ufcf",
-            "net_debt_override": 25.0,
-        },
-    )
+    result = evaluate_dcf(dcf_model(), _dcf_request(net_debt=25.0))
     assert result.wacc == 0.1
     rows = result.periods
     assert [row["period_id"] for row in rows] == ["2025", "2026"]
@@ -301,8 +329,10 @@ def test_capital_structure_sub_specs_validate() -> None:
 
 
 def test_compute_multiple_treats_none_as_missing() -> None:
-    assert compute_multiple({"enterprise_value": 8500.0, "ebitda": 1000.0, "revenue": None}, "ev_ebitda") == 8.5
-    assert compute_multiple({"enterprise_value": 8500.0, "ebitda": None}, "ev_ebitda") is None
+    metrics = CompanyMetrics("subject", {"enterprise_value": 8500.0, "ebitda": 1000.0, "revenue": None})
+    assert compute_multiple(metrics, "ev_ebitda") == 8.5
+    incomplete = CompanyMetrics("subject", {"enterprise_value": 8500.0, "ebitda": None})
+    assert compute_multiple(incomplete, "ev_ebitda") is None
     assert percentile_rank(values=[1.0, 2.0, 3.0, 4.0], value=2.5) == 0.5
 
 

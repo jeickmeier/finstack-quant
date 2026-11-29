@@ -13,6 +13,11 @@
   from `run_simulation().tranches` in Python or `runSimulation().tranches`
   in WASM. Request CDS and CDS index metrics through `price_instrument`
   or `priceInstrument`.
+- **Breaking.** Set the original tranche balance with `TrancheBuilder.balance`
+  in Python and WASM. Read revolving-credit schedules through
+  `raw_cashflow_schedule` in Python or `rawCashflowSchedule` in WASM. In Rust,
+  full path pricing is `RevolvingCredit::price_with_paths` and equity-tranche
+  returns are `StructuredCredit::equity_metrics`.
 
 ### Scenarios: one template discovery API
 
@@ -22,7 +27,7 @@
   `components` directly. This replaces the standalone template-ID and
   component-ID lists.
 - **Breaking.** Python scenario construction checks structural rules and
-  `ScenarioSpec.validate()` has been removed. Use `validate_scenario_spec`
+  `ScenarioSpec.validate()` has been removed. Use `validate_scenario_spec_json`
   for a diagnostic report with errors, instrument requirements, and
   operation count. The empty `warnings` field has been removed from the
   report. Read a Python compounding label through `Compounding.value`.
@@ -58,7 +63,7 @@ an unnamed dict; each is listed with its reason in
 
 Twelve parameters of module functions that were `Any` now name what they
 take: the three `as_of` dates of `evaluate_dcf`,
-`evaluate_scenario_set_with_market` and `calibrate_bermudan_lmm_base_vol`
+`evaluate_scenario_set` and `calibrate_bermudan_lmm_base_vol`
 (`datetime.date | str`), and the typed object or its dict for `run_checks`,
 `run_three_statement_checks`, `run_credit_underwriting_checks`,
 `render_check_report_text`, `render_check_report_html`, `compute_multiple`,
@@ -74,9 +79,9 @@ have always taken beside the dict.
 A key may hold its wire value or the host object the bindings accept for it
 (a `Money`, a `Tenor`, a `DayCount`, a `datetime.date`, a `Decimal`), and the
 types say so. A pair such as a dated amount may be a tuple or a list, so the
-output of `to_dict()` passes as it is. `Bond.floating` takes
-`FloatingBondParamsInput`, whose `spread_bp` also accepts `Bps`, `Rate` and
-plain numbers, as the binding does.
+output of `to_dict()` passes as it is. `Bond.floating` and
+`Bond.floating_with_convention` take `FloatingBondParams`, whose `spread_bp`
+is expressed in basis points as a decimal string or Python `Decimal`.
 
 Label parameters show their labels. Sixty-three parameters that were plain
 `str` and take a closed vocabulary are now `Literal[...]`: curve `interp` and
@@ -307,15 +312,6 @@ take them directly, so one scenario's output feeds the next call. Old → new:
 `[json.loads(text) for text in result.instruments]` → `result.instruments`.
 `to_json()`, `from_json()` and pickling are unchanged.
 
-### Python: calibration steps take a dict or the typed params class
-
-Each per-kind `CalibrationStep` method (`discount`, `forward`, `hazard`, and
-the ten others) takes `params` as a dict of wire fields or as that kind's
-params class (`DiscountCurveParams`, ...). The typed class was accepted before
-without being documented. Passing another kind's class now raises `TypeError`;
-it used to fail with an "unknown field" `ValueError`. Only the dict form takes
-an omitted identifier such as `curve_id` from the step `id`.
-
 ### Python: a typed form replaces its JSON-text twin
 
 Where a Python function or member returned JSON text beside a typed form of
@@ -356,11 +352,11 @@ unchanged. Old → new:
 - `replay_portfolio` snapshots given as `(date, market)` pairs take a `MarketContext` in each pair
 - Statements: every `model` argument → a `FinancialModelSpec` (`FinancialModelSpec.from_json(text)`); every statement `results`, `base` and `comparison` argument → a `StatementResult` (`StatementResult.from_json(text)`)
 - `Evaluator.evaluate_monte_carlo(config=)`, `StatementResult.rollup(spec=)`, `run_sensitivity(config=)`, `generate_tornado_entries(result=)`, `run_variance(config=)` and the `scenario_set` argument of the scenario-set functions → the typed `MonteCarloConfig`, `RollupSpec`, `SensitivityConfig`, `SensitivityResult`, `VarianceConfig` and `ScenarioSet`, each with its own `from_json`
-- Portfolios: every `portfolio` argument (`value_portfolio`, `aggregate_full_cashflows`, `attribute_portfolio_pnl`, the scenario P&L functions, `portfolio_margin`, `primitive_exposures`, the sensitivity functions, `replay_portfolio`, the `FactorModel` methods, `PortfolioOptimizationSpec.new`) → a `Portfolio`; for JSON text, `Portfolio.from_json(spec_json)`. `aggregate_metrics(valuation)` → a `PortfolioValuation` (`PortfolioValuation.from_json(text)`)
+- Portfolios: every `portfolio` argument (`value_portfolio`, `aggregate_full_cashflows`, `attribute_portfolio_pnl`, the scenario P&L functions, `portfolio_margin`, `primitive_exposures`, the sensitivity functions, `replay_portfolio`, the `FactorModel` methods, `PortfolioOptimizationSpec`) → a `Portfolio`; for JSON text, `Portfolio.from_json(spec_json)`. `aggregate_metrics(valuation)` → a `PortfolioValuation` (`PortfolioValuation.from_json(text)`)
 - Instruments: every instrument argument (`price_instrument`, `instrument_cashflows`, `compute_horizon_return`, `apply_scenario(instruments=)`, the attribution functions, `Position`, composite legs, `calculate_var`, `calculate_simm`, `ModelBuilder.add_debt`, the tranche analytics) → a typed instrument or an envelope `dict`. Envelope text is refused with `TypeError: expected a typed instrument instance or a canonical instrument envelope dict`: drop the `json.dumps(...)` around an envelope, pass `inst` in place of `inst.to_json()`, or `json.loads(text)` for stored text
 - Portfolio records: the Brinson, grid-attribution, excess-return, factor-Brinson, performance (`twrr_modified_dietz`, `twrr_linked`, `mwr_xirr`), `allocate_weights`, sensitivity (`factors`, `bump_config`) and `replay_portfolio` (`snapshots`, `config`) inputs take lists, dicts, DataFrames or their typed classes. JSON text is refused with `TypeError: <name> must be a list, a dict or a DataFrame, not a string`: drop the `json.dumps(...)`, or `json.loads(text)` for stored text
 - A `dict` passed where a list is expected is refused instead of being read as an empty list: `twrr_linked({})` and every other float-vector input raise `TypeError`, as does a dict passed as `replay_portfolio` snapshots
-- Parameters with no typed class (336 instrument-builder setters, the pricing-override setters, `CalibrationStep` params, `ForecastSpec(params=)`, `ScorecardMetric(thresholds=)`, `metric_pricing_overrides`, `transform_panel(spec=)`, `attribute_return_contribution(spec=)`, the comps `subject`, `peer_set` and `dimensions` arguments, the check-suite mappings and specs, and 115 other parameters) → pass the dict; for JSON text, `json.loads(text)`. A string there is a value: where the target is an enum it is still the label (`amortization("bullet")`), and where the target is a structure it raises `ValueError: invalid <name>: invalid type: string ...`
+- Parameters with no typed class (336 instrument-builder setters, the pricing-override setters, `ForecastSpec(params=)`, `ScorecardMetric(thresholds=)`, `metric_pricing_overrides`, `transform_panel(spec=)`, `attribute_return_contribution(spec=)`, the comps `subject`, `peer_set` and `dimensions` arguments, the check-suite mappings and specs, and 115 other parameters) → pass the dict; for JSON text, `json.loads(text)`. A string there is a value: where the target is an enum it is still the label (`amortization("bullet")`), and where the target is a structure it raises `ValueError: invalid <name>: invalid type: string ...`
 - `calibrate(envelope_json)`, `dry_run` and `validate_calibration` → `CalibrationEnvelope.from_json(envelope_json)` or the envelope dict; a string raises `TypeError`
 - `FactorModel.from_config(config_json)` → `FactorModel.from_config(FactorModelConfig.from_json(config_json))`
 - `FactorCovarianceForecast.covariance_at('{"n_steps": 4}')`, and the same on `idiosyncratic_vol` and `factor_model_at` → `VolHorizon.n_steps(4)`, `VolHorizon.years(y)`, or `VolHorizon.parse(text)` for a stored descriptor. The labels `"one_step"` and `"unconditional"` are unchanged
@@ -368,10 +364,10 @@ unchanged. Old → new:
 - Covenant `metrics` take a `dict[str, float]` or a pandas Series (`CovenantEngine.evaluate`, `evaluate_and_track`); JSON text raises `TypeError`
 - Reporting tear sheets (`statement_tearsheet`, `credit_tearsheet`, `dcf_tearsheet`, `portfolio_tearsheet`, `portfolio_risk_tearsheet`, `scenario_tearsheet`, `attribution_tearsheet`) and `statements_common.json_or_dict` / `parse_statement` take the typed result or its dict; JSON text raises `TypeError` (load it with the class's `from_json` or `json.loads`). `instrument_tearsheet(definition=)` takes the definition dict; a string there is no longer parsed
 
-`validate_scenario_spec` still takes JSON text, because it reports on a spec
-that `ScenarioSpec.from_json` would reject. `net_in_currency_by_date_json` still
-takes JSON text, because it also reads a by-date ladder that
-`PortfolioCashflows.from_json` does not.
+`validate_scenario_spec_json` still takes JSON text, because it reports on a spec
+that `ScenarioSpec.from_json` would reject. To net a stored portfolio cashflow
+ladder, load the complete report with `PortfolioCashflows.from_json`, then call
+its `net_in_currency_by_date` method.
 The instrument validators (`validate_instrument_json` and its siblings)
 still take the envelope as a dict or as text; the envelope document is their
 subject.
@@ -392,9 +388,9 @@ removed. Results are unchanged. Old → new:
 
 - Python `inst.price(market, as_of, model, metrics, extras)` on the 77 typed instrument classes → `price_instrument(inst, market, as_of, model, metrics, extras)`
 - Python `inst.metric(market, as_of, metric_id, model, extras)` → `price_instrument(inst, market, as_of, model, metrics=[metric_id], extras=extras)[metric_id]`
-- Python `delta`, `gamma`, `vega`, `theta`, `rho` and `foreign_rho` on `FxBarrierOption`, `FxDigitalOption`, `FxTouchOption` and `QuantoOption`, and `vanna` and `volga` on `FxBarrierOption` and `QuantoOption` → the same metric id through `price_instrument`, or the `greeks()` bundle
+- Python `delta`, `gamma`, `vega`, `theta`, `rho` and `foreign_rho` on `FxBarrierOption`, `FxDigitalOption`, `FxTouchOption` and `QuantoOption`, and `vanna` and `volga` on `FxBarrierOption` and `QuantoOption` → the same metric id through `price_instrument`, or the `standard_option_greeks(instrument, market, as_of, ...)` bundle. In WASM the bundle is `standardOptionGreeks(instrumentJson, marketJson, asOf, ...)`.
 - WASM `inst.metric(marketJson, asOf, metricId, model?, extras?)` and the camelCase Greek methods on the same four classes → `inst.price(marketJson, asOf, model, [metricId], extras).measures[metricId]`
-- Rust `pricer::metric_value(...)` → `pricer::price_instrument(...)` and `ValuationResult::metric_str`
+- Rust `pricer::metric_value(...)` → `pricer::price_instrument(...)` and `ValuationResult::get_metric`
 
 WASM keeps the typed `price`: `priceInstrument` takes JSON only, so `price` is
 the handle form of that call and avoids serializing and re-parsing the
@@ -497,7 +493,7 @@ floats) instead of a serde parse error.
 - Python `LiquidityProfile("ACME", 100.0, 99.95, 100.05, 1e6, 500.0, 0.0)` → `LiquidityProfile(instrument_id="ACME", mid=100.0, bid=99.95, ask=100.05, avg_daily_volume=1e6, avg_trade_size=500.0, spread_volatility=0.0)`
 - Python `RecoveryClaim("SEN", "secured", 1, 100.0, 0.0, 0.0, 0.0)` → `RecoveryClaim(id="SEN", seniority="secured", priority=1, principal=100.0, accrued=0.0, penalties=0.0, collateral_haircut=0.0)`
 - Python `AltmanZScoreInput`, `AltmanZPrimeInput`, `AltmanZDoublePrimeInput`, `OhlsonOScoreInput`, `ZmijewskiInput`: calls unchanged (already keyword-only); a missing ratio now raises `ValueError` instead of `TypeError`
-- Python `MertonModel.new_with_dynamics`, `almgren_chriss_impact`, `hw1f_cap_floor_price` and WASM `almgrenChrissImpact`, `hw1fCapFloorPrice`: unchanged (seven inputs)
+- Python `MertonModel.new_with_dynamics`, `hw1f_cap_floor_price` and WASM `hw1fCapFloorPrice`: unchanged (seven inputs)
 
 ### Statements: `NodeSpec` is keyword-only
 
@@ -653,26 +649,25 @@ JSON strings under `*_json`. Results are unchanged. Old → new:
 - `attribute_pnl(instrument, market_t0, market_t1, as_of_t0, as_of_t1, method, config=None, full_cross_attribution=False, model_params_t0_json=None, credit_factor_model_json=None, credit_factor_detail_options=None)` → `attribute_pnl(instrument, inputs)`
 - `attribute_pnl_many(instruments, market_t0, ..., credit_factor_detail_options=None)` → `attribute_pnl_many(inputs, instruments)` (the Rust and WASM argument order)
 
-### Calibration: step constructors and CDS upfront/tranche quotes take one params object
+### Calibration authoring uses typed steps and a flat market data list
 
-Every `CalibrationStep` constructor now takes the step id, one `params` object
-holding all wire fields of its `StepParams` variant (required and optional,
-keyed by their serde names), and an optional quote set. Python passes a dict or
-JSON text (a `Currency` value serializes to its code and a `datetime.date` to
-its ISO string; currency codes are upper-case, so `"usd"`, which the positional
-arguments accepted, is now rejected); WASM passes an object or JSON text. Python `**params`
-keyword overrides are gone. Omitted `curve_id` / `vol_surface_id` and
-`quote_set` still default to the id, a hazard `seniority` to `"senior"` and a
-`parametric` `model` to `"ns"`; missing or unknown fields raise `ValueError`
-(WASM `validation`). Rust `CdsQuote::upfront` and `CdsTrancheQuote::new` are
-removed: build the `CdsQuote::CdsUpfront { .. }` variant or the
-`CdsTrancheQuote { .. }` literal and call `validate()`. The step and quote
-objects produced are unchanged. Old → new:
+Construct a Python step with `CalibrationStep(id, DiscountCurveParams(...), quote_set=None)`
+or the parameter class for the relevant curve, surface or model. WASM uses
+`calibrationStep(id, params, quoteSet?)` with the kind-tagged parameter object.
+The step ID supplies the default quote-set name and output curve or surface ID.
+Hazard steps default to senior unsecured debt, and parametric steps default to
+Nelson–Siegel. Load stored parameters through the parameter class's `from_json()`.
 
-- `CalibrationStep.discount(id, currency, base_date, quote_set=None, curve_id=None, **params)` → `CalibrationStep.discount(id, params, quote_set=None)`; WASM `calibrationStepDiscount(id, currency, baseDate, quoteSet?, curveId?, params?)` → `calibrationStepDiscount(id, params, quoteSet?)`
-- likewise `forward`, `hazard`, `inflation`, `vol_surface`, `swaption_vol`, `base_correlation`, `student_t`, `hull_white`, `cap_floor_hull_white`, `svi_surface`, `xccy_basis` and `parametric` (WASM `calibrationStepForward` … `calibrationStepParametric`): every positional field moves into `params` under its snake_case name (`tenor_years`, `discount_curve_id`, `recovery_rate`, `fit_tolerance`, ...)
-- `CdsQuote.upfront(id, entity, currency, doc_clause, pillar, coupon_bp, upfront_pct, recovery_rate)` → `CdsQuote.upfront(params)` with `{id, entity, convention: {currency, doc_clause}, pillar: {tenor: {count, unit}} | {date}, coupon_bp, upfront_pct, recovery_rate}`; WASM `cdsQuoteUpfront(...8 args)` → `cdsQuoteUpfront(params)`
-- `CdsTrancheQuote(id, index, series, attachment, detachment, maturity, upfront_pct, coupon_bp, currency, doc_clause)` → `CdsTrancheQuote(params)` with the `CdsTrancheQuote` wire fields (`convention: {currency, doc_clause}`), the object WASM `cdsTrancheQuote` already takes
+Build a `CalibrationPlan` from the ordered steps and a map from each quote-set
+name to its quote IDs. Pass the plan and flat market inputs to
+`CalibrationEnvelope(plan, market_data, prior_market=None)`.
+
+`CdsQuote.upfront(params)` and WASM `cdsQuoteUpfront(params)` use the published
+`CdsUpfrontParams` shape with a convention, pillar, coupon, signed upfront
+fraction, upfront basis and recovery rate. `CdsTrancheQuote(params)` also
+uses its published wire shape, including `convention: {currency, doc_clause}`.
+`CalibrationEnvelopeError` inherits from `FinstackError` and carries structured
+calibration diagnostics.
 
 ### Models: option pricers take one market object in Rust, Python and WASM
 
@@ -777,7 +772,7 @@ Renamed or reshaped public APIs:
 
 - `RollupSpec::default_for` is `RollupSpec::declared_methods` (Python `RollupSpec.declared_methods`, WASM `statements.rollupSpecDeclaredMethods`).
 - `EvaluationContext::new` and `PeriodHistory::from_named_maps` take the model's periods explicitly; `ttm()` no longer derives Gregorian periods from history keys.
-- `evaluate_covenants(covenants, results)` and `forecast_breaches(covenants, results, config)` drop the `model` argument and test every period of `StatementResult::periods` (Python and WASM `statements_analytics.evaluateCovenants` / `forecastBreaches` likewise; the UI covenant requests drop `modelJson`). `StatementsAdapter::new` takes only the results. `CreditAssessment::compute` also spans `StatementResult::periods`.
+- Statement covenant assessment and forecasting require an identified statement run, explicit observation cutoff, and exact metric bindings.
 - `finstack_quant_covenants::evaluate_series_generic` is `evaluate_series_from_model`.
 - `PeerSet::from_universe` returns `(PeerSet, excluded_count)`; the Python and WASM constructors still return the peer set.
 - `PnlBucketShare::field` is the `PnlBucket` enum and `MertonReport::errors` is keyed by `MertonReportMeasure`; both serialize to the same snake-case strings as before.
@@ -1125,7 +1120,7 @@ Wire changes. Each field below is now nullable; every value that exists is uncha
 #### Added
 
 - `models::credit::merton_report` (Python `models.credit.merton_report`, WASM `models.credit.mertonReport`) returns the full Merton report in one call. It owns the KMV default point of an equity source and the default master scale, so hosts cannot differ on them. A non-positive horizon now fails the whole report, and a measure rejected for the model is null with its message in `errors` rather than a structured error.
-- `MarketQuoteOverrides::price_driver_fields()` (Python and WASM `valuations.instruments.price_driver_fields` / `priceDriverFields`) publishes the mutually exclusive price-driving quote fields. `price_driver_count` reads the same definition, and `InstrumentForm` takes the list through `priceDriverFields` (connect `usePriceDriverFields`) instead of holding a copy.
+- `price_driver_fields()` (Python and WASM `valuations.instruments.price_driver_fields` / `priceDriverFields`) publishes the mutually exclusive price-driving quote fields. `price_driver_count` reads the same definition, and `InstrumentForm` takes the list through `priceDriverFields` (connect `usePriceDriverFields`) instead of holding a copy.
 - `pricer::tranche_metric_field_units(currency)` (Python `tranche_metric_field_units`, WASM `valuations.instruments.trancheMetricFieldUnits`) publishes the unit and order of the scalar `TrancheMetrics` fields. `TrancheAnalytics` requires them as `metricUnits` (connect `useTrancheMetricFieldUnits`).
 - `MetricMetadata.coordinates`: for each entry of `components`, the `group` and numeric `value` (tenor in years or decimal strike) that order it on its axis. The UI sorts by these instead of parsing labels.
 - `PnlAttribution::pct_of_total_by_bucket()` (Python `PnlAttribution.pct_of_total_by_bucket`, WASM `attribution.pnlAttributionPctOfTotalByBucket`) lists every money bucket with its amount and share of total. `PnlAttributionReport` requires it as `buckets` and always shows the share column; `HorizonReturnReport` requires it as `attributionBuckets`. A bucket added to `PnlAttribution` now reaches the report, which previously hid it behind two JavaScript field lists.
@@ -1249,12 +1244,12 @@ Wire changes. Each field below is now nullable; every value that exists is uncha
 
 - `ScenarioDefinition.forecast_overrides` replaces a node's whole `ForecastSpec` in a scenario: the method and every parameter (growth rates, curves, seeds, volatilities, external series, bounds). Child scenarios replace a parent's spec for the same node, and explicit values still win (`Value > Forecast > Formula`). Python `ScenarioSet` accepts a `ForecastSpec` as an override value.
 - `StatementResult::rollup(&model, &RollupSpec)` rolls results up to a coarser frequency (monthly into quarterly, semi-annual or annual; quarterly into semi-annual or annual; semi-annual into annual; fiscal periods keep their `FY` labels). Nodes sum by default; `period_end` nodes take the last source value and `formula` nodes re-evaluate their formula on the rolled-up values. Every target period must be complete. Python `StatementResult.rollup` / `RollupSpec`; WASM `statements.statementResultRollup`.
-- `ScenarioSet::evaluate_all_with_market(&model, &market, as_of, observation_cutoff)` evaluates every scenario like `Evaluator::evaluate_with_market`. Python `evaluate_scenario_set_with_market`, WASM `statements_analytics.evaluateScenarioSetWithMarket`, and the UI worker require an explicit observation cutoff separate from the pricing date. Use `full_snapshot` for runs that intentionally read every observation.
+- `evaluate_scenario_set`, Python `evaluate_scenario_set` and WASM `evaluateScenarioSet` each accept an optional context. Supply market, pricing date and observation cutoff together. Use `full_snapshot` to read every observation with a supplied market.
 
 #### Changed
 
-- `Evaluator::evaluate` (and `ScenarioSet::evaluate_all`, Python `evaluate_scenario_set`, WASM `evaluateScenarioSet`) evaluates a model's capital structure from an empty market as of the first period's start, so fixed-rate debt yields `cs_cashflows` and `cs.*` values. Instruments that need market data (floating coupons, swaps, caps, swaptions) now fail with a missing-data error naming the instrument (Python `KeyError`) instead of being skipped silently; evaluate those with `evaluate_with_market`. `evaluate_prepared` still skips the capital structure.
-- Python `ScenarioResults.to_comparison_table` is the native Arrow export. The duplicate `to_arrow` method was removed.
+- `Evaluator::evaluate` (and Rust `evaluate_scenario_set`, Python `evaluate_scenario_set`, WASM `evaluateScenarioSet`) evaluates a model's capital structure from an empty market as of the first period's start, so fixed-rate debt yields `cs_cashflows` and `cs.*` values. Instruments that need market data (floating coupons, swaps, caps, swaptions) now fail with a missing-data error naming the instrument (Python `KeyError`) instead of being skipped silently; evaluate those with `evaluate_with_market`. `evaluate_prepared` still skips the capital structure.
+- Python `ScenarioResults.to_arrow(metrics)` returns the native Arrow scenario comparison table.
 - Formula checks report a period whose same-period input is missing or non-finite, or whose formula consumes a non-finite value (a `lag` before the first period), as a `warning` "insufficient data" finding that does not fail the check. Such periods previously failed with the configured severity, or aborted the suite when a value was missing. A division by zero over finite inputs still fails.
 
 ### Valuations: verified pricing and risk fixes
@@ -1399,10 +1394,10 @@ The long table has one row per node and plan period with columns `node_id`,
 a nullable float view over the full period index with each column's units in
 its metadata.
 
-`node_to_dated_schedule` (Python `to_dated_schedule`, WASM
+`StatementResult::to_dated_schedule` (Python `to_dated_schedule`, WASM
 `nodeToDatedSchedule`) no longer takes the model and has no default anchor:
 pass `"start"` or `"end"`. It returns one dated typed cell per result period,
-gaps included. New `node_to_pricing_flows` (`to_pricing_flows`,
+gaps included. New `StatementResult::to_pricing_flows` (`to_pricing_flows`,
 `nodeToPricingFlows`) reads a monetary node for pricing from a
 `PricingFlowSelection`: expected currency, sign convention
 (`inflow_positive` or `outflow_magnitude`, negated once), required periods

@@ -32,14 +32,12 @@ import type {
   CheckReport,
   CurrencyLadder,
   CreditAssessment,
-  DcfSensitivityResult,
   SensitivityResult,
   TornadoEntry,
   GoalSeekResult,
   VarianceReport,
   ForecastMetrics,
   MonteCarloResults,
-  ArbitrageValidationResult,
   ApplicationReport,
   HorizonReport,
   ScenarioSpec,
@@ -273,9 +271,8 @@ export interface StatementScenarioPair {
   readonly baseline: string;
   readonly comparison: string;
 }
-/** Native ScenarioSet JSON, its evaluated results and the pairs, metrics and periods to diff. */
+/** Evaluated scenarios and the pairs, metrics and periods to diff. */
 export interface StatementScenarioDiffRequest {
-  readonly scenarioSetJson: string;
   /** Host-serialized scenario name to StatementResult map from evaluateStatementScenarios. */
   readonly resultsJson: string;
   readonly pairs: readonly StatementScenarioPair[];
@@ -313,23 +310,16 @@ export type TerminalValueSpec =
   statementsAnalyticsWire.DcfInputs["terminal_value"];
 /** Rust WaccInputs: exact decimal text for capital weights and decimal numbers for annual effective costs and the tax rate. Rust checks that the weights sum exactly to one. */
 export type WaccRequest = statementsAnalyticsWire.WaccInputs;
-/** DCF assumptions for one statement model; an omitted optional argument stays unset so Rust applies its default. */
-export interface DcfSensitivityRequest {
+/** Value the model on the explicit statement cut; optionally reprice elected shocks on that same run. */
+export interface EvaluateDcfRequest {
   readonly modelJson: string;
-  /** Weighted average cost of capital as a decimal (0.10 = 10%). */
-  readonly wacc: number;
-  readonly terminalValue: TerminalValueSpec;
-  /** Node of monetary unlevered free cash flow; omitted uses Rust's `ufcf`. */
-  readonly ufcfNode?: string;
-  /** Flat net debt in model currency in place of the model's debt and cash. */
-  readonly netDebtOverride?: number;
-  /** Rust DcfOptions JSON; Rust rejects unknown keys. */
-  readonly optionsJson?: string;
-}
-/** A DCF of the statement model; `asOf` is the valuation date and Rust requires it when `marketJson` is supplied. */
-export interface EvaluateDcfRequest extends DcfSensitivityRequest {
+  readonly request: statementsAnalyticsWire.CorporateDcfRequest;
   readonly marketJson?: string;
-  readonly asOf?: string;
+  readonly shocks?: statementsAnalyticsWire.DcfSensitivityShocks;
+}
+export interface EvaluateDcfResult {
+  readonly valuation: CorporateValuationResult;
+  readonly sensitivity?: Envelope<statementsAnalyticsWire.DcfShockReport>;
 }
 /** Native CorporateValuationResult (not a top-level package export). */
 export type CorporateValuationResult = ReturnType<
@@ -475,17 +465,28 @@ export type DatedCovenantReports = covenantsWire.DatedCovenantReports;
 export type CovenantTemplateRequest = covenantsWire.CovenantTemplate;
 /** Native FutureBreach wire object: one projected breach. */
 export type FutureBreach = covenantsWire.FutureBreach;
-/** A breach forecast of an evaluated statement result under a CovenantEngine. */
-export interface ForecastBreachesRequest extends EvaluateCovenantsRequest {
-  /** CovenantForecastConfig JSON; omitted means Rust's deterministic maintenance-scope default. The uint64 random_seed stays an exact integer token. */
-  readonly configJson?: string;
-}
-/** Covenant compliance of an evaluated statement result under a CovenantEngine. */
-export interface EvaluateCovenantsRequest {
-  /** CovenantEngine JSON; covenant metric ids are statement node ids. */
+export type StatementCovenantAssessment =
+  statementsAnalyticsWire.StatementCovenantAssessment;
+export type StatementCovenantForecast =
+  statementsAnalyticsWire.StatementCovenantForecast;
+
+/** Review covenant tests from an identified statement model and authored observation bindings. */
+export interface StatementCovenantAssessmentRequest {
   readonly engineJson: string;
-  /** Host-serialized StatementResult; its periods give each test date. */
-  readonly resultsJson: string;
+  /** Unchanged FinancialModelSpec with source identity and dates of actual observations. */
+  readonly modelJson: string;
+  /** StatementCovenantSpec JSON selecting scope, dates, covenant IDs and metric units. */
+  readonly specJson: string;
+  /** Market context for capital-structure-linked nodes. An omitted market uses an empty context. */
+  readonly marketJson?: string;
+  /** Pricing date for capital-structure instruments. Defaults to the authored observation cutoff. */
+  readonly asOf?: string;
+}
+
+/** A forecast over explicitly selected projected periods at an elected reference date. */
+export interface StatementCovenantForecastRequest extends StatementCovenantAssessmentRequest {
+  /** CovenantForecastConfig JSON with an explicit reference date, preserving any exact uint64 seed. */
+  readonly configJson: string;
 }
 /** Roll an evaluated result of `modelJson` up to the native RollupSpec's frequency. */
 export interface StatementRollupRequest {
@@ -558,9 +559,9 @@ export interface HorizonReturn {
 export interface AttributePnlManyRequest {
   /** Canonical instrument envelope JSON texts, attributed in this order. */
   readonly instrumentJsons: readonly string[];
-  /** MarketContext JSON at T0; canonicalized through the market cache and spliced into the inputs as `market_t0`, never parsed. */
+  /** MarketContext JSON at T0. The worker canonicalizes and decodes it as `market_t0`. */
   readonly marketT0Json: string;
-  /** MarketContext JSON at T1; canonicalized through the market cache and spliced into the inputs as `market_t1`, never parsed. */
+  /** MarketContext JSON at T1. The worker canonicalizes and decodes it as `market_t1`. */
   readonly marketT1Json: string;
   /** Every other Rust AttributionInputs field (as_of_t0, as_of_t1, method, and the optional config and credit-factor settings), passed through unchanged. */
   readonly inputs: Omit<
@@ -1039,7 +1040,7 @@ export interface CubeSmile {
   /** The node's option expiry in years, the smile's time to expiry. */
   readonly expiry: number;
   readonly vols: number[];
-  readonly arbitrage: ArbitrageValidationResult;
+  readonly arbitrage: ArbitrageReport;
   /** Repaired vols aligned with the strikes; null when no repair was requested. */
   readonly repaired: number[] | null;
 }
@@ -1274,14 +1275,14 @@ export interface CovenantsApi {
   ): Promise<Envelope<CovenantSpec[]>>;
   /** covenants.validateCovenantEngineJson: canonical CovenantEngine text. */
   validateCovenantEngine(json: string): Promise<Envelope<string>>;
-  /** covenants.CovenantEngine.fromJson + statements_analytics.evaluateCovenants: one row per result period, tested on its last day with the applicable covenants; the handle is freed. */
-  evaluateCovenants(
-    request: EvaluateCovenantsRequest,
-  ): Promise<Envelope<DatedCovenantReports[]>>;
-  /** covenants.CovenantEngine.fromJson + statements_analytics.forecastBreaches (config passed only when supplied): breaches sorted by date, then covenant id; the handle is freed. */
-  forecastBreaches(
-    request: ForecastBreachesRequest,
-  ): Promise<Envelope<FutureBreach[]>>;
+  /** Qualified covenant evidence and native outcomes on the selected reporting dates. */
+  assessStatementCovenants(
+    request: StatementCovenantAssessmentRequest,
+  ): Promise<Envelope<StatementCovenantAssessment>>;
+  /** Qualified observation coverage and breach forecasts on the selected projected dates. */
+  forecastStatementCovenants(
+    request: StatementCovenantForecastRequest,
+  ): Promise<Envelope<StatementCovenantForecast>>;
 }
 /** scenarios: market scenario construction, application and horizon total return. */
 export interface ScenariosApi {
@@ -1294,7 +1295,7 @@ export interface ScenariosApi {
     request: HorizonReturnRequest,
   ): Promise<Envelope<HorizonReturn>>;
   /** scenarios.parseScenarioSpec: canonical ScenarioSpec text, or the native error. */
-  validateScenarioSpec(json: string): Promise<Envelope<string>>;
+  parseScenarioSpec(json: string): Promise<Envelope<string>>;
   /** scenarios.listBuiltinTemplateMetadata: every built-in template in registry order. */
   listBuiltinTemplateMetadata(): Promise<Envelope<TemplateMetadata[]>>;
   /** scenarios.buildFromTemplate: the whole built-in template as a ScenarioSpec. */
@@ -1310,7 +1311,7 @@ export interface ScenariosApi {
 }
 /** attribution: single-instrument T0 -> T1 P&L attribution and its Rust helpers. */
 export interface AttributionApi {
-  /** attribution.attributePnlMany over canonical market texts, then pnlAttributionExplainText, pnlAttributionResidualWithinTolerance and pnlAttributionPctOfTotalByBucket; one entry per instrument in input order. */
+  /** attribution.attributePnlMany with the two canonical market states, then pnlAttributionExplainText, pnlAttributionResidualWithinTolerance and pnlAttributionPctOfTotalByBucket; one entry per instrument in input order. */
   attributePnlMany(
     request: AttributePnlManyRequest,
   ): Promise<Envelope<AttributedPnl[]>>;
@@ -1342,7 +1343,7 @@ export interface PortfolioApi {
   portfolioMetricsSeries(
     request: PortfolioMetricsSeriesRequest,
   ): Promise<Envelope<PortfolioMetricSeriesEntry[]>>;
-  /** portfolio.parsePortfolioSpecJson, then Portfolio.fromSpec through the handle cache: canonical PortfolioSpec JSON of a book that builds. */
+  /** Build with Portfolio.fromSpec through the handle cache and return its canonical PortfolioSpec JSON. */
   validatePortfolio(specJson: string): Promise<Envelope<string>>;
   /** portfolio.scenarioPnl over the cached Portfolio and MarketContext handles; the whole batch fails on the earliest failing scenario. */
   scenarioPnl(request: ScenarioPnlRequest): Promise<Envelope<ScenarioPnlBatch>>;
@@ -1379,13 +1380,13 @@ export interface PortfolioApi {
 }
 /** margin: SIMM sensitivity validation and indicative initial margin; CSA presets and validation, variation margin and margin calls. */
 export interface MarginApi {
-  /** margin.SimmSensitivities.fromJson + validate + toJson: canonical SimmSensitivitiesJson text; the handle is freed. */
+  /** Load and validate through margin.SimmSensitivities.fromJson, return canonical SimmSensitivitiesJson text, and free the handle. */
   validateSimmSensitivities(json: string): Promise<Envelope<string>>;
   /** margin.SimmSensitivities.fromJson + new margin.SimmCalculator(version?, mporDays?) + calculateFromSensitivities in the set's base currency; both handles are freed. */
   simmIm(request: SimmImRequest): Promise<Envelope<ImResult>>;
   /** margin.csaSpecUsdRegulatory, csaSpecEurRegulatory or csaSpecRegulatory(currency, id, collateralCurve): the Rust preset CsaSpec. */
   csaPreset(request: CsaPresetRequest): Promise<Envelope<CsaSpec>>;
-  /** margin.csaSpecValidate, then new margin.VmCalculator(json)#csa: canonical CsaSpec text; the handle is freed. */
+  /** Load and validate through margin.VmCalculator, return canonical CsaSpec text, and free the handle. */
   validateCsa(json: string): Promise<Envelope<string>>;
   /** new margin.VmCalculator(csaJson)#calculate in the CSA's own base currency, with margin.vmResultRequiresCall and vmResultNetMargin; the handle is freed. */
   vm(request: VmRequest): Promise<Envelope<VmReport>>;
@@ -1508,7 +1509,7 @@ export interface StatementsApi {
   runCreditUnderwritingChecks(
     request: StatementMappingChecksRequest,
   ): Promise<Envelope<CheckReport>>;
-  /** statements_analytics.evaluateScenarioSet, or evaluateScenarioSetWithMarket to price the capital structure from the market. */
+  /** statements_analytics.evaluateScenarioSet with optional market, pricing date and observation cutoff. */
   evaluateStatementScenarios(
     request: StatementScenarioRequest,
   ): Promise<Envelope<StatementScenarioResults>>;
@@ -1546,14 +1547,10 @@ export interface StatementsApi {
   plSummaryReport(
     request: PlSummaryReportRequest,
   ): Promise<Envelope<TableEnvelope>>;
-  /** statements_analytics.evaluateDcf: enterprise and equity value of the model's unlevered free cash flow, with the DCF working. */
+  /** Value and optionally shock the DCF on the same verified statement cut. */
   evaluateDcf(
     request: EvaluateDcfRequest,
-  ): Promise<Envelope<CorporateValuationResult>>;
-  /** statements_analytics.dcfSensitivity: enterprise-value tornado of the headline DCF assumptions (no market argument). */
-  dcfSensitivity(
-    request: DcfSensitivityRequest,
-  ): Promise<Envelope<DcfSensitivityResult>>;
+  ): Promise<Envelope<EvaluateDcfResult>>;
   /** statements_analytics.evaluateLbo: the funding reconciliation, the exit bridge, the sized and funded MOIC, the statement run and the optional check report. */
   evaluateLbo(request: EvaluateLboRequest): Promise<Envelope<LboResult>>;
   /** statements_analytics.capitalStructureSummary: the debt stack by seniority, leverage and coverage through each class, and the maturity wall. */

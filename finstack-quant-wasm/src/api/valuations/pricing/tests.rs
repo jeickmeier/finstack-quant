@@ -562,16 +562,16 @@ fn amount_from_result(parsed: &serde_json::Value) -> f64 {
 #[test]
 fn validate_instrument_json_bond() {
     let json = bond_instrument_json();
-    let canonical =
-        finstack_quant_valuations::pricer::validate_instrument_json(&json, None).expect("validate");
+    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&json, None, None)
+        .expect("validate");
     assert!(!canonical.is_empty());
 }
 
 #[test]
 fn validate_instrument_json_bermudan_swaption() {
     let json = bermudan_swaption_json();
-    let canonical =
-        finstack_quant_valuations::pricer::validate_instrument_json(&json, None).expect("validate");
+    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&json, None, None)
+        .expect("validate");
     let parsed: serde_json::Value = serde_json::from_str(&canonical).expect("json");
     assert_eq!(parsed["instrument"]["type"], "bermudan_swaption");
 }
@@ -581,7 +581,8 @@ fn validate_revolving_credit_rejects_invalid_floating_rate_spec() {
     assert!(
         finstack_quant_valuations::pricer::validate_instrument_json(
             &revolving_credit_json(true, false),
-            None
+            None,
+            None,
         )
         .is_err()
     );
@@ -845,8 +846,8 @@ fn return_floor_bond_moic_floor_validates_and_prices() {
     let inst = return_floor_bond_instrument_json(floor_spec);
 
     // Validate round-trips through the binding
-    let canonical =
-        finstack_quant_valuations::pricer::validate_instrument_json(&inst, None).expect("validate");
+    let canonical = finstack_quant_valuations::pricer::validate_instrument_json(&inst, None, None)
+        .expect("validate");
     assert!(
         canonical.contains("return_floor"),
         "return_floor survived round-trip"

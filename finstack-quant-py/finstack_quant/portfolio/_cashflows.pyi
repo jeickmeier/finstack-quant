@@ -103,6 +103,67 @@ class PortfolioCashflowPositionSummary(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the position cashflow summary to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``PortfolioCashflowPositionSummary.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> PortfolioCashflowPositionSummary:
+        """Restore the position cashflow summary from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        PortfolioCashflowPositionSummary
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import PortfolioCashflowPositionSummary
+        >>> summary = PortfolioCashflowPositionSummary.from_json(
+        ...     '{"position_id":"p","instrument_id":"bond","instrument_type":"bond",'
+        ...     '"representation":"no_residual","event_count":0}'
+        ... )
+        >>> summary.event_count
+        0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
 class PortfolioCashflows(_FactoryOnly):
     """
     Typed wrapper around a ``PortfolioCashflows`` ladder.
@@ -122,13 +183,13 @@ class PortfolioCashflows(_FactoryOnly):
     """
 
     @staticmethod
-    def from_json(cashflows_json: str) -> PortfolioCashflows:
+    def from_json(json: str) -> PortfolioCashflows:
         """
         Deserialize a cashflow ladder from JSON.
 
         Parameters
         ----------
-        cashflows_json : str
+        json : str
             Canonical classified-cashflow payload returned by the aggregation
             API or an equivalent serialized ladder.
 
@@ -380,8 +441,14 @@ class PortfolioCashflows(_FactoryOnly):
 
         Raises
         ------
+        TypeError
+            If ``currency`` is not a ``Currency`` or an ISO-4217 code string.
         ValueError
             If ``currency`` is not a valid ISO-4217 code.
+        PortfolioError
+            If a cashflow amount's currency differs from its ladder bucket.
+        RuntimeError
+            If summing the per-kind cashflows overflows the finite float64 range.
         """
         ...
 
@@ -432,40 +499,6 @@ class PortfolioCashflows(_FactoryOnly):
         """
         ...
 
-    def collapse_to_base_by_date_kind_json(
-        self,
-        market: MarketContext,
-        base_currency: Currency | str,
-        as_of: datetime.date | str,
-        discount_curves: dict[str, str] | None = None,
-    ) -> str:
-        """
-        Wire twin of :meth:`collapse_to_base_by_date_kind`.
-
-        Parameters
-        ----------
-        market : MarketContext
-            Market context providing FX and discount curves.
-        base_currency : Currency | str
-            Target currency of the collapsed ladder.
-        as_of : datetime.date | str
-            Spot/forward split date.
-        discount_curves : dict[str, str] | None
-            Optional ``{currency_code: curve_id}`` overrides.
-
-        Returns
-        -------
-        str
-            Nested ``{date: {kind: {"amount", "currency"}}}`` JSON.
-
-        Raises
-        ------
-        PortfolioError
-            If an FX rate or discount factor required for conversion is
-            unavailable.
-        """
-        ...
-
     def __len__(self) -> int:
         """Number of cashflow events.
         Returns
@@ -479,6 +512,16 @@ class PortfolioCashflows(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -532,52 +575,5 @@ def aggregate_full_cashflows(
     >>> cashflows = aggregate_full_cashflows(Portfolio.from_json(spec), MarketContext())
     >>> (len(cashflows.by_position), len(cashflows.issues))
     (0, 0)
-    """
-    ...
-
-def net_in_currency_by_date_json(
-    cashflows_json: str,
-    currency: Currency | str,
-) -> list[tuple[str, float]]:
-    """
-    Net same-currency cashflow amounts across kinds for each payment date.
-
-    Parameters
-    ----------
-    cashflows_json : str
-        JSON text containing a full cashflow report or a bare
-        ``{date: {ccy: {kind: money}}}`` ladder. Kind keys are opaque strings. Money objects
-        require a finite decimal-string ``amount`` and a ``currency`` matching
-        their enclosing bucket. Numeric JSON amounts are rejected by the
-        canonical Money wire contract. All ISO payment dates and currency
-        buckets are validated, including non-output currencies.
-    currency : Currency | str
-        ISO-4217 code selecting which per-date currency bucket to net.
-
-    Returns
-    -------
-    list[tuple[str, float]]
-        ``(ISO date, net amount)`` pairs sorted by date. Dates with no flows
-        in ``currency`` are omitted.
-
-    Raises
-    ------
-    TypeError
-        If ``cashflows_json`` is not a string.
-    ValueError
-        If the requested ``currency`` is unknown.
-    PortfolioError
-        If cashflow JSON is malformed, a date/currency bucket is invalid, a
-        container is not an object, a money amount is malformed or non-finite,
-        a money currency differs from its bucket, or a bucket total overflows.
-
-    Examples
-    --------
-    >>> from finstack_quant.portfolio import net_in_currency_by_date_json
-    >>> net_in_currency_by_date_json(
-    ...     '{"by_date":{"2025-01-15":{"USD":{"notional":{"amount":"-100","currency":"USD"}}}}}',
-    ...     "USD",
-    ... )
-    [('2025-01-15', -100.0)]
     """
     ...

@@ -15,7 +15,7 @@ use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, CoverageTestSpec, DealType, PeriodDiagnostics, PoolAsset,
     ReserveInterestDestination, SimulationDiagnostics, StructuredCredit, Tranche, TrancheStructure,
-    WaterfallDistribution, calculate_equity_metrics, pool_report,
+    WaterfallDistribution, pool_report,
 };
 use time::Month;
 
@@ -222,8 +222,9 @@ fn equity_irr_reproduces_xirr_of_the_equity_flows() {
         "the reserve earns interest"
     );
 
-    let metrics =
-        calculate_equity_metrics(&deal, &market(), close(), None).expect("equity metrics");
+    let metrics = deal
+        .equity_metrics(&market(), close(), None)
+        .expect("equity metrics");
     let mut flows: Vec<(Date, f64)> = vec![(close(), -25_000_000.0)];
     flows.extend(
         equity
@@ -247,8 +248,9 @@ fn equity_irr_reproduces_xirr_of_the_equity_flows() {
     assert_eq!(metrics.cash_on_cash.len(), equity.cashflows.len());
     assert!(metrics.nav_pct > 0.0);
 
-    let at_discount =
-        calculate_equity_metrics(&deal, &market(), close(), Some(80.0)).expect("equity metrics");
+    let at_discount = deal
+        .equity_metrics(&market(), close(), Some(80.0))
+        .expect("equity metrics");
     assert!(
         at_discount.irr.expect("irr") > irr,
         "a cheaper entry raises the IRR"
@@ -265,8 +267,9 @@ fn equity_metrics_of_a_class_that_receives_nothing_have_no_irr() {
             tranche.coupon = RateSpec::Fixed { rate: 0.9 };
         }
     }
-    let metrics =
-        calculate_equity_metrics(&deal, &market(), close(), None).expect("equity metrics");
+    let metrics = deal
+        .equity_metrics(&market(), close(), None)
+        .expect("equity metrics");
     assert_eq!(metrics.invested, 25_000_000.0);
     assert_eq!(metrics.irr, None);
     // Invested and paid nothing: a real multiple of zero, not a missing one.
@@ -279,8 +282,10 @@ fn equity_metrics_of_a_class_that_receives_nothing_have_no_irr() {
 #[test]
 fn equity_metrics_at_a_zero_price_have_no_irr_and_keep_the_nav() {
     let deal = clo(0.02);
-    let at_par = calculate_equity_metrics(&deal, &market(), close(), None).expect("par");
-    let free = calculate_equity_metrics(&deal, &market(), close(), Some(0.0)).expect("free");
+    let at_par = deal.equity_metrics(&market(), close(), None).expect("par");
+    let free = deal
+        .equity_metrics(&market(), close(), Some(0.0))
+        .expect("free");
     assert_eq!(free.invested, 0.0);
     assert_eq!(free.irr, None);
     assert_eq!(free.moic, None);
@@ -293,10 +298,15 @@ fn equity_metrics_at_a_zero_price_have_no_irr_and_keep_the_nav() {
 #[test]
 fn equity_metrics_reject_no_equity_class_and_a_negative_price() {
     let no_equity = StructuredCredit::example().expect("example");
-    let error = calculate_equity_metrics(&no_equity, &market(), close(), None)
+    let error = no_equity
+        .equity_metrics(&market(), close(), None)
         .expect_err("no equity tranche");
     assert!(error.to_string().contains("deal has no equity tranche"));
-    assert!(calculate_equity_metrics(&clo(0.02), &market(), close(), Some(-1.0)).is_err());
+    assert!(
+        clo(0.02)
+            .equity_metrics(&market(), close(), Some(-1.0))
+            .is_err()
+    );
 }
 
 /// Diagnostics with populated periods survive a JSON round-trip.

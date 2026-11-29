@@ -36,7 +36,8 @@
 //! - IFRS 9 B5.5.44 -- Discount rate (effective interest rate) `docs/REFERENCES.md#ifrs-9-impairment`
 //! - IFRS 9 B5.5.42 -- Probability-weighted scenarios `docs/REFERENCES.md#ifrs-9-impairment`
 
-use finstack_quant_core::wire::DecimalWire;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::{DecimalWire, serde_label};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::credit::lgd::DownturnLgd;
 use serde::{Deserialize, Serialize};
@@ -452,6 +453,87 @@ pub struct WeightedEclResult {
     /// Numeric and reporting provenance of the complete or partial calculation.
     #[serde(default)]
     pub meta: finstack_quant_core::config::ResultsMeta,
+}
+
+impl EclResult {
+    /// Project the per-bucket loss breakdown in stored bucket order.
+    ///
+    /// Times are in years, PD and LGD are decimal fractions, and discount
+    /// factors are unitless. EAD and ECL are amounts in the exposure currency.
+    /// Numeric columns are nullable and non-finite values are omitted as nulls.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the projected columns fail table-envelope validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(bucket_columns(self.buckets.iter()), Default::default())
+    }
+}
+
+impl WeightedEclResult {
+    /// Project measured scenario buckets in stored scenario and bucket order.
+    ///
+    /// Each row carries its scenario name and exact decimal probability string,
+    /// followed by the same nullable bucket measures as [`EclResult::to_table`].
+    /// Unmeasured and zero-weight scenarios contribute no bucket rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the weight cannot be read as its wire string or the
+    /// projected columns fail table-envelope validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let measured =
+            self.scenario_breakdown
+                .iter()
+                .filter_map(|scenario| match &scenario.measurement {
+                    EclScenarioMeasurement::Measured { result, .. } => Some((scenario, result)),
+                    _ => None,
+                });
+        let mut scenarios = Vec::new();
+        let mut weights = Vec::new();
+        for (scenario, result) in measured.clone() {
+            let count = result.buckets.len();
+            scenarios.extend(std::iter::repeat_n(Some(scenario.id.clone()), count));
+            weights.extend(std::iter::repeat_n(
+                Some(serde_label(&scenario.weight)?),
+                count,
+            ));
+        }
+        let mut columns = vec![
+            TableColumn::new("scenario", TableColumnData::NullableString(scenarios)),
+            TableColumn::new("weight", TableColumnData::NullableString(weights)),
+        ];
+        columns.extend(bucket_columns(
+            measured.flat_map(|(_, result)| result.buckets.iter()),
+        ));
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
+fn bucket_columns<'a>(buckets: impl Iterator<Item = &'a EclBucket> + Clone) -> Vec<TableColumn> {
+    let float = |name, read: fn(&EclBucket) -> f64| {
+        TableColumn::new(
+            name,
+            TableColumnData::NullableFloat64(
+                buckets
+                    .clone()
+                    .map(|bucket| {
+                        let value = read(bucket);
+                        value.is_finite().then_some(value)
+                    })
+                    .collect(),
+            ),
+        )
+    };
+    vec![
+        float("t_start", |bucket| bucket.t_start),
+        float("t_end", |bucket| bucket.t_end),
+        float("marginal_pd", |bucket| bucket.marginal_pd),
+        float("lgd", |bucket| bucket.lgd),
+        float("ead", |bucket| bucket.ead),
+        float("discount_factor", |bucket| bucket.discount_factor),
+        float("ecl", |bucket| bucket.ecl),
+    ]
 }
 
 // Core computation (stateless)

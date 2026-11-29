@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from finstack_quant.margin import (
+    ClearingStatus,
     EadResult,
     FrtbSbaEngine,
     FrtbSbaResult,
@@ -267,6 +268,20 @@ def test_margined_config_getters_and_engine_alpha() -> None:
 
     with pytest.raises(ValueError, match="MPOR"):
         SaCcrNettingSetConfig.margined(NettingSetId.bilateral("A", "B"), 0.0, 0.0, 0.0, 0.0, 0, "2025-01-15")
+
+
+def test_sa_ccr_netting_set_json_validates_threshold() -> None:
+    wire = json.loads(unmargined_config().to_json())
+    wire["threshold"] = -1.0
+    with pytest.raises(ValueError, match="threshold must be non-negative"):
+        SaCcrNettingSetConfig.from_json(json.dumps(wire))
+
+
+def test_clearing_status_pickle_preserves_the_variant_and_ccp() -> None:
+    for status in (ClearingStatus.bilateral(), ClearingStatus.cleared("LCH")):
+        restored = pickle.loads(pickle.dumps(status))  # noqa: S301
+        assert restored == status
+        assert str(restored) == str(status)
 
 
 def test_netting_set_id_is_hashable_and_picklable() -> None:

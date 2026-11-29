@@ -91,9 +91,10 @@ AS_OF = date(2025, 1, 15)
 <ExecutedOutput lesson="C3" block="c3-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-2" role="build" */}
 ```python exec id=c3-workflow-2 role=build
-from finstack_quant.valuations.instruments import tranche_metrics, tranche_scenario_table
+from finstack_quant.valuations.instruments import StructuredCredit, tranche_metrics, tranche_scenario_table
 market=tracks.build_market("credit")
 deal=tracks.clo_deal()
+base_deal=StructuredCredit.from_json(json.dumps(deal))
 spec=deal["instrument"]["spec"]
 assets=pd.DataFrame(spec["pool"]["assets"])
 assets["balance_usd"]=assets["balance"].map(lambda money:float(money["amount"]))
@@ -127,7 +128,7 @@ The floating/rated copy exists only for its explicitly stated collateral-statist
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-pool-models" role="build" */}
 ```python exec id=c3-pool-models role=build
-from finstack_quant.valuations.instruments import StructuredCredit,StandardDealParams,AssetPool,TrancheStructure,validate_instrument_json
+from finstack_quant.valuations.instruments import StandardDealParams,AssetPool,instrument_envelope_from_spec
 from finstack_quant.cashflows.builder import PrepaymentModelSpec
 rated=deepcopy(deal)
 for asset,rating,spread in zip(rated["instrument"]["spec"]["pool"]["assets"],
@@ -136,15 +137,14 @@ for asset,rating,spread in zip(rated["instrument"]["spec"]["pool"]["assets"],
 pool_metrics=price_instrument(rated,market,AS_OF,metrics=["clo_warf","clo_was","wal"])
 print(pd.Series(pool_metrics.metrics))
 preset_rows=[];presets={}
+pool=base_deal.pool
+tr=base_deal.tranches
 for kind in ["clo","abs","cmbs","rmbs"]:
-    pool_payload=deepcopy(spec["pool"]);pool_payload["deal_type"]=kind
-    p=AssetPool.from_json(json.dumps(pool_payload))
-    tr=TrancheStructure.from_json(json.dumps(spec["tranches"]))
+    p=AssetPool(pool.id,kind,pool.currency).with_assets(pool.assets)
     native_deal=StructuredCredit.new_standard(kind,StandardDealParams(id="C3-"+kind, pool=p, tranches=tr, closing_date=AS_OF, maturity=date(2030,1,15), discount_curve_id="USD-OIS", calendar_id="weekends_only"))
-    payload=json.loads(native_deal.to_json());s=payload["instrument"]["spec"]
+    s=native_deal.to_dict()
     s.update(calendar_id="weekends_only",business_day_convention="following")
-    s["pool"]["deal_type"]=kind
-    validate_instrument_json(json.dumps(payload));presets[kind]=payload
+    presets[kind]=instrument_envelope_from_spec("structured_credit",s)
     curve_params=lambda m:{k:v for k,v in m.items() if k!="curve"}
     preset_rows.append({"deal_type":kind,
         "prepayment_curve":s["prepayment_spec"]["curve"],"prepayment_params":curve_params(s["prepayment_spec"]),
@@ -226,13 +226,13 @@ These are separate deal variants. PSA is used to demonstrate a supported seasoni
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-abs-cmbs" role="build" */}
 ```python exec id=c3-abs-cmbs role=build
 abs_deal=deepcopy(presets["abs"]);a=abs_deal["instrument"]["spec"]
-a["prepayment_spec"]=json.loads(PrepaymentModelSpec.psa(1.5).to_json())
+a["prepayment_spec"]=PrepaymentModelSpec.psa(1.5).to_dict()
 a["waterfall_rules"]={"step_down":{"step_down_date":"2027-01-15","triggers":[{"max_cumulative_loss":.04}]},
     "excess_spread":{"target_balance":{"amount":"1000000","currency":"USD"}}}
 abs_price=price_instrument(abs_deal,market,AS_OF,metrics=["prepayment01"])
 print({"ABS_PV":abs_price.value.amount,**abs_price.metrics})
 cmbs=deepcopy(presets["cmbs"]);c=cmbs["instrument"]["spec"]
-c["prepayment_spec"]=json.loads(PrepaymentModelSpec.cmbs_with_lockout(60,.10).to_json())
+c["prepayment_spec"]=PrepaymentModelSpec.cmbs_with_lockout(60,.10).to_dict()
 c["fees"]={"trustee_fee":{"amount":"75000","currency":"USD"},"senior_mgmt_fee_bp":0.,
     "subordinated_mgmt_fee_bp":0.,"servicing_fee_bp":0.,"master_servicer_fee_bp":25.,"special_servicer_fee_bp":25.}
 cmbs_price=price_instrument(cmbs,market,AS_OF,metrics=["prepayment01"])
@@ -250,7 +250,7 @@ print("All collateral is bullet at legal maturity and locked out until then. Zer
 from finstack_quant.valuations.instruments import tranche_breakeven_cdr
 quoted=tranche_metrics(deal,"BBB",market,AS_OF,market_price_pct=96.5)
 first_loss_cdr=tranche_breakeven_cdr(deal,"BBB",market,AS_OF)
-print(json.loads(quoted.to_json()))
+print(quoted.to_pandas().to_string(index=False))
 print({"first_principal_writedown_annual_CDR":first_loss_cdr})
 print("Break-even CDR locates first principal writedown. It is not the default rate at which NPV equals the 96.5 purchase price; the quote-conditioned z-spread is a separate calculation.")
 ```
@@ -261,7 +261,7 @@ print("Break-even CDR locates first principal writedown. It is not the default r
 ```python exec id=c3-workflow-5 role=build
 grid={"cprs":[0.0,0.15],"cdrs":[0.0,0.05],"severities":[0.4,0.6],"recovery_lag":6}
 table=tranche_scenario_table(deal,"BBB",market,AS_OF,grid)
-scenario_rows=json.loads(table.to_json())["cells"]
+scenario_rows=table.cells
 print(pd.DataFrame(scenario_rows))
 ```
 {/* /notebook-block */}
@@ -271,21 +271,24 @@ print(pd.DataFrame(scenario_rows))
 ```python exec id=c3-workflow-7 role=build
 severe=tranche_scenario_table(deal,"BBB",market,AS_OF,
     {"cprs":[0.0],"cdrs":[0.10],"severities":[0.80],"recovery_lag":6})
-print(pd.DataFrame(json.loads(severe.to_json())["cells"]))
+print(pd.DataFrame(severe.cells))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="C3" block="c3-workflow-7" />
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-workflow-6" role="build" */}
 ```python exec id=c3-workflow-6 role=build
-from finstack_quant.portfolio import value_portfolio
-holding=tracks.clo_bbb_holding()
-book=tracks.build_book("credit")
-native=value_portfolio(book,market,metrics=[])
-bbb=tranche_metrics(holding["deal"],holding["tranche_id"],market,AS_OF)
-report=pd.DataFrame([{ "component":"native credit book", "pv_usd":native.total_value},
-                     {"component":"CLO BBB analytical sleeve", "pv_usd":holding["quantity"]*bbb.pv}])
-report.loc[len(report)]={"component":"combined report total","pv_usd":report["pv_usd"].sum()}
+from finstack_quant.portfolio import Position, value_portfolio
+from finstack_quant.valuations.instruments import StructuredCreditTranche
+holding = tracks.clo_bbb_holding()
+note = StructuredCreditTranche.from_deal(base_deal, holding["tranche_id"])
+book = tracks.build_book("credit").with_position(Position(holding["holding_id"], note, holding["quantity"]))
+priced = value_portfolio(book, market, metrics=[])
+bbb_pv = priced.get_position_value(holding["holding_id"]).value_base.amount
+standalone = price_instrument(note, market, AS_OF).value.amount
+report = pd.DataFrame([{"component": "BBB note", "pv_usd": bbb_pv},
+                       {"component": "Remaining credit positions", "pv_usd": priced.total_value - bbb_pv},
+                       {"component": "Native book total", "pv_usd": priced.total_value}])
 print(report)
 ```
 {/* /notebook-block */}
@@ -307,7 +310,7 @@ The public tranche table provides price, WAL and writedown, not a dated per-tran
 # This controlled IRR exercise is explicitly a 90-day deal; the earlier five-year grid remains the risk reference.
 equity_grid=tranche_scenario_table(short_deal,"EQUITY",market,AS_OF,
     {"cprs":[0.,.15],"cdrs":[0.,.25,.50,.90],"severities":[.80],"recovery_lag":0})
-equity_rows=json.loads(equity_grid.to_json())["cells"]
+equity_rows=equity_grid.cells
 for row in equity_rows:
     pv=row["price"]/100*5_000_000
     terminal_cash=pv/df
@@ -357,7 +360,7 @@ The lower senior share slows its repayment in this setup. Check both WAL and pri
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-exercise-rmbs" role="exercise" */}
 ```python exec id=c3-exercise-rmbs role=exercise
 rmbs=deepcopy(presets["rmbs"])
-rmbs["instrument"]["spec"]["prepayment_spec"]=json.loads(PrepaymentModelSpec.psa(2).to_json())
+rmbs["instrument"]["spec"]["prepayment_spec"]=PrepaymentModelSpec.psa(2).to_dict()
 shifted=deepcopy(rmbs)
 shifted["instrument"]["spec"]["waterfall_rules"]={"shifting_interest":{"senior_id":"AAA","schedule":[
     {"months_from_closing":0,"senior_decimal":1.0},{"months_from_closing":24,"senior_decimal":.80},

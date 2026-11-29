@@ -444,6 +444,16 @@ class ApplicationReport(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ApplicationResult(_FactoryOnly):
     """
     Result of applying a scenario: the mutated market, the mutated model (when
@@ -653,6 +663,16 @@ class ApplicationResult(_FactoryOnly):
         ... except ValueError as exc:
         ...     "missing field" in str(exc)
         True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

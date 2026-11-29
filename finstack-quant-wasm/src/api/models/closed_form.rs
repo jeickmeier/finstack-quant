@@ -29,9 +29,8 @@ use finstack_quant_models::closed_form::{
     bachelier_greeks as bachelier_greeks_core, bachelier_price as bachelier_price_core,
     barrier_option_price as barrier_option_price_core,
     black_shifted_price as black_shifted_price_core, black_shifted_vega as black_shifted_vega_core,
-    black76_greeks as black76_greeks_core, black76_implied_vol as black76_implied_vol_core,
-    black76_price as black76_price_core, bs_greeks as bs_greeks_core,
-    bs_implied_vol as bs_implied_vol_core, bs_price as bs_price_core,
+    black76_greeks as black76_greeks_core, black76_price as black76_price_core,
+    bs_greeks as bs_greeks_core, bs_implied_vol as bs_implied_vol_core, bs_price as bs_price_core,
     heston_price as heston_price_core, lookback_option_price as lookback_option_price_core,
     option_calculation as option_calculation_core, quanto_option_price as quanto_option_price_core,
     vanilla_expiry_payoff as vanilla_expiry_payoff_core,
@@ -352,49 +351,6 @@ pub fn bs_implied_vol(
     .map_err(to_js_err)
 }
 
-/// Solve for Black-76 (forward-based) implied volatility.
-///
-/// Black (1976): see docs/REFERENCES.md#black-1976.
-/// @param forward - Forward price or rate in the same quote convention as the strike.
-/// @param strike - Option strike price in the same price units as the underlying.
-/// @param df - Discount factor from valuation to expiry, expressed as a positive decimal.
-/// @param expiry - Time to expiry in years; must be positive.
-/// @param price - Observed option price in the same units as the forward.
-/// @param isCall - Whether to value a call (`true`) or put (`false`).
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if an input is non-finite; `expiry`,
-/// `forward`, `strike`, `df`, or `price` is not positive; the price is not
-/// above intrinsic value or cannot be bracketed; or the implied-volatility
-/// solver does not converge.
-/// @returns Annualized Black-76 implied volatility as a decimal.
-#[wasm_bindgen(js_name = black76ImpliedVol)]
-pub fn black76_implied_vol(
-    #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] df: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] price: JsValue,
-    #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
-) -> Result<f64, JsValue> {
-    let forward = js_f64(&forward, "forward")?;
-    let strike = js_f64(&strike, "strike")?;
-    let df = js_f64(&df, "df")?;
-    let expiry = js_f64(&expiry, "expiry")?;
-    let price = js_f64(&price, "price")?;
-    let is_call = js_bool(&is_call, "isCall")?;
-    black76_implied_vol_core(
-        forward,
-        strike,
-        df,
-        expiry,
-        price,
-        OptionType::from(is_call),
-    )
-    .map_err(to_js_err)
-}
-
 /// Black-76 per-unit price of a European option on a forward: `df * Black(F, K, vol, expiry)`.
 ///
 /// Calls the Rust `closed_form::black76_price`, which owns the call/put
@@ -404,7 +360,7 @@ pub fn black76_implied_vol(
 /// @param forward - Forward price or rate at expiry.
 /// @param strike - Strike in the same units as `forward`.
 /// @param df - Discount factor from valuation to expiry; a finite decimal
-/// strictly greater than zero (the same domain `black76ImpliedVol` accepts).
+/// strictly greater than zero.
 /// @param vol - Annualized lognormal (Black) volatility, decimal; non-negative.
 /// @param expiry - Time to expiry in years; non-negative.
 /// @param isCall - Whether to value a call (`true`) or put (`false`).

@@ -580,9 +580,9 @@
     "schema": "schemas/dcf_options.json"
   },
   {
-    "uri": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_sensitivity_result.schema.json",
-    "source": "finstack-quant/statements-analytics/schemas/statements_analytics/1/dcf_sensitivity_result.schema.json",
-    "schema": "schemas/dcf_sensitivity_result.json"
+    "uri": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_shock_report.schema.json",
+    "source": "finstack-quant/statements-analytics/schemas/statements_analytics/1/dcf_shock_report.schema.json",
+    "schema": "schemas/dcf_shock_report.json"
   },
   {
     "uri": "https://finstack_quant.dev/schemas/statements_analytics/1/forecast_metrics.schema.json",

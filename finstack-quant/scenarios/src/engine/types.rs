@@ -2,7 +2,10 @@
 
 use crate::spec::{CurveKind, RateBindingSpec};
 use crate::warning::Warning;
+use finstack_quant_core::contract::ContractError;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::NodeId;
@@ -481,6 +484,109 @@ pub struct ApplicationReport {
 }
 
 impl ApplicationReport {
+    /// Number of nonfatal warnings emitted while applying the scenario.
+    #[must_use]
+    pub fn warning_count(&self) -> usize {
+        self.warnings.len()
+    }
+
+    /// Project one summary row of operation counts and change flags.
+    ///
+    /// Counts are signed 64-bit integers, capped at `i64::MAX`. The row
+    /// records applied effects, user and expanded operations, warnings,
+    /// the as-of and all-dirty flags, and the number of applied shocks.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the projected columns fail table-envelope validation.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let count = |name, n| {
+            TableColumn::new(
+                name,
+                TableColumnData::Int64(vec![i64::try_from(n).unwrap_or(i64::MAX)]),
+            )
+        };
+        let boolean = |name, value| TableColumn::new(name, TableColumnData::Boolean(vec![value]));
+        let columns = vec![
+            count("operations_applied", self.operations_applied),
+            count("user_operations", self.user_operations),
+            count("expanded_operations", self.expanded_operations),
+            count("warning_count", self.warning_count()),
+            boolean("as_of_changed", self.changes.as_of_changed),
+            boolean("all_dirty", self.changes.all_dirty),
+            count("shock_count", self.applied_shocks.len()),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Project changed market targets in change-manifest order.
+    ///
+    /// Columns contain the target's wire kind, display identifier, and
+    /// curve kind where applicable. All columns are nullable strings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a curve-kind label cannot be encoded or the
+    /// projected columns fail table-envelope validation.
+    pub fn to_changes_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let targets = &self.changes.market_targets;
+        let mut kinds = Vec::with_capacity(targets.len());
+        let mut ids = Vec::with_capacity(targets.len());
+        let mut curve_kinds = Vec::with_capacity(targets.len());
+        for target in targets {
+            let (kind, curve_kind) = match target {
+                ScenarioMarketTarget::Curve { curve_kind, .. } => (
+                    "curve",
+                    Some(finstack_quant_core::wire::serde_label(curve_kind)?),
+                ),
+                ScenarioMarketTarget::VolatilityIndex { .. } => ("volatility_index", None),
+                ScenarioMarketTarget::BaseCorrelation { .. } => ("base_correlation", None),
+                ScenarioMarketTarget::VolSurface { .. } => ("vol_surface", None),
+                ScenarioMarketTarget::EquityPrice { .. } => ("equity_price", None),
+                ScenarioMarketTarget::Fx { .. } => ("fx", None),
+            };
+            kinds.push(Some(kind.to_owned()));
+            ids.push(Some(target.id_label()));
+            curve_kinds.push(curve_kind);
+        }
+        let columns = vec![
+            TableColumn::new("kind", TableColumnData::NullableString(kinds)),
+            TableColumn::new("id", TableColumnData::NullableString(ids)),
+            TableColumn::new("curve_kind", TableColumnData::NullableString(curve_kinds)),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Project time-roll carry by instrument and payment currency.
+    ///
+    /// Rows follow the stored instrument and currency order. The `amount`
+    /// column contains cash carry in the currency indicated by `currency`.
+    /// A report without a time roll has no rows and retains its schema.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the projected columns fail table-envelope validation.
+    pub fn to_carry_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let mut ids = Vec::new();
+        let mut amounts = Vec::new();
+        let mut currencies = Vec::new();
+        if let Some(roll) = &self.time_roll {
+            for (instrument_id, by_currency) in &roll.instrument_carry {
+                for (currency, money) in by_currency {
+                    ids.push(instrument_id.clone());
+                    amounts.push(money.amount());
+                    currencies.push(currency.to_string());
+                }
+            }
+        }
+        let columns = vec![
+            TableColumn::new("instrument_id", TableColumnData::String(ids)),
+            TableColumn::new("amount", TableColumnData::Float64(amounts)),
+            TableColumn::new("currency", TableColumnData::String(currencies)),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
     /// The valuation date that holds after this scenario.
     ///
     /// A `TimeRollForward` operation rebases the market, so a re-valuation of the
@@ -552,6 +658,36 @@ pub struct ApplicationEnvelope {
     pub report: ApplicationReport,
 }
 
+/// Owned, typed outcome of applying a scenario to its input contexts.
+///
+/// This result holds live instrument objects, including custom implementations.
+/// Use [`ApplicationEnvelope`] to serialize a result whose instruments support
+/// canonical encoding.
+pub struct ApplicationResult {
+    /// Mutated market context.
+    pub market: MarketContext,
+    /// Validated financial model, if supplied with the scenario.
+    pub model: Option<FinancialModelSpec>,
+    /// Mutated instrument inventory in input order, if supplied.
+    pub instruments: Option<Vec<Box<dyn Instrument>>>,
+    /// Application counters, changes, warnings, and policy stamp.
+    pub report: ApplicationReport,
+}
+
+/// Failure reconstructing runtime state from an application envelope.
+#[derive(Debug, thiserror::Error)]
+pub enum ApplicationEnvelopeError {
+    /// The market failed to decode or the model could not be encoded.
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// An instrument envelope could not be materialized.
+    #[error(transparent)]
+    Instrument(#[from] finstack_quant_core::Error),
+    /// The statement model failed strict contract validation.
+    #[error(transparent)]
+    Model(#[from] ContractError),
+}
+
 impl ApplicationEnvelope {
     /// Build an envelope from a report and mutated contexts.
     ///
@@ -571,8 +707,8 @@ impl ApplicationEnvelope {
     ///   custom instruments return a serialization error.
     pub fn from_contexts(
         report: ApplicationReport,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        model: Option<&finstack_quant_statements::types::FinancialModelSpec>,
+        market: &MarketContext,
+        model: Option<&FinancialModelSpec>,
         instruments: Option<&[Box<dyn Instrument>]>,
     ) -> serde_json::Result<Self> {
         Ok(Self {
@@ -580,6 +716,42 @@ impl ApplicationEnvelope {
             model: model.map(serde_json::to_value).transpose()?,
             instruments: instruments.map(instrument_envelopes).transpose()?,
             report,
+        })
+    }
+
+    /// Reconstruct the market, validated model, and inventory from an envelope.
+    ///
+    /// An omitted inventory stays absent, and an explicitly empty inventory
+    /// stays present. Instruments retain their original order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApplicationEnvelopeError`] when an instrument cannot be
+    /// materialized, the market is malformed, or the statement model fails
+    /// strict contract validation.
+    pub fn into_contexts(self) -> Result<ApplicationResult, ApplicationEnvelopeError> {
+        let instruments = self
+            .instruments
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(InstrumentEnvelope::into_boxed)
+                    .collect::<finstack_quant_core::Result<Vec<_>>>()
+            })
+            .transpose()?;
+        let market = serde_json::from_value(self.market)?;
+        let model = if let Some(model) = self.model {
+            Some(FinancialModelSpec::from_json(&serde_json::to_string(
+                &model,
+            )?)?)
+        } else {
+            None
+        };
+        Ok(ApplicationResult {
+            market,
+            model,
+            instruments,
+            report: self.report,
         })
     }
 }
@@ -615,6 +787,58 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn application_envelope_preserves_inventory_presence() {
+        for inventory in [None, Some(&[][..])] {
+            let report = ApplicationReport {
+                operations_applied: 0,
+                user_operations: 0,
+                expanded_operations: 0,
+                changes: Default::default(),
+                applied_shocks: vec![],
+                warnings: vec![],
+                meta: None,
+                time_roll: None,
+            };
+            let envelope =
+                ApplicationEnvelope::from_contexts(report, &MarketContext::new(), None, inventory)
+                    .expect("serializable context");
+            let state = envelope.into_contexts().expect("valid context");
+            assert_eq!(
+                state.instruments.as_ref().map(Vec::len),
+                inventory.map(<[_]>::len)
+            );
+            assert!(state.model.is_none());
+        }
+    }
+
+    #[test]
+    fn application_envelope_preserves_the_statement_contract_error() {
+        let report = ApplicationReport {
+            operations_applied: 0,
+            user_operations: 0,
+            expanded_operations: 0,
+            changes: Default::default(),
+            applied_shocks: vec![],
+            warnings: vec![],
+            meta: None,
+            time_roll: None,
+        };
+        let mut envelope =
+            ApplicationEnvelope::from_contexts(report, &MarketContext::new(), None, None)
+                .expect("serializable context");
+        envelope.model = Some(serde_json::json!({}));
+
+        assert!(matches!(
+            envelope.into_contexts(),
+            Err(ApplicationEnvelopeError::Model(ContractError::Report(report)))
+                if report.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code == "contract/version-missing"
+                        && diagnostic.pointer.as_deref() == Some("/schema_version")
+                })
+        ));
+    }
 
     #[test]
     // schema-rejection-test: equity_price target `price_id`

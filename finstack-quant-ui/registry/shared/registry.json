@@ -480,7 +480,11 @@
         "@finstack/contract-market-context-state",
         "@finstack/analytics-report-types"
       ],
-      "dependencies": ["finstack-quant-wasm@0.11.0", "comlink@4.4.2"],
+      "dependencies": [
+        "finstack-quant-wasm@0.11.0",
+        "comlink@4.4.2",
+        "lossless-json@4.3.1"
+      ],
       "categories": [],
       "meta": {
         "version": "0.2.0",

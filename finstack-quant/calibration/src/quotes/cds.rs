@@ -58,12 +58,12 @@ fn is_standard_upfront_running_coupon_bp(coupon_bp: f64) -> bool {
 ///
 /// Upfront quote:
 /// ```rust
-/// use finstack_quant_calibration::quotes::{CdsQuote, CdsUpfrontBasis, Pillar, QuoteId};
+/// use finstack_quant_calibration::quotes::{CdsQuote, CdsUpfrontBasis, CdsUpfrontParams, Pillar, QuoteId};
 /// use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 /// use finstack_quant_core::currency::Currency;
 ///
 /// # fn example() -> finstack_quant_core::Result<()> {
-/// let quote = CdsQuote::CdsUpfront {
+/// let quote = CdsQuote::upfront(CdsUpfrontParams {
 ///     id: QuoteId::new("CDS-ABC-CORP-5Y"),
 ///     entity: "ABC Corp".to_string(),
 ///     convention: CdsConventionKey {
@@ -75,7 +75,7 @@ fn is_standard_upfront_running_coupon_bp(coupon_bp: f64) -> bool {
 ///     upfront_pct: 0.02, // 2% of notional before the accrued premium rebate
 ///     upfront_basis: CdsUpfrontBasis::Clean,
 ///     recovery_rate: 0.40,
-/// };
+/// })?;
 /// # Ok(())
 /// # }
 /// ```
@@ -130,7 +130,65 @@ pub enum CdsUpfrontBasis {
     ActualCash,
 }
 
+/// Fields for authoring an upfront-plus-running-coupon CDS quote.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CdsUpfrontParams {
+    /// Unique identifier used to label the quote and its calibration residual.
+    pub id: QuoteId,
+    /// Reference entity name.
+    pub entity: String,
+    /// Contract currency and ISDA documentation clause.
+    pub convention: CdsConventionKey,
+    /// CDS maturity as a tenor or a calendar date.
+    pub pillar: Pillar,
+    /// Standard running coupon in basis points per annum (25, 100, 500 or 1000).
+    pub coupon_bp: f64,
+    /// Signed upfront amount as a fraction of notional. Positive amounts are paid by the protection buyer.
+    pub upfront_pct: f64,
+    /// Whether the amount is a clean quote or actual cash at settlement.
+    pub upfront_basis: CdsUpfrontBasis,
+    /// Assumed recovery as a decimal fraction in `[0, 1)`.
+    pub recovery_rate: f64,
+}
+
 impl CdsQuote {
+    /// Build a validated quote with a standard running coupon and an upfront amount.
+    ///
+    /// # Arguments
+    /// * `params` - Quote identity, CDS convention, maturity, coupon in basis
+    ///   points, and upfront amount and recovery as fractions of notional.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the running coupon is nonstandard, the upfront
+    /// amount is non-finite, or the assumed recovery rate falls outside `[0, 1)`.
+    pub fn upfront(params: CdsUpfrontParams) -> Result<Self> {
+        let CdsUpfrontParams {
+            id,
+            entity,
+            convention,
+            pillar,
+            coupon_bp,
+            upfront_pct,
+            upfront_basis,
+            recovery_rate,
+        } = params;
+        let quote = Self::CdsUpfront {
+            id,
+            entity,
+            convention,
+            pillar,
+            coupon_bp,
+            upfront_pct,
+            upfront_basis,
+            recovery_rate,
+        };
+        quote.validate()?;
+        Ok(quote)
+    }
+
     /// Get the unique identifier of the quote.
     ///
     /// # Returns

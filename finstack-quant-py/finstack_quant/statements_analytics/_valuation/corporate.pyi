@@ -15,7 +15,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._checks import CreditMapping, ThreeStatementMapping
-from finstack_quant.statements_analytics._credit_context import CreditContextMetrics
+from finstack_quant.statements_analytics._credit_context import CreditContextReport
 from finstack_quant.statements_analytics._typed.results import TornadoEntry
 from finstack_quant.statements_analytics._valuation.inputs import (
     DcfInputs,
@@ -24,7 +24,7 @@ from finstack_quant.statements_analytics._valuation.inputs import (
     TerminalValueSpec,
     ValuationDiscounts,
 )
-from finstack_quant.statements_analytics._valuation.sensitivity import CorporateValuationResult, DcfSensitivityResult
+from finstack_quant.statements_analytics._valuation.sensitivity import CorporateValuationResult
 from finstack_quant._wire.statements_analytics import (
     CorporateAnalysisOptions,
     DcfInputs as DcfInputsWire,
@@ -130,6 +130,16 @@ class LboCheckMappings:
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class CorporateAnalysis(_FactoryOnly):
     """Orchestrated statement + equity + credit analysis envelope.
 
@@ -159,35 +169,35 @@ class CorporateAnalysis(_FactoryOnly):
     @property
     def equity(self) -> CorporateValuationResult | None:
         """
-        DCF valuation, or ``None`` when no ``wacc`` was configured.
+        DCF valuation, or ``None`` when no ``dcf`` was requested.
 
         This property does not raise.
 
         Returns
         -------
         CorporateValuationResult | None
-            DCF valuation, or ``None`` when no ``wacc`` was configured.
+            DCF valuation, or ``None`` when no ``dcf`` was requested.
         """
     @property
-    def credit(self) -> dict[str, CreditContextMetrics]:
+    def credit(self) -> dict[str, CreditContextReport]:
         """Get the per-instrument credit coverage and leverage observations.
 
         This property does not raise.
 
         Returns
         -------
-        dict[str, CreditContextMetrics]
-            Instrument IDs mapped to their typed period series and minima.
+        dict[str, CreditContextReport]
+            Borrowing IDs mapped to their admitted periods, measures, and coverage evidence.
         """
         ...
     def to_arrow(self) -> ArrowTable:
         """
         Export the per-instrument credit metrics as a long ``ArrowTable``.
 
-        Columns: ``instrument_id``, ``period`` (period-id string), ``dscr``,
-        ``dscr_total``, ``dscr_incl_fees``, ``interest_coverage`` (turns;
-        null where a metric is not available for that period). One row per
-        (instrument, period) present on any metric series.
+        One row per borrowing, elected period, and measure. Columns are
+        ``instrument_id``, ``period``, ``measure``, ``status``, ``ratio``,
+        ``source_id``, and ``reason``. Ratio is null for non-measured
+        results, and selected references keep their source identifiers.
 
         Returns
         -------
@@ -296,183 +306,15 @@ class CorporateAnalysis(_FactoryOnly):
         ValueError: ...
         """
 
-def evaluate_dcf(
-    model: FinancialModelSpec,
-    inputs: DcfInputs | DcfInputsWire,
-    options: DcfOptions | DcfOptionsWire | None = None,
-    market: MarketContext | None = None,
-    as_of: datetime.date | str | None = None,
-) -> CorporateValuationResult:
-    """Evaluate DCF valuation on a financial model.
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
 
-    Parameters
-    ----------
-    model : FinancialModelSpec
-        A ``FinancialModelSpec``; metadata must contain
-        a ``"currency"`` key.
-    inputs : DcfInputs | DcfInputsWire
-        A ``DcfInputs``, or the Rust ``DcfInputs`` serde form (the document
-        WASM ``evaluateDcf`` takes as ``inputs``) as a dict. Unknown keys
-        raise ``ValueError``:
-
-        * ``wacc`` (float, required): weighted average cost of capital in
-          decimal form (``0.10`` = 10%).
-        * ``terminal_value`` (TerminalValueSpec | dict, required): terminal
-          value method, typed or as its tagged serde form such as
-          ``{"type": "gordon_growth", "stable_growth_rate": 0.02}``.
-        * ``ufcf_node`` (str, optional): node id containing monetary unlevered
-          free cash flow in model currency; defaults to the Rust
-          ``DEFAULT_UFCF_NODE`` (``"ufcf"``). Gordon Growth / H-Model terminal
-          cash flow requires a complete contiguous calendar year at the end of
-          the forecast.
-        * ``net_debt_override`` (float | None, optional): flat net-debt amount
-          in model currency. Without an override (the default), debt and cash
-          must be monetary in model currency and available at a period ending
-          on or before the inclusive valuation date; future balances are
-          rejected.
-    options : DcfOptions | DcfOptionsWire | None
-        A ``DcfOptions``, or the Rust ``DcfOptions`` serde form as a dict.
-        Every key is optional and a
-        missing one takes its Rust default: ``mid_year_convention``
-        (``False``), ``max_stable_growth_rate`` (``0.05``),
-        ``shares_outstanding``, ``equity_bridge`` / ``valuation_discounts``
-        (serde dicts or the typed ``EquityBridge`` / ``ValuationDiscounts``),
-        ``exit_multiple_metric_node`` (statement monetary flow node whose
-        complete trailing-year sum replaces ``terminal_metric`` on an
-        exit-multiple terminal; actual period boundaries must cover one
-        complete contiguous calendar year) and the sensitivity knobs. ``None`` uses every default.
-    market : MarketContext | None
-        Market context used for statement evaluation (capital-structure curve
-        lookups); DCF discounting stays WACC-only. Requires ``as_of``.
-    as_of : datetime.date | str | None
-        DCF valuation date and, with ``market``, the statement visibility and
-        market-data date. Defaults to the first forecast boundary. As a
-        visibility cutoff it hides each actual whose availability date (by
-        default the period's exclusive end, the first day of the next period) is
-        after it: a quarter-end ``"2025-03-31"`` hides 2025Q1's actuals, so pass
-        ``"2025-04-01"`` or set the nodes' ``availability_dates``. Only forecast
-        periods ending after ``as_of`` are discounted.
-
-    Returns
-    -------
-    CorporateValuationResult
-        ``equity_value``, ``enterprise_value``, ``net_debt`` and
-        ``terminal_value_pv`` as ``Money``; per-share values as floats; and
-        the DCF working (``wacc``, ``periods``, ``pv_explicit``,
-        ``terminal_value``, ``terminal_discount_years``, ``equity_bridge``).
-
-    Raises
-    ------
-    ValueError
-        If ``market`` is set without ``as_of``, ``inputs`` misses ``wacc`` or
-        ``terminal_value``, ``inputs`` or ``options`` is malformed (an unknown
-        key included), ``as_of`` hides an actual that a value node needs, no
-        forecast cash flow ends after ``as_of``, or the model, cash-flow node,
-        exit-multiple node or DCF inputs are invalid.
-    KeyError
-        If ``ufcf_node`` or ``exit_multiple_metric_node`` is missing from the model.
-
-    Examples
-    --------
-    >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.statements import ModelBuilder
-    >>> from finstack_quant.statements_analytics import TerminalValueSpec, evaluate_dcf
-    >>> b = ModelBuilder("dcf")
-    >>> _ = b.periods("2025..2026")
-    >>> _ = b.value_money("ufcf", [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))])
-    >>> _ = b.with_meta("currency", "USD")
-    >>> inputs = {
-    ...     "wacc": 0.10,
-    ...     "terminal_value": TerminalValueSpec.gordon_growth(0.02),
-    ...     "net_debt_override": 0.0,
-    ... }
-    >>> result = evaluate_dcf(b.build(), inputs)
-    >>> str(result.enterprise_value.currency)
-    'USD'
-    """
-
-def dcf_sensitivity(
-    model: FinancialModelSpec,
-    wacc: float,
-    terminal_value: TerminalValueSpec | TerminalValueSpecWire,
-    ufcf_node: str = "ufcf",
-    net_debt_override: float | None = None,
-    options: DcfOptions | DcfOptionsWire | None = None,
-) -> DcfSensitivityResult:
-    """Rank the headline DCF assumptions by enterprise-value impact.
-
-    The statement model is evaluated once; each shocked point re-runs only the
-    DCF. Entries are EV deltas versus the baseline, sorted by descending
-    absolute swing.
-
-    Parameters
-    ----------
-    model : FinancialModelSpec
-        A ``FinancialModelSpec``; metadata must include
-        a ``"currency"`` key.
-    wacc : float
-        Baseline WACC in decimal form.
-    terminal_value : TerminalValueSpec | dict
-        Terminal value method; selects whether the growth rate or the exit
-        multiple is shocked.
-    ufcf_node : str
-        Node id containing monetary unlevered free cash flow in model currency.
-        Defaults to the Rust ``DEFAULT_UFCF_NODE`` (``"ufcf"``). Gordon Growth /
-        H-Model terminal cash flow requires a complete contiguous calendar year
-        at the end of the forecast.
-    net_debt_override : float | None
-        Flat net-debt amount in model currency. Without an override, debt and
-        cash must be monetary in model currency and available at a period
-        ending on or before the inclusive valuation date; future balances are
-        rejected.
-    options : DcfOptions | DcfOptionsWire | None
-        A ``DcfOptions``, or the Rust ``DcfOptions`` serde form as a dict
-        (the document WASM ``dcfSensitivity`` takes as ``optionsJson``). Every key is optional
-        and a missing one takes its Rust default: ``wacc_sensitivity_bump``
-        (``0.01`` = +/-100bp on WACC and terminal growth),
-        ``wacc_denominator_epsilon`` (``0.005``), ``max_stable_growth_rate``
-        (``0.05``), ``exit_multiple_bump`` (``{"absolute": 1.0}`` turns or
-        ``{"relative": 0.10}``), ``mid_year_convention`` (``False``),
-        ``exit_multiple_metric_node`` (statement monetary flow node supplying
-        the complete trailing-year terminal metric), ``equity_bridge``,
-        ``shares_outstanding`` and ``valuation_discounts``. Typed
-        ``EquityBridge`` / ``ValuationDiscounts`` values may sit in place of
-        their dicts. ``None`` uses every default.
-
-    Returns
-    -------
-    DcfSensitivityResult
-        Baseline EV, ranked ``entries`` and the clamped-shock flags;
-        ``to_pandas()`` or ``to_arrow()`` gives the tornado table.
-
-    Raises
-    ------
-    ValueError
-        If a payload or ``options`` is malformed (an unknown ``options`` key
-        included), or the model or DCF inputs are invalid (including an
-        exit-multiple node with insufficient or noncontiguous history).
-    KeyError
-        If ``ufcf_node`` or ``exit_multiple_metric_node`` is missing.
-
-    Examples
-    --------
-    >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.statements import ModelBuilder
-    >>> from finstack_quant.statements_analytics import TerminalValueSpec, dcf_sensitivity
-    >>> b = ModelBuilder("dcf")
-    >>> _ = b.periods("2025..2026")
-    >>> _ = b.value_money("ufcf", [("2025", Money(100.0, "USD")), ("2026", Money(110.0, "USD"))])
-    >>> _ = b.with_meta("currency", "USD")
-    >>> sens = dcf_sensitivity(
-    ...     b.build(),
-    ...     0.10,
-    ...     TerminalValueSpec.gordon_growth(0.02),
-    ...     net_debt_override=0.0,
-    ...     options={"wacc_sensitivity_bump": 0.02},
-    ... )
-    >>> list(sens.to_pandas().columns)
-    ['parameter_id', 'downside', 'upside', 'swing']
-    """
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class WaccInputs:
     """Capital-structure inputs with exact capital weights and annual effective costs.
@@ -621,6 +463,16 @@ class WaccInputs:
             If serialization fails.
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def wacc(inputs: WaccInputs) -> float:
     """Weighted-average cost of capital (WACC).
 
@@ -674,41 +526,33 @@ def run_corporate_analysis(
         key is optional; ``None`` or an omitted key takes the
         default below, and an unknown key raises ``ValueError``:
 
-        * ``wacc`` (float): enables DCF valuation at this decimal discount
-          rate (``0.10`` = 10%); default no DCF.
-        * ``terminal_value`` (TerminalValueSpec | dict): terminal value
-          method; required when ``wacc`` is set.
-        * ``net_debt_override`` (float): flat net debt in model currency for
-          the equity bridge; default derived from the model.
-        * ``cfads_node`` (str): CFADS numerator required when the model has
-          capital-structure credit analytics; no EBITDA fallback is applied.
-        * ``interest_coverage_node`` (str): earnings numerator used for
-          interest coverage; default ``"ebitda"``.
-        * ``check_suite`` (CheckSuiteSpec | dict): check suite required for
-          DCF or credit analysis; must include ``NonFiniteCheck``.
-        * ``as_of`` (datetime.date | str): valuation date as a date or ISO
-          ``YYYY-MM-DD``; required when ``market`` is set.
-        * ``ltv_value_node`` (str): monetary statement node supplying a
-          per-period LTV denominator in reporting currency; scalar,
-          foreign-currency or non-finite values are rejected. Missing or
-          non-positive values or an omitted node leave LTV unavailable.
+        * ``dcf``: complete ``CorporateDcfRequest`` wire document, whose cut
+          applies to the entire analysis.
+        * ``cut``: explicit valuation date, observation cutoff, and reporting
+          currency for credit or market data when no DCF is requested. When
+          both cuts are supplied, they must match.
+        * ``credit``: borrowing requests with unique reporting periods,
+          elected measures, named statement nodes, and same-date borrowing-
+          scoped collateral or enterprise valuations with source IDs.
+        * ``check_suite``: suite including the non-finite check for any DCF,
+          credit, or capital-structure evaluation.
     market : MarketContext | None
-        Market context for statement evaluation and instrument pricing (not
-        WACC discounting); requires ``options["as_of"]``.
+        Market pricing data shared across the dated statement run. Requires a
+        cut in ``options["cut"]`` or ``options["dcf"]["cut"]``.
 
     Returns
     -------
     CorporateAnalysis
         ``statement`` (``StatementResult``), ``equity``
-        (``CorporateValuationResult`` or ``None``), ``credit`` (per-instrument
-        metrics).
+        (``CorporateValuationResult`` or ``None``), and ``credit`` (a mapped
+        ``CreditContextReport`` per selected borrowing).
 
     Raises
     ------
     ValueError
-        If ``terminal_value`` is missing while ``wacc`` is set, ``market`` is
-        set without ``as_of``, ``options`` or a payload is malformed (an
-        unknown key included), or the pipeline fails.
+        If input is malformed, duplicated, or lacks an eligible cut, a dated
+        model has no source snapshot, the cut or checks fail, or
+        any valuation or credit request is invalid.
     KeyError
         If a referenced node is missing from the model.
 
@@ -719,6 +563,6 @@ def run_corporate_analysis(
     >>> b = ModelBuilder("m")
     >>> _ = b.periods("2024Q1..Q2", None)
     >>> _ = b.value("revenue", [("2024Q1", 1.0), ("2024Q2", 2.0)])
-    >>> run_corporate_analysis(b.build(), {"interest_coverage_node": "revenue"}).statement.node_count
+    >>> run_corporate_analysis(b.build()).statement.node_count
     1
     """

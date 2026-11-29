@@ -5,7 +5,6 @@ import datetime as dt
 import pandas as pd
 
 from finstack_quant.reporting import instrument as ins, portfolio as port, statement_tearsheet
-from finstack_quant.reporting.theme import INSTITUTIONAL
 from finstack_quant.valuations.instruments import metric_metadata
 
 
@@ -27,19 +26,30 @@ def test_instrument_cashflows_keep_both_currency_ladders_and_every_flow() -> Non
 
 def test_portfolio_cashflows_render_each_native_currency() -> None:
     cashflows = {
+        "events": [],
+        "by_position": {},
+        "position_summaries": {},
+        "issues": [],
+        "fx_collapse_policy": "cip_forward",
         "by_date": {
             "2025-06-30": {
-                "USD": {"coupon": {"amount": "123", "currency": "USD"}},
-                "EUR": {"principal": {"amount": "456", "currency": "EUR"}},
+                "USD": {"fixed": {"amount": "123", "currency": "USD"}},
+                "EUR": {"notional": {"amount": "456", "currency": "EUR"}},
             }
-        }
+        },
     }
-    section = port._section_cashflows(cashflows, INSTITUTIONAL)
-    assert section is not None
-    assert "EUR" in section.body
-    assert "USD" in section.body
-    assert "456" in section.body
-    assert "123" in section.body
+    report = port.portfolio_tearsheet(
+        {"total_base_currency": {"amount": "0", "currency": "USD"}},
+        cashflows=cashflows,
+        sections=["cashflows"],
+    )
+    (section,) = report.sections
+    assert section.title == "Cashflow Ladder"
+    eur_chart, usd_label, usd_chart = section.body.partition("USD cashflows")
+    assert "EUR cashflows" in eur_chart
+    assert usd_label
+    assert 'data-val="456.00"' in eur_chart
+    assert 'data-val="123.00"' in usd_chart
 
 
 def test_decimal_statement_ratios_and_basis_point_cds_spread() -> None:

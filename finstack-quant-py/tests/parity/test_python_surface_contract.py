@@ -16,18 +16,23 @@ from finstack_quant.models import lookback_option_price
 from finstack_quant.models.factor.risk import evaluate_risk_budget
 from finstack_quant.models.volatility import check_butterfly_grid, check_calendar_spread_grid, check_surface_grid
 from finstack_quant.statements import CheckSuiteSpec, FinancialModelSpec, parse_and_compile, parse_formula
-from finstack_quant.statements_analytics import DcfInputs, dcf_sensitivity
+from finstack_quant.statements_analytics import DcfInputs, evaluate_dcf
 
 PYTHON_ROOT = Path(__file__).parents[2]
 PACKAGE_ROOT = PYTHON_ROOT / "finstack_quant"
 
 
 def test_instrument_input_alias_matches_native_dispatch() -> None:
-    """Every native class accepted by the extractor has one stub union arm."""
-    source = (PYTHON_ROOT / "src/bindings/extract.rs").read_text()
-    dispatch = re.search(r"(?ms)^    typed!\(\n(.*?)^    \);", source)
-    assert dispatch is not None
-    native_names = re.findall(r"\bPy(\w+),", dispatch[1])
+    """The native registry matches the typed Rust modules and the stub union."""
+    instruments = PYTHON_ROOT / "src/bindings/valuations/instruments"
+    source = (instruments / "registry.rs").read_text()
+    dispatches = re.findall(r"(?ms)^with_typed_instruments! \{\n(.*?)^}", source)
+    assert len(dispatches) == 1
+    registered_modules = re.findall(r"(?m)^    (\w+) \{", dispatches[0])
+    declared_modules = re.findall(r"(?m)^pub\(crate\) mod (\w+);", (instruments / "mod.rs").read_text())
+    support_modules = {"listed", "macros", "pricing"}
+    assert sorted(declared_modules) == sorted([*registered_modules, *support_modules])
+    native_names = re.findall(r"\bPy(\w+)(?: => Py\w+)?[,;]", dispatches[0])
     tree = ast.parse((PACKAGE_ROOT / "valuations/instruments/_instrument_input.pyi").read_text())
     alias = next(
         node
@@ -94,7 +99,7 @@ def test_signature_describes_keyword_input(callable_: Callable[..., object], par
         (check_calendar_spread_grid, "tolerance", 1e-10),
         (check_surface_grid, "tolerance", 1e-10),
         (DcfInputs, "ufcf_node", "ufcf"),
-        (dcf_sensitivity, "ufcf_node", "ufcf"),
+        (evaluate_dcf, "market", None),
     ],
 )
 def test_signature_shows_the_runtime_default(

@@ -1,0 +1,28 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/tornado_entry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Downside and upside metric impacts for one sensitivity parameter.",
+  "properties": {
+    "downside": {
+      "description": "Downside impact (metric change when parameter is at its minimum).",
+      "format": "double",
+      "type": "number"
+    },
+    "parameter_id": {
+      "description": "Statement sensitivity parameter identifier in `node@period` form.",
+      "type": "string"
+    },
+    "upside": {
+      "description": "Upside impact (metric change when parameter is at its maximum).",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "parameter_id",
+    "downside",
+    "upside"
+  ],
+  "title": "TornadoEntry",
+  "type": "object"
+}

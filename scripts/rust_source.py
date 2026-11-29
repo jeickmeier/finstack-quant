@@ -21,6 +21,102 @@ SKIPPED_DIRS = {"target", "node_modules", "pkg", "pkg-node", "tests", "generated
 TEST_ATTRIBUTE_RE = re.compile(r"^\s*#\[\s*(?:[A-Za-z_]\w*::)*test\b[^\]]*\]\s*$")
 CFG_RE = re.compile(r"^\s*#\[\s*cfg\s*\((?P<predicate>.*)\)\s*\]\s*$")
 
+# The next token that leaves ordinary code, tried in this order at each offset.
+# A raw string's `r`/`br`/`cr` must not continue an identifier (`\w` is exactly
+# `str.isalnum()` plus `_`). A quote starts a character literal only when a
+# complete one-character literal follows; otherwise it is a lifetime and stays
+# code.
+_CODE_EXIT = re.compile(
+    r'(?<!\w)(?P<raw>[bc]?r(?P<hashes>#{0,255})")'
+    r"|(?P<line>//)"
+    r"|(?P<block>/\*)"
+    r'|(?P<string>[bc]?")'
+    r"|(?P<char>'(?:\\(?:u\{[0-9A-Fa-f_]+\}|x[0-9A-Fa-f]{2}|.)|[^\\'\n])')"
+)
+_BLOCK_DELIMITER = re.compile(r"/\*|\*/")
+# A literal body runs to the first unescaped delimiter; an escape consumes the
+# next character, newline included.
+_LITERAL_BODY = {
+    '"': re.compile(r'(?:[^"\\]|\\[\s\S])*"'),
+    "'": re.compile(r"(?:[^'\\]|\\[\s\S])*'"),
+}
+_NOT_NEWLINE = re.compile(r"[^\n]")
+
+
+def _blank(text: str) -> str:
+    return _NOT_NEWLINE.sub(" ", text)
+
+
+def mask_non_code(source: str) -> str:
+    """Mask comments and Rust literals while preserving character offsets and newlines.
+
+    It handles nested block comments, ordinary/byte/C strings, raw strings,
+    character literals, and lifetimes.
+
+    Every masked character except a newline becomes a space. Raw strings are
+    masked whole; comments are masked with their delimiters; ordinary and byte
+    strings and character literals keep their quotes (a byte string's `b` is
+    masked). An unterminated comment or literal is masked to the end.
+    """
+    pieces: list[str] = []
+    length = len(source)
+    index = 0
+    while (token := _CODE_EXIT.search(source, index)) is not None:
+        start = token.start()
+        pieces.append(source[index:start])
+        if token.group("raw") is not None:
+            close = f'"{token.group("hashes")}'
+            end = source.find(close, token.end())
+            end = length if end < 0 else end + len(close)
+            pieces.append(_blank(source[start:end]))
+        elif token.group("line") is not None:
+            end = source.find("\n", token.end())
+            end = length if end < 0 else end
+            pieces.append(_blank(source[start:end]))
+        elif token.group("block") is not None:
+            depth = 1
+            end = length
+            for delimiter in _BLOCK_DELIMITER.finditer(source, token.end()):
+                depth += 1 if delimiter.group() == "/*" else -1
+                if depth == 0:
+                    end = delimiter.end()
+                    break
+            pieces.append(_blank(source[start:end]))
+        else:
+            quote = start + 1 if token.group("char") is not None or source[start] == '"' else start + 2
+            if quote == start + 2:
+                pieces.append(" ")
+            pieces.append(source[quote - 1])
+            body = _LITERAL_BODY[source[quote - 1]].match(source, quote)
+            if body is None:
+                pieces.append(_blank(source[quote:]))
+                end = length
+            else:
+                pieces.append(_blank(source[quote : body.end() - 1]))
+                pieces.append(source[body.end() - 1])
+                end = body.end()
+        index = end
+    pieces.append(source[index:])
+    return "".join(pieces)
+
+
+def split_top_level(value: str) -> list[str]:
+    """Split a comma-delimited Rust list while respecting token groups."""
+    parts: list[str] = []
+    stack: list[str] = []
+    closers = {"(": ")", "[": "]", "{": "}"}
+    start = 0
+    for index, character in enumerate(value):
+        if character in closers:
+            stack.append(closers[character])
+        elif stack and character == stack[-1]:
+            stack.pop()
+        elif character == "," and not stack:
+            parts.append(value[start:index].strip())
+            start = index + 1
+    parts.append(value[start:].strip())
+    return [part for part in parts if part]
+
 
 def is_test_file(path: Path) -> bool:
     """Return whether a Rust file is a module's sibling test file (`tests.rs`)."""

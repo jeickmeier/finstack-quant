@@ -197,6 +197,12 @@ pub struct AppliedAdjustment {
 }
 
 impl NormalizationConfig {
+    /// Number of adjustments declared by the normalization bridge.
+    #[must_use]
+    pub fn adjustment_count(&self) -> usize {
+        self.adjustments.len()
+    }
+
     /// Create a bridge configuration with no adjustments.
     ///
     /// # Arguments
@@ -276,6 +282,12 @@ impl NormalizationConfig {
 }
 
 impl Adjustment {
+    /// Whether the adjustment specifies a fixed or reference-based limit.
+    #[must_use]
+    pub fn has_cap(&self) -> bool {
+        self.cap.is_some()
+    }
+
     /// Create a fixed amount adjustment.
     ///
     /// # Arguments

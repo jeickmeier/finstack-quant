@@ -75,7 +75,6 @@ from finstack_quant.portfolio import (
     aggregate_full_cashflows,
     aggregate_metrics,
     attribute_portfolio_pnl,
-    parse_portfolio_spec_json,
     replay_portfolio,
     scenario_pnl,
     value_portfolio,
@@ -87,7 +86,7 @@ from finstack_quant.scenarios import (
     build_from_template,
     compose_scenarios,
     list_builtin_template_metadata,
-    validate_scenario_spec,
+    validate_scenario_spec_json,
 )
 from finstack_quant.statements import (
     Evaluator,
@@ -603,14 +602,14 @@ class TestCoreBenchmarks:
 
     def test_forward_curve_rate(self, benchmark) -> None:
         zero_rates = [(1.0, 0.05), (5.0, 0.055), (10.0, 0.06)]
-        curve = ForwardCurve({
-            "id": "USD-SOFR-3M",
-            "base_date": date(2024, 1, 1),
-            "knots": [(t, math.exp(-r * t)) for t, r in zero_rates],
-            "interp": "log_linear",
-            "extrapolation": "extend",
-            "day_count": "act_360",
-        })
+        curve = ForwardCurve(
+            id="USD-SOFR-3M",
+            base_date=date(2024, 1, 1),
+            knots=[(t, math.exp(-r * t)) for t, r in zero_rates],
+            interp="log_linear",
+            extrapolation="extend",
+            day_count="act_360",
+        )
         assert curve.interp_style == "log_linear"
         # Log-linear on [1, 5]: ln P falls by (0.275 - 0.05) / 4 per year.
         expected = math.expm1(0.25 * (0.275 - 0.05) / 4.0) / 0.25
@@ -1362,15 +1361,10 @@ class TestPortfolioBenchmarks:
 
     def test_parse_and_build_one_deposit(self, benchmark) -> None:
         def _parse_build():
-            spec = parse_portfolio_spec_json(PORTFOLIO_SPEC_JSON)
-            return Portfolio.from_json(spec).to_json()
+            return Portfolio.from_json(PORTFOLIO_SPEC_JSON).to_json()
 
         assert len(json.loads(_parse_build())["positions"]) == 1
         result = benchmark.pedantic(_parse_build, rounds=10, warmup_rounds=1)
-        assert len(json.loads(result)["positions"]) == 1
-
-    def test_parse_one_deposit_portfolio_spec_json(self, benchmark) -> None:
-        result = benchmark(parse_portfolio_spec_json, PORTFOLIO_SPEC_JSON)
         assert len(json.loads(result)["positions"]) == 1
 
 
@@ -1658,7 +1652,7 @@ class TestScenariosBenchmarks:
 
         def _parse_validate():
             parsed = ScenarioSpec.from_json(spec_json)
-            validate_scenario_spec(parsed.to_json())
+            validate_scenario_spec_json(parsed.to_json())
 
         benchmark(_parse_validate)
 

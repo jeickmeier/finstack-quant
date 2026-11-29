@@ -416,7 +416,7 @@ impl MarketSnapshot {
                 .map(|(k, v)| (k.clone(), Arc::clone(v)))
                 .collect();
             snapshot.volatility_scalars = market
-                .prices_iter()
+                .prices()
                 .filter(|(id, _)| snapshot.volatility_scalar_ids.contains(id))
                 .map(|(id, value)| (id.clone(), value.clone()))
                 .collect();
@@ -442,7 +442,7 @@ impl MarketSnapshot {
 
         if flags.contains(MarketRestoreFlags::SCALARS) {
             snapshot.prices = market
-                .prices_iter()
+                .prices()
                 .filter(|(id, _)| !snapshot.volatility_scalar_ids.contains(id))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
@@ -618,7 +618,7 @@ impl MarketSnapshot {
             && !snapshot.volatility_scalar_ids.is_empty();
         if restore_scalars || restore_scalar_vol {
             new_market.clear_prices_mut();
-            for (id, price) in current_market.prices_iter() {
+            for (id, price) in current_market.prices() {
                 let replace = if snapshot.volatility_scalar_ids.contains(id) {
                     restore_scalar_vol
                 } else {

@@ -3,122 +3,15 @@
 use super::staging::{PyQualitativeFlags, PyStage, extract_stage};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{tabular_methods, wire_methods};
-use crate::bindings::statements_analytics::py_opt_str;
-use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::pydoc::pydoc;
+use crate::bindings::repr_support::py_opt_str;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// Column schema for [`PyEclResult`] tabular exports.
-const BUCKET_COLUMNS: [(&str, &str); 7] = [
-    ("t_start", "float64"),
-    ("t_end", "float64"),
-    ("marginal_pd", "float64"),
-    ("lgd", "float64"),
-    ("ead", "float64"),
-    ("discount_factor", "float64"),
-    ("ecl", "float64"),
-];
-
-/// Column schema for [`PyWeightedEclResult`] tabular exports.
-const WEIGHTED_BUCKET_COLUMNS: [(&str, &str); 9] = [
-    ("scenario", "str"),
-    ("weight", "str"),
-    ("t_start", "float64"),
-    ("t_end", "float64"),
-    ("marginal_pd", "float64"),
-    ("lgd", "float64"),
-    ("ead", "float64"),
-    ("discount_factor", "float64"),
-    ("ecl", "float64"),
-];
-
-/// A single credit exposure at a reporting date.
-///
-/// Wraps the Rust ``Exposure`` and carries the two remaining-window PDs the
-/// simplified SICR test compares. ``classify_stage`` reads days past due,
-/// qualitative flags, rating labels, previous stage and performing periods
-/// (``ead``, ``lgd`` and ``eir`` do not affect staging); ``compute_ecl`` prices
-/// ``ead + undrawn * ccf`` with ``lgd``, ``eir``, ``remaining_maturity_years`` and
-/// any ``ead_schedule``.
-///
-/// Every parameter is keyword-only. ``current_pd`` and ``origination_pd`` are
-/// held by the Python object; Rust reads the other keywords as its serde
-/// ``Exposure``, supplying the defaults and rejecting unknown keywords. Keywords
-/// and properties carry the Rust field names.
-///
-/// Parameters
-/// ----------
-/// id : str
-///     Unique identifier for the exposure.
-/// ead : float
-///     Drawn outstanding balance at the reporting date, in base currency.
-/// lgd : float
-///     Loss given default as a decimal fraction in ``[0, 1]``. For Stage 3,
-///     this is the undiscounted loss fraction: allowance is current EAD less
-///     discounted recovery ``(1 - lgd) * EAD``.
-/// eir : float
-///     Effective interest rate as a decimal annual rate, used as the IFRS 9
-///     discount rate.
-/// remaining_maturity_years : float
-///     Remaining maturity in years.
-/// current_pd : float
-///     Current probability of default from reporting over
-///     ``h = min(remaining_maturity_years, 30.0)`` years, as a decimal in ``[0, 1]``.
-/// origination_pd : float
-///     Initial-recognition expected PD for that same remaining window,
-///     conditional on survival to the reporting date, as a decimal in ``[0, 1]``.
-///     For original cumulative curve ``F``, elapsed years ``a`` and the capped
-///     horizon ``h = min(remaining_maturity_years, 30.0)``, supply
-///     ``(F(a + h) - F(a)) / (1 - F(a))``.
-/// days_past_due : int
-///     Days past due. Default ``0`` (performing).
-/// undrawn : float
-///     Undrawn commitment in the same currency as ``ead``. Default ``0.0``.
-/// ccf : float
-///     Credit-conversion factor applied to ``undrawn``, decimal in ``[0, 1]``.
-///     Default ``0.75`` (Basel IRB revolver).
-/// current_rating : str | None
-///     Current rating label, used with ``origination_rating`` for the
-///     rating-downgrade trigger. Default ``None``.
-/// origination_rating : str | None
-///     Rating label at initial recognition. Default ``None``.
-/// qualitative_flags : QualitativeFlags
-///     SICR and default-evidence flags. Default: no flags.
-/// previous_stage : Stage | str | None
-///     Stage assigned at the previous reporting date, enabling the curing
-///     rules. Accepts a ``Stage`` or ``"stage1"``, ``"stage2"``, or
-///     ``"stage3"``. Default ``None``.
-/// consecutive_performing_periods : int
-///     Performing periods since the last trigger, for curing. Default ``0``.
-/// ead_schedule : list[tuple[float, float]] | None
-///     Optional EAD amortisation profile as ``(time_years, ead)`` knots.
-/// segments : list[str]
-///     Portfolio segment keys. Default ``[]``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If a required keyword is missing, a keyword is unknown, a value has
-///     the wrong wire form, or ``previous_stage`` is neither a ``Stage`` nor a
-///     recognized stage string. Financial inputs are validated by staging and
-///     ECL calculations.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import Exposure
-/// >>> Exposure(
-/// ...     id="loan",
-/// ...     ead=1_000_000.0,
-/// ...     lgd=0.45,
-/// ...     eir=0.06,
-/// ...     remaining_maturity_years=3.0,
-/// ...     current_pd=0.02,
-/// ...     origination_pd=0.015,
-/// ... ).days_past_due
-/// 0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure")]
 #[pyclass(
     name = "Exposure",
     module = "finstack_quant.statements_analytics",
@@ -127,27 +20,6 @@ const WEIGHTED_BUCKET_COLUMNS: [(&str, &str); 9] = [
 #[derive(Clone)]
 pub struct PyExposure {
     pub(crate) inner: rust_ecl::Exposure,
-    /// Current reporting-date SICR PD over min(remaining maturity, 30 years),
-    /// decimal in [0, 1].
-    #[pyo3(get, set)]
-    pub current_pd: f64,
-    /// Initial-recognition expected PD for the same capped remaining window,
-    /// conditional on survival to the reporting date, decimal in [0, 1].
-    #[pyo3(get, set)]
-    pub origination_pd: f64,
-}
-
-/// Remove one of the two staging PDs from the constructor keywords.
-///
-/// ``current_pd`` and ``origination_pd`` belong to the Python ``Exposure``
-/// (they feed ``classify_stage``), not to the Rust ``Exposure`` the remaining
-/// keywords deserialize into.
-fn take_staging_pd(fields: &Bound<'_, PyDict>, name: &str) -> PyResult<f64> {
-    let value = fields.get_item(name)?.ok_or_else(|| {
-        crate::errors::value_error(format!("invalid Exposure: missing field `{name}`"))
-    })?;
-    fields.del_item(name)?;
-    value.extract()
 }
 
 #[pymethods]
@@ -155,25 +27,15 @@ impl PyExposure {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, id, ead, lgd, eir, remaining_maturity_years, current_pd, origination_pd, days_past_due=0, undrawn=0.0, ccf=0.75, current_rating=None, origination_rating=None, qualitative_flags=..., previous_stage=None, consecutive_performing_periods=0, ead_schedule=None, segments=[])"
+        text_signature = "(*, id, ead, lgd, eir, remaining_maturity_years, days_past_due=0, undrawn=0.0, ccf=0.75, current_rating=None, origination_rating=None, qualitative_flags=..., previous_stage=None, consecutive_performing_periods=0, ead_schedule=None, segments=[])"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let fields = match fields {
-            Some(fields) => fields.copy()?,
-            None => PyDict::new(py),
-        };
-        let current_pd = take_staging_pd(&fields, "current_pd")?;
-        let origination_pd = take_staging_pd(&fields, "origination_pd")?;
-        let inner: rust_ecl::Exposure =
-            crate::bindings::module_utils::fields_from_py(py, Some(&fields), "Exposure")?;
         Ok(Self {
-            inner,
-            current_pd,
-            origination_pd,
+            inner: crate::bindings::module_utils::fields_from_py(py, fields, "Exposure")?,
         })
     }
 
-    /// Unique identifier for the exposure.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.id")]
     #[getter]
     fn id(&self) -> &str {
         &self.inner.id
@@ -184,7 +46,7 @@ impl PyExposure {
         self.inner.id = id;
     }
 
-    /// Drawn outstanding balance in base currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.ead")]
     #[getter]
     fn ead(&self) -> f64 {
         self.inner.ead
@@ -195,7 +57,7 @@ impl PyExposure {
         self.inner.ead = ead;
     }
 
-    /// Undrawn commitment in the same currency as ``ead``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.undrawn")]
     #[getter]
     fn undrawn(&self) -> f64 {
         self.inner.undrawn
@@ -206,7 +68,7 @@ impl PyExposure {
         self.inner.undrawn = undrawn;
     }
 
-    /// Credit-conversion factor applied to ``undrawn`` (decimal in ``[0, 1]``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.ccf")]
     #[getter]
     fn ccf(&self) -> f64 {
         self.inner.ccf
@@ -217,7 +79,7 @@ impl PyExposure {
         self.inner.ccf = ccf;
     }
 
-    /// Loss given default as a decimal fraction.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.lgd")]
     #[getter]
     fn lgd(&self) -> f64 {
         self.inner.lgd
@@ -228,7 +90,7 @@ impl PyExposure {
         self.inner.lgd = lgd;
     }
 
-    /// Effective interest rate as a decimal annual rate.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.eir")]
     #[getter]
     fn eir(&self) -> f64 {
         self.inner.eir
@@ -239,7 +101,7 @@ impl PyExposure {
         self.inner.eir = eir;
     }
 
-    /// Remaining maturity in years.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.remaining_maturity_years")]
     #[getter]
     fn remaining_maturity_years(&self) -> f64 {
         self.inner.remaining_maturity_years
@@ -250,7 +112,7 @@ impl PyExposure {
         self.inner.remaining_maturity_years = years;
     }
 
-    /// Days past due.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.days_past_due")]
     #[getter]
     fn days_past_due(&self) -> u32 {
         self.inner.days_past_due
@@ -261,7 +123,7 @@ impl PyExposure {
         self.inner.days_past_due = days_past_due;
     }
 
-    /// Current rating label, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.current_rating")]
     #[getter]
     fn current_rating(&self) -> Option<&str> {
         self.inner.current_rating.as_deref()
@@ -272,7 +134,7 @@ impl PyExposure {
         self.inner.current_rating = rating;
     }
 
-    /// Rating label at initial recognition, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.origination_rating")]
     #[getter]
     fn origination_rating(&self) -> Option<&str> {
         self.inner.origination_rating.as_deref()
@@ -283,7 +145,7 @@ impl PyExposure {
         self.inner.origination_rating = rating;
     }
 
-    /// SICR and default-evidence flags.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.qualitative_flags")]
     #[getter]
     fn qualitative_flags(&self) -> PyQualitativeFlags {
         PyQualitativeFlags {
@@ -296,12 +158,12 @@ impl PyExposure {
         self.inner.qualitative_flags = flags.inner;
     }
 
-    /// Stage at the previous reporting date, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.previous_stage")]
     #[getter]
-    fn previous_stage(&self) -> PyResult<Option<PyStage>> {
+    fn previous_stage<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyStage>>> {
         self.inner
             .previous_stage
-            .map(PyStage::from_rust)
+            .map(|stage| PyStage::from_inner(py, stage))
             .transpose()
     }
 
@@ -311,7 +173,7 @@ impl PyExposure {
         Ok(())
     }
 
-    /// Performing periods since the last trigger.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.consecutive_performing_periods")]
     #[getter]
     fn consecutive_performing_periods(&self) -> u32 {
         self.inner.consecutive_performing_periods
@@ -322,7 +184,7 @@ impl PyExposure {
         self.inner.consecutive_performing_periods = periods;
     }
 
-    /// EAD amortisation profile as ``(time_years, ead)`` knots, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.ead_schedule")]
     #[getter]
     fn ead_schedule(&self) -> Option<Vec<(f64, f64)>> {
         self.inner.ead_schedule.clone()
@@ -333,7 +195,7 @@ impl PyExposure {
         self.inner.ead_schedule = schedule;
     }
 
-    /// Portfolio segment keys.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "Exposure.segments")]
     #[getter]
     fn segments(&self) -> Vec<String> {
         self.inner.segments.clone()
@@ -347,7 +209,7 @@ impl PyExposure {
     fn __repr__(&self) -> String {
         format!(
             "Exposure(id='{}', ead={:.2}, undrawn={:.2}, ccf={:.2}, lgd={:.4}, \
-             eir={:.4}, remaining_maturity_years={:.2}, current_pd={:.4}, origination_pd={:.4}, \
+             eir={:.4}, remaining_maturity_years={:.2}, \
              days_past_due={}, current_rating={}, origination_rating={})",
             self.inner.id,
             self.inner.ead,
@@ -356,8 +218,6 @@ impl PyExposure {
             self.inner.lgd,
             self.inner.eir,
             self.inner.remaining_maturity_years,
-            self.current_pd,
-            self.origination_pd,
             self.inner.days_past_due,
             py_opt_str(self.inner.current_rating.as_deref()),
             py_opt_str(self.inner.origination_rating.as_deref()),
@@ -367,32 +227,25 @@ impl PyExposure {
 
 impl PyExposure {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .utf8("id", vec![self.inner.id.clone()])?
-            .f64("ead", vec![self.inner.ead])?
-            .f64("undrawn", vec![self.inner.undrawn])?
-            .f64("ccf", vec![self.inner.ccf])?
-            .f64("lgd", vec![self.inner.lgd])?
-            .f64("eir", vec![self.inner.eir])?
-            .f64(
-                "remaining_maturity_years",
-                vec![self.inner.remaining_maturity_years],
-            )?
-            .f64("current_pd", vec![self.current_pd])?
-            .f64("origination_pd", vec![self.origination_pd])?
-            .i64("days_past_due", vec![i64::from(self.inner.days_past_due)])?
-            .nullable_utf8("current_rating", vec![self.inner.current_rating.clone()])?
-            .nullable_utf8(
-                "origination_rating",
-                vec![self.inner.origination_rating.clone()],
-            )?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyExposure);
+wire_methods!(
+    PyExposure,
+    rust_ecl::Exposure,
+    "Exposure",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
-/// One integration bucket of an ECL calculation.
+tabular_methods!(
+    PyExposure,
+    "Exposure",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket")]
 #[pyclass(
     name = "EclBucket",
     module = "finstack_quant.statements_analytics",
@@ -404,56 +257,33 @@ pub struct PyEclBucket {
     pub(crate) inner: rust_ecl::EclBucket,
 }
 
-#[pymethods]
-impl PyEclBucket {
-    /// Bucket start in years.
-    #[getter]
-    fn t_start(&self) -> f64 {
-        self.inner.t_start
-    }
+py_getters!(PyEclBucket |this| {
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.t_start")]
+    t_start -> f64 = this.inner.t_start;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.t_end")]
+    t_end -> f64 = this.inner.t_end;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.marginal_pd")]
+    marginal_pd -> f64 = this.inner.marginal_pd;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.lgd")]
+    lgd -> f64 = this.inner.lgd;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.ead")]
+    ead -> f64 = this.inner.ead;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.discount_factor")]
+    discount_factor -> f64 = this.inner.discount_factor;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.ecl")]
+    ecl -> f64 = this.inner.ecl;
+});
 
-    /// Bucket end in years.
-    #[getter]
-    fn t_end(&self) -> f64 {
-        self.inner.t_end
-    }
+wire_methods!(
+    PyEclBucket,
+    rust_ecl::EclBucket,
+    "EclBucket",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
-    /// Marginal default probability within the bucket (decimal).
-    #[getter]
-    fn marginal_pd(&self) -> f64 {
-        self.inner.marginal_pd
-    }
+serde_repr!(PyEclBucket, "EclBucket");
 
-    /// Loss given default applied in the bucket (decimal).
-    #[getter]
-    fn lgd(&self) -> f64 {
-        self.inner.lgd
-    }
-
-    /// Exposure at default in the bucket, in base currency.
-    #[getter]
-    fn ead(&self) -> f64 {
-        self.inner.ead
-    }
-
-    /// Discount factor at the bucket midpoint, or at recovery for Stage 3.
-    #[getter]
-    fn discount_factor(&self) -> f64 {
-        self.inner.discount_factor
-    }
-
-    /// Bucket ECL contribution in base currency.
-    #[getter]
-    fn ecl(&self) -> f64 {
-        self.inner.ecl
-    }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("EclBucket", &self.inner)
-    }
-}
-
-/// ECL for one exposure under one PD scenario, with bucket detail.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult")]
 #[pyclass(
     name = "EclResult",
     module = "finstack_quant.statements_analytics",
@@ -466,31 +296,31 @@ pub struct PyEclResult {
 
 #[pymethods]
 impl PyEclResult {
-    /// Exposure identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.exposure_id")]
     #[getter]
     fn exposure_id(&self) -> &str {
         &self.inner.exposure_id
     }
 
-    /// Stage used for the measurement horizon.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.stage")]
     #[getter]
-    fn stage(&self) -> PyResult<PyStage> {
-        PyStage::from_rust(self.inner.stage)
+    fn stage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyStage>> {
+        PyStage::from_inner(py, self.inner.stage)
     }
 
-    /// Total ECL in the exposure's base currency.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.ecl")]
     #[getter]
     fn ecl(&self) -> f64 {
         self.inner.ecl
     }
 
-    /// Measurement horizon in years.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.horizon")]
     #[getter]
     fn horizon(&self) -> f64 {
         self.inner.horizon
     }
 
-    /// Bucket-level contributions in time order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.buckets")]
     #[getter]
     fn buckets(&self) -> Vec<PyEclBucket> {
         self.inner
@@ -501,7 +331,7 @@ impl PyEclResult {
             .collect()
     }
 
-    /// Result metadata (numeric mode, rounding context) as a dict.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
@@ -519,15 +349,25 @@ impl PyEclResult {
     }
 }
 
-wire_methods!(PyEclResult, rust_ecl::EclResult, "EclResult");
+wire_methods!(
+    PyEclResult,
+    rust_ecl::EclResult,
+    "EclResult",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
 impl PyEclResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        serde_rows_to_arrow_table(&self.inner.buckets, &BUCKET_COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyEclResult);
+tabular_methods!(
+    PyEclResult,
+    "EclResult",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
 #[pyclass(
     name = "EclScenario",
@@ -545,6 +385,12 @@ crate::bindings::macros::serde_repr!(PyEclScenario, "EclScenario");
 
 #[pymethods]
 impl PyEclScenario {
+    #[getter]
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.weight")]
+    fn weight<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::core::money::decimal_to_py(py, self.inner.weight.0)
+    }
+
     #[new]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.__init__")]
     #[pyo3(signature = (*, id, weight, pd_schedule=None, lgd_override=None))]
@@ -568,6 +414,22 @@ impl PyEclScenario {
         })
     }
 }
+
+py_getters!(PyEclScenario |this| {
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.id")]
+    id -> &str = &this.inner.id;
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.pd_schedule")]
+    pd_schedule -> Option<Vec<(f64, f64)>> = this.inner.pd_schedule.clone();
+    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.lgd_override")]
+    lgd_override -> Option<f64> = this.inner.lgd_override;
+});
+
+wire_methods!(
+    PyEclScenario,
+    rust_ecl::EclScenario,
+    "EclScenario",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
 #[pyclass(
     name = "EclScenarioOutcome",
@@ -646,26 +508,14 @@ impl PyEclScenarioOutcome {
     }
 }
 
-/// Probability-weighted ECL across macro scenarios with the per-scenario
-/// audit trail.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import Exposure, compute_ecl
-/// >>> exp = Exposure(
-/// ...     id="loan",
-/// ...     ead=1_000_000.0,
-/// ...     lgd=0.45,
-/// ...     eir=0.06,
-/// ...     remaining_maturity_years=3.0,
-/// ...     current_pd=0.02,
-/// ...     origination_pd=0.015,
-/// ... )
-/// >>> result = compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage="stage2")
-/// >>> result.stage.value
-/// 'stage2'
-/// >>> list(result.to_pandas().columns)[:2]
-/// ['scenario', 'weight']
+wire_methods!(
+    PyEclScenarioOutcome,
+    rust_ecl::EclScenarioOutcome,
+    "EclScenarioOutcome",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult")]
 #[pyclass(
     name = "WeightedEclResult",
     module = "finstack_quant.statements_analytics",
@@ -678,25 +528,25 @@ pub struct PyWeightedEclResult {
 
 #[pymethods]
 impl PyWeightedEclResult {
-    /// Exposure identifier.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.exposure_id")]
     #[getter]
     fn exposure_id(&self) -> &str {
         &self.inner.exposure_id
     }
 
-    /// Stage used for the measurement horizon.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.stage")]
     #[getter]
-    fn stage(&self) -> PyResult<PyStage> {
-        PyStage::from_rust(self.inner.stage)
+    fn stage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyStage>> {
+        PyStage::from_inner(py, self.inner.stage)
     }
 
-    /// Probability-weighted ECL in exposure currency, or None when evidence is incomplete.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.ecl")]
     #[getter]
     fn ecl(&self) -> Option<f64> {
         self.inner.ecl
     }
 
-    /// Named scenarios, exact weights, and allowance availability in request order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.scenario_breakdown")]
     #[getter]
     fn scenario_breakdown(&self) -> Vec<PyEclScenarioOutcome> {
         self.inner
@@ -707,7 +557,7 @@ impl PyWeightedEclResult {
             .collect()
     }
 
-    /// Result metadata (numeric mode, rounding context) as a dict.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
@@ -727,89 +577,24 @@ impl PyWeightedEclResult {
 wire_methods!(
     PyWeightedEclResult,
     rust_ecl::WeightedEclResult,
-    "WeightedEclResult"
+    "WeightedEclResult",
+    module = "finstack_quant.statements_analytics._ecl.model"
 );
 
 impl PyWeightedEclResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .scenario_breakdown
-            .iter()
-            .filter_map(|scenario| match &scenario.measurement {
-                rust_ecl::EclScenarioMeasurement::Measured { result, .. } => {
-                    Some((scenario, result))
-                }
-                _ => None,
-            })
-            .flat_map(|(scenario, result)| {
-                result.buckets.iter().map(move |bucket| {
-                    serde_json::json!({
-                        "scenario": scenario.id,
-                        "weight": scenario.weight,
-                        "t_start": bucket.t_start,
-                        "t_end": bucket.t_end,
-                        "marginal_pd": bucket.marginal_pd,
-                        "lgd": bucket.lgd,
-                        "ead": bucket.ead,
-                        "discount_factor": bucket.discount_factor,
-                        "ecl": bucket.ecl,
-                    })
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, &WEIGHTED_BUCKET_COLUMNS)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-tabular_methods!(PyWeightedEclResult);
+tabular_methods!(
+    PyWeightedEclResult,
+    "WeightedEclResult",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
-/// Compute single-scenario ECL for one exposure.
-///
-/// The priced exposure at default is ``ead + undrawn * ccf``; ``lgd``, ``eir``,
-/// ``remaining_maturity_years`` and any ``ead_schedule`` are read from the exposure.
-///
-/// Parameters
-/// ----------
-/// exposure : Exposure
-///     The credit exposure to measure.
-/// pd_schedule : list[tuple[float, float]]
-///     Cumulative PD curve as ``[(time_years, cumulative_pd), ...]``, ascending
-///     in time and non-decreasing in PD. A ``(0.0, 0.0)`` knot is inserted
-///     when absent.
-/// stage : Stage | str
-///     Measurement stage (``Stage`` or serde name ``"stage1"`` or ``"stage2"``). Required: classify first with ``classify_stage`` under
-///     the desk's ``StagingConfig`` and pass ``result.stage``. For Stage 3 use ``compute_impaired_ecl``.
-/// bucket_width_years : float | None
-///     Finite integration width of at least 0.0001 years (``0.25`` = quarterly); ``None`` uses
-///     the canonical policy default.
-///
-/// Returns
-/// -------
-/// WeightedEclResult
-///     ``ecl`` in base currency, the ``stage`` used, and a one-scenario
-///     ``scenario_breakdown`` with bucket detail (``to_pandas()`` / ``to_arrow()``).
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``stage`` is unknown, the PD or EAD schedule is invalid, or an
-///     exposure input is outside its accepted range.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import Exposure, compute_ecl
-/// >>> exp = Exposure(
-/// ...     id="loan",
-/// ...     ead=1_000_000.0,
-/// ...     lgd=0.45,
-/// ...     eir=0.06,
-/// ...     remaining_maturity_years=3.0,
-/// ...     current_pd=0.02,
-/// ...     origination_pd=0.015,
-/// ... )
-/// >>> compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage="stage1").ecl > 0
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "compute_ecl")]
 #[pyfunction]
 #[pyo3(signature = (exposure, pd_schedule, stage, bucket_width_years=None))]
 pub(super) fn compute_ecl(
@@ -820,9 +605,9 @@ pub(super) fn compute_ecl(
     bucket_width_years: Option<f64>,
 ) -> PyResult<PyWeightedEclResult> {
     let stage = extract_stage(stage)?;
-    let exposure = exposure.inner.clone();
+    let exposure = &exposure.inner;
     let inner = py
-        .detach(move || rust_ecl::compute_ecl(&exposure, stage, pd_schedule, bucket_width_years))
+        .detach(move || rust_ecl::compute_ecl(exposure, stage, pd_schedule, bucket_width_years))
         .map_err(core_to_py)?;
     Ok(PyWeightedEclResult { inner })
 }
@@ -838,14 +623,14 @@ pub(super) fn compute_ecl_weighted(
     bucket_width_years: Option<f64>,
 ) -> PyResult<PyWeightedEclResult> {
     let stage = extract_stage(stage)?;
-    let exposure = exposure.inner.clone();
+    let exposure = &exposure.inner;
     let scenarios = scenarios
         .into_iter()
         .map(|scenario| scenario.inner)
         .collect::<Vec<_>>();
     let inner = py
         .detach(move || {
-            rust_ecl::compute_ecl_weighted(&exposure, stage, &scenarios, bucket_width_years)
+            rust_ecl::compute_ecl_weighted(exposure, stage, &scenarios, bucket_width_years)
         })
         .map_err(core_to_py)?;
     Ok(PyWeightedEclResult { inner })

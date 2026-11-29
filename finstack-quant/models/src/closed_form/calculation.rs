@@ -34,9 +34,10 @@
 
 use finstack_quant_core::Result;
 
+use super::implied_vol::implied_vol_from_discounted_black;
 use crate::closed_form::{
     BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ForwardGreeks, bachelier_greeks, bachelier_price,
-    black76_greeks, black76_implied_vol, black76_price, bs_greeks, bs_implied_vol, bs_price,
+    black76_greeks, black76_price, bs_greeks, bs_implied_vol, bs_price,
 };
 use crate::types::{OptionMarketParams, OptionType};
 use crate::volatility::implied_vol_bachelier;
@@ -232,7 +233,7 @@ fn implied_vol_of(model: &OptionModel, price: f64) -> Result<f64> {
             df,
             expiry,
             is_call,
-        } => black76_implied_vol(
+        } => implied_vol_from_discounted_black(
             forward,
             strike,
             df,

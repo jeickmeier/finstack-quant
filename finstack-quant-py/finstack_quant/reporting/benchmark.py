@@ -26,11 +26,14 @@ Examples:
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import charts, format as fmt, tables
-from .document import KPI, Section, TearSheet, _resolve_sections
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
 from .theme import INSTITUTIONAL, Theme
+
+if TYPE_CHECKING:
+    from finstack_quant.analytics import GreeksResult
 
 __all__ = [
     "ALL_SECTIONS",
@@ -39,40 +42,44 @@ __all__ = [
 
 ALL_SECTIONS = ["summary", "relative", "rolling", "multifactor"]
 
-_SECONDARY = "#3a5a82"
-
 
 def _mf_get(mf: Any, key: str) -> Any:
     """Read a field from a ``MultiFactorResult`` object or a dict."""
     return mf.get(key) if isinstance(mf, dict) else getattr(mf, key, None)
 
 
-def _section_summary(perf: Any, t: int, rf: float) -> Section:
-    g = perf.greeks(rf)[t]
+def _section_summary(
+    perf: Any,
+    t: int,
+    rf: float,
+    greeks: GreeksResult,
+    information_ratio: str,
+    capture_ratio: str,
+) -> Section:
     b = perf.beta()[t]
     regression = tables.kv_table(
         [
-            ("Alpha (ann.)", fmt.pct(g.alpha * 100.0, signed=True), fmt.sign_class(g.alpha)),
-            ("Beta", fmt.ratio(g.beta), ""),
+            ("Alpha (ann.)", fmt._decimal_pct(greeks.alpha, signed=True), fmt.sign_class(greeks.alpha)),
+            ("Beta", fmt.ratio(greeks.beta), ""),
             ("Beta 95% CI", f"[{fmt.ratio(b.ci_lower)}, {fmt.ratio(b.ci_upper)}]", ""),
-            ("R-Squared", fmt.ratio(g.r_squared), ""),
-            ("Adjusted R-Squared", fmt.ratio(g.adjusted_r_squared), ""),
+            ("R-Squared", fmt.ratio(greeks.r_squared), ""),
+            ("Adjusted R-Squared", fmt.ratio(greeks.adjusted_r_squared), ""),
         ],
     )
     active = tables.kv_table(
         [
-            ("Tracking Error", fmt.pct(perf.tracking_error().to_list()[t] * 100.0), ""),
-            ("Information Ratio", fmt.ratio(perf.information_ratio().to_list()[t]), ""),
-            ("Treynor", fmt.pct(perf.treynor(rf).to_list()[t] * 100.0, signed=True), ""),
-            ("M-Squared", fmt.pct(perf.m_squared(rf).to_list()[t] * 100.0, signed=True), ""),
+            ("Tracking Error", fmt._decimal_pct(perf.tracking_error().to_list()[t]), ""),
+            ("Information Ratio", information_ratio, ""),
+            ("Treynor", fmt._decimal_pct(perf.treynor(rf).to_list()[t], signed=True), ""),
+            ("M-Squared", fmt._decimal_pct(perf.m_squared(rf).to_list()[t], signed=True), ""),
         ],
     )
     capture = tables.kv_table(
         [
             ("Up Capture", fmt.ratio(perf.up_capture().to_list()[t]), ""),
             ("Down Capture", fmt.ratio(perf.down_capture().to_list()[t]), ""),
-            ("Capture Ratio", fmt.ratio(perf.capture_ratio().to_list()[t]), ""),
-            ("Batting Average", fmt.pct(perf.batting_average().to_list()[t] * 100.0), ""),
+            ("Capture Ratio", capture_ratio, ""),
+            ("Batting Average", fmt._decimal_pct(perf.batting_average().to_list()[t]), ""),
         ],
     )
     return Section("Benchmark-Relative Statistics", f'<div class="statgrid">{regression}{active}{capture}</div>')
@@ -100,8 +107,8 @@ def _section_relative(perf: Any, t: int, theme: Theme) -> Section:
         area=True,
         y_pct=True,
         zero=True,
-        color=_SECONDARY,
-        fill=charts.rgba(_SECONDARY, 0.13),
+        color=theme.secondary,
+        fill=charts.rgba(theme.secondary, 0.13),
         height=190,
     )
     return Section(
@@ -119,7 +126,7 @@ def _section_rolling(perf: Any, t: int, window: int, risk_free_rate: float, them
     a_svg = charts.line_chart(
         dates, [float(v) * 100.0 for v in rg.alphas], theme=theme, y_pct=True, color=theme.ink, height=170
     )
-    b_svg = charts.line_chart(dates, [float(v) for v in rg.betas], theme=theme, color=_SECONDARY, height=170)
+    b_svg = charts.line_chart(dates, [float(v) for v in rg.betas], theme=theme, color=theme.secondary, height=170)
     return Section(
         f"Rolling {window}-Period Alpha & Beta",
         f'<div class="grid2"><div><p class="sub">Rolling alpha (ann.)</p>{a_svg}</div>'
@@ -137,7 +144,7 @@ def _section_multifactor(mf: Any, factor_names: list[str] | None) -> Section | N
     rows = [
         (
             "Alpha (ann.)",
-            fmt.pct(alpha * 100.0, signed=True) if isinstance(alpha, (int, float)) else "·",
+            fmt._decimal_pct(alpha, signed=True),
             fmt.sign_class(alpha) if isinstance(alpha, (int, float)) else "",
         )
     ]
@@ -148,7 +155,7 @@ def _section_multifactor(mf: Any, factor_names: list[str] | None) -> Section | N
     rows.append(("R-Squared", fmt.ratio(_mf_get(mf, "r_squared")), ""))
     rows.append(("Adjusted R-Squared", fmt.ratio(_mf_get(mf, "adjusted_r_squared")), ""))
     rv = _mf_get(mf, "residual_vol")
-    rows.append(("Residual Vol", fmt.pct(rv * 100.0) if isinstance(rv, (int, float)) else "·", ""))
+    rows.append(("Residual Vol", fmt._decimal_pct(rv), ""))
     return Section("Multi-Factor Attribution", tables.kv_table(rows))
 
 
@@ -188,7 +195,7 @@ def benchmark_tearsheet(
     subtitle : str, optional
         Optional secondary heading shown below ``title``.
     sections : list[str], optional
-        Subset of :data:`ALL_SECTIONS` (default: all).
+        Subset of :data:`ALL_SECTIONS` in the desired order (default: all).
     theme : Theme
         Visual theme.
     generated : datetime.date, optional
@@ -229,22 +236,24 @@ def benchmark_tearsheet(
         raise ValueError("benchmark report requires an explicitly selected benchmark")
     t = ticker if ticker is not None else next((i for i in range(len(names)) if i != bench_idx), 0)
 
-    secs: list[Section] = []
-    if "summary" in wanted:
-        secs.append(_section_summary(perf, t, risk_free_rate))
-    if "relative" in wanted:
-        secs.append(_section_relative(perf, t, theme))
-    if "rolling" in wanted and (s := _section_rolling(perf, t, window, risk_free_rate, theme)) is not None:
-        secs.append(s)
-    if "multifactor" in wanted and (s := _section_multifactor(multi_factor, factor_names)) is not None:
-        secs.append(s)
+    greeks = perf.greeks(risk_free_rate)[t]
+    information_ratio = fmt.ratio(perf.information_ratio().to_list()[t])
+    capture_ratio = fmt.ratio(perf.capture_ratio().to_list()[t])
 
-    g = perf.greeks(risk_free_rate)[t]
+    secs = _render_sections(
+        wanted,
+        {
+            "summary": lambda: _section_summary(perf, t, risk_free_rate, greeks, information_ratio, capture_ratio),
+            "relative": lambda: _section_relative(perf, t, theme),
+            "rolling": lambda: _section_rolling(perf, t, window, risk_free_rate, theme),
+            "multifactor": lambda: _section_multifactor(multi_factor, factor_names),
+        },
+    )
     kpis = [
-        KPI("Alpha (ann.)", fmt.pct(g.alpha * 100.0, signed=True), fmt.sign_class(g.alpha)),
-        KPI("Beta", fmt.ratio(g.beta), ""),
-        KPI("Information Ratio", fmt.ratio(perf.information_ratio().to_list()[t]), ""),
-        KPI("Capture Ratio", fmt.ratio(perf.capture_ratio().to_list()[t]), ""),
+        KPI("Alpha (ann.)", fmt._decimal_pct(greeks.alpha, signed=True), fmt.sign_class(greeks.alpha)),
+        KPI("Beta", fmt.ratio(greeks.beta), ""),
+        KPI("Information Ratio", information_ratio, ""),
+        KPI("Capture Ratio", capture_ratio, ""),
     ]
 
     fund_name = names[t] if t < len(names) else "Fund"

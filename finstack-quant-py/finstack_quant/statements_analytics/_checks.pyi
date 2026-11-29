@@ -230,6 +230,16 @@ class CreditMapping:
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ThreeStatementMapping:
     """
     Node-id mapping for the three-statement check suite.
@@ -756,6 +766,16 @@ class ThreeStatementMapping:
         Traceback (most recent call last):
         ValueError: ...
         """
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 def render_check_report_html(report: CheckReport | CheckReportWire) -> str:
     """Render a check report as HTML with inline styles.

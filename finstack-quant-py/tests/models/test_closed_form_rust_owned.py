@@ -20,7 +20,6 @@ from finstack_quant.models import (
     bachelier_greeks,
     bachelier_price,
     black76_greeks,
-    black76_implied_vol,
     black76_price,
     black_shifted_price,
     black_shifted_vega,
@@ -37,7 +36,10 @@ def test_black76_price_rejects_non_positive_df_like_its_inverse(df: float) -> No
     with pytest.raises(ValueError, match="Black-76 df must be finite and positive"):
         black76_price(100.0, 100.0, df, 0.2, 1.0, True)
     with pytest.raises(ValueError, match="implied vol requires positive forward, strike, df"):
-        black76_implied_vol(100.0, 100.0, df, 1.0, 7.5, True)
+        option_calculation({
+            "model": {"kind": "black76", "forward": 100.0, "strike": 100.0, "df": df, "expiry": 1.0, "is_call": True},
+            "solve": {"kind": "implied_vol", "price": 7.5},
+        })
 
 
 def test_forward_kernels_reject_out_of_domain_inputs() -> None:
@@ -91,7 +93,9 @@ def test_sabr_smile_single_strike_and_arbitrage_verdict_come_from_rust() -> None
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
     assert [smile.implied_vol(k) for k in strikes] == smile.generate_smile(strikes)
     report = smile.validate_no_arbitrage(strikes, 0.0)
-    assert report == {"arbitrage_free": True, "butterfly_violations": [], "monotonicity_violations": []}
+    assert report.passed
+    assert report.violations == []
+    assert report.vol_surface_id == "sabr-smile"
     with pytest.raises(TypeError):
         smile.validate_no_arbitrage(strikes)  # type: ignore[call-arg]
 

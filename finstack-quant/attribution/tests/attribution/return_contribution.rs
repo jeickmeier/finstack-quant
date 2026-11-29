@@ -3,6 +3,7 @@
 use finstack_quant_attribution::{
     ReturnContributionResult, attribute_return_contribution_json, validate_return_contribution_json,
 };
+use finstack_quant_core::table::TableColumnData;
 use serde_json::{Value, json};
 
 #[test]
@@ -492,4 +493,74 @@ fn brinson_rejects_offsetting_group_with_nonzero_contribution() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn return_contribution_group_table_preserves_order_and_nulls() {
+    let mut result: ReturnContributionResult = serde_json::from_value(json!({
+        "portfolio_return": 0.30,
+        "instrument_contribution": [],
+        "group_contribution": {
+            "zeta": [
+                {"key": "later", "contribution": 0.2},
+                {"key": "earlier", "contribution": 0.3}
+            ],
+            "alpha": [{"key": "first", "contribution": 0.1}]
+        },
+        "factor_contribution": [],
+        "benchmark_relative": null
+    }))
+    .expect("valid return contribution result");
+    result
+        .group_contribution
+        .get_mut("zeta")
+        .expect("zeta buckets")[0]
+        .contribution = f64::NAN;
+
+    let table = result.to_group_table().expect("valid group table");
+    assert_eq!(table.row_count, 3);
+    assert_eq!(
+        table
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        ["dimension", "key", "contribution"]
+    );
+    assert_eq!(
+        table.columns[0].data,
+        TableColumnData::NullableString(vec![
+            Some("alpha".into()),
+            Some("zeta".into()),
+            Some("zeta".into())
+        ])
+    );
+    assert_eq!(
+        table.columns[1].data,
+        TableColumnData::NullableString(vec![
+            Some("first".into()),
+            Some("later".into()),
+            Some("earlier".into())
+        ])
+    );
+    assert_eq!(
+        table.columns[2].data,
+        TableColumnData::NullableFloat64(vec![Some(0.1), None, Some(0.3)])
+    );
+
+    result.group_contribution.clear();
+    let empty = result.to_group_table().expect("valid empty group table");
+    assert_eq!(empty.row_count, 0);
+    assert_eq!(
+        empty.columns[0].data,
+        TableColumnData::NullableString(vec![])
+    );
+    assert_eq!(
+        empty.columns[1].data,
+        TableColumnData::NullableString(vec![])
+    );
+    assert_eq!(
+        empty.columns[2].data,
+        TableColumnData::NullableFloat64(vec![])
+    );
 }

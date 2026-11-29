@@ -11,4 +11,4 @@ mod engine;
 #[cfg(test)]
 mod tests;
 
-pub use engine::{VarResult, calculate_var};
+pub use engine::{VarResult, calculate_var_with_dispatch};

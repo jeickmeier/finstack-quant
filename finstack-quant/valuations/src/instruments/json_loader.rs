@@ -422,12 +422,6 @@ macro_rules! define_instrument_json {
         /// through [`crate::schema::instrument_types`].
         pub(crate) const INSTRUMENT_TYPES: &[&str] = &[$($tag,)*];
 
-        /// Return the tags accepted in the canonical `instrument.type` field, in registry order.
-        #[must_use]
-        pub fn instrument_types() -> &'static [&'static str] {
-            INSTRUMENT_TYPES
-        }
-
         /// Return the canonical instrument registry used by serde, schemas, fixtures,
         /// runtime schema lookup, and binding tag exposure.
         ///
@@ -1536,9 +1530,16 @@ mod tests {
         assert_eq!(entries.len(), INSTRUMENT_TYPES.len());
         for entry in entries {
             for envelope in entry.examples().expect("registry example builds") {
-                crate::schema::validate_instrument_envelope_json(&envelope).unwrap_or_else(|err| {
-                    panic!("{} registry example must validate: {err}", entry.tag)
-                });
+                let type_schema = format!("{}.schema.json", entry.tag);
+                for selector in ["instrument.schema.json", &type_schema] {
+                    let failures = crate::schema::validate(selector, &envelope)
+                        .unwrap_or_else(|err| panic!("{} schema {selector}: {err}", entry.tag));
+                    assert!(
+                        failures.is_empty(),
+                        "{} schema {selector}: {failures:?}",
+                        entry.tag
+                    );
+                }
             }
         }
     }

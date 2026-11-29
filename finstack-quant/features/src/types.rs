@@ -33,7 +33,7 @@ macro_rules! impl_op_enum {
             type Err = ::finstack_quant_core::Error;
 
             fn from_str(op: &str) -> ::finstack_quant_core::Result<Self> {
-                $crate::types::op_from_str(op, $kind, Self::names)
+                $crate::types::op_from_str(op, $kind, Self::values)
             }
         }
 
@@ -49,7 +49,7 @@ macro_rules! impl_op_enum {
 
             /// Canonical names of every operation, in [`Self::ALL`] order.
             #[must_use]
-            pub fn names() -> Vec<String> {
+            pub fn values() -> Vec<String> {
                 Self::ALL.iter().map(|op| op.name()).collect()
             }
         }

@@ -7,7 +7,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::ObservationCutoff;
 use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, ForecastSpec};
-use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
+use finstack_quant_statements_analytics::analysis::{
+    ScenarioDefinition, ScenarioSet, evaluate_scenario_set, scenario_diff,
+};
 use indexmap::IndexMap;
 use time::macros::date;
 
@@ -38,9 +40,9 @@ fn market_scenarios_use_the_explicit_observation_cutoff() {
         (ObservationCutoff::Through(publication), Some(100.0)),
         (ObservationCutoff::FullSnapshot, Some(100.0)),
     ] {
-        let result = set
-            .evaluate_all_with_market(&model, &market, pricing, cutoff)
-            .expect("scenario");
+        let result =
+            evaluate_scenario_set(&model, &set, Some(&market), Some(pricing), Some(cutoff))
+                .expect("scenario");
         let base = &result.scenarios["base"];
         assert_eq!(base.get("revenue", &quarter), expected);
         let provenance = base.provenance.as_ref().expect("provenance");
@@ -48,13 +50,18 @@ fn market_scenarios_use_the_explicit_observation_cutoff() {
         assert_eq!(provenance.valuation_date, Some(pricing));
     }
 
+    let incomplete = evaluate_scenario_set(&model, &set, Some(&market), Some(pricing), None)
+        .expect_err("partial pricing context");
+    assert!(incomplete.to_string().contains("must be supplied together"));
+
     model.source_snapshot = None;
     assert!(
-        set.evaluate_all_with_market(
+        evaluate_scenario_set(
             &model,
-            &market,
-            pricing,
-            ObservationCutoff::Through(publication)
+            &set,
+            Some(&market),
+            Some(pricing),
+            Some(ObservationCutoff::Through(publication)),
         )
         .is_err()
     );
@@ -116,8 +123,7 @@ fn evaluate_all_applies_overrides_and_evaluates() {
     );
 
     let set = ScenarioSet { scenarios };
-    let results = set
-        .evaluate_all(&model)
+    let results = evaluate_scenario_set(&model, &set, None, None, None)
         .expect("scenario evaluation should succeed");
 
     assert_eq!(results.len(), 2);
@@ -181,15 +187,13 @@ fn diff_uses_variance_analyzer() {
     );
 
     let set = ScenarioSet { scenarios };
-    let results = set
-        .evaluate_all(&model)
+    let results = evaluate_scenario_set(&model, &set, None, None, None)
         .expect("scenario evaluation should succeed");
 
     let metrics = vec!["revenue".to_string(), "ebitda".to_string()];
     let periods = vec![period];
 
-    let diff = set
-        .diff(&results, "base", "downside", &metrics, &periods)
+    let diff = scenario_diff(&results, "base", "downside", &metrics, &periods)
         .expect("diff should succeed");
 
     assert_eq!(diff.baseline, "base");
@@ -272,8 +276,7 @@ fn evaluate_all_preserves_actual_history_when_applying_overrides() {
     );
 
     let set = ScenarioSet { scenarios };
-    let results = set
-        .evaluate_all(&model)
+    let results = evaluate_scenario_set(&model, &set, None, None, None)
         .expect("scenario evaluation should succeed");
 
     let downside = results
@@ -357,7 +360,8 @@ fn comparison_table_emits_null_frac_on_zero_baseline() {
     );
 
     let set = ScenarioSet { scenarios };
-    let results = set.evaluate_all(&model).expect("scenario evaluation");
+    let results =
+        evaluate_scenario_set(&model, &set, None, None, None).expect("scenario evaluation");
     let table = results
         .to_comparison_table(&["fcf"])
         .expect("comparison table");
@@ -408,7 +412,8 @@ fn monetary_scenario_overrides_preserve_and_validate_currency() {
             },
         )]),
     };
-    let results = valid.evaluate_all(&model).expect("same-currency override");
+    let results =
+        evaluate_scenario_set(&model, &valid, None, None, None).expect("same-currency override");
     assert_eq!(
         results.scenarios["upside"]
             .get_money("revenue", &period)
@@ -431,8 +436,7 @@ fn monetary_scenario_overrides_preserve_and_validate_currency() {
             },
         )]),
     };
-    let error = invalid
-        .evaluate_all(&model)
+    let error = evaluate_scenario_set(&model, &invalid, None, None, None)
         .expect_err("cross-currency override must fail");
     assert!(error.to_string().contains("incompatible"));
 }
@@ -470,7 +474,8 @@ fn per_period_overrides_apply_to_one_forecast_period_and_win_over_model_wide() {
     );
 
     let set = ScenarioSet { scenarios };
-    let results = set.evaluate_all(&model).expect("evaluation succeeds");
+    let results =
+        evaluate_scenario_set(&model, &set, None, None, None).expect("evaluation succeeds");
     let downside = results.scenarios.get("downside").expect("downside present");
     assert_eq!(downside.get("revenue", &q1), Some(90_000.0));
     assert_eq!(downside.get("revenue", &q2), Some(80_000.0));
@@ -505,8 +510,7 @@ fn per_period_overrides_apply_to_one_forecast_period_and_win_over_model_wide() {
             forecast_overrides: IndexMap::new(),
         },
     );
-    let err = ScenarioSet { scenarios }
-        .evaluate_all(&model)
+    let err = evaluate_scenario_set(&model, &ScenarioSet { scenarios }, None, None, None)
         .expect_err("non-forecast period is rejected");
     assert!(err.to_string().contains("not a forecast period"));
 }
@@ -582,7 +586,8 @@ fn forecast_overrides_replace_methods_and_parameters_along_the_parent_chain() {
         ]),
     };
 
-    let results = set.evaluate_all(&model).expect("evaluation succeeds");
+    let results =
+        evaluate_scenario_set(&model, &set, None, None, None).expect("evaluation succeeds");
 
     let base = revenue_path(&results.scenarios["base"]);
     assert!((base[3] - 100.0 * 1.05_f64.powi(3)).abs() < 1e-9);
@@ -609,7 +614,7 @@ fn forecast_overrides_replace_methods_and_parameters_along_the_parent_chain() {
         revenue_path(&results.scenarios["reseeded"])
     );
     assert_eq!(stochastic.get("cogs", &q(4)), Some(40.0));
-    let again = set.evaluate_all(&model).expect("evaluation succeeds");
+    let again = evaluate_scenario_set(&model, &set, None, None, None).expect("evaluation succeeds");
     assert_eq!(
         revenue_path(&again.scenarios["stochastic"]),
         stochastic_path
@@ -631,7 +636,8 @@ fn value_overrides_win_over_forecast_overrides() {
         scenarios: IndexMap::from([("mixed".to_string(), definition)]),
     };
 
-    let results = set.evaluate_all(&model).expect("evaluation succeeds");
+    let results =
+        evaluate_scenario_set(&model, &set, None, None, None).expect("evaluation succeeds");
     let path = revenue_path(&results.scenarios["mixed"]);
 
     // Q2 and Q4 follow the overridden curve; Q3 is the explicit value, which
@@ -657,8 +663,7 @@ fn invalid_forecast_override_parameters_are_rejected_with_the_node() {
         )]),
     };
 
-    let err = set
-        .evaluate_all(&model)
+    let err = evaluate_scenario_set(&model, &set, None, None, None)
         .expect_err("invalid forecast parameter");
     let message = err.to_string();
     assert!(message.contains("'revenue'"), "{message}");
@@ -670,7 +675,7 @@ fn invalid_forecast_override_parameters_are_rejected_with_the_node() {
             scenario(None, &[("nope", ForecastSpec::forward_fill())]),
         )]),
     };
-    let err = missing.evaluate_all(&model).expect_err("unknown node");
+    let err = evaluate_scenario_set(&model, &missing, None, None, None).expect_err("unknown node");
     assert!(err.to_string().contains("'nope'"));
 
     // The field round-trips through the strict wire format.
@@ -747,10 +752,16 @@ fn scenarios_evaluate_the_capital_structure() {
         )
         .expect("insert market curve");
 
-    let plain = set.evaluate_all(&model).expect("plain scenario evaluation");
-    let priced = set
-        .evaluate_all_with_market(&model, &market, issue, ObservationCutoff::FullSnapshot)
-        .expect("market scenario evaluation");
+    let plain =
+        evaluate_scenario_set(&model, &set, None, None, None).expect("plain scenario evaluation");
+    let priced = evaluate_scenario_set(
+        &model,
+        &set,
+        Some(&market),
+        Some(issue),
+        Some(ObservationCutoff::FullSnapshot),
+    )
+    .expect("market scenario evaluation");
 
     for results in [&plain, &priced] {
         for name in ["base", "downside"] {

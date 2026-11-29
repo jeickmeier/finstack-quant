@@ -6999,7 +6999,8 @@ export interface ProjectedFixing {
    * currency for an FX fixing series. The series identifier fixes orientation.
    * `None` records an observation for which the coupon's fallback policy
    * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date.
+   * existing fixing or fail explicitly when crossing that date. Serialization
+   * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
 }
@@ -20159,7 +20160,7 @@ export interface ScenarioEnvelope {
  * - `name`: Optional display name for UI or logs.
  * - `description`: Optional text describing the intent of the scenario.
  * - `operations`: Ordered list of [`OperationSpec`] values to execute.
- * - `priority`: Used by [`ScenarioSpec::compose`](crate::spec::ScenarioSpec::compose)
+ * - `priority`: Used by [`compose_scenarios`]
  *   to determine merge ordering (lower numbers run first).
  * - `resolution_mode`: Controls how hierarchy-targeted shocks at multiple tree
  *   levels combine for a single curve. Defaults to [`ResolutionMode::MostSpecificWins`].

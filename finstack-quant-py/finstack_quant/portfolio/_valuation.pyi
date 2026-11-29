@@ -288,6 +288,16 @@ class PositionValue(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class PortfolioValuation(_FactoryOnly):
     """
     Typed wrapper around a ``PortfolioValuation`` result.
@@ -311,13 +321,13 @@ class PortfolioValuation(_FactoryOnly):
     """
 
     @staticmethod
-    def from_json(valuation_json: str) -> PortfolioValuation:
+    def from_json(json: str) -> PortfolioValuation:
         """
         Deserialize a ``PortfolioValuation`` from JSON.
 
         Parameters
         ----------
-        valuation_json : str
+        json : str
             Canonical valuation payload returned by ``value_portfolio`` or an
             equivalent serialized portfolio valuation.
 
@@ -625,6 +635,16 @@ class PortfolioValuation(_FactoryOnly):
         Returns
         -------
         str
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

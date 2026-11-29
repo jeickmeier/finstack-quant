@@ -49,6 +49,123 @@ class StrategyAllocationInput:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize the strategy allocation input to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``StrategyAllocationInput.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> StrategyAllocationInput:
+        """Restore the strategy allocation input from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        StrategyAllocationInput
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import StrategyAllocationInput
+        >>> StrategyAllocationInput.from_json('{"id":"credit","fixed_weight":0.5}').id
+        'credit'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @property
+    def id(self) -> str:
+        """Return the strategy identifier.
+
+        Returns
+        -------
+        str
+            Stable identifier used to key the resulting allocation.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def fixed_weight(self) -> float | None:
+        """Return the requested fixed weight.
+
+        Returns
+        -------
+        float | None
+            Capital fraction for the fixed scheme, or None when omitted.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def returns(self) -> list[float]:
+        """Return the strategy return history.
+
+        Returns
+        -------
+        list[float]
+            Historical decimal returns in the supplied order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def risk_budget(self) -> float | None:
+        """Return the target risk budget.
+
+        Returns
+        -------
+        float | None
+            Fraction of total strategy risk, or None when omitted.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
 class WeightAllocationSpec:
     """Request strategy weights and rounded capital allocations.
 
@@ -100,6 +217,140 @@ class WeightAllocationSpec:
         OverflowError
             If the scale is outside the unsigned 32-bit integer representation.
             The allocator validates the financial inputs and supported scale.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the strategy allocation specification to its Rust wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON that ``WeightAllocationSpec.from_json`` accepts.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> WeightAllocationSpec:
+        """Restore the strategy allocation specification from its Rust wire representation.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields and units written by ``to_json``.
+
+        Returns
+        -------
+        WeightAllocationSpec
+            Reconstructed value with the stored fields.
+
+        Raises
+        ------
+        ValueError
+            If the JSON cannot be decoded as this wire type.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import StrategyAllocationInput, WeightAllocationSpec
+        >>> request = WeightAllocationSpec("equal", 100.0, [StrategyAllocationInput("credit")])
+        >>> WeightAllocationSpec.from_json(request.to_json()).total_capital
+        100.0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and canonical JSON for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``from_json`` and a one-element tuple with its payload.
+
+        Raises
+        ------
+        ValueError
+            If the stored value cannot be serialized.
+        """
+        ...
+
+    @property
+    def scheme(self) -> Literal["equal", "fixed", "inverse_volatility", "risk_budget"]:
+        """Return the allocation scheme.
+
+        Returns
+        -------
+        Literal["equal", "fixed", "inverse_volatility", "risk_budget"]
+            Canonical lowercase allocation label.
+
+        Raises
+        ------
+        ValueError
+            If the stored scheme cannot be encoded as a wire label.
+        """
+        ...
+
+    @property
+    def total_capital(self) -> float:
+        """Return the total capital to allocate.
+
+        Returns
+        -------
+        float
+            Signed amount in units of the reporting currency.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def strategies(self) -> list[StrategyAllocationInput]:
+        """Return the strategy inputs.
+
+        Returns
+        -------
+        list[StrategyAllocationInput]
+            Typed strategy rows in allocation order.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def covariance(self) -> list[list[float]] | None:
+        """Return the supplied covariance matrix.
+
+        Returns
+        -------
+        list[list[float]] | None
+            Strategy return covariance in row-major strategy order, or None when omitted.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def money_decimal_places(self) -> int:
+        """Return the capital-rounding scale.
+
+        Returns
+        -------
+        int
+            Number of decimal places applied to reported allocations.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 
@@ -282,6 +533,16 @@ class WeightAllocationResult(_FactoryOnly):
         >>> result = allocate_weights(spec)
         >>> WeightAllocationResult.from_json(result.to_json()).to_json() == result.to_json()
         True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

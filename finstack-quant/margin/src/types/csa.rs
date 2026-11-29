@@ -180,7 +180,7 @@ impl CsaSpec {
     /// Returns an error if the embedded margin registry cannot be loaded or
     /// the resulting spec fails [`CsaSpec::validate`].
     pub fn usd_regulatory() -> Result<Self> {
-        Self::regulatory_for_currency(Currency::USD, "USD-REGULATORY-CSA", "USD-OIS")
+        Self::regulatory(Currency::USD, "USD-REGULATORY-CSA", "USD-OIS")
     }
 
     /// Create a standard regulatory CSA for EUR derivatives.
@@ -190,7 +190,7 @@ impl CsaSpec {
     /// Returns an error if the embedded margin registry cannot be loaded or
     /// the resulting spec fails [`CsaSpec::validate`].
     pub fn eur_regulatory() -> Result<Self> {
-        Self::regulatory_for_currency(Currency::EUR, "EUR-REGULATORY-CSA", "EUR-ESTR")
+        Self::regulatory(Currency::EUR, "EUR-REGULATORY-CSA", "EUR-ESTR")
     }
 
     /// Create a standard regulatory CSA for any currency from the embedded
@@ -209,131 +209,14 @@ impl CsaSpec {
     /// Returns an error if the embedded margin registry cannot be loaded or
     /// the resulting spec fails [`CsaSpec::validate`] (for example, an empty
     /// `id`).
-    pub fn regulatory_for_currency(
-        currency: Currency,
-        id: &str,
-        collateral_curve: &str,
-    ) -> Result<Self> {
+    pub fn regulatory(currency: Currency, id: &str, collateral_curve: &str) -> Result<Self> {
         Self::regulatory_inner(None, currency, id, collateral_curve)
-    }
-
-    /// Return a copy with bilateral (legacy, non-zero) VM threshold terms.
-    ///
-    /// Rounding and independent amount keep the registry defaults of
-    /// [`VmParameters::with_threshold`] when `None`; frequency and settlement
-    /// lag are unchanged from the current spec.
-    ///
-    /// # Arguments
-    ///
-    /// * `threshold` - VM threshold below which no margin is exchanged, in
-    ///   the CSA base currency.
-    /// * `mta` - Minimum transfer amount in the CSA base currency.
-    /// * `rounding` - Optional transfer rounding increment in the base
-    ///   currency; `None` keeps the default (10,000).
-    /// * `independent_amount` - Optional independent amount in the base
-    ///   currency; `None` keeps zero.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if any supplied amount is not in the CSA
-    /// base currency.
-    pub fn with_vm_threshold(
-        mut self,
-        threshold: Money,
-        mta: Money,
-        rounding: Option<Money>,
-        independent_amount: Option<Money>,
-    ) -> Result<Self> {
-        for (name, money) in [
-            ("threshold", Some(threshold)),
-            ("mta", Some(mta)),
-            ("rounding", rounding),
-            ("independent_amount", independent_amount),
-        ] {
-            if let Some(money) = money
-                && money.currency() != self.base_currency
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CSA '{}' VM {name} currency mismatch: expected {}, got {}",
-                    self.id,
-                    self.base_currency,
-                    money.currency()
-                )));
-            }
-        }
-        let frequency = self.vm_params.frequency;
-        let settlement_lag = self.vm_params.settlement_lag;
-        let mut vm = VmParameters::with_threshold(threshold, mta);
-        if let Some(rounding) = rounding {
-            vm.rounding = rounding;
-        }
-        if let Some(ia) = independent_amount {
-            vm.independent_amount = ia;
-        }
-        vm.frequency = frequency;
-        vm.settlement_lag = settlement_lag;
-        self.vm_params = vm;
-        Ok(self)
-    }
-
-    /// Return a copy with explicit initial-margin terms.
-    ///
-    /// Starts from [`ImParameters::for_methodology`] for the CSA base
-    /// currency and overrides the four negotiable terms.
-    ///
-    /// # Arguments
-    ///
-    /// * `methodology` - IM calculation regime (SIMM, schedule, ...).
-    /// * `mpor_days` - Margin period of risk in business days; must be positive.
-    /// * `threshold` - IM threshold in the CSA base currency.
-    /// * `mta` - IM minimum transfer amount in the CSA base currency.
-    /// * `segregated` - Whether IM must be held with a third-party custodian;
-    ///   `None` keeps the registry default for `methodology` (`true` for SIMM
-    ///   and schedule IM, `false` for clearing-house and haircut IM).
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if `mpor_days` is zero, an amount is not in
-    /// the CSA base currency, or the embedded registry cannot be loaded.
-    pub fn with_im(
-        mut self,
-        methodology: ImMethodology,
-        mpor_days: u32,
-        threshold: Money,
-        mta: Money,
-        segregated: Option<bool>,
-    ) -> Result<Self> {
-        if mpor_days == 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CSA '{}' IM mpor_days must be positive",
-                self.id
-            )));
-        }
-        for (name, money) in [("threshold", threshold), ("mta", mta)] {
-            if money.currency() != self.base_currency {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CSA '{}' IM {name} currency mismatch: expected {}, got {}",
-                    self.id,
-                    self.base_currency,
-                    money.currency()
-                )));
-            }
-        }
-        let mut im = ImParameters::for_methodology(methodology, self.base_currency)?;
-        im.mpor_days = mpor_days;
-        im.threshold = threshold;
-        im.mta = mta;
-        if let Some(segregated) = segregated {
-            im.segregated = segregated;
-        }
-        self.im_params = Some(im);
-        Ok(self)
     }
 
     /// Create a regulatory CSA using margin-registry overrides resolved from a
     /// config.
     ///
-    /// Same terms as [`Self::regulatory_for_currency`], except that a
+    /// Same terms as [`Self::regulatory`], except that a
     /// `margin.registry.v1` extension in `cfg` takes precedence over the
     /// embedded margin registry.
     ///
@@ -631,7 +514,7 @@ mod tests {
     #[test]
     fn regulatory_constructors_return_validated_specs() {
         for id in ["", "   "] {
-            let error = CsaSpec::regulatory_for_currency(Currency::USD, id, "USD-OIS")
+            let error = CsaSpec::regulatory(Currency::USD, id, "USD-OIS")
                 .expect_err("an empty or blank CSA id must fail at construction");
             assert!(
                 matches!(error, finstack_quant_core::Error::Validation(_))
@@ -654,31 +537,35 @@ mod tests {
             .expect("registry should load")
             .defaults
             .timing
-            .standard
+            ._standard
             .clone();
         assert_eq!(timing.notification_deadline_hours, 13);
         assert_eq!(timing.dispute_resolution_days, 2);
     }
 
     #[test]
-    fn with_vm_threshold_and_with_im_override_terms_in_base_currency() {
-        let csa = CsaSpec::usd_regulatory()
-            .expect("registry should load")
-            .with_vm_threshold(
-                Money::from((300_000_i64, Currency::USD)),
-                Money::from((50_000_i64, Currency::USD)),
-                None,
-                Some(Money::from((100_000_i64, Currency::USD))),
-            )
-            .expect("same-currency terms")
-            .with_im(
-                ImMethodology::Schedule,
-                5,
-                Money::from((1_000_000_i64, Currency::USD)),
-                Money::from((0_i64, Currency::USD)),
-                Some(true),
-            )
-            .expect("same-currency IM terms");
+    fn builder_overrides_vm_and_im_terms_in_base_currency() {
+        let original = CsaSpec::usd_regulatory().expect("registry should load");
+        let vm = VmParameters {
+            threshold: Money::from((300_000_i64, Currency::USD)),
+            mta: Money::from((50_000_i64, Currency::USD)),
+            independent_amount: Money::from((100_000_i64, Currency::USD)),
+            ..original.vm_params
+        };
+        let im = ImParameters {
+            mpor_days: 5,
+            threshold: Money::from((1_000_000_i64, Currency::USD)),
+            mta: Money::from((0_i64, Currency::USD)),
+            ..ImParameters::for_methodology(ImMethodology::Schedule, Currency::USD)
+                .expect("registry")
+        };
+        let csa = original
+            .to_builder()
+            .vm_params(vm)
+            .im_params(Some(im))
+            .build()
+            .expect("same-currency terms");
+
         assert_eq!(csa.vm_threshold().amount(), 300_000.0);
         assert_eq!(csa.vm_params.independent_amount.amount(), 100_000.0);
         assert_eq!(csa.vm_params.rounding.amount(), 10_000.0);
@@ -687,49 +574,62 @@ mod tests {
         assert_eq!(im.mpor_days, 5);
         assert!(im.segregated);
 
-        let mismatch = CsaSpec::usd_regulatory()
-            .expect("registry should load")
-            .with_vm_threshold(
+        let mismatch = original
+            .to_builder()
+            .vm_threshold(
                 Money::from((1_i64, Currency::EUR)),
                 Money::from((0_i64, Currency::USD)),
-                None,
-                None,
-            );
+            )
+            .build();
         assert!(mismatch.is_err());
     }
 
     #[test]
     fn unmapped_currency_uses_registered_weekends_calendar() {
-        let csa = CsaSpec::regulatory_for_currency(Currency::NZD, "NZD-CSA", "NZD-OIS")
-            .expect("registry should load");
+        let csa =
+            CsaSpec::regulatory(Currency::NZD, "NZD-CSA", "NZD-OIS").expect("registry should load");
         assert_eq!(csa.calendar_id, "weekends_only");
         csa.validate().expect("fallback calendar should resolve");
     }
 
     #[test]
-    fn with_im_without_segregated_keeps_the_registry_default() {
-        let zero = Money::from((0_i64, Currency::USD));
+    fn im_builder_preserves_selected_segregation_terms() {
+        let original = CsaSpec::usd_regulatory().expect("registry should load");
         for (methodology, expected) in [
             (ImMethodology::Simm, true),
             (ImMethodology::Schedule, true),
             (ImMethodology::ClearingHouse, false),
             (ImMethodology::Haircut, false),
         ] {
-            let registry = ImParameters::for_methodology(methodology, Currency::USD)
-                .expect("registry")
-                .segregated;
-            assert_eq!(registry, expected, "{methodology:?} registry default");
-            let csa = CsaSpec::usd_regulatory()
-                .expect("registry should load")
-                .with_im(methodology, 5, zero, zero, None)
+            let registry =
+                ImParameters::for_methodology(methodology, Currency::USD).expect("registry");
+            assert_eq!(
+                registry.segregated, expected,
+                "{methodology:?} registry default"
+            );
+            let elected = original
+                .to_builder()
+                .im_params(Some(registry.clone()))
+                .build()
                 .expect("IM terms");
-            let im = csa.im_params.expect("im");
-            assert_eq!(im.segregated, registry, "{methodology:?}");
+            assert_eq!(
+                elected.im_params.expect("im").segregated,
+                expected,
+                "{methodology:?}"
+            );
+            let amended = original
+                .to_builder()
+                .im_params(Some(ImParameters {
+                    segregated: !expected,
+                    ..registry
+                }))
+                .build()
+                .expect("IM terms");
+            assert_eq!(
+                amended.im_params.expect("im").segregated,
+                !expected,
+                "{methodology:?}"
+            );
         }
-        let explicit = CsaSpec::usd_regulatory()
-            .expect("registry should load")
-            .with_im(ImMethodology::ClearingHouse, 5, zero, zero, Some(true))
-            .expect("IM terms");
-        assert!(explicit.im_params.expect("im").segregated);
     }
 }

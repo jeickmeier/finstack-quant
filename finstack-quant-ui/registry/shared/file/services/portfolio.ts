@@ -8,7 +8,6 @@ export type PortfolioNative = {
     | "valuePortfolio"
     | "aggregateMetrics"
     | "portfolioMetricsSeries"
-    | "parsePortfolioSpecJson"
     | "scenarioPnl"
     | "applyScenarioAndRevalue"
     | "portfolioMargin"
@@ -61,13 +60,7 @@ export function createPortfolioService(
       );
     },
     validatePortfolio(specJson) {
-      return context.result(() => {
-        // Schema check and canonical text, then Portfolio.fromSpec through the
-        // cache for the book invariants (duplicate ids, unknown entities); the
-        // built handle is retained for the valuation that usually follows.
-        const canonical = native.portfolio.parsePortfolioSpecJson(specJson);
-        return context.portfolio(canonical).json;
-      });
+      return context.result(() => context.portfolio(specJson).json);
     },
     scenarioPnl(request) {
       return context.result(() => {

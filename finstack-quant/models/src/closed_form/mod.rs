@@ -191,7 +191,7 @@ pub use heston::fourier_prices::{heston_call_price_fourier, heston_price};
 pub use heston::params::HestonFourierSettings;
 #[cfg(test)]
 pub(crate) use heston::{heston_call_prices_fourier, heston_put_price_fourier};
-pub use implied_vol::{black76_implied_vol, bs_implied_vol};
+pub use implied_vol::bs_implied_vol;
 pub use lookback::{
     fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
     floating_strike_lookback_put,

@@ -741,7 +741,7 @@
     0.6373698351458678,
     0.02053891252722923
   ],
-  "monte_carlo.heston_satisfies_feller": [
+  "heston_params.satisfies_feller": [
     true,
     false
   ],

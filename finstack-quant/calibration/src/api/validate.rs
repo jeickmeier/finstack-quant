@@ -49,6 +49,14 @@ pub struct CalibrationValidationReport {
     pub dependency_graph: DependencyGraph,
 }
 
+impl CalibrationValidationReport {
+    /// Whether validation found no structural errors.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
 /// Static dependency graph derived from a [`CalibrationEnvelope`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

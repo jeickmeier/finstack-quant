@@ -206,7 +206,13 @@ fn roll_forward_inventory_pairs_with_corkscrew_decreases() {
             ),
         ],
     );
-    roll_forward::add_roll_forward(&mut builder, "inventory", &["additions"], &["disposals"]);
+    roll_forward::add_roll_forward(
+        &mut builder,
+        "inventory",
+        &["additions"],
+        &["disposals"],
+        0.0,
+    );
     let model = builder.build().unwrap();
 
     let mut evaluator = Evaluator::new();
@@ -515,7 +521,7 @@ fn test_scorecard_rejects_retired_fitch_alias() {
         min_rating: None,
         period: None,
     };
-    assert!(CreditScorecardExtension::validate_config(&config, &agency_style_registry()).is_err());
+    assert!(config.validate(&agency_style_registry()).is_err());
 }
 
 #[test]

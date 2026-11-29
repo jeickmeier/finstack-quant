@@ -213,6 +213,16 @@ class LinkedReturn(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def twrr_modified_dietz(period: TwrrPeriod) -> float:
     """
     Compute a Modified-Dietz TWRR sub-period return.
@@ -331,6 +341,9 @@ def mwr_xirr(
         do not have exactly one net sign change, or no sufficiently accurate
         finite return greater than -1 can be found. Nonconventional cashflows
         are rejected even if a solver could find one of their possible roots.
+    TypeError
+        If an item in a sequence of cashflow pairs is not a tuple or its
+        amount is not numeric.
     RuntimeError
         If the numerical solver fails to converge within the valid return bracket.
 

@@ -181,6 +181,16 @@ class AppliedAdjustment(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class NormalizationConfig:
     """
     An ordered bridge from a reported metric to a separately named adjusted metric.
@@ -381,6 +391,16 @@ class NormalizationConfig:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class NormalizationResult(_FactoryOnly):
     """One period of a normalization bridge.
 
@@ -542,6 +562,15 @@ class NormalizationResult(_FactoryOnly):
         """
         ...
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 def normalize(results: StatementResult, config: NormalizationConfig) -> list[NormalizationResult]:
     """
@@ -934,3 +963,12 @@ class Adjustment(_FactoryOnly):
         ...
 
     def __repr__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

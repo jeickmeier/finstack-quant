@@ -2,9 +2,7 @@
 //!
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::evaluator::{
-    Evaluator, PeriodDateConvention, node_to_dated_schedule,
-};
+use finstack_quant_statements::evaluator::{Evaluator, PeriodDateConvention};
 use finstack_quant_statements::types::AmountOrScalar;
 
 #[test]
@@ -33,7 +31,8 @@ fn exports_node_series_to_dated_schedule_using_period_end_minus_one_day() {
     let mut eval = Evaluator::new();
     let results = eval.evaluate(&model).expect("evaluate should succeed");
 
-    let sched = node_to_dated_schedule(&results, "noi", PeriodDateConvention::End)
+    let sched = results
+        .to_dated_schedule("noi", PeriodDateConvention::End)
         .expect("schedule export should succeed");
 
     assert_eq!(sched.len(), 2);

@@ -16,9 +16,13 @@ interface Bar {
   side: "Downside" | "Upside";
   value: number;
 }
+type TornadoChartEntry = Pick<TornadoEntry, "parameter_id"> & {
+  downside: number | null;
+  upside: number | null;
+};
 export interface TornadoChartProps {
-  /** Native tornado entries; shown in the order Rust returned them. */
-  entries: readonly TornadoEntry[];
+  /** Native tornado entries in returned order. Null deltas are unavailable. */
+  entries: readonly TornadoChartEntry[];
   /** What the deltas measure, with its unit (for example "Enterprise value change (USD)"). */
   valueLabel: string;
   caption: string;
@@ -31,8 +35,8 @@ export interface TornadoChartProps {
 /**
  * Draws native tornado entries as horizontal bars from zero to each
  * returned downside and upside delta, parameters in Rust's order, with the
- * same values in a table. Deltas Rust returns as non-finite are left out of
- * the chart and shown in the table as returned. Nothing is sorted or summed.
+ * same values in a table. Unavailable and non-finite deltas do not draw a bar.
+ * The table labels unavailable deltas and shows non-finite values as returned.
  */
 export function TornadoChart({
   entries,
@@ -53,7 +57,7 @@ export function TornadoChart({
           ["Upside", entry.upside],
         ] as const
       ).flatMap(([side, value]) =>
-        Number.isFinite(value)
+        value !== null && Number.isFinite(value)
           ? [{ parameter: parameterLabel(entry.parameter_id), side, value }]
           : [],
       ),
@@ -92,19 +96,22 @@ export function TornadoChart({
       }),
     };
   }, [entries, parameterLabel, formatValue, valueLabel]);
-  const columns: ColumnDef<{}, TornadoEntry, any>[] = [
+  const columns: ColumnDef<{}, TornadoChartEntry, any>[] = [
     {
       id: "parameter",
       header: "Parameter",
       accessorFn: (entry) => parameterLabel(entry.parameter_id),
     },
     ...(["downside", "upside"] as const).map(
-      (side): ColumnDef<{}, TornadoEntry, any> => ({
+      (side): ColumnDef<{}, TornadoChartEntry, any> => ({
         id: side,
         header: labelFor(side),
         accessorFn: (entry) => entry[side],
         meta: { className: "text-right finstack-numeric" },
-        cell: (context) => formatValue(context.getValue() as number),
+        cell: (context) => {
+          const value = context.getValue() as number | null;
+          return value === null ? "Unavailable" : formatValue(value);
+        },
       }),
     ),
   ];

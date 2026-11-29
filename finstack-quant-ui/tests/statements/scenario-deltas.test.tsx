@@ -51,7 +51,6 @@ beforeEach(() => {
         if (failDiff) throw failDiff;
         return arg.pairs.map((pair: { baseline: string; comparison: string }) =>
           native.scenarioDiff(
-            arg.scenarioSetJson,
             arg.resultsJson,
             pair.baseline,
             pair.comparison,
@@ -209,7 +208,6 @@ it("diffs each scenario against its traced parent and leaves the root without a 
   // Each delta cell is Rust's abs_var on the line's own display path.
   const results = native.evaluateScenarioSet(modelJson, sentSet);
   const [opex] = native.scenarioDiff(
-    sentSet,
     results,
     "downside",
     "severe",

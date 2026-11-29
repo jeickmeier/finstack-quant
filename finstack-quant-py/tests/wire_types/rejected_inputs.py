@@ -77,8 +77,7 @@ CASHFLOW_TENOR_LABEL: CashflowSpec = {
     }
 }
 
-# A number where the wire form is exact decimal text. Only a key a binding coerces takes a number, and
-# then the parameter is typed with the `...Input` variant of its type.
+# A JSON number where the wire form is exact decimal text.
 CASHFLOW_NUMBER_FOR_DECIMAL: CashflowSpec = {
     "fixed": {
         "rate": 0.05,

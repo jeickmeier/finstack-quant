@@ -18,15 +18,15 @@ def test_icma_rejects_an_adjusted_reference_that_changes_the_nominal_roll() -> N
 
 @pytest.mark.parametrize("kind", ["price", "vol_index"])
 def test_future_price_quotes_preserve_supplied_pillars(kind: str) -> None:
-    curve = PriceCurve({
-        "id": "SPOT",
-        "base_date": "2025-01-01",
-        "knots": [(1.0, 80.0), (2.0, 100.0)],
-        "kind": kind,
-        "day_count": "act_365f",
-        "interp": "linear",
-        "extrapolation": "error",
-    })
+    curve = PriceCurve(
+        id="SPOT",
+        base_date="2025-01-01",
+        knots=[(1.0, 80.0), (2.0, 100.0)],
+        kind=kind,
+        day_count="act_365f",
+        interp="linear",
+        extrapolation="error",
+    )
     for reconstructed in (curve, PriceCurve.from_json(curve.to_json())):
         assert reconstructed.knots == [1.0, 2.0]
         assert reconstructed.price(1.5) == 90.0
@@ -42,16 +42,16 @@ def test_future_price_quotes_preserve_supplied_pillars(kind: str) -> None:
 
 
 def test_business_day_price_curve_uses_registered_calendar() -> None:
-    curve = PriceCurve({
-        "id": "P",
-        "base_date": "2025-01-03",
-        "knots": [(0.0, 0.0), (1.0, 252.0)],
-        "kind": "price",
-        "day_count": "bus_252",
-        "calendar_id": "weekends_only",
-        "interp": "linear",
-        "extrapolation": "error",
-    })
+    curve = PriceCurve(
+        id="P",
+        base_date="2025-01-03",
+        knots=[(0.0, 0.0), (1.0, 252.0)],
+        kind="price",
+        day_count="bus_252",
+        calendar_id="weekends_only",
+        interp="linear",
+        extrapolation="error",
+    )
     assert curve.calendar_id == "weekends_only"
     assert curve.price("2025-01-06") == pytest.approx(1.0)
 
@@ -147,26 +147,26 @@ def test_rootless_xirr_is_rejected_with_earlier_zero(amounts: tuple[float, float
 @pytest.mark.parametrize("policy", ["extend", "error"])
 def test_vol_index_price_rejects_invalid_tail(policy: str) -> None:
     knots = [(0.0, 30.0), (0.25, 20.0)]
-    curve = PriceCurve({
-        "id": "VIX",
-        "base_date": "2025-01-01",
-        "knots": knots,
-        "kind": "vol_index",
-        "extrapolation": policy,
-        "day_count": "act_365f",
-        "interp": "linear",
-    })
+    curve = PriceCurve(
+        id="VIX",
+        base_date="2025-01-01",
+        knots=knots,
+        kind="vol_index",
+        extrapolation=policy,
+        day_count="act_365f",
+        interp="linear",
+    )
     assert [curve.price(0), curve.price(0.25)] == [30, 20]
     for query in (1.0, "2026-01-01"):
         with pytest.raises(ValueError, match="Invalid vol_index level" if policy == "extend" else "maximum knot"):
             curve.price(query)
-    commodity = PriceCurve({
-        "id": "OIL",
-        "base_date": "2025-01-01",
-        "knots": knots,
-        "extrapolation": "extend",
-        "kind": "price",
-        "day_count": "act_365f",
-        "interp": "linear",
-    })
+    commodity = PriceCurve(
+        id="OIL",
+        base_date="2025-01-01",
+        knots=knots,
+        extrapolation="extend",
+        kind="price",
+        day_count="act_365f",
+        interp="linear",
+    )
     assert commodity.price(1) == pytest.approx(-10)

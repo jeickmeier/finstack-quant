@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -71,11 +72,15 @@ def test_benchmark_tearsheet_multifactor_absent_omitted() -> None:
     assert "Multi-Factor Attribution" not in html
 
 
-def test_benchmark_tearsheet_section_selection() -> None:
+def test_benchmark_tearsheet_honors_section_order_and_reuses_headline_metrics() -> None:
+    perf = Mock(wraps=_perf())
     ts = benchmark_tearsheet(
-        _perf(), risk_free_rate=0.0, window=63, sections=["summary"], generated=dt.date(2026, 6, 23)
+        perf, risk_free_rate=0.0, window=63, sections=["relative", "summary"], generated=dt.date(2026, 6, 23)
     )
-    assert [s.title for s in ts.sections] == ["Benchmark-Relative Statistics"]
+    assert [s.title for s in ts.sections] == ["Relative to Benchmark", "Benchmark-Relative Statistics"]
+    perf.greeks.assert_called_once_with(0.0)
+    perf.information_ratio.assert_called_once_with()
+    perf.capture_ratio.assert_called_once_with()
 
 
 def test_benchmark_tearsheet_rejects_unknown_section() -> None:

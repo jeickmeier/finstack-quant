@@ -340,9 +340,9 @@ export function VolCubeSlice(props: VolCubeSliceProps) {
                 : "No repair was requested."}
             </p>
             <p role="status">
-              {smile.data.arbitrage.arbitrage_free
+              {smile.data.arbitrage.passed
                 ? "Rust arbitrage check: no butterfly or monotonicity violations."
-                : `Rust arbitrage check: ${smile.data.arbitrage.butterfly_violations.length} butterfly and ${smile.data.arbitrage.monotonicity_violations.length} monotonicity violations.`}
+                : `Rust arbitrage check: ${smile.data.arbitrage.counts_by_type.butterfly ?? 0} butterfly and ${smile.data.arbitrage.counts_by_type.vertical_spread ?? 0} monotonicity violations.`}
             </p>
             <FinstackChart
               definition={definition}

@@ -32,7 +32,7 @@
       "type": "array"
     },
     "vol_surface_id": {
-      "description": "Identifier of the volatility surface that was checked.",
+      "description": "Identifier of the volatility surface checked; anonymous SABR smiles use `sabr-smile`.",
       "type": "string"
     }
   },
@@ -89,7 +89,7 @@
           "type": "number"
         },
         "strike": {
-          "description": "Strike or log-moneyness at which the violation occurs.",
+          "description": "Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.",
           "format": "double",
           "type": "number"
         }
@@ -112,7 +112,7 @@
           "description": "Where on the surface the violation occurs."
         },
         "magnitude": {
-          "description": "Magnitude of the violation in total-variance units.\nFor butterfly: the negative second derivative value.\nFor calendar spread: the variance decrease (w1 - w2) where w2 < w1.\nFor local vol density: the negative local variance value.",
+          "description": "Magnitude in the units checked. For a SABR smile this is discounted premium;\nfor a surface this is annual volatility, undiscounted premium, total variance,\nor the relevant density measure, according to the check.\nFor butterfly: the negative second derivative value.\nFor calendar spread: the variance decrease (w1 - w2) where w2 < w1.\nFor local vol density: the negative local variance value.",
           "format": "double",
           "type": "number"
         },
@@ -148,6 +148,16 @@
         {
           "const": "butterfly",
           "description": "Call prices not convex in strike: C(K-d) - 2C(K) + C(K+d) < 0.\nEquivalently, implied density is negative at this strike.",
+          "type": "string"
+        },
+        {
+          "const": "vertical_spread",
+          "description": "Adjacent call prices increase with strike or exceed vertical-spread payoff bounds.",
+          "type": "string"
+        },
+        {
+          "const": "volatility_bounds",
+          "description": "A sampled grid volatility falls outside the selected positive-volatility bounds.",
           "type": "string"
         },
         {

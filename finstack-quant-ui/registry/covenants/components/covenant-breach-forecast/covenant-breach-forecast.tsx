@@ -12,11 +12,11 @@ import { passThrough } from "@/components/finstack/shared/primitives/native-disp
 export type FutureBreachNumber =
   "projected_value" | "threshold" | "headroom" | "breach_probability";
 export interface CovenantBreachForecastProps {
-  /** Initial CovenantForecastConfig text; omitted starts empty, which takes Rust's deterministic maintenance-scope defaults. Remount to load another document. */
+  /** Initial CovenantForecastConfig text; omitted starts empty. Remount to load another document. */
   defaultConfigJson?: string;
-  /** Receives the config JSON on Forecast; connect it to the useForecastBreaches request. */
+  /** Receives the config JSON on Forecast; connect it to the useForecastStatementCovenants request. */
   onSubmit(json: string): void;
-  /** Native FutureBreach rows (statements_analytics.forecastBreaches) in the order supplied; null before a forecast. */
+  /** Native FutureBreach rows (statements_analytics.forecastStatementCovenants) in the order supplied; null before a forecast. */
   breaches?: readonly FutureBreachWire[] | null;
   loading?: boolean;
   /** The native error of the last forecast. */
@@ -31,7 +31,7 @@ type Row = { key: string; breach: FutureBreachWire };
  * generated form, and presents the returned FutureBreach rows as supplied
  * (Rust sorts them by date, then covenant id): date, covenant, Rust's
  * description, projected value, threshold, headroom and breach probability.
- * An empty config is Rust's deterministic default. Nothing is computed.
+ * The statement forecast requires a reference date.
  */
 export function CovenantBreachForecast({
   defaultConfigJson,

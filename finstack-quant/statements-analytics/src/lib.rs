@@ -47,12 +47,16 @@
 //! use finstack_quant_core::{currency::Currency, dates::PeriodId, money::Money};
 //! use finstack_quant_statements::builder::ModelBuilder;
 //! use finstack_quant_statements::checks::{builtins::NonFiniteCheck, CheckSuite};
-//! use finstack_quant_statements_analytics::analysis::CorporateAnalysisBuilder;
+//! use finstack_quant_statements_analytics::analysis::{
+//!     CorporateAnalysisBuilder, CorporateDcfRequest, DcfInputs, DcfOptions, DcfProjection,
+//!     StatementValuationCut, TerminalFcffBasis,
+//! };
 //! use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let model = {
 //!     let mut model_builder = ModelBuilder::new("lbo-demo");
+//!     model_builder.source_snapshot("example-source");
 //!     model_builder.periods("2025Q1..Q4", None)?;
 //!     model_builder.value_money(
 //!         "revenue",
@@ -73,9 +77,25 @@
 //!     .add_check(NonFiniteCheck { nodes: finstack_quant_statements::checks::builtins::NodeSelection::all() })
 //!     .build()?;
 //!
+//! let as_of = time::macros::date!(2025 - 01 - 01);
+//! let request = CorporateDcfRequest {
+//!     cut: StatementValuationCut { as_of, observed_through: as_of, currency: Currency::USD },
+//!     inputs: DcfInputs {
+//!         wacc: 0.10,
+//!         terminal_value: TerminalValueSpec::GordonGrowth { stable_growth_rate: 0.02 },
+//!         ufcf_node: "ufcf".to_owned(),
+//!         net_debt_override: Some(20_000_000.0),
+//!     },
+//!     projection: DcfProjection {
+//!         terminal_date: time::macros::date!(2025 - 12 - 31),
+//!         normalized_annual_fcff: Some(TerminalFcffBasis::TrailingAdditive),
+//!         forward_remainder_node: None,
+//!         stable_growth_ceiling: Some(0.05),
+//!     },
+//!     options: DcfOptions::default(),
+//! };
 //! let analysis = CorporateAnalysisBuilder::new(model)
-//!     .dcf(0.10, TerminalValueSpec::GordonGrowth { stable_growth_rate: 0.02 })
-//!     .net_debt_override(20_000_000.0)
+//!     .dcf(request)
 //!     .checks(checks)
 //!     .analyze()?;
 //!

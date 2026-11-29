@@ -43,6 +43,8 @@ import sys
 import jsonschema
 from referencing import Registry, Resource
 
+from finstack_quant.core.dates import DayCount, DayCountContext
+
 WORKSPACE = Path("finstack-quant")
 STUBS = Path("finstack-quant-py/finstack_quant")
 TABLE = Path("finstack-quant-py/wire_host_types.toml")
@@ -91,6 +93,7 @@ RECIPES: dict[str, list[tuple[str, tuple]]] = {
     "Money": [("__call__", (1000, "USD")), ("__call__", ("12.5", "EUR"))],
     "Tenor": [("parse", ("6M",)), ("parse", ("1Y",)), ("parse", ("2W",))],
     "Currency": [("__call__", ("USD",)), ("__call__", ("JPY",))],
+    "CashFlowAccrual": [("__call__", ("2025-01-01", "2025-04-01", DayCount.ACT_360, DayCountContext()))],
 }
 
 

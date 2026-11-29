@@ -29,13 +29,13 @@ class PortfolioPrimitiveExposureReport(_FactoryOnly):
     """
 
     @staticmethod
-    def from_json(json_str: str) -> PortfolioPrimitiveExposureReport:
+    def from_json(json: str) -> PortfolioPrimitiveExposureReport:
         """
         Parse a report from its canonical JSON.
 
         Parameters
         ----------
-        json_str : str
+        json : str
             Strict JSON produced by :meth:`to_json`.
 
         Returns
@@ -210,6 +210,16 @@ class PortfolioPrimitiveExposureReport(_FactoryOnly):
         ------
         ValueError
             If the table cannot be constructed.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

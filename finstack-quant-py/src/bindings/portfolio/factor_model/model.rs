@@ -23,22 +23,31 @@ use crate::bindings::portfolio::container::PyPortfolio;
 /// ``(factor_id, shift)`` pairs into Rust factor stresses.
 fn to_stresses(stresses: &Bound<'_, PyAny>) -> PyResult<Vec<(FactorId, f64)>> {
     use crate::bindings::dataframe_utils::{
-        extract_f64_vec, is_dataframe_like, is_pandas_series, is_polars_dataframe,
-        materialize_arrow_input, table_column_names, table_column_to_pylist,
+        extract_indexed_table_rows, extract_numeric_table_column, extract_real_f64,
+        is_dataframe_like, is_missing_cell, is_pandas_series, materialize_arrow_input,
+        table_column_names, table_column_to_pylist,
     };
+    // Match the table readers' missing-cell representation for Rust validation.
+    let extract_shift =
+        |value: &Bound<'_, PyAny>| match extract_real_f64(value, "factor stress shift") {
+            Err(_) if is_missing_cell(value)? => Ok(f64::NAN),
+            result => result,
+        };
     if let Ok(dict) = stresses.cast::<pyo3::types::PyDict>() {
         return dict
             .iter()
-            .map(|(k, v)| Ok((FactorId::new(k.extract::<String>()?), v.extract::<f64>()?)))
+            .map(|(id, shift)| {
+                Ok((
+                    FactorId::new(id.extract::<String>()?),
+                    extract_shift(&shift)?,
+                ))
+            })
             .collect();
     }
     if is_pandas_series(stresses)? {
-        let mut out = Vec::new();
-        for item in stresses.call_method0("items")?.try_iter()? {
-            let (k, v): (String, f64) = item?.extract()?;
-            out.push((FactorId::new(k), v));
-        }
-        return Ok(out);
+        return extract_indexed_table_rows(stresses, "stresses", |id| {
+            id.extract::<String>().map(FactorId::new)
+        });
     }
     if is_dataframe_like(stresses)? {
         let stresses = &materialize_arrow_input(stresses)?;
@@ -54,35 +63,21 @@ fn to_stresses(stresses: &Bound<'_, PyAny>) -> PyResult<Vec<(FactorId, f64)>> {
             .into_iter()
             .map(|obj| obj.extract::<String>())
             .collect::<PyResult<_>>()?;
-        let vals = if is_polars_dataframe(stresses)? {
-            extract_f64_vec(&stresses.get_item(&cols[1])?, &cols[1])?
-        } else {
-            let vals_list = table_column_to_pylist(stresses, &cols[1])?.unwrap_or_default();
-            vals_list
-                .into_iter()
-                .map(|obj| obj.extract::<f64>())
-                .collect::<PyResult<_>>()?
-        };
+        let vals = extract_numeric_table_column(stresses, &cols[1])?;
         return Ok(ids
             .into_iter()
             .zip(vals)
             .map(|(factor_id, shift)| (FactorId::new(factor_id), shift))
             .collect());
     }
-    let pairs: Vec<(String, f64)> = stresses.extract()?;
-    Ok(pairs
+    let pairs: Vec<(String, Bound<'_, PyAny>)> = stresses.extract()?;
+    pairs
         .into_iter()
-        .map(|(factor_id, shift)| (FactorId::new(factor_id), shift))
-        .collect())
+        .map(|(factor_id, shift)| Ok((FactorId::new(factor_id), extract_shift(&shift)?)))
+        .collect()
 }
 
-/// Portfolio factor-risk model built once from a ``FactorModelConfig``.
-///
-/// Holds the factor definitions, covariance matrix, dependency matcher and
-/// sensitivity engine, so repeated analyses reuse one validated model instead
-/// of rebuilding it per call.
-///
-/// Construct with :meth:`FactorModel.from_config`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel")]
 #[pyclass(
     name = "FactorModel",
     module = "finstack_quant.portfolio",
@@ -95,26 +90,7 @@ pub(crate) struct PyFactorModel {
 
 #[pymethods]
 impl PyFactorModel {
-    /// Build a factor model from a declarative configuration.
-    ///
-    /// Parameters
-    /// ----------
-    /// config : FactorModelConfig
-    ///     Typed ``finstack_quant.models.factor.FactorModelConfig``: factor
-    ///     definitions, covariance matrix (axes in factor order), matching
-    ///     rules, pricing mode, bump sizes and risk measure. Load JSON text
-    ///     with ``FactorModelConfig.from_json``.
-    ///
-    /// Returns
-    /// -------
-    /// FactorModel
-    ///     Validated model handle.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If matching rules reference undeclared factors, the covariance
-    ///     axes do not align with the factors, or the risk measure is invalid.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.from_config")]
     #[staticmethod]
     #[pyo3(text_signature = "(config)")]
     fn from_config(py: Python<'_>, config: PyRef<'_, PyFactorModelConfig>) -> PyResult<Self> {
@@ -125,28 +101,8 @@ impl PyFactorModel {
         Ok(Self { inner })
     }
 
-    /// Match every position's market dependencies to the configured factors.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Built ``Portfolio``.
-    /// market : MarketContext
-    ///     Market used to resolve credit-index aggregates into their curve
-    ///     dependencies.
-    ///
-    /// Returns
-    /// -------
-    /// FactorAssignmentReport
-    ///     Per-position factor mappings plus unmatched dependencies.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If a referenced credit index is absent from ``market``.
-    /// PortfolioError
-    ///     If the unmatched policy is strict and a dependency cannot be mapped.
-    #[pyo3(text_signature = "(self, portfolio, market)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.assign_factors")]
+    #[pyo3(text_signature = "($self, portfolio, market)")]
     fn assign_factors(
         &self,
         py: Python<'_>,
@@ -155,38 +111,14 @@ impl PyFactorModel {
     ) -> PyResult<PyFactorAssignmentReport> {
         let portfolio = &portfolio.inner;
         let market = &market.inner;
-        let (portfolio, market) = (portfolio, market);
         let inner = &self.inner;
         py.detach(move || inner.assign_factors(portfolio, market))
             .map(PyFactorAssignmentReport::from_inner)
             .map_err(portfolio_to_py)
     }
 
-    /// Compute the weighted position-by-factor sensitivity matrix.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Portfolio whose ``base_currency`` is the reporting currency of every
-    ///     sensitivity.
-    /// market : MarketContext
-    ///     Market bumped by the sensitivity engine; must hold the FX needed for
-    ///     cross-currency positions.
-    /// as_of : datetime.date | str
-    ///     Valuation date for sensitivities and spot FX.
-    ///
-    /// Returns
-    /// -------
-    /// SensitivityMatrix
-    ///     One row per position, one column per factor, in factor bump units.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If market data or FX required by a position is missing.
-    /// PortfolioError
-    ///     If factor assignment or the sensitivity engine rejects the inputs.
-    #[pyo3(text_signature = "(self, portfolio, market, as_of)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.compute_sensitivities")]
+    #[pyo3(text_signature = "($self, portfolio, market, as_of)")]
     fn compute_sensitivities(
         &self,
         py: Python<'_>,
@@ -197,7 +129,6 @@ impl PyFactorModel {
         let portfolio = &portfolio.inner;
         let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-        let (portfolio, market) = (portfolio, market);
         let base_currency = portfolio.base_currency;
         let inner = &self.inner;
         py.detach(move || inner.compute_sensitivities(portfolio, market, as_of))
@@ -205,30 +136,8 @@ impl PyFactorModel {
             .map_err(portfolio_to_py)
     }
 
-    /// Decompose portfolio risk into factor and residual contributions.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Portfolio to analyze.
-    /// market : MarketContext
-    ///     Market used for sensitivity generation.
-    /// as_of : datetime.date | str
-    ///     Valuation date of the analysis.
-    ///
-    /// Returns
-    /// -------
-    /// RiskDecomposition
-    ///     Total, factor and position contributions in the configured risk
-    ///     measure's units.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If market data required by a position is missing.
-    /// PortfolioError
-    ///     If assignment, sensitivity or decomposition inputs are invalid.
-    #[pyo3(text_signature = "(self, portfolio, market, as_of)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.analyze")]
+    #[pyo3(text_signature = "($self, portfolio, market, as_of)")]
     fn analyze(
         &self,
         py: Python<'_>,
@@ -239,40 +148,14 @@ impl PyFactorModel {
         let portfolio = &portfolio.inner;
         let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-        let (portfolio, market) = (portfolio, market);
         let inner = &self.inner;
         py.detach(move || inner.analyze(portfolio, market, as_of))
             .map(PyRiskDecomposition::from_inner)
             .map_err(portfolio_to_py)
     }
 
-    /// Run a position remove/resize what-if against the model's baseline.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Portfolio the baseline is computed for and the changes apply to.
-    /// market : MarketContext
-    ///     Market used to value positions and compute sensitivities.
-    /// as_of : datetime.date | str
-    ///     Valuation date of the analysis.
-    /// changes : list[dict]
-    ///     ``PositionChange`` objects applied in order:
-    ///     ``{"kind": "remove", "position_id": ...}`` or
-    ///     ``{"kind": "resize", "position_id": ..., "new_quantity": ...}``.
-    ///
-    /// Returns
-    /// -------
-    /// WhatIfResult
-    ///     Baseline and post-change decompositions with per-factor deltas.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``changes`` does not match the ``PositionChange`` schema.
-    /// PortfolioError
-    ///     If a change names an unknown position or the analysis fails.
-    #[pyo3(text_signature = "(self, portfolio, market, as_of, changes)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.position_what_if")]
+    #[pyo3(text_signature = "($self, portfolio, market, as_of, changes)")]
     fn position_what_if(
         &self,
         py: Python<'_>,
@@ -285,40 +168,14 @@ impl PyFactorModel {
         let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let changes = parse_position_changes(py, changes)?;
-        let (portfolio, market) = (portfolio, market);
         let inner = &self.inner;
         py.detach(move || inner.position_what_if(portfolio, market, as_of, &changes))
             .map(PyWhatIfResult::from_inner)
             .map_err(portfolio_to_py)
     }
 
-    /// Shock factors, reprice, and decompose risk under the stressed market.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Portfolio whose P&L and stressed risk are evaluated.
-    /// market : MarketContext
-    ///     Baseline market to shock.
-    /// as_of : datetime.date | str
-    ///     Valuation date for both endpoints.
-    /// stresses : list[tuple[str, float]]
-    ///     ``(factor_id, shift)`` pairs; each shift is in the factor's
-    ///     configured market-mapping units (e.g. bp for ``rate_bp``).
-    ///
-    /// Returns
-    /// -------
-    /// StressResult
-    ///     Total and per-position P&L (base currency, loss negative) plus the
-    ///     stressed risk decomposition.
-    ///
-    /// Raises
-    /// ------
-    /// PortfolioError
-    ///     If a stress names an unknown factor or the bump is invalid.
-    /// KeyError
-    ///     If market data required for repricing is missing.
-    #[pyo3(text_signature = "(self, portfolio, market, as_of, stresses)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.factor_stress")]
+    #[pyo3(text_signature = "($self, portfolio, market, as_of, stresses)")]
     fn factor_stress(
         &self,
         py: Python<'_>,
@@ -331,40 +188,14 @@ impl PyFactorModel {
         let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let stresses = to_stresses(stresses)?;
-        let (portfolio, market) = (portfolio, market);
         let inner = &self.inner;
         py.detach(move || inner.factor_stress(portfolio, market, as_of, &stresses))
             .map(PyStressResult::from_inner)
             .map_err(portfolio_to_py)
     }
 
-    /// Shock factors and reprice without decomposing stressed risk.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Portfolio whose position P&L is evaluated.
-    /// market : MarketContext
-    ///     Baseline market to shock.
-    /// as_of : datetime.date | str
-    ///     Valuation date for both endpoints.
-    /// stresses : list[tuple[str, float]]
-    ///     ``(factor_id, shift)`` pairs in each factor's configured
-    ///     market-mapping units.
-    ///
-    /// Returns
-    /// -------
-    /// StressPnl
-    ///     Total and per-position stressed-minus-base P&L in the portfolio base
-    ///     currency (loss negative).
-    ///
-    /// Raises
-    /// ------
-    /// PortfolioError
-    ///     If a stress names an unknown factor or the bump is invalid.
-    /// KeyError
-    ///     If market data required for repricing is missing.
-    #[pyo3(text_signature = "(self, portfolio, market, as_of, stresses)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.factor_stress_pnl")]
+    #[pyo3(text_signature = "($self, portfolio, market, as_of, stresses)")]
     fn factor_stress_pnl(
         &self,
         py: Python<'_>,
@@ -377,7 +208,6 @@ impl PyFactorModel {
         let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let stresses = to_stresses(stresses)?;
-        let (portfolio, market) = (portfolio, market);
         let inner = &self.inner;
         py.detach(move || inner.factor_stress_pnl(portfolio, market, as_of, &stresses))
             .map(PyStressPnl::from_inner)

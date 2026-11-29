@@ -42,6 +42,37 @@ fn path_estimate(values: &[f64], antithetic: bool) -> Result<Estimate> {
     Ok(Estimate::from_stats(&stats)?.with_num_simulated_paths(values.len()))
 }
 
+impl RevolvingCredit {
+    /// Price a stochastic facility and retain each Monte Carlo path.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Discount and projection curves, any floating-rate fixings,
+    ///   and a credit curve when the spread process is market-anchored.
+    /// * `as_of` - Valuation date that anchors the simulation and present values.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error unless the facility has a stochastic spec
+    /// with at least two independent pseudorandom estimators.
+    pub fn price_with_paths(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<EnhancedMonteCarloResult> {
+        self.validate()?;
+        RevolvingCreditPricer::require_default_model_for_contingent_exposure(self)?;
+        match &self.draw_repay_spec {
+            DrawRepaySpec::Stochastic(_) => {
+                RevolvingCreditPricer::price_monte_carlo(self, market, as_of)
+            }
+            DrawRepaySpec::Deterministic(_) => Err(finstack_quant_core::Error::Validation(
+                "Path capture requires stochastic spec".into(),
+            )),
+        }
+    }
+}
+
 impl RevolvingCreditPricer {
     /// Expected cashflow schedule of a stochastic facility.
     ///
@@ -66,7 +97,7 @@ impl RevolvingCreditPricer {
     /// # Errors
     ///
     /// Returns a validation error for fewer than two independent estimators.
-    pub fn expected_cashflows(
+    pub(crate) fn expected_cashflows(
         facility: &RevolvingCredit,
         market: &MarketContext,
         as_of: Date,
@@ -161,33 +192,6 @@ impl RevolvingCreditPricer {
                 },
             },
         ))
-    }
-
-    /// Price with full MC path capture for analysis.
-    ///
-    /// # Arguments
-    ///
-    /// * `facility` - Revolving credit facility; must carry a stochastic draw/repay spec.
-    /// * `market` - Curves used to generate and discount each path.
-    /// * `as_of` - Valuation date for the simulation.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error unless the facility has a stochastic spec
-    /// with at least two independent pseudorandom estimators.
-    pub fn price_with_paths(
-        facility: &RevolvingCredit,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<EnhancedMonteCarloResult> {
-        facility.validate()?;
-        Self::require_default_model_for_contingent_exposure(facility)?;
-        match &facility.draw_repay_spec {
-            DrawRepaySpec::Stochastic(_) => Self::price_monte_carlo(facility, market, as_of),
-            DrawRepaySpec::Deterministic(_) => Err(finstack_quant_core::Error::Validation(
-                "Path capture requires stochastic spec".into(),
-            )),
-        }
     }
 
     /// Internal MC pricing with 3-factor path generation and aggregation.

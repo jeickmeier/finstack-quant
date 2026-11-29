@@ -11,6 +11,10 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 
+from finstack_quant.core.currency import Currency
+
+from finstack_quant._wire.statements_analytics import CreditReferenceValue
+
 _Measure = Literal[
     "cash_dscr",
     "cash_and_pik_dscr",
@@ -89,6 +93,192 @@ class CreditContextSpec:
         ------
         ValueError
             If a supplied field does not match the native wire type.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this CreditContextSpec to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CreditContextSpec:
+        """Read a CreditContextSpec from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        CreditContextSpec
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the CreditContextSpec contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditContextSpec
+        >>> try:
+        ...     CreditContextSpec.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def borrowing_id(self) -> str:
+        """Return the exact borrowing identifier carried by the verified capital run.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The borrowing key as authored, with its original spelling and case.
+        """
+        ...
+
+    @property
+    def run_id(self) -> str:
+        """Return the expected statement and capital run identity.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str
+            The expected run identifier against which evaluation checks provenance.
+        """
+        ...
+
+    @property
+    def currency(self) -> Currency:
+        """Return the reporting currency for all operands.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Currency
+            The ISO currency applied to the numerator, denominator, and dated reference amounts.
+        """
+        ...
+
+    @property
+    def periods(self) -> list[str]:
+        """Return the selected statement periods in reporting order.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        list[str]
+            The exact fiscal or calendar period labels admitted by the expected run.
+        """
+        ...
+
+    @property
+    def measures(self) -> list[_Measure]:
+        """Return the elected credit measures in reporting order.
+
+        Returns
+        -------
+        list[_Measure]
+            The canonical snake_case labels of the ratios selected for measurement.
+
+        Raises
+        ------
+        ValueError
+            If the stored variant cannot be represented by its canonical label.
+        """
+        ...
+
+    @property
+    def cfads_node(self) -> str | None:
+        """Return the DSCR cash-flow numerator node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The cash flow available for debt service observation used by the DSCR variants.
+        """
+        ...
+
+    @property
+    def earnings_node(self) -> str | None:
+        """Return the interest coverage earnings node, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The same-currency operating result referenced by interest coverage.
+        """
+        ...
+
+    @property
+    def recognized_interest_node(self) -> str | None:
+        """Return the recognized interest node, including PIK, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The statement observation including paid and capitalized interest on the borrowing.
+        """
+        ...
+
+    @property
+    def cash_fees_node(self) -> str | None:
+        """Return the cash fee node for fee-inclusive DSCR, or None when omitted.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        str | None
+            The same-currency fee observation used in cash DSCR including fees.
+        """
+        ...
+
+    @property
+    def reference_values(self) -> list[CreditReferenceValue]:
+        """Return the dated collateral and enterprise references as native wire records.
+
+        Returns
+        -------
+        list[CreditReferenceValue]
+            Ordered records containing the measure, valuation date, exact decimal amount with
+            ISO currency, and source ID.
+
+        Raises
+        ------
+        ValueError
+            If a stored record cannot be serialized to its canonical wire form.
         """
         ...
 
@@ -214,6 +404,55 @@ class CreditContextReport(_FactoryOnly):
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize this CreditContextReport to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CreditContextReport:
+        """Read a CreditContextReport from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        CreditContextReport
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the CreditContextReport contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditContextReport
+        >>> try:
+        ...     CreditContextReport.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
 class CreditMeasureRow(_FactoryOnly):
     """One ratio observation, preserving the exact monetary operands and dates.
 
@@ -334,215 +573,54 @@ class CreditMeasureRow(_FactoryOnly):
         """
         ...
 
-class CreditContextMetrics(_FactoryOnly):
-    """Per-instrument coverage and leverage series in a corporate analysis result.
-
-    Examples
-    --------
-    >>> from finstack_quant.statements_analytics import CreditContextMetrics
-    >>> hasattr(CreditContextMetrics, "dscr")
-    True
-    """
-
-    @property
-    def dscr(self) -> list[tuple[str, float]]:
-        """Get the observation's dscr.
-
-        This property does not raise.
+    def to_json(self) -> str:
+        """Serialize this CreditMeasureRow to its native JSON representation.
 
         Returns
         -------
-        list[tuple[str, float]]
-            Ordered period labels and cash debt service coverage observations as decimal ratios.
-        """
-        ...
-
-    @property
-    def dscr_min(self) -> float | None:
-        """Get the observation's dscr min.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float | None
-            Observed minimum cash debt service coverage as a decimal ratio, or None if empty.
-        """
-        ...
-
-    @property
-    def dscr_total(self) -> list[tuple[str, float]]:
-        """Get the observation's dscr total.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[tuple[str, float]]
-            Ordered period labels and cash and PIK debt service coverage observations as decimal ratios.
-        """
-        ...
-
-    @property
-    def dscr_total_min(self) -> float | None:
-        """Get the observation's dscr total min.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float | None
-            Observed minimum cash and PIK debt service coverage as a decimal ratio, or None if empty.
-        """
-        ...
-
-    @property
-    def dscr_incl_fees(self) -> list[tuple[str, float]]:
-        """Get the observation's dscr incl fees.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[tuple[str, float]]
-            Ordered period labels and cash and fee-inclusive debt service coverage observations as decimal ratios.
-        """
-        ...
-
-    @property
-    def dscr_incl_fees_min(self) -> float | None:
-        """Get the observation's dscr incl fees min.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float | None
-            Observed minimum cash and fee-inclusive debt service coverage as a decimal ratio, or None if empty.
-        """
-        ...
-
-    @property
-    def interest_coverage(self) -> list[tuple[str, float]]:
-        """Get the observation's interest coverage.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[tuple[str, float]]
-            Ordered period labels and recognized interest coverage observations as decimal ratios.
-        """
-        ...
-
-    @property
-    def interest_coverage_min(self) -> float | None:
-        """Get the observation's interest coverage min.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float | None
-            Observed minimum recognized interest coverage as a decimal ratio, or None if empty.
-        """
-        ...
-
-    @property
-    def ltv(self) -> list[tuple[str, float]]:
-        """Get the observation's ltv.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[tuple[str, float]]
-            Ordered period labels and relative closing leverage observations as decimal ratios.
-        """
-        ...
-
-    @property
-    def skipped_periods(self) -> list[str]:
-        """Get the observation's skipped periods.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[str]
-            Selected periods that lacked one or more denominator or numerator observations.
-        """
-        ...
-
-    def to_arrow(self) -> ArrowTable:
-        """Present the available ratios for this borrowing by period as an ``ArrowTable``.
-
-        Returns
-        -------
-        ArrowTable
-            Ordered reporting periods with one column per ratio, including LTV as a decimal fraction. Missing ratio observations appear as null values.
+        str
+            Compact JSON accepted by ``from_json``.
 
         Raises
         ------
         ValueError
-            If result data cannot be shaped into the requested table.
+            If the value cannot be represented as JSON.
         """
         ...
 
-    def to_pandas(self) -> pd.DataFrame:
-        """Present the available ratios for this borrowing by period.
+    @staticmethod
+    def from_json(json: str) -> CreditMeasureRow:
+        """Read a CreditMeasureRow from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
 
         Returns
         -------
-        pd.DataFrame
-            Ordered reporting periods with one column per ratio, including LTV as a decimal fraction. Missing ratio observations appear as missing values.
+        CreditMeasureRow
+            The restored typed value.
 
         Raises
         ------
-        ImportError
-            If pandas is unavailable.
         ValueError
-            If result data cannot be shaped into the requested frame.
+            If the JSON is malformed or does not meet the CreditMeasureRow contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditMeasureRow
+        >>> try:
+        ...     CreditMeasureRow.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
         """
         ...
 
-    def to_polars(self) -> pl.DataFrame:
-        """Present the available ratios for this borrowing by period as a Polars ``DataFrame``.
-
-        Returns
-        -------
-        polars.DataFrame
-            Ordered reporting periods with one column per ratio, including LTV as a decimal fraction.
-
-        Raises
-        ------
-        ImportError
-            If polars is unavailable.
-        ValueError
-            If result data cannot be shaped into the requested frame.
-        """
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
         ...
-
-    def to_pyarrow(self) -> Any:
-        """Present the available ratios for this borrowing by period as a ``pyarrow.Table``.
-
-        Returns
-        -------
-        pyarrow.Table
-            Ordered reporting periods with one column per ratio, including LTV as a decimal fraction.
-
-        Raises
-        ------
-        ImportError
-            If pyarrow is unavailable.
-        ValueError
-            If result data cannot be shaped into the requested table.
-        """
-        ...
-
-    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
-    def __arrow_c_schema__(self) -> object: ...
-    def _repr_html_(self) -> str | None: ...
 
 def evaluate_credit_context(results: StatementResult, spec: CreditContextSpec) -> CreditContextReport:
     """Calculate one borrowing's selected credit ratios on one statement run.

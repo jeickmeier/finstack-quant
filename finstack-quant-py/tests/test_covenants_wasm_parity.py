@@ -186,7 +186,7 @@ def _engine_track() -> Any:
 
 def _engine_evaluate_series() -> Any:
     """Group the long frame back into the ``{as_of, reports}`` rows Rust (and WASM) return."""
-    engine = CovenantEngine.from_specs([leverage_spec()])
+    engine = CovenantEngine([leverage_spec()])
     frame = engine.evaluate_series(SERIES)
     rows: list[dict[str, Any]] = []
     for record in frame.to_records():
@@ -201,7 +201,7 @@ def _engine_evaluate_series() -> Any:
 
 def _forecast() -> Any:
     stochastic = CovenantForecastConfig(stochastic=True, volatility=0.2, reference_date="2025-12-31")
-    engine = CovenantEngine.from_specs([leverage_spec()])
+    engine = CovenantEngine([leverage_spec()])
     return {
         "deterministic": wire(covenants.forecast_covenant(leverage_spec(), SERIES)),
         "stochastic": wire(covenants.forecast_covenant(leverage_spec(), SERIES, stochastic)),
@@ -300,7 +300,11 @@ def test_series_validation_is_rust_owned() -> None:
 
 
 def test_forecast_config_json_fields_default_in_rust() -> None:
-    assert CovenantForecastConfig.from_json("{}") == CovenantForecastConfig()
+    defaults = CovenantForecastConfig.from_json("{}")
+    assert defaults == CovenantForecastConfig()
+    assert defaults == CovenantForecastConfig(
+        stochastic=None, num_paths=None, antithetic=None, breach_probability_threshold=None
+    )
     partial = CovenantForecastConfig.from_json('{"stochastic": true, "volatility": 0.2}')
     assert partial == CovenantForecastConfig(stochastic=True, volatility=0.2)
     with pytest.raises(ValueError, match="unknown field"):
@@ -308,7 +312,7 @@ def test_forecast_config_json_fields_default_in_rust() -> None:
 
 
 def test_headroom_raw_retains_metric_units() -> None:
-    engine = CovenantEngine.from_specs([leverage_spec()])
+    engine = CovenantEngine([leverage_spec()])
     report = engine.evaluate({"debt_to_ebitda": 5.0}, "2026-03-31")["max_leverage"]
     assert report.headroom_raw == -0.5
     assert report.headroom == pytest.approx(-0.5 / 4.5)

@@ -92,9 +92,9 @@ The accepted typed header supplies the basis for restoring detached tables. Clos
 
 Inspected row conversion code and located roundtrip tests for all FRTB adders/DRC and SIMM maps/curvature. Schema parity tests are structural evidence; they do not validate financial claims in prose or show that direct deserialization applies business validation.
 
-Implementation and data: [src/table.rs](../../../../finstack-quant/margin/src/table.rs), [src/schema.rs](../../../../finstack-quant/margin/src/schema.rs), [src/calculators/traits.rs](../../../../finstack-quant/margin/src/calculators/traits.rs), [src/types/simm_types.rs](../../../../finstack-quant/margin/src/types/simm_types.rs), [src/types/serde_validation.rs](../../../../finstack-quant/margin/src/types/serde_validation.rs).
+Implementation and data: [src/table/sensitivities.rs](../../../../finstack-quant/margin/src/table/sensitivities.rs), [src/schema.rs](../../../../finstack-quant/margin/src/schema.rs), [src/calculators/traits.rs](../../../../finstack-quant/margin/src/calculators/traits.rs), [src/types/simm_types.rs](../../../../finstack-quant/margin/src/types/simm_types.rs), [src/types/serde_validation.rs](../../../../finstack-quant/margin/src/types/serde_validation.rs).
 
-Existing evidence: [src/table.rs](../../../../finstack-quant/margin/src/table.rs), [tests/schema_parity.rs](../../../../finstack-quant/margin/tests/schema_parity.rs), [tests/simplification_contracts.rs](../../../../finstack-quant/margin/tests/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
+Existing evidence: [src/table/sensitivities.rs](../../../../finstack-quant/margin/src/table/sensitivities.rs), [tests/schema_parity.rs](../../../../finstack-quant/margin/tests/schema_parity.rs), [tests/simplification_contracts.rs](../../../../finstack-quant/margin/tests/simplification_contracts.rs). These references distinguish parameter/formula checks, invariants and roundtrips from independently validated portfolio outputs; no pass claim is made.
 
 ## Follow-up tracking
 

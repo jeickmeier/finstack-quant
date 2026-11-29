@@ -2,29 +2,11 @@ use super::functions::extract_pnl_input;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{core_to_py, value_error};
+use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{
     self as model_risk, StressAttribution, StressPositionEntry, TailScenarioBreakdown,
 };
 use pyo3::prelude::*;
-
-fn stress_position_entries_table(rows: &[StressPositionEntry]) -> PyResult<PyArrowTable> {
-    let position_ids: Vec<String> = rows
-        .iter()
-        .map(|e| e.position_id.as_str().to_owned())
-        .collect();
-    let avg_tail_pnl: Vec<f64> = rows.iter().map(|e| e.avg_tail_pnl).collect();
-    let pct_of_tail_loss: Vec<f64> = rows.iter().map(|e| e.pct_of_tail_loss).collect();
-    let worst_scenario_pnl: Vec<f64> = rows.iter().map(|e| e.worst_scenario_pnl).collect();
-    TableBuilder::new()
-        .utf8("position_id", position_ids)?
-        .f64("avg_tail_pnl", avg_tail_pnl)?
-        .f64("pct_of_tail_loss", pct_of_tail_loss)?
-        .f64("worst_scenario_pnl", worst_scenario_pnl)?
-        .build()
-}
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry")]
 #[pyclass(
@@ -62,17 +44,15 @@ py_getters!(PyStressPositionEntry |s| {
     worst_scenario_pnl -> f64 = s.inner.worst_scenario_pnl;
 });
 
-#[pymethods]
-impl PyStressPositionEntry {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("StressPositionEntry", &self.inner)
-    }
-}
+    PyStressPositionEntry,
+    "StressPositionEntry"
+);
 
 impl PyStressPositionEntry {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        stress_position_entries_table(std::slice::from_ref(&self.inner))
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -92,33 +72,13 @@ tabular_methods!(
 #[derive(Clone)]
 pub(super) struct PyTailScenarioBreakdown {
     pub(crate) inner: TailScenarioBreakdown,
-    /// Position ordering inherited from the parent ``StressAttribution``;
-    /// ``None`` for a breakdown built from JSON on its own.
-    position_ids: Option<Vec<String>>,
-}
-
-impl PyTailScenarioBreakdown {
-    fn from_inner(inner: TailScenarioBreakdown) -> Self {
-        Self {
-            inner,
-            position_ids: None,
-        }
-    }
-
-    fn with_position_ids(inner: TailScenarioBreakdown, position_ids: Vec<String>) -> Self {
-        Self {
-            inner,
-            position_ids: Some(position_ids),
-        }
-    }
 }
 
 wire_methods!(
     PyTailScenarioBreakdown,
     TailScenarioBreakdown,
     "TailScenarioBreakdown",
-    module = "finstack_quant.models.factor.risk._stress",
-    from_inner
+    module = "finstack_quant.models.factor.risk._stress"
 );
 
 py_getters!(PyTailScenarioBreakdown |s| {
@@ -129,19 +89,19 @@ py_getters!(PyTailScenarioBreakdown |s| {
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.position_pnls")]
     position_pnls -> Vec<f64> = s.inner.position_pnls.clone();
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.position_ids")]
-    position_ids -> Option<Vec<String>> = s.position_ids.clone();
+    position_ids -> Option<Vec<String>> = s.inner.get_position_ids().map(|ids| ids.to_vec());
 });
 
 #[pymethods]
 impl PyTailScenarioBreakdown {
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_arrow")]
-    #[pyo3(signature = (position_ids = None), text_signature = "($self, position_ids=None)")]
+    #[pyo3(signature = (position_ids = None))]
     fn to_arrow(&self, position_ids: Option<Vec<String>>) -> PyResult<PyArrowTable> {
         self.to_arrow_table_with_ids(position_ids)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_pandas")]
-    #[pyo3(signature = (position_ids = None), text_signature = "($self, position_ids=None)")]
+    #[pyo3(signature = (position_ids = None))]
     fn to_pandas<'py>(
         &self,
         py: Python<'py>,
@@ -152,7 +112,7 @@ impl PyTailScenarioBreakdown {
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_polars")]
-    #[pyo3(signature = (position_ids = None), text_signature = "($self, position_ids=None)")]
+    #[pyo3(signature = (position_ids = None))]
     fn to_polars<'py>(
         &self,
         py: Python<'py>,
@@ -163,7 +123,7 @@ impl PyTailScenarioBreakdown {
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_pyarrow")]
-    #[pyo3(signature = (position_ids = None), text_signature = "($self, position_ids=None)")]
+    #[pyo3(signature = (position_ids = None))]
     fn to_pyarrow<'py>(
         &self,
         py: Python<'py>,
@@ -209,23 +169,11 @@ impl PyTailScenarioBreakdown {
 
 impl PyTailScenarioBreakdown {
     fn to_arrow_table_with_ids(&self, position_ids: Option<Vec<String>>) -> PyResult<PyArrowTable> {
-        let Some(position_ids) = position_ids.or_else(|| self.position_ids.clone()) else {
-            return Err(value_error(
-                "position_ids is required: this TailScenarioBreakdown carries no parent \
-                 StressAttribution ordering",
-            ));
-        };
-        let expected = self.inner.position_pnls.len();
-        if position_ids.len() != expected {
-            return Err(value_error(format!(
-                "position_ids length ({}) does not match position_pnls length ({expected})",
-                position_ids.len(),
-            )));
-        }
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .f64("pnl", self.inner.position_pnls.clone())?
-            .build()
+        let table = self
+            .inner
+            .to_table(position_ids.as_deref())
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -275,20 +223,12 @@ py_getters!(PyStressAttribution |s| {
         .map(PyStressPositionEntry::from_inner)
         .collect();
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.tail_scenarios")]
-    tail_scenarios -> Vec<PyTailScenarioBreakdown> = {
-        let ids: Vec<String> = s
-            .inner
-            .position_ids
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect();
-        s.inner
-            .tail_scenarios
-            .iter()
-            .cloned()
-            .map(|scenario| PyTailScenarioBreakdown::with_position_ids(scenario, ids.clone()))
-            .collect()
-    };
+    tail_scenarios -> Vec<PyTailScenarioBreakdown> = s
+        .inner
+        .tail_scenarios_with_position_ids()
+        .into_iter()
+        .map(|inner| PyTailScenarioBreakdown { inner })
+        .collect();
 });
 
 #[pymethods]
@@ -296,36 +236,8 @@ impl PyStressAttribution {
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.to_scenario_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_scenario_table(&self) -> PyResult<PyArrowTable> {
-        let n_positions = self.inner.position_ids.len();
-        for scenario in &self.inner.tail_scenarios {
-            if scenario.position_pnls.len() != n_positions {
-                return Err(value_error(format!(
-                    "tail scenario {} has {} position P&Ls but {n_positions} position ids",
-                    scenario.scenario_index,
-                    scenario.position_pnls.len(),
-                )));
-            }
-        }
-        let scenario_indices: Vec<i64> = self
-            .inner
-            .tail_scenarios
-            .iter()
-            .map(|scenario| {
-                i64::try_from(scenario.scenario_index)
-                    .map_err(|e| value_error(format!("scenario_index overflow: {e}")))
-            })
-            .collect::<PyResult<_>>()?;
-        let mut builder = TableBuilder::new().i64("scenario_index", scenario_indices)?;
-        for (i, position_id) in self.inner.position_ids.iter().enumerate() {
-            let column: Vec<f64> = self
-                .inner
-                .tail_scenarios
-                .iter()
-                .map(|scenario| scenario.position_pnls[i])
-                .collect();
-            builder = builder.f64(position_id.as_str(), column)?;
-        }
-        builder.build()
+        let table = self.inner.to_scenario_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.__repr__")]
@@ -342,7 +254,7 @@ impl PyStressAttribution {
 
 impl PyStressAttribution {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        stress_position_entries_table(&self.inner.position_contributions)
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

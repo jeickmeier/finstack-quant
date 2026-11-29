@@ -32,7 +32,7 @@
       }
     }
   },
-  "black_scholes_implied_vol": {
+  "black_scholes_inversion": {
     "request": {
       "model": {
         "kind": "black_scholes",
@@ -94,7 +94,7 @@
       }
     }
   },
-  "black76_implied_vol": {
+  "black76_inversion": {
     "request": {
       "model": {
         "kind": "black76",
@@ -151,7 +151,7 @@
       }
     }
   },
-  "bachelier_implied_vol": {
+  "bachelier_inversion": {
     "request": {
       "model": {
         "kind": "bachelier",

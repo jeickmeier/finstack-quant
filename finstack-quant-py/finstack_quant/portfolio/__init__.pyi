@@ -21,7 +21,6 @@ from finstack_quant.portfolio._materialization import (
 from finstack_quant.portfolio._container import (
     Portfolio as Portfolio,
     PortfolioBuilder as PortfolioBuilder,
-    parse_portfolio_spec_json as parse_portfolio_spec_json,
     Position as Position,
 )
 from finstack_quant.portfolio._valuation import (
@@ -38,7 +37,6 @@ from finstack_quant.portfolio._cashflows import (
     PortfolioCashflowPositionSummary as PortfolioCashflowPositionSummary,
     PortfolioCashflows as PortfolioCashflows,
     aggregate_full_cashflows as aggregate_full_cashflows,
-    net_in_currency_by_date_json as net_in_currency_by_date_json,
 )
 from finstack_quant.portfolio._exposure import (
     ExposureCashVm as ExposureCashVm,
@@ -299,9 +297,7 @@ __all__ = [
     "grid_attribution",
     "grid_carino_link",
     "mwr_xirr",
-    "net_in_currency_by_date_json",
     "optimize_portfolio",
-    "parse_portfolio_spec_json",
     "portfolio_margin",
     "primitive_exposures",
     "rebalance_from_spec",

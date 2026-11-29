@@ -2,7 +2,6 @@ use super::contributions::PyPositionRiskDecomposition;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{self as model_risk, PositionBudgetEntry, RiskBudgetResult};
@@ -64,13 +63,11 @@ py_getters!(PyPositionBudgetEntry |s| {
     excess -> f64 = s.inner.excess;
 });
 
-#[pymethods]
-impl PyPositionBudgetEntry {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.__repr__")]
-    fn __repr__(&self) -> String {
-        repr_from_serde("PositionBudgetEntry", &self.inner)
-    }
-}
+    PyPositionBudgetEntry,
+    "PositionBudgetEntry"
+);
 
 impl PyPositionBudgetEntry {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

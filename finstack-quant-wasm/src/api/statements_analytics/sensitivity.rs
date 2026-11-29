@@ -87,80 +87,55 @@ pub fn run_variance(
     to_js_value(&report)
 }
 
-/// Evaluate all scenarios in a scenario set against a base model.
+/// Evaluate each statement scenario against the same model and observation context.
 ///
-/// Returns a structured JavaScript object mapping scenario names to their
-/// statement results. Like `Evaluator.evaluate`, a capital structure is
-/// evaluated from an empty market, which serves fixed-rate instruments; use
-/// `evaluateScenarioSetWithMarket` for instruments that need market data.
-/// A scenario's `forecast_overrides` replace whole node forecast specs.
+/// Parent overrides apply first. The optional context requires all three
+/// arguments together. With no context, the engine uses an empty market,
+/// the first model period's start as the pricing date, and the full snapshot.
 ///
-/// # Errors
-///
-/// Rejects malformed model or scenario-set JSON, an empty scenario set,
-/// invalid parent chains, overrides of missing nodes, invalid forecast
-/// overrides, a capital-structure instrument needing market data (kind
-/// `not_found`), failure to evaluate any scenario, or failure to serialize
-/// the result map to JavaScript.
-/// @param modelJson - Financial-model specification JSON.
-/// @param scenarioSetJson - Scenario-set JSON keyed by scenario name.
+/// @param modelJson - Financial model specification object or JSON text.
+/// @param scenarioSetJson - Scenario-set object or JSON text keyed by scenario name.
+/// @param market - Optional market context object or JSON text with curves, fixings and FX shared by all scenarios.
+/// @param asOf - Optional ISO YYYY-MM-DD capital-structure pricing date.
+/// @param observationCutoff - Optional ISO YYYY-MM-DD date for observations published through that date, inclusive. A dated cutoff requires source and availability metadata. Use `"full_snapshot"` to read all observations.
 /// @returns Statement results keyed by scenario name.
+/// @throws Error with kind `validation` for malformed input, partly supplied context, missing observation provenance or invalid scenario definitions. Missing nodes or market data produce `not_found`. Evaluation and serialization failures propagate as errors.
 #[wasm_bindgen(js_name = evaluateScenarioSet, unchecked_return_type = "ScenarioResults")]
 pub fn evaluate_scenario_set(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
     #[wasm_bindgen(js_name = "scenarioSetJson", unchecked_param_type = "JsonInput")]
     scenario_set_json: JsValue,
-) -> Result<JsValue, JsValue> {
-    let model_json: &str = &json_text(&model_json, "modelJson")?;
-    let scenario_set_json: &str = &json_text(&scenario_set_json, "scenarioSetJson")?;
-    let model = crate::api::statements::load_model_text(model_json)?;
-
-    let scenario_set: finstack_quant_statements_analytics::analysis::ScenarioSet =
-        serde_json::from_str(scenario_set_json).map_err(to_js_err)?;
-
-    let results = scenario_set.evaluate_all(&model).map_err(to_js_err)?;
-    // `ScenarioResults` is `#[serde(transparent)]`: its wire form is the
-    // `{scenario_name: StatementResult}` map.
-    to_js_value(&results)
-}
-
-/// Evaluate all scenarios with market pricing and an explicit observation cutoff.
-///
-/// Twin of Python `evaluate_scenario_set_with_market` (Rust
-/// `ScenarioSet::evaluate_all_with_market`). Each scenario is evaluated like
-/// `Evaluator.evaluateWithMarket`: capital-structure instruments are priced
-/// from `market` as of `asOf` (floating coupons, swaps, caps). The separate
-/// `observationCutoff` determines which published actuals each scenario can
-/// read. `evaluateScenarioSet` prices fixed-rate instruments from an empty market.
-///
-/// @param modelJson - Financial-model specification JSON.
-/// @param scenarioSetJson - Scenario-set JSON keyed by scenario name.
-/// @param market - `MarketContext` state supplying curves, fixings and FX (object or JSON), shared by every scenario.
-/// @param asOf - ISO 8601 pricing date for capital-structure instruments.
-/// @param observationCutoff - `"full_snapshot"` reads every observation. An ISO 8601 date reads observations published on or before that date and requires a source snapshot and availability dates for actual observations.
-/// @returns Map of scenario name to `StatementResult` plain object.
-/// @throws Error with kind `validation` for malformed input, invalid dates, missing observation provenance, incompatible overrides, or invalid scenario definitions. Missing nodes or market data produce `not_found`. Evaluation or serialization failures propagate as errors.
-#[wasm_bindgen(js_name = evaluateScenarioSetWithMarket, unchecked_return_type = "ScenarioResults")]
-pub fn evaluate_scenario_set_with_market(
-    #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
-    #[wasm_bindgen(js_name = "scenarioSetJson", unchecked_param_type = "JsonInput")]
-    scenario_set_json: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] market: JsValue,
-    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(js_name = "observationCutoff", unchecked_param_type = "string")]
-    observation_cutoff: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] market: Option<JsValue>,
+    #[wasm_bindgen(js_name = "asOf", unchecked_optional_param_type = "string | null")]
+    as_of: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "observationCutoff",
+        unchecked_optional_param_type = "string | null"
+    )]
+    observation_cutoff: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let model = crate::api::statements::load_model(&model_json, "modelJson")?;
     let scenario_set: finstack_quant_statements_analytics::analysis::ScenarioSet =
         serde_json::from_str(&json_text(&scenario_set_json, "scenarioSetJson")?)
             .map_err(to_js_err)?;
-    let market: finstack_quant_core::market_data::context::MarketContext =
-        crate::utils::input::from_js_json(&market, "market")?;
-    let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
-    let cutoff = crate::api::statements::observation_cutoff(&observation_cutoff)?;
-    let results = scenario_set
-        .evaluate_all_with_market(&model, &market, as_of, cutoff)
-        .map_err(to_js_err)?;
+    let market: Option<finstack_quant_core::market_data::context::MarketContext> =
+        crate::utils::wire::js_opt_wire(market.as_ref(), "market")?;
+    let as_of = as_of
+        .as_ref()
+        .map(|date| crate::utils::wire::js_date(date, "asOf"))
+        .transpose()?;
+    let cutoff = observation_cutoff
+        .as_ref()
+        .map(crate::api::statements::observation_cutoff)
+        .transpose()?;
+    let results = finstack_quant_statements_analytics::analysis::evaluate_scenario_set(
+        &model,
+        &scenario_set,
+        market.as_ref(),
+        as_of,
+        cutoff,
+    )
+    .map_err(to_js_err)?;
     to_js_value(&results)
 }
 
@@ -168,11 +143,11 @@ pub fn evaluate_scenario_set_with_market(
 /// per scenario, plus a `<scenario>_vs_<baseline>_frac` change column for
 /// every non-baseline scenario.
 ///
-/// Free-function twin of Python `ScenarioResults.to_comparison_table` (Rust
-/// `ScenarioResults::to_comparison_table`). The baseline is the scenario named
-/// `"base"` when present, otherwise the first scenario; the fractional change
-/// is `(scenario - baseline) / baseline`, `0.0` when the baseline is
-/// effectively zero.
+/// Python exposes the same table through `ScenarioResults.to_arrow`. Both
+/// call Rust `ScenarioResults::to_comparison_table`. The baseline is the
+/// scenario named `"base"` when present, or the first scenario otherwise.
+/// The fractional change is `(scenario - baseline) / baseline` and is null if
+/// either value is unavailable or the baseline is effectively zero.
 /// @param scenarioResultsJson - The scenario map returned by `evaluateScenarioSet` (object or JSON).
 /// @param metrics - Node identifiers to include, in row order within each period.
 /// @returns `TableEnvelope` with `period` and `metric` columns, one value column per scenario and the `_frac` change columns.
@@ -180,7 +155,8 @@ pub fn evaluate_scenario_set_with_market(
 /// # Errors
 ///
 /// Throws with kind `validation` if the results input is malformed, the
-/// result set or metric list is empty, or table construction fails.
+/// result set or metric list is empty, or table construction fails. Throws
+/// with kind `not_found` if a requested metric is absent from the baseline.
 #[wasm_bindgen(js_name = scenarioComparisonTable, unchecked_return_type = "TableEnvelope")]
 pub fn scenario_comparison_table(
     #[wasm_bindgen(

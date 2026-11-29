@@ -8,6 +8,8 @@
 //! that fills them lives with the structured-credit instrument.
 
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Stochastic pricing result for a structured credit deal.
@@ -148,6 +150,102 @@ impl StochasticPricingResult {
         self.expected_shortfall = es;
         self.es_confidence = confidence;
         self
+    }
+
+    /// Project per-tranche pricing measures in stored tranche order.
+    ///
+    /// Columns preserve the tranche identifiers and canonical seniority
+    /// labels, followed by the stored value, price, loss, subordination,
+    /// life, principal path count, credit duration and draw option cost.
+    /// Monetary columns use the stored currency-unit magnitudes. Prices
+    /// and subordination use percentages, and weighted-average life uses
+    /// years. Columns are nullable, with non-finite numeric values as nulls.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a principal path count exceeds `i64` or the
+    /// projected columns fail table-envelope validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let tranches = &self.tranche_results;
+        let strings = |name, read: fn(&TranchePricingResult) -> String| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableString(
+                    tranches.iter().map(|row| Some(read(row))).collect(),
+                ),
+            )
+        };
+        let numeric = |name, read: fn(&TranchePricingResult) -> f64| {
+            TableColumn::new(
+                name,
+                TableColumnData::NullableFloat64(
+                    tranches
+                        .iter()
+                        .map(|row| {
+                            let value = read(row);
+                            value.is_finite().then_some(value)
+                        })
+                        .collect(),
+                ),
+            )
+        };
+        let paths_with_principal = tranches
+            .iter()
+            .map(|tranche| {
+                let count = tranche.paths_with_principal;
+                i64::try_from(count).map(Some).map_err(|_| {
+                    Error::Validation(format!(
+                        "column 'paths_with_principal' expected int64 or null, got {count}"
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let columns = vec![
+            strings("tranche_id", |row| row.tranche_id.clone()),
+            strings("seniority", |row| row.seniority.to_string()),
+            numeric("npv", |row| row.npv.amount()),
+            numeric("price_pct", |row| row.price_pct),
+            numeric("expected_loss", |row| row.expected_loss.amount()),
+            numeric("unexpected_loss", |row| row.unexpected_loss.amount()),
+            numeric("expected_shortfall", |row| row.expected_shortfall.amount()),
+            numeric("attach_pct", |row| row.attach_pct),
+            numeric("detach_pct", |row| row.detach_pct),
+            numeric("wal", |row| row.wal),
+            TableColumn::new(
+                "paths_with_principal",
+                TableColumnData::NullableInt64(paths_with_principal),
+            ),
+            numeric("credit_duration", |row| row.credit_duration),
+            numeric("draw_option_cost", |row| row.draw_option_cost.amount()),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
+    /// Project the draw option cost distribution in simulated path order.
+    ///
+    /// The `path` column is zero-based and `draw_option_cost` is in the
+    /// deal NPV currency. Both columns are non-nullable and retain their
+    /// storage types when the result has no per-path observations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a path index exceeds `i64` or the projected
+    /// columns fail table-envelope validation.
+    pub fn draw_option_cost_table(&self) -> Result<TableEnvelope> {
+        let paths = (0..self.draw_option_cost_paths.len())
+            .map(|path| {
+                i64::try_from(path)
+                    .map_err(|_| Error::Validation("path index overflows i64".into()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let columns = vec![
+            TableColumn::new("path", TableColumnData::Int64(paths)),
+            TableColumn::new(
+                "draw_option_cost",
+                TableColumnData::Float64(self.draw_option_cost_paths.clone()),
+            ),
+        ];
+        TableEnvelope::new(columns, Default::default())
     }
 }
 

@@ -29,6 +29,7 @@
 use std::fmt;
 use std::ops::Neg;
 
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
@@ -221,6 +222,32 @@ impl Rate {
             self.0 != 0.0,
             "rate to basis points",
         )
+    }
+
+    /// Convert the decimal-unit rate to a fixed-point fractional basis-point
+    /// quote, using the stored value's shortest round-trip decimal
+    /// representation before the unit conversion.
+    ///
+    /// One basis point represents a decimal rate of `0.0001`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the rate or basis-point quote is outside
+    /// the fixed-point Decimal representation.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use finstack_quant_core::types::Rate;
+    /// use rust_decimal::Decimal;
+    ///
+    /// assert_eq!(Rate::from_decimal(0.00625)?.as_bp_decimal()?, Decimal::new(625, 1));
+    /// # Ok::<(), finstack_quant_core::Error>(())
+    /// ```
+    pub fn as_bp_decimal(self) -> Result<Decimal> {
+        crate::decimal::f64_to_decimal(self.as_decimal())?
+            .checked_mul(Decimal::from(10_000))
+            .ok_or_else(|| Error::Validation("basis-point quote exceeds Decimal range".into()))
     }
 
     /// The zero rate, represented as decimal value `0.0`.

@@ -89,10 +89,10 @@ const displays = [
     id: "covenant-compliance",
     schema: `${base}covenants/1/dated_covenant_reports.schema.json`,
     pointer: "#",
-    api: "statements_analytics.evaluateCovenants",
+    api: "covenants.CovenantEngine#evaluateSeries",
     route: "typed",
     convention:
-      "Returned DatedCovenantReports rows in input order and their verdicts; a covenant without a report on a date shows a dash. Rust evaluates every statement result period at its end date with the covenants applicable on that date, reading a metric only where an applicable covenant needs it, so covenant windows decide which metrics a date requires; the component builds no rows.",
+      "Displays native dated covenant reports or sourced statement assessments in supplied order, retaining statement evidence and its availability at each test date.",
   },
   {
     id: "covenant-engine-editor",
@@ -106,10 +106,10 @@ const displays = [
     id: "covenant-breach-forecast",
     schema: `${base}covenants/1/future_breach.schema.json`,
     pointer: "#",
-    api: "statements_analytics.forecastBreaches",
+    api: "statements_analytics.forecastStatementCovenants",
     route: "typed",
     convention:
-      "Returned FutureBreach rows in the order supplied (Rust sorts by breach date, then covenant id) with every supplied digit: projected value, threshold and headroom in the metric's own units and the breach probability as a fraction. Rust takes every statement result period as a test date, honours windows, waivers and threshold schedules, skips non-numeric covenants and starts the horizon the day before the first period; the generated covenant_forecast_config form is passed through as JSON text for Rust to validate. Nothing is forecast, filtered or sorted in the UI.",
+      "Returned FutureBreach rows in the order supplied (Rust sorts by breach date, then covenant id) with every supplied digit: projected value, threshold and headroom in the metric's own units and the breach probability as a fraction. Rust forecasts the selected projected test periods after the explicit reference date and applies covenant windows, waivers and threshold schedules; the generated covenant_forecast_config form is passed through as JSON text for Rust to validate. Nothing is forecast, filtered or sorted in the UI.",
   },
   {
     id: "cashflow-viewer",
@@ -558,7 +558,7 @@ const displays = [
     pointer: "#",
     route: "schema",
     convention:
-      "Generated csa_spec form (Rust example as the default document), optionally replaced by a Rust regulatory preset (margin.csaSpecUsdRegulatory, csaSpecEurRegulatory, or csaSpecRegulatory over a typed currency, id and collateral curve, which start empty); validated natively by csaSpecValidate and canonicalized through VmCalculator#csa.",
+      "Generated csa_spec form (Rust example as the default document), optionally replaced by a Rust regulatory preset (margin.csaSpecUsdRegulatory, csaSpecEurRegulatory, or csaSpecRegulatory over a typed currency, id and collateral curve, which start empty). The VmCalculator constructor validates the input and its csa getter supplies the canonical data.",
   },
   {
     id: "margin-call-table",

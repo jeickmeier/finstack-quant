@@ -39,7 +39,7 @@
 //!     Tenor::quarterly(),
 //!     "max_total_leverage", // instance label — also the report key
 //! );
-//! let mut engine = CovenantEngine::new();
+//! let mut engine = CovenantEngine::default();
 //! engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
 //!
 //! let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2)]);
@@ -98,7 +98,7 @@ pub use json::{
     validate_covenant_report_json, validate_covenant_spec_json,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
-pub use report::CovenantReport;
+pub use report::{CovenantReport, reports_table};
 pub use schedule::ThresholdSchedule;
 pub use series::{
     DatedCovenantReports, DatedMetricSeries, DatedMetrics, evaluate_series_from_model,

@@ -16,10 +16,11 @@ ValueError: attribution_tearsheet requires a precomputed PnlAttribution
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from . import charts, format as fmt, tables
-from .document import KPI, Section, TearSheet, _resolve_sections
+from .document import KPI, Section, TearSheet, _render_sections, _resolve_sections
 from .theme import INSTITUTIONAL, Theme
 
 __all__ = [
@@ -86,15 +87,17 @@ def _factors_section(attribution: Any, *, portfolio: bool) -> Section | None:
     if portfolio:
         cur = str(attribution.total_pnl.currency)
         shares = {row["field"]: row["pct_of_total"] for row in attribution.pct_of_total_by_bucket()}
-        total_share = 100.0 if any(value is not None for value in shares.values()) else None
+        reported = [value for value in shares.values() if value is not None]
+        total_share = math.fsum(reported) if reported and not attribution.result_invalid else None
     else:
         cur = attribution.currency
         shares = {field: attribution.pct_of_total(value) for field, _, value in rows}
         total_share = attribution.pct_of_total(total)
     data = [
-        {"Factor": label, "Amount": value, "% of Total": shares.get(field)}
+        {"Factor": fmt._escape_html(label), "Amount": value, "% of Total": shares.get(field)}
         for field, label, value in sorted(rows, key=lambda row: abs(row[2]), reverse=True)
     ]
+    # Preserve the literal static label in the rendered report.
     data.append({"Factor": "Total P&L", "Amount": total, "% of Total": total_share})
     body = tables.data_table(
         data,
@@ -109,7 +112,8 @@ def _factors_section(attribution: Any, *, portfolio: bool) -> Section | None:
     return Section("Factor Contributions", body)
 
 
-def _detail_section(df: Any, title: str, drop_total_kind: str, currency: str) -> Section | None:
+def _detail_section(table: Any, title: str, drop_total_kind: str, currency: str) -> Section | None:
+    df = fmt._as_pandas(table)
     if df is None or len(df) == 0:
         return None
     data: list[dict[str, Any]] = []
@@ -141,33 +145,22 @@ def _detail_section(df: Any, title: str, drop_total_kind: str, currency: str) ->
 
 
 def _build_sections(attribution: Any, wanted: list[str], theme: Theme, *, portfolio: bool = False) -> list[Section]:
-    out: list[Section] = []
-    if "waterfall" in wanted:
-        s = _waterfall_section(attribution, theme)
-        if s is not None:
-            out.append(s)
-    if "factors" in wanted:
-        s = _factors_section(attribution, portfolio=portfolio)
-        if s is not None:
-            out.append(s)
-    if portfolio:
-        return out
-    if "carry" in wanted:
-        s = _detail_section(
-            attribution.to_carry_detail_table().to_pandas(), "Carry & Roll-Down", "carry.total", attribution.currency
+    builders = {
+        "waterfall": lambda: _waterfall_section(attribution, theme),
+        "factors": lambda: _factors_section(attribution, portfolio=portfolio),
+    }
+    if not portfolio:
+        builders["carry"] = lambda: _detail_section(
+            attribution.to_carry_detail_table(), "Carry & Roll-Down", "carry.total", attribution.currency
         )
-        if s is not None:
-            out.append(s)
-    if "credit" in wanted and abs(float(attribution.credit_curves_pnl)) > _EPS:
-        s = _detail_section(
-            attribution.to_credit_factor_table().to_pandas(),
-            "Credit Factor Detail",
-            "credit_factor.total",
-            attribution.currency,
-        )
-        if s is not None:
-            out.append(s)
-    return out
+        if abs(float(attribution.credit_curves_pnl)) > _EPS:
+            builders["credit"] = lambda: _detail_section(
+                attribution.to_credit_factor_table(),
+                "Credit Factor Detail",
+                "credit_factor.total",
+                attribution.currency,
+            )
+    return _render_sections(wanted, builders)
 
 
 def attribution_tearsheet(

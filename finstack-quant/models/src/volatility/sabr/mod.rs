@@ -41,4 +41,4 @@ mod tests;
 pub use calibration::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
 pub use calibration::shift::SabrShift;
 pub use parameters::SabrParameters;
-pub use smile::{ArbitrageValidationResult, ButterflyViolation, MonotonicityViolation, SabrSmile};
+pub use smile::SabrSmile;

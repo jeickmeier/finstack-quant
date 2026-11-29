@@ -3,22 +3,12 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Literal, NotRequired, Optional, Sequence, TypedDict, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.table import ArrowTable
-
-class _PriceCurveOptions(TypedDict):
-    id: str
-    base_date: DateLike
-    knots: Sequence[tuple[float, float]]
-    kind: str
-    day_count: Union[DayCount, str]
-    calendar_id: NotRequired[Optional[str]]
-    interp: str
-    extrapolation: str
 
 class PriceCurve:
     """
@@ -32,44 +22,66 @@ class PriceCurve:
     Examples
     --------
     >>> from finstack_quant.core.market_data import PriceCurve
-    >>> curve = PriceCurve({
-    ...     "id": "WTI",
-    ...     "base_date": "2025-01-01",
-    ...     "knots": [(0.0, 70.0), (1.0, 72.0)],
-    ...     "kind": "price",
-    ...     "interp": "linear",
-    ...     "extrapolation": "flat",
-    ...     "day_count": "act_365f",
-    ... })
+    >>> curve = PriceCurve(
+    ...     id="WTI",
+    ...     base_date="2025-01-01",
+    ...     knots=[(0.0, 70.0), (1.0, 72.0)],
+    ...     kind="price",
+    ...     interp="linear",
+    ...     extrapolation="flat",
+    ...     day_count="act_365f",
+    ... )
     >>> curve.price(0.5)
     71.0
-    >>> vix = PriceCurve({
-    ...     "id": "VIX",
-    ...     "base_date": "2025-01-01",
-    ...     "knots": [(0.0, 18.0), (1.0, 21.0)],
-    ...     "kind": "vol_index",
-    ...     "interp": "linear",
-    ...     "extrapolation": "flat",
-    ...     "day_count": "act_365f",
-    ... })
+    >>> vix = PriceCurve(
+    ...     id="VIX",
+    ...     base_date="2025-01-01",
+    ...     knots=[(0.0, 18.0), (1.0, 21.0)],
+    ...     kind="vol_index",
+    ...     interp="linear",
+    ...     extrapolation="flat",
+    ...     day_count="act_365f",
+    ... )
     >>> (vix.kind, vix.price(0.0))
     ('vol_index', 18.0)
 
     """
 
-    def __init__(self, options: _PriceCurveOptions) -> None:
+    def __init__(
+        self,
+        id: str,
+        base_date: DateLike,
+        knots: Sequence[tuple[float, float]],
+        *,
+        kind: Literal["price", "vol_index"],
+        interp: Literal["linear", "cubic_hermite", "log_linear"],
+        extrapolation: Literal["flat", "extend", "error"],
+        day_count: Union[DayCount, str],
+        calendar_id: Optional[str] = None,
+    ) -> None:
         """
         Construct a price curve from native level pillars and explicit source conventions.
 
         Parameters
         ----------
-        options : dict
-            Required fields are ``id``, ISO or Python ``base_date``, ``knots`` (at least two
-            strictly increasing nonnegative times in years paired with finite native levels),
-            ``kind`` ("price" for signed prices or "vol_index" for nonnegative index points),
-            ``day_count`` (DayCount or label), ``interp`` ("linear", "cubic_hermite" or
-            positive-only "log_linear"), and ``extrapolation`` ("flat", "extend" or "error").
-            Supply a registered ``calendar_id`` for Bus/252. A zero-time source pillar is optional.
+        id : str
+            Stable identifier for the price curve.
+        base_date : datetime.date or str
+            Date anchoring ``t = 0``, as a date or an ISO-8601 date.
+        knots : Sequence[tuple[float, float]]
+            At least two ``(time_years, level)`` pairs with strictly increasing,
+            nonnegative times and finite native levels. A zero-time point is optional.
+        kind : str
+            ``"price"`` for signed prices or ``"vol_index"`` for nonnegative index points.
+        interp : str
+            Interpolation between the knots. Use ``"linear"``, ``"cubic_hermite"`` or
+            ``"log_linear"``. Log-linear interpolation requires positive levels.
+        extrapolation : str
+            Tail policy ``"flat"``, ``"extend"`` or ``"error"``.
+        day_count : DayCount or str
+            Day-count convention for converting calendar dates to curve years.
+        calendar_id : str, optional
+            Registered calendar retained for dated queries. Required for ``"bus_252"``.
 
         Raises
         ------
@@ -78,20 +90,21 @@ class PriceCurve:
         KeyError
             If the supplied calendar identifier is unknown.
         TypeError
-            If a required field is absent or an option is unrecognized or mistyped.
+            If a required field is absent, an option is unrecognized or mistyped,
+            or a knot contains a boolean or another nonnumeric value.
 
         Examples
         --------
         >>> from finstack_quant.core.market_data import PriceCurve
-        >>> curve = PriceCurve({
-        ...     "id": "WTI",
-        ...     "base_date": "2025-01-01",
-        ...     "knots": [(0.5, 70.0), (1.0, 72.0)],
-        ...     "kind": "price",
-        ...     "interp": "linear",
-        ...     "extrapolation": "error",
-        ...     "day_count": "act_365f",
-        ... })
+        >>> curve = PriceCurve(
+        ...     id="WTI",
+        ...     base_date="2025-01-01",
+        ...     knots=[(0.5, 70.0), (1.0, 72.0)],
+        ...     kind="price",
+        ...     interp="linear",
+        ...     extrapolation="error",
+        ...     day_count="act_365f",
+        ... )
         >>> curve.price(0.75)
         71.0
 
@@ -121,15 +134,15 @@ class PriceCurve:
         Examples
         --------
         >>> from finstack_quant.core.market_data import PriceCurve
-        >>> curve = PriceCurve({
-        ...     "id": "WTI",
-        ...     "base_date": "2025-01-01",
-        ...     "knots": [(0.0, 70.0), (1.0, 72.0)],
-        ...     "kind": "price",
-        ...     "interp": "linear",
-        ...     "extrapolation": "flat",
-        ...     "day_count": "act_365f",
-        ... })
+        >>> curve = PriceCurve(
+        ...     id="WTI",
+        ...     base_date="2025-01-01",
+        ...     knots=[(0.0, 70.0), (1.0, 72.0)],
+        ...     kind="price",
+        ...     interp="linear",
+        ...     extrapolation="flat",
+        ...     day_count="act_365f",
+        ... )
         >>> PriceCurve.from_json(curve.to_json()) == curve
         True
 

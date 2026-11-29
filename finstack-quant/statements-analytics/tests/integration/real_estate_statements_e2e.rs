@@ -5,9 +5,7 @@ use finstack_quant_core::dates::{Date, DayCount, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::evaluator::{
-    Evaluator, PeriodDateConvention, node_to_dated_schedule,
-};
+use finstack_quant_statements::evaluator::{Evaluator, PeriodDateConvention};
 use finstack_quant_statements::types::AmountOrScalar;
 use finstack_quant_statements_analytics::templates::real_estate;
 use finstack_quant_valuations::instruments::Instrument;
@@ -81,7 +79,8 @@ fn e2e_statements_to_real_estate_asset_cashflows_prices() {
     // Both nodes are scalar magnitudes in every period; the asset negates
     // CapEx itself. A gap would fail here rather than shorten the schedule.
     let schedule = |node: &str| -> Vec<_> {
-        node_to_dated_schedule(&results, node, PeriodDateConvention::End)
+        results
+            .to_dated_schedule(node, PeriodDateConvention::End)
             .expect("dated schedule")
             .into_iter()
             .map(|row| (row.date, row.cell.numeric().expect("value in every period")))

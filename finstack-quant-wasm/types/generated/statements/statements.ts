@@ -2239,6 +2239,18 @@ export type TableColumnData =
   | {
       type: "boolean";
       values: boolean[];
+    }
+  | {
+      type: "nullable_boolean";
+      values: (boolean | null)[];
+    }
+  | {
+      type: "date";
+      values: DateWire[];
+    }
+  | {
+      type: "nullable_date";
+      values: (DateWire | null)[];
     };
 /**
  * An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
@@ -3367,7 +3379,8 @@ export interface ProjectedFixing {
    * currency for an FX fixing series. The series identifier fixes orientation.
    * `None` records an observation for which the coupon's fallback policy
    * masked a missing projection dependency; a time roll must supply an
-   * existing fixing or fail explicitly when crossing that date.
+   * existing fixing or fail explicitly when crossing that date. Serialization
+   * rejects non-finite values so they cannot be mistaken for an unavailable fixing.
    */
   value?: number | null;
 }

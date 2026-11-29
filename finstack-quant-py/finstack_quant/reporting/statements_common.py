@@ -15,10 +15,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import json
+import sys
 from typing import Any
 
-from . import format as fmt, tables
+from . import charts, format as fmt, tables
 from .document import Section
+from .theme import Theme
 
 __all__ = [
     "StatementView",
@@ -83,6 +85,10 @@ class StatementView:
         """
         return [f"Numeric: {self.numeric_mode}"] if self.numeric_mode else []
 
+    def __repr__(self) -> str:
+        """Return the node values and numeric mode used to construct this view."""
+        return f"StatementView({self._nodes!r}, numeric_mode={self.numeric_mode!r})"
+
     def get(self, node_id: str, period: str) -> float | None:
         """Return the value at ``(node_id, period)``, or ``None`` if absent.
 
@@ -133,6 +139,19 @@ class StatementView:
             for period in series:
                 seen[period] = None
         return sorted(seen)
+
+
+def _is_native_result(obj: Any, module: str, name: str) -> bool:
+    """Recognize a loaded native class without importing its extension."""
+    return isinstance(obj, getattr(sys.modules.get(module), name, ()))
+
+
+def _native_as_of(result: Any) -> str:
+    """Read the native ISO date, including dates outside Python's date range."""
+    try:
+        return result.as_of.isoformat()
+    except ValueError:
+        return json.loads(result.to_json())["as_of"]
 
 
 def json_or_dict(obj: Any, *, noun: str = "value") -> dict[str, Any]:
@@ -215,8 +234,14 @@ def tornado_entries(tornado: Any, *, noun: str = "tornado") -> list[tuple[Any, A
     tornado = getattr(tornado, "entries", tornado)
     if not isinstance(tornado, (list, tuple)):
         raise TypeError(f"{noun} must be a list of tornado entries; got {type(tornado).__name__}")
-    rows = [json_or_dict(entry, noun=f"{noun} entry") for entry in tornado]
-    return [(row.get("parameter_id"), row.get("downside"), row.get("upside")) for row in rows]
+    rows = []
+    for entry in tornado:
+        if _is_native_result(entry, "finstack_quant.statements_analytics", "TornadoEntry"):
+            rows.append((entry.parameter_id, entry.downside, entry.upside))
+        else:
+            data = json_or_dict(entry, noun=f"{noun} entry")
+            rows.append((data.get("parameter_id"), data.get("downside"), data.get("upside")))
+    return rows
 
 
 def parse_statement(results: Any) -> StatementView:
@@ -254,11 +279,18 @@ def parse_statement(results: Any) -> StatementView:
         return results
     if isinstance(results, str) or (not isinstance(results, dict) and not hasattr(results, "to_json")):
         raise TypeError(f"results must be a StatementResult, dict, or StatementView; got {type(results).__name__}")
-    data = json_or_dict(results, noun="results")
-    meta = data.get("meta")
-    numeric_mode = meta.get("numeric_mode") if isinstance(meta, dict) else None
+    if _is_native_result(results, "finstack_quant.statements", "StatementResult"):
+        from finstack_quant.statements import NumericMode
+
+        cells_by_node = results.cells
+        numeric_mode = "float64" if results.numeric_mode == NumericMode.float64() else None
+    else:
+        data = json_or_dict(results, noun="results")
+        meta = data.get("meta")
+        numeric_mode = meta.get("numeric_mode") if isinstance(meta, dict) else None
+        cells_by_node = data.get("cells", {})
     nodes: dict[str, dict[str, float]] = {}
-    for node_id, cells in data.get("cells", {}).items():
+    for node_id, cells in cells_by_node.items():
         values = nodes.setdefault(node_id, {})
         for period, cell in cells.items():
             value = cell.get("value")
@@ -324,8 +356,8 @@ def variance_table(variance: Any) -> str | None:
     Parameters
     ----------
     variance : Any
-        Typed ``VarianceReport`` (``run_variance`` output) or its dict form,
-        normalised through :func:`json_or_dict`; ``None`` renders nothing.
+        Typed ``VarianceReport`` (``run_variance`` output) or its dict form.
+        ``None`` renders nothing.
 
     Returns:
     -------
@@ -346,24 +378,26 @@ def variance_table(variance: Any) -> str | None:
     """
     if variance is None:
         return None
-    rows = json_or_dict(variance, noun="variance").get("rows")
-    if not rows:
-        return None
+    if _is_native_result(variance, "finstack_quant.statements_analytics", "VarianceReport"):
+        fields = ("period", "metric", "baseline", "comparison", "abs_var", "pct_var")
+        rows = [{field: getattr(row, field) for field in fields} for row in variance.rows]
+    else:
+        rows = json_or_dict(variance, noun="variance").get("rows") or []
 
     def _pct_disp(v: Any) -> Any:
         return v * 100.0 if isinstance(v, (int, float)) else None
 
     table_rows = [
         {
-            "Period": r.get("period"),
-            "Metric": r.get("metric"),
-            "Baseline": r.get("baseline"),
-            "Comparison": r.get("comparison"),
-            "Abs Δ": r.get("abs_var"),
-            "% Δ": _pct_disp(r.get("pct_var")),
+            "Period": row.get("period"),
+            "Metric": row.get("metric"),
+            "Baseline": row.get("baseline"),
+            "Comparison": row.get("comparison"),
+            "Abs Δ": row.get("abs_var"),
+            "% Δ": _pct_disp(row.get("pct_var")),
         }
-        for r in rows
-        if isinstance(r, dict)
+        for row in rows
+        if isinstance(row, dict)
     ]
     if not table_rows:
         return None
@@ -378,6 +412,22 @@ def variance_table(variance: Any) -> str | None:
         },
         neg_columns={"Abs Δ", "% Δ"},
     )
+
+
+def _section_pl(view: StatementView | None, rows: list[tuple[str, str, Any]], title: str) -> Section | None:
+    if view is None:
+        return None
+    available = set(view.node_ids())
+    present = [row for row in rows if row[1] in available]
+    if not present:
+        return None
+    return Section(title, pl_matrix_table(view, present, view.periods()))
+
+
+def _section_tornado(values: Any, theme: Theme, *, noun: str, title: str, subtitle: str) -> Section | None:
+    if not values:
+        return None
+    return Section(title, charts.tornado_chart(tornado_entries(values, noun=noun), theme=theme), subtitle=subtitle)
 
 
 def _section_variance(variance: Any) -> Section | None:

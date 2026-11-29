@@ -89,10 +89,10 @@ def test_public_from_json_runtime_docs_describe_shared_contract(name: str, type_
 
 @pytest.mark.parametrize(("name", "factory"), ALL_TYPED)
 def test_typed_instance_is_accepted_by_price_instrument_dispatch(name: str, factory: Callable[[], Any]) -> None:
-    """Assert the dispatch layer serializes typed instances.
+    """Assert the dispatch layer accepts native instrument types.
 
     Market errors are fine, but a ``TypeError`` from
-    ``extract_instrument_json`` is not.
+    ``extract_instrument`` is not.
     """
     instance = factory()
     try:
@@ -101,3 +101,27 @@ def test_typed_instance_is_accepted_by_price_instrument_dispatch(name: str, fact
         pytest.fail(f"typed {name} rejected by dispatch: {exc}")
     except (KeyError, RuntimeError):
         pass  # empty market: expected downstream failure, dispatch worked
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [
+        instruments.AssetBackedFacility,
+        instruments.CdsIndex,
+        instruments.CdsOption,
+        instruments.CdsTranche,
+        instruments.CreditDefaultSwap,
+        instruments.FxForward,
+        instruments.FxOption,
+        instruments.StructuredCredit,
+    ],
+)
+def test_to_builder_changes_only_the_requested_field(cls: type) -> None:
+    """Round-trip the Rust builder without resetting terms or mutating the source."""
+    original = cls.example()
+    before = json.loads(original.to_json())
+    edited = original.to_builder().id("EDITED-ID").build()
+    expected = json.loads(original.to_json())
+    expected["instrument"]["spec"]["id"] = "EDITED-ID"
+    assert json.loads(edited.to_json()) == expected
+    assert json.loads(original.to_json()) == before

@@ -2,14 +2,13 @@
 import { useState } from "react";
 import {
   DcfAssumptionsForm,
-  type DcfAssumptionsSubmission,
+  type DcfAssumptions,
 } from "@/components/finstack/statements/components/dcf-assumptions-form/dcf-assumptions-form";
 import { DcfReport } from "@/components/finstack/statements/components/dcf-report/dcf-report";
 import { WaccCalculator } from "@/components/finstack/statements/components/wacc-calculator/wacc-calculator";
 import type { WaccRequest } from "@/workers/finstack-contract";
 import { useWacc } from "@/hooks/statements/use-wacc/use-wacc";
 import { useEvaluateDcf } from "@/hooks/statements/use-evaluate-dcf/use-evaluate-dcf";
-import { useDcfSensitivity } from "@/hooks/statements/use-dcf-sensitivity/use-dcf-sensitivity";
 import { LboReport } from "@/components/finstack/statements/components/lbo-report/lbo-report";
 import { useEvaluateLbo } from "@/hooks/statements/use-evaluate-lbo/use-evaluate-lbo";
 
@@ -31,19 +30,16 @@ export function ValuationPanel({
   modelJson: string;
   /** Model node ids offered for node fields, in the workbench's order. */
   nodeIds: readonly string[];
-  /** Host market and as-of date, passed to evaluateDcf as supplied. */
+  /** Host market and initial effective valuation date. */
   marketJson?: string;
   asOf?: string;
   density: "compact" | "comfortable";
 }) {
-  const [assumptions, setAssumptions] =
-    useState<DcfAssumptionsSubmission | null>(null);
+  const [assumptions, setAssumptions] = useState<DcfAssumptions | null>(null);
   const dcf = useEvaluateDcf(
-    assumptions ? { modelJson, ...assumptions, marketJson, asOf } : null,
+    assumptions ? { modelJson, ...assumptions, marketJson } : null,
   );
-  const sensitivity = useDcfSensitivity(
-    assumptions ? { modelJson, ...assumptions } : null,
-  );
+  const sensitivity = dcf.data?.sensitivity;
   // Undefined until the calculator or an edit sets it, so the form holds the
   // WACC field until then (an empty string would hide a default WACC).
   const [waccText, setWaccText] = useState<string | undefined>(undefined);
@@ -59,9 +55,8 @@ export function ValuationPanel({
         <div className="space-y-1">
           <h3 className="text-base font-medium">Discounted cash flow</h3>
           <p className="text-sm text-muted-foreground">
-            Values the model's unlevered free cash flow natively
-            (statements_analytics.evaluateDcf) and ranks the headline
-            assumptions by enterprise-value impact (dcfSensitivity).
+            Values forecast cash flows and elected shocks on the same dated
+            statement run.
           </p>
         </div>
         <details className="rounded-md border border-border p-3">
@@ -82,6 +77,7 @@ export function ValuationPanel({
         </details>
         <DcfAssumptionsForm
           nodeIds={nodeIds}
+          asOf={asOf}
           wacc={waccText}
           onWaccChange={setWaccText}
           onSubmit={setAssumptions}
@@ -90,16 +86,12 @@ export function ValuationPanel({
         />
         {assumptions && (
           <DcfReport
-            result={dcf.data}
+            result={dcf.data?.valuation}
             loading={dcf.isFetching}
             error={dcf.error?.message}
-            sensitivity={sensitivity.data ?? null}
-            sensitivityLoading={sensitivity.isFetching}
-            sensitivityError={sensitivity.error?.message}
-            sensitivityNote={
-              marketJson !== undefined
-                ? "dcfSensitivity takes no market, so it evaluates the model without the host market; its baseline can differ from the valuation above."
-                : undefined
+            sensitivity={sensitivity?.ok ? sensitivity.value : undefined}
+            sensitivityError={
+              sensitivity?.ok === false ? sensitivity.error.message : undefined
             }
             density={density}
           />

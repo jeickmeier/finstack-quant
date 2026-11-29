@@ -125,12 +125,12 @@ it("exposes exactly initialize plus every crate slice's methods", async () => {
     // CovenantsApi
     "covenantTemplate",
     "validateCovenantEngine",
-    "evaluateCovenants",
-    "forecastBreaches",
+    "assessStatementCovenants",
+    "forecastStatementCovenants",
     // ScenariosApi
     "applyMarketScenario",
     "horizonReturn",
-    "validateScenarioSpec",
+    "parseScenarioSpec",
     "listBuiltinTemplateMetadata",
     "buildFromTemplate",
     "buildTemplateComponent",
@@ -213,7 +213,6 @@ it("exposes exactly initialize plus every crate slice's methods", async () => {
     "statementResultToTableWide",
     "statementResultToTableLong",
     "evaluateDcf",
-    "dcfSensitivity",
     "evaluateLbo",
     "capitalStructureSummary",
     "relativeValueReport",

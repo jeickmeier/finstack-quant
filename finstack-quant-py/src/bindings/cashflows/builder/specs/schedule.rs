@@ -1,6 +1,6 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{PrincipalExchange, RollRule, ScheduleParams};
 use pyo3::prelude::*;
@@ -9,7 +9,6 @@ use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::schedule::PyStubKind;
 use crate::bindings::core::dates::tenor::PyTenor;
-use crate::bindings::repr_support::{enum_repr_from_serde as enum_repr, repr_from_serde};
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "RollRule")]
@@ -27,24 +26,18 @@ pub struct PyRollRule {
     pub(crate) inner: RollRule,
 }
 
-#[pymethods]
-impl PyRollRule {
-    /// Plain tenor stepping (default).
-    #[classattr]
-    const NONE: PyRollRule = PyRollRule {
-        inner: RollRule::None,
-    };
-    /// Standard IMM dates: third Wednesday of Mar/Jun/Sep/Dec.
-    #[classattr]
-    const IMM: PyRollRule = PyRollRule {
-        inner: RollRule::Imm,
-    };
-
-    /// Python-style representation (``RollRule.IMM``).
-    fn __repr__(&self) -> String {
-        enum_repr("RollRule", &self.inner)
+label_enum!(
+    PyRollRule,
+    RollRule,
+    "RollRule",
+    module = "finstack_quant.cashflows.builder._specs.schedule",
+    variants = constants,
+    repr = |_inner, name| Ok(format!("RollRule.{name}")),
+    {
+        NONE => None,
+        IMM => Imm,
     }
-}
+);
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "PrincipalExchange")]
 #[pyclass(
@@ -61,24 +54,18 @@ pub struct PyPrincipalExchange {
     pub(crate) inner: PrincipalExchange,
 }
 
-#[pymethods]
-impl PyPrincipalExchange {
-    /// Do not emit issue or redemption notionals.
-    #[classattr]
-    const NONE: PyPrincipalExchange = PyPrincipalExchange {
-        inner: PrincipalExchange::None,
-    };
-    /// Emit issue funding and maturity redemption (default).
-    #[classattr]
-    const INITIAL_AND_FINAL: PyPrincipalExchange = PyPrincipalExchange {
-        inner: PrincipalExchange::InitialAndFinal,
-    };
-
-    /// Python-style representation.
-    fn __repr__(&self) -> String {
-        enum_repr("PrincipalExchange", &self.inner)
+label_enum!(
+    PyPrincipalExchange,
+    PrincipalExchange,
+    "PrincipalExchange",
+    module = "finstack_quant.cashflows.builder._specs.schedule",
+    variants = constants,
+    repr = |_inner, name| Ok(format!("PrincipalExchange.{name}")),
+    {
+        NONE => None,
+        INITIAL_AND_FINAL => InitialAndFinal,
     }
-}
+);
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams")]
 #[pyclass(
@@ -156,16 +143,13 @@ impl PyScheduleParams {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.validate")]
-    #[pyo3(text_signature = "(self)")]
+    #[pyo3(text_signature = "($self)")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
-
-    /// Python-style field summary.
-    fn __repr__(&self) -> String {
-        repr_from_serde("ScheduleParams", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PyScheduleParams, "ScheduleParams");
 
 py_getters!(PyScheduleParams |s| {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "ScheduleParams.frequency")]

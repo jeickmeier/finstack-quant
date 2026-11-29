@@ -17,18 +17,7 @@ use finstack_quant_valuations::instruments::equity::dcf_equity::{
 };
 use pyo3::prelude::*;
 
-/// Terminal value method for a DCF.
-///
-/// Build with one of the constructors; the wire form is the tagged serde enum
-/// (``{"type": "gordon_growth", "stable_growth_rate": 0.02}``).
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import TerminalValueSpec
-/// >>> TerminalValueSpec.gordon_growth(0.02).kind
-/// 'gordon_growth'
-/// >>> TerminalValueSpec.exit_multiple(9.0, 120.0).params["multiple"]
-/// 9.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec")]
 #[pyclass(
     name = "TerminalValueSpec",
     module = "finstack_quant.statements_analytics",
@@ -40,14 +29,11 @@ pub struct PyTerminalValueSpec {
     pub(crate) inner: TerminalValueSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyTerminalValueSpec, "TerminalValueSpec", field_order);
+
 #[pymethods]
 impl PyTerminalValueSpec {
-    /// Gordon growth: ``TV = FCF_terminal * (1 + g) / (WACC - g)``.
-    ///
-    /// Parameters
-    /// ----------
-    /// stable_growth_rate : float
-    ///     Perpetual stable growth rate ``g`` in decimal form (``0.02`` = 2%).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.gordon_growth")]
     #[staticmethod]
     #[pyo3(text_signature = "(stable_growth_rate)")]
     fn gordon_growth(stable_growth_rate: f64) -> Self {
@@ -56,18 +42,7 @@ impl PyTerminalValueSpec {
         }
     }
 
-    /// Exit multiple: ``TV = terminal_metric * multiple``.
-    ///
-    /// Parameters
-    /// ----------
-    /// multiple : float
-    ///     Exit multiple in turns (``9.0`` = 9.0x).
-    /// terminal_metric : float or None
-    ///     Terminal-year metric (EBITDA, revenue, ...) in model currency.
-    ///     Omit when
-    ///     ``DcfOptions.exit_multiple_metric_node`` supplies the metric from
-    ///     the statement model. Without that node, ``evaluate_dcf`` raises
-    ///     ``ValueError`` unless the metric is positive and finite.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.exit_multiple")]
     #[staticmethod]
     #[pyo3(signature = (multiple, terminal_metric=None))]
     fn exit_multiple(multiple: f64, terminal_metric: Option<f64>) -> Self {
@@ -79,17 +54,7 @@ impl PyTerminalValueSpec {
         }
     }
 
-    /// H-model: growth decays linearly from ``high_growth_rate`` to
-    /// ``stable_growth_rate`` over ``2 * half_life_years``.
-    ///
-    /// Parameters
-    /// ----------
-    /// high_growth_rate : float
-    ///     Initial growth rate in decimal form.
-    /// stable_growth_rate : float
-    ///     Long-run growth rate in decimal form.
-    /// half_life_years : float
-    ///     Half-life of the decay in years.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.h_model")]
     #[staticmethod]
     #[pyo3(text_signature = "(high_growth_rate, stable_growth_rate, half_life_years)")]
     fn h_model(high_growth_rate: f64, stable_growth_rate: f64, half_life_years: f64) -> Self {
@@ -102,7 +67,7 @@ impl PyTerminalValueSpec {
         }
     }
 
-    /// Serde tag: ``"gordon_growth"``, ``"exit_multiple"`` or ``"h_model"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.kind")]
     #[getter]
     fn kind(&self) -> PyResult<String> {
         let value = serde_json::to_value(&self.inner)
@@ -114,7 +79,7 @@ impl PyTerminalValueSpec {
             .to_string())
     }
 
-    /// Method parameters as a dict (the wire form without the ``type`` tag).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "TerminalValueSpec.params")]
     #[getter]
     fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let mut value = serde_json::to_value(&self.inner)
@@ -124,40 +89,16 @@ impl PyTerminalValueSpec {
         }
         serde_to_py(py, &value)
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("TerminalValueSpec", &self.inner)
-    }
 }
 
-wire_methods!(PyTerminalValueSpec, TerminalValueSpec, "TerminalValueSpec");
+wire_methods!(
+    PyTerminalValueSpec,
+    TerminalValueSpec,
+    "TerminalValueSpec",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
 
-/// Structured enterprise-to-equity bridge.
-///
-/// ``net_adjustment = total_debt - cash + preferred_equity + minority_interest
-/// - non_operating_assets + sum(other_adjustments)``; all amounts in the model
-/// currency.
-///
-/// Parameters
-/// ----------
-/// total_debt : float
-///     Interest-bearing debt. Default ``0.0``.
-/// cash : float
-///     Cash and equivalents. Default ``0.0``.
-/// preferred_equity : float
-///     Preferred equity claims. Default ``0.0``.
-/// minority_interest : float
-///     Non-controlling interests. Default ``0.0``.
-/// non_operating_assets : float
-///     Non-operating assets added back. Default ``0.0``.
-/// other_adjustments : list[tuple[str, float]]
-///     Labelled additional claims (positive reduces equity). Default ``[]``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import EquityBridge
-/// >>> EquityBridge(total_debt=500.0, cash=100.0).net_adjustment
-/// 400.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge")]
 #[pyclass(
     name = "EquityBridge",
     module = "finstack_quant.statements_analytics",
@@ -168,6 +109,8 @@ wire_methods!(PyTerminalValueSpec, TerminalValueSpec, "TerminalValueSpec");
 pub struct PyEquityBridge {
     pub(crate) inner: EquityBridge,
 }
+
+crate::bindings::macros::serde_repr!(PyEquityBridge, "EquityBridge", field_order);
 
 #[pymethods]
 impl PyEquityBridge {
@@ -200,74 +143,57 @@ impl PyEquityBridge {
         }
     }
 
-    /// Interest-bearing debt.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.total_debt")]
     #[getter]
     fn total_debt(&self) -> f64 {
         self.inner.total_debt
     }
 
-    /// Cash and equivalents.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.cash")]
     #[getter]
     fn cash(&self) -> f64 {
         self.inner.cash
     }
 
-    /// Preferred equity claims.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.preferred_equity")]
     #[getter]
     fn preferred_equity(&self) -> f64 {
         self.inner.preferred_equity
     }
 
-    /// Non-controlling interests.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.minority_interest")]
     #[getter]
     fn minority_interest(&self) -> f64 {
         self.inner.minority_interest
     }
 
-    /// Non-operating assets.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.non_operating_assets")]
     #[getter]
     fn non_operating_assets(&self) -> f64 {
         self.inner.non_operating_assets
     }
 
-    /// Labelled additional claims.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.other_adjustments")]
     #[getter]
     fn other_adjustments(&self) -> Vec<(String, f64)> {
         self.inner.other_adjustments.clone()
     }
 
-    /// Net amount subtracted from enterprise value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "EquityBridge.net_adjustment")]
     #[getter]
     fn net_adjustment(&self) -> f64 {
         self.inner.net_adjustment()
     }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("EquityBridge", &self.inner)
-    }
 }
 
-wire_methods!(PyEquityBridge, EquityBridge, "EquityBridge");
+wire_methods!(
+    PyEquityBridge,
+    EquityBridge,
+    "EquityBridge",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
 
-/// Equity-level valuation discounts (DLOM, DLOC, other).
-///
-/// Each discount is a decimal fraction in ``[0, 1]`` applied multiplicatively
-/// to the pre-discount equity value.
-///
-/// Parameters
-/// ----------
-/// dlom : float | None
-///     Discount for lack of marketability.
-/// dloc : float | None
-///     Discount for lack of control.
-/// other_discount : float | None
-///     Any additional discount.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import ValuationDiscounts
-/// >>> ValuationDiscounts(dlom=0.25).dlom
-/// 0.25
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "ValuationDiscounts")]
 #[pyclass(
     name = "ValuationDiscounts",
     module = "finstack_quant.statements_analytics",
@@ -278,6 +204,8 @@ wire_methods!(PyEquityBridge, EquityBridge, "EquityBridge");
 pub struct PyValuationDiscounts {
     pub(crate) inner: ValuationDiscounts,
 }
+
+crate::bindings::macros::serde_repr!(PyValuationDiscounts, "ValuationDiscounts", field_order);
 
 #[pymethods]
 impl PyValuationDiscounts {
@@ -293,33 +221,31 @@ impl PyValuationDiscounts {
         Ok(Self { inner })
     }
 
-    /// Discount for lack of marketability, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "ValuationDiscounts.dlom")]
     #[getter]
     fn dlom(&self) -> Option<f64> {
         self.inner.dlom
     }
 
-    /// Discount for lack of control, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "ValuationDiscounts.dloc")]
     #[getter]
     fn dloc(&self) -> Option<f64> {
         self.inner.dloc
     }
 
-    /// Additional discount, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "ValuationDiscounts.other_discount")]
     #[getter]
     fn other_discount(&self) -> Option<f64> {
         self.inner.other_discount
-    }
-
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("ValuationDiscounts", &self.inner)
     }
 }
 
 wire_methods!(
     PyValuationDiscounts,
     ValuationDiscounts,
-    "ValuationDiscounts"
+    "ValuationDiscounts",
+    module = "finstack_quant.statements_analytics._valuation.inputs",
+    validate
 );
 
 #[pyclass(
@@ -335,6 +261,24 @@ pub(super) struct PyDcfInputs {
 }
 
 crate::bindings::macros::serde_repr!(PyDcfInputs, "DcfInputs");
+
+crate::bindings::macros::py_getters!(PyDcfInputs |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfInputs.wacc")]
+    wacc -> f64 = s.inner.wacc;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfInputs.terminal_value")]
+    terminal_value -> PyTerminalValueSpec = PyTerminalValueSpec { inner: s.inner.terminal_value.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfInputs.ufcf_node")]
+    ufcf_node -> String = s.inner.ufcf_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfInputs.net_debt_override")]
+    net_debt_override -> Option<f64> = s.inner.net_debt_override;
+});
+crate::bindings::macros::wire_methods!(
+    PyDcfInputs,
+    DcfInputs,
+    "DcfInputs",
+    module = "finstack_quant.statements_analytics._valuation.inputs",
+    validate_with = statements_to_py
+);
 
 #[pymethods]
 impl PyDcfInputs {
@@ -373,6 +317,25 @@ pub(super) struct PyDcfOptions {
 
 crate::bindings::macros::serde_repr!(PyDcfOptions, "DcfOptions");
 
+crate::bindings::macros::py_getters!(PyDcfOptions |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfOptions.mid_year_convention")]
+    mid_year_convention -> bool = s.inner.mid_year_convention;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfOptions.equity_bridge")]
+    equity_bridge -> Option<PyEquityBridge> = s.inner.equity_bridge.clone().map(|inner| PyEquityBridge { inner });
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfOptions.shares_outstanding")]
+    shares_outstanding -> Option<f64> = s.inner.shares_outstanding;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfOptions.valuation_discounts")]
+    valuation_discounts -> Option<PyValuationDiscounts> = s.inner.valuation_discounts.clone().map(|inner| PyValuationDiscounts { inner });
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfOptions.exit_multiple_metric_node")]
+    exit_multiple_metric_node -> Option<String> = s.inner.exit_multiple_metric_node.clone();
+});
+crate::bindings::macros::wire_methods!(
+    PyDcfOptions,
+    DcfOptions,
+    "DcfOptions",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
+
 #[pymethods]
 impl PyDcfOptions {
     #[new]
@@ -400,6 +363,32 @@ pub(crate) struct PyStatementValuationCut {
 }
 
 crate::bindings::macros::serde_repr!(PyStatementValuationCut, "StatementValuationCut");
+
+crate::bindings::macros::py_getters!(PyStatementValuationCut |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "StatementValuationCut.currency")]
+    currency -> crate::bindings::core::currency::PyCurrency = crate::bindings::core::currency::PyCurrency::from_inner(s.inner.currency);
+});
+
+#[pymethods]
+impl PyStatementValuationCut {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "StatementValuationCut.as_of")]
+    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.as_of)
+    }
+
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "StatementValuationCut.observed_through")]
+    fn observed_through<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.observed_through)
+    }
+}
+crate::bindings::macros::wire_methods!(
+    PyStatementValuationCut,
+    StatementValuationCut,
+    "StatementValuationCut",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
 
 #[pymethods]
 impl PyStatementValuationCut {
@@ -434,6 +423,30 @@ pub(super) struct PyDcfProjection {
 }
 
 crate::bindings::macros::serde_repr!(PyDcfProjection, "DcfProjection");
+
+crate::bindings::macros::py_getters!(PyDcfProjection |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfProjection.normalized_annual_fcff")]
+    normalized_annual_fcff -> Option<PyTerminalFcffBasis> = s.inner.normalized_annual_fcff.clone().map(|inner| PyTerminalFcffBasis { inner });
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfProjection.forward_remainder_node")]
+    forward_remainder_node -> Option<String> = s.inner.forward_remainder_node.clone();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfProjection.stable_growth_ceiling")]
+    stable_growth_ceiling -> Option<f64> = s.inner.stable_growth_ceiling;
+});
+
+#[pymethods]
+impl PyDcfProjection {
+    #[getter]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfProjection.terminal_date")]
+    fn terminal_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::date_utils::date_to_py(py, self.inner.terminal_date)
+    }
+}
+crate::bindings::macros::wire_methods!(
+    PyDcfProjection,
+    DcfProjection,
+    "DcfProjection",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
 
 #[pymethods]
 impl PyDcfProjection {
@@ -470,6 +483,12 @@ pub(super) struct PyTerminalFcffBasis {
 }
 
 crate::bindings::macros::serde_repr!(PyTerminalFcffBasis, "TerminalFcffBasis");
+crate::bindings::macros::wire_methods!(
+    PyTerminalFcffBasis,
+    TerminalFcffBasis,
+    "TerminalFcffBasis",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
 
 #[pymethods]
 impl PyTerminalFcffBasis {
@@ -506,6 +525,23 @@ pub(super) struct PyCorporateDcfRequest {
 
 crate::bindings::macros::serde_repr!(PyCorporateDcfRequest, "CorporateDcfRequest");
 
+crate::bindings::macros::py_getters!(PyCorporateDcfRequest |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "CorporateDcfRequest.cut")]
+    cut -> PyStatementValuationCut = PyStatementValuationCut { inner: s.inner.cut.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "CorporateDcfRequest.inputs")]
+    inputs -> PyDcfInputs = PyDcfInputs { inner: s.inner.inputs.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "CorporateDcfRequest.projection")]
+    projection -> PyDcfProjection = PyDcfProjection { inner: s.inner.projection.clone() };
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "CorporateDcfRequest.options")]
+    options -> PyDcfOptions = PyDcfOptions { inner: s.inner.options.clone() };
+});
+crate::bindings::macros::wire_methods!(
+    PyCorporateDcfRequest,
+    CorporateDcfRequest,
+    "CorporateDcfRequest",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
+
 #[pymethods]
 impl PyCorporateDcfRequest {
     #[new]
@@ -530,25 +566,21 @@ impl PyCorporateDcfRequest {
     }
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "evaluate_corporate_dcf")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "evaluate_dcf")]
 #[pyfunction]
 #[pyo3(signature = (model, request, market=None))]
-pub(super) fn evaluate_corporate_dcf<'py>(
+pub(super) fn evaluate_dcf<'py>(
     py: Python<'py>,
     model: PyRef<'py, PyFinancialModelSpec>,
     request: &PyCorporateDcfRequest,
     market: Option<PyRef<'py, PyMarketContext>>,
 ) -> PyResult<PyCorporateValuationResult> {
-    let model = model.inner.clone();
-    let request = request.inner.clone();
-    let market = market.map(|market| market.inner.clone());
+    let model = &model.inner;
+    let request = &request.inner;
+    let market = market.as_ref().map(|market| &market.inner);
     let inner = py
         .detach(move || {
-            finstack_quant_statements_analytics::analysis::evaluate_corporate_dcf(
-                &model,
-                &request,
-                market.as_ref(),
-            )
+            finstack_quant_statements_analytics::analysis::evaluate_dcf(model, request, market)
         })
         .map_err(statements_to_py)?;
     Ok(PyCorporateValuationResult { inner })
@@ -562,41 +594,15 @@ pub(super) fn evaluate_dcf_from_results<'py>(
     results: PyRef<'py, PyStatementResult>,
     request: &PyCorporateDcfRequest,
 ) -> PyResult<PyCorporateValuationResult> {
-    let model = model.inner.clone();
-    let results = results.inner.clone();
-    let request = request.inner.clone();
+    let model = &model.inner;
+    let results = &results.inner;
+    let request = &request.inner;
     let inner = py
         .detach(move || {
             finstack_quant_statements_analytics::analysis::evaluate_dcf_from_results(
-                &model, &results, &request,
+                model, results, request,
             )
         })
         .map_err(statements_to_py)?;
     Ok(PyCorporateValuationResult { inner })
-}
-
-pub(super) fn extract_terminal_value(
-    py: Python<'_>,
-    obj: &Bound<'_, PyAny>,
-) -> PyResult<TerminalValueSpec> {
-    if let Ok(typed) = obj.extract::<PyRef<'_, PyTerminalValueSpec>>() {
-        return Ok(typed.inner.clone());
-    }
-    crate::bindings::module_utils::py_to_serde(py, obj, "terminal_value")
-}
-
-/// Rust `DcfOptions` from its serde form (a dict, missing
-/// fields taking their Rust defaults); `None` is `DcfOptions::default()`.
-pub(super) fn extract_dcf_options(
-    py: Python<'_>,
-    obj: Option<&Bound<'_, PyAny>>,
-) -> PyResult<DcfOptions> {
-    if let Some(bound) = obj
-        && let Ok(options) = bound.extract::<PyRef<'_, PyDcfOptions>>()
-    {
-        return Ok(options.inner.clone());
-    }
-    obj.map(|obj| crate::bindings::module_utils::py_to_serde(py, obj, "options"))
-        .transpose()
-        .map(Option::unwrap_or_default)
 }

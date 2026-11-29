@@ -1297,3 +1297,12 @@ class PnlAttribution(_FactoryOnly):
         ...
 
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...

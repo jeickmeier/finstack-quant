@@ -23,9 +23,7 @@ pub use comps::{
     compute_multiple, peer_stats, percentile_rank, regression_fair_value, relative_value_report,
     score_relative_value, z_score,
 };
-pub use covenants::{
-    assess_statement_covenants, evaluate_covenants, forecast_breaches, forecast_statement_covenants,
-};
+pub use covenants::{assess_statement_covenants, forecast_statement_covenants};
 pub use handles::{JsCorkscrewExtension, JsCreditScorecardExtension, JsDependencyTracer};
 pub use sensitivity::*;
 pub use valuation::*;

@@ -10,8 +10,8 @@ take their parameters directly as numeric arguments.
 
 Examples
 --------
->>> from finstack_quant.models.monte_carlo import heston_satisfies_feller
->>> heston_satisfies_feller(2.0, 0.04, 0.3)
+>>> from finstack_quant.models import HestonParams
+>>> HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller()
 True
 """
 
@@ -25,7 +25,6 @@ from finstack_quant.models.monte_carlo._results import (
     PathSummary as PathSummary,
 )
 from finstack_quant.models.monte_carlo._engine import (
-    heston_satisfies_feller as heston_satisfies_feller,
     price_heston as price_heston,
     simulate_paths as simulate_paths,
 )
@@ -51,7 +50,6 @@ __all__ = [
     "PathSummary",
     "finite_diff_delta",
     "finite_diff_gamma",
-    "heston_satisfies_feller",
     "price_heston",
     "simulate_paths",
 ]

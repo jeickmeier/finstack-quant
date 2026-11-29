@@ -4,46 +4,26 @@
 //! scorecard scales and their bands. No scale is embedded and nothing falls
 //! back to a default; the classes mirror the Rust types one-for-one and all
 //! classification and lookup logic stays in Rust.
+//!
+//! The four comparison slots return `false` immediately for foreign Python
+//! types. PyO3's generated `eq` slot would return `NotImplemented` and allow
+//! the foreign operand to supply a reflected comparison.
 
 use super::config::PyFinstackConfig;
 use crate::bindings::macros::{tabular_methods, wire_methods};
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, index_error};
 use finstack_quant_core::rating_scales::{
     RATING_SCALES_EXTENSION_KEY, RatingLevel, RatingScaleEntry, RatingScaleRegistry,
     ScorecardScale, registry_from_config,
 };
-use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::{PyIterator, PyList, PyModule};
 
-/// One band of a scorecard scale: a label, its representative score and the
-/// band's inclusive lower bound.
-///
-/// Parameters
-/// ----------
-/// name : str
-///     Band label (``"BBB+"``, ``"Baa1"``); outer whitespace is trimmed and the
-///     label must be nonblank and not an unrated status (``NR``, ``NOTRATED``,
-///     ``NOT RATED``, ``UNRATED``).
-/// score : float
-///     Representative score, finite in ``[0, 100]`` and not below *min_score*.
-/// min_score : float
-///     Inclusive lower bound of the band, finite in ``[0, 100]``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If *name* is blank or reserved, a score is non-finite or outside
-///     ``[0, 100]``, or *score* is below *min_score*.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.rating_scales import RatingLevel
-/// >>> RatingLevel("BBB", 70.0, 65.0).min_score
-/// 65.0
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel")]
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "RatingLevel",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone, Debug)]
@@ -61,8 +41,7 @@ impl PyRatingLevel {
 
 #[pymethods]
 impl PyRatingLevel {
-    /// Construct and validate a band. Raises ``ValueError`` on a blank or
-    /// reserved name, a score outside ``[0, 100]``, or *score* below *min_score*.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.__init__")]
     #[new]
     #[pyo3(text_signature = "(name, score, min_score)")]
     fn new(name: String, score: f64, min_score: f64) -> PyResult<Self> {
@@ -71,25 +50,6 @@ impl PyRatingLevel {
             .map_err(core_to_py)
     }
 
-    /// Band label, outer whitespace trimmed.
-    #[getter]
-    fn name(&self) -> &str {
-        self.inner.get_name()
-    }
-
-    /// Representative score of the band on the 0-100 scale.
-    #[getter]
-    fn score(&self) -> f64 {
-        self.inner.get_score()
-    }
-
-    /// Inclusive lower bound of the band on the 0-100 scale.
-    #[getter]
-    fn min_score(&self) -> f64 {
-        self.inner.get_min_score()
-    }
-
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RatingLevel(name={:?}, score={}, min_score={})",
@@ -99,7 +59,6 @@ impl PyRatingLevel {
         )
     }
 
-    /// Structural equality on name, score and min_score.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other
             .extract::<PyRef<'_, PyRatingLevel>>()
@@ -108,46 +67,27 @@ impl PyRatingLevel {
     }
 }
 
-wire_methods!(PyRatingLevel, RatingLevel, "RatingLevel");
+crate::bindings::macros::py_getters!(PyRatingLevel |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.name")]
+    name -> &str = s.inner.get_name();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.score")]
+    score -> f64 = s.inner.get_score();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.min_score")]
+    min_score -> f64 = s.inner.get_min_score();
+});
 
-/// A named best-to-worst list of scorecard bands covering ``[0, 100]``.
-///
-/// For minima ``m0 > m1 > ... > m_last = 0`` the best band is ``[m0, 100]``
-/// and each later band is ``[m_i, m_(i-1))``; every representative score
-/// classifies to its own band. Distinct from
-/// ``finstack_quant.models.credit.migration.RatingScale``, which models the
-/// state set of a migration matrix. Supports ``len(scale)``, iteration and
-/// indexing over its ``RatingLevel`` rows.
-///
-/// Parameters
-/// ----------
-/// scale_name : str
-///     Scale name; outer whitespace is trimmed and it must be nonblank.
-/// ratings : list[RatingLevel]
-///     Bands ordered best-to-worst; ``score`` and ``min_score`` strictly
-///     descend, labels are unique after trim and ASCII case folding, and the
-///     worst band's ``min_score`` is ``0``.
-/// description : str | None
-///     Optional human-readable description.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the name is blank, *ratings* is empty, labels collide, the order is
-///     not strictly best-to-worst, the worst minimum is not ``0``, or a
-///     representative score falls outside its band.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.rating_scales import RatingLevel, ScorecardScale
-/// >>> scale = ScorecardScale("custom", [RatingLevel("A", 90.0, 80.0), RatingLevel("B", 70.0, 0.0)])
-/// >>> [level.name for level in scale]
-/// ['A', 'B']
-/// >>> scale.classify(80.0).name
-/// 'A'
+wire_methods!(
+    PyRatingLevel,
+    RatingLevel,
+    "RatingLevel",
+    module = "finstack_quant.core.rating_scales"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale")]
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "ScorecardScale",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone, Debug)]
@@ -165,9 +105,7 @@ impl PyScorecardScale {
 
 #[pymethods]
 impl PyScorecardScale {
-    /// Construct and validate a scorecard scale. Raises ``ValueError`` on a
-    /// blank name, empty or colliding bands, a non best-to-worst order, a gap
-    /// below the worst band, or a representative outside its band.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.__init__")]
     #[new]
     #[pyo3(signature = (scale_name, ratings, description = None))]
     #[pyo3(text_signature = "(scale_name, ratings, description=None)")]
@@ -182,19 +120,7 @@ impl PyScorecardScale {
             .map_err(core_to_py)
     }
 
-    /// Scale name, outer whitespace trimmed.
-    #[getter]
-    fn scale_name(&self) -> &str {
-        self.inner.get_scale_name()
-    }
-
-    /// Optional human-readable description.
-    #[getter]
-    fn description(&self) -> Option<&str> {
-        self.inner.get_description()
-    }
-
-    /// Bands ordered best to worst.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.ratings")]
     #[getter]
     fn ratings(&self) -> Vec<PyRatingLevel> {
         self.inner
@@ -205,10 +131,8 @@ impl PyScorecardScale {
             .collect()
     }
 
-    /// Classify a score into its band; each boundary belongs to the better
-    /// band. Raises ``ValueError`` if *score* is non-finite or outside
-    /// ``[0, 100]``.
-    #[pyo3(text_signature = "(self, score)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.classify")]
+    #[pyo3(text_signature = "($self, score)")]
     fn classify(&self, score: f64) -> PyResult<PyRatingLevel> {
         self.inner
             .classify(score)
@@ -216,37 +140,32 @@ impl PyScorecardScale {
             .map_err(core_to_py)
     }
 
-    /// Best-to-worst position (``0`` is best) of a band label, matched after
-    /// trim and ASCII case folding. Raises ``ValueError`` for an unknown label.
-    #[pyo3(text_signature = "(self, label)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.level_position")]
+    #[pyo3(text_signature = "($self, label)")]
     fn level_position(&self, label: &str) -> PyResult<usize> {
         self.inner.level_position(label).map_err(core_to_py)
     }
 
-    /// Number of bands on this scale.
     fn __len__(&self) -> usize {
         self.inner.get_ratings().len()
     }
 
-    /// ``scale[i]`` — the ``i``-th rating level (negative indices supported).
     fn __getitem__(&self, index: isize) -> PyResult<PyRatingLevel> {
         let len = self.inner.get_ratings().len() as isize;
         let resolved = if index < 0 { index + len } else { index };
         if resolved < 0 || resolved >= len {
-            return Err(PyIndexError::new_err("ScorecardScale index out of range"));
+            return Err(index_error("ScorecardScale index out of range"));
         }
         Ok(PyRatingLevel::from_inner(
             self.inner.get_ratings()[resolved as usize].clone(),
         ))
     }
 
-    /// Iterate over rating levels best-to-worst.
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         let levels = PyList::new(py, self.ratings())?;
         levels.into_any().try_iter()
     }
 
-    /// Structural equality on name, description and ratings.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         let Ok(rhs) = other.extract::<PyRef<'_, PyScorecardScale>>() else {
             return Ok(false);
@@ -254,7 +173,6 @@ impl PyScorecardScale {
         Ok(self.inner == rhs.inner)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "ScorecardScale(scale_name={:?}, ratings={})",
@@ -264,41 +182,36 @@ impl PyScorecardScale {
     }
 }
 
+crate::bindings::macros::py_getters!(PyScorecardScale |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.scale_name")]
+    scale_name -> &str = s.inner.get_scale_name();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.description")]
+    description -> Option<&str> = s.inner.get_description();
+});
+
 impl PyScorecardScale {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
         crate::bindings::core::table::PyArrowTable::from_envelope(&self.inner.to_table())
     }
 }
 
-tabular_methods!(PyScorecardScale);
-wire_methods!(PyScorecardScale, ScorecardScale, "ScorecardScale");
+tabular_methods!(
+    PyScorecardScale,
+    "ScorecardScale",
+    module = "finstack_quant.core.rating_scales"
+);
+wire_methods!(
+    PyScorecardScale,
+    ScorecardScale,
+    "ScorecardScale",
+    module = "finstack_quant.core.rating_scales"
+);
 
-/// One registered scale with its normalized id and provenance.
-///
-/// Parameters
-/// ----------
-/// id : str
-///     Scale id; normalized by trim and ASCII lowercasing, nonblank.
-/// source : str
-///     Provenance of the scale's numbers (policy, owner, vintage); trimmed
-///     and nonblank.
-/// scale : ScorecardScale
-///     The scale definition.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the normalized id or the source is blank.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.rating_scales import RatingLevel, RatingScaleEntry, ScorecardScale
-/// >>> scale = ScorecardScale("Internal", [RatingLevel("A", 90.0, 80.0), RatingLevel("B", 70.0, 0.0)])
-/// >>> RatingScaleEntry(" Internal ", "credit policy 2026", scale).id
-/// 'internal'
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry")]
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "RatingScaleEntry",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone, Debug)]
@@ -309,8 +222,7 @@ pub struct PyRatingScaleEntry {
 
 #[pymethods]
 impl PyRatingScaleEntry {
-    /// Construct and validate an entry. Raises ``ValueError`` if the
-    /// normalized id or the source is blank.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.__init__")]
     #[new]
     #[pyo3(text_signature = "(id, source, scale)")]
     fn new(id: String, source: String, scale: PyRef<'_, PyScorecardScale>) -> PyResult<Self> {
@@ -319,25 +231,6 @@ impl PyRatingScaleEntry {
             .map_err(core_to_py)
     }
 
-    /// Normalized scale id.
-    #[getter]
-    fn id(&self) -> &str {
-        self.inner.get_id()
-    }
-
-    /// Provenance of the scale's numbers.
-    #[getter]
-    fn source(&self) -> &str {
-        self.inner.get_source()
-    }
-
-    /// The scale definition.
-    #[getter]
-    fn scale(&self) -> PyScorecardScale {
-        PyScorecardScale::from_inner(self.inner.get_scale().clone())
-    }
-
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RatingScaleEntry(id={:?}, source={:?})",
@@ -346,7 +239,6 @@ impl PyRatingScaleEntry {
         )
     }
 
-    /// Structural equality on id, source and scale.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other
             .extract::<PyRef<'_, PyRatingScaleEntry>>()
@@ -355,36 +247,27 @@ impl PyRatingScaleEntry {
     }
 }
 
-wire_methods!(PyRatingScaleEntry, RatingScaleEntry, "RatingScaleEntry");
+crate::bindings::macros::py_getters!(PyRatingScaleEntry |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.id")]
+    id -> &str = s.inner.get_id();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.source")]
+    source -> &str = s.inner.get_source();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.scale")]
+    scale -> PyScorecardScale = PyScorecardScale::from_inner(s.inner.get_scale().clone());
+});
 
-/// Caller-supplied registry of scorecard rating scales.
-///
-/// Build one from entries, ``RatingScaleRegistry.from_json(json)`` or
-/// ``registry_from_config(config)``; resolve scales strictly by id with
-/// ``rating_scale(id)``. There is no embedded or default registry.
-///
-/// Parameters
-/// ----------
-/// rating_scales : list[RatingScaleEntry]
-///     Entries in registry order; at least one, with unique ids.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the list is empty or ids repeat.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.rating_scales import (
-/// ...     RatingLevel, RatingScaleEntry, RatingScaleRegistry, ScorecardScale,
-/// ... )
-/// >>> scale = ScorecardScale("Internal", [RatingLevel("A", 90.0, 80.0), RatingLevel("B", 70.0, 0.0)])
-/// >>> registry = RatingScaleRegistry([RatingScaleEntry("internal", "credit policy 2026", scale)])
-/// >>> registry.rating_scale(" INTERNAL ").scale_name
-/// 'Internal'
+wire_methods!(
+    PyRatingScaleEntry,
+    RatingScaleEntry,
+    "RatingScaleEntry",
+    module = "finstack_quant.core.rating_scales"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry")]
 #[pyclass(
     module = "finstack_quant.core.rating_scales",
     name = "RatingScaleRegistry",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone, Debug)]
@@ -402,8 +285,7 @@ impl PyRatingScaleRegistry {
 
 #[pymethods]
 impl PyRatingScaleRegistry {
-    /// Construct and validate a registry. Raises ``ValueError`` if
-    /// *rating_scales* is empty or ids repeat.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.__init__")]
     #[new]
     #[pyo3(text_signature = "(rating_scales)")]
     fn new(rating_scales: Vec<PyRef<'_, PyRatingScaleEntry>>) -> PyResult<Self> {
@@ -412,7 +294,7 @@ impl PyRatingScaleRegistry {
             .map_err(core_to_py)
     }
 
-    /// Registered entries in registry order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.rating_scales")]
     #[getter]
     fn rating_scales(&self) -> Vec<PyRatingScaleEntry> {
         self.inner
@@ -423,8 +305,8 @@ impl PyRatingScaleRegistry {
             .collect()
     }
 
-    /// Normalized id of every registered scale, in registry order.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.scale_ids")]
+    #[pyo3(text_signature = "($self)")]
     fn scale_ids(&self) -> Vec<String> {
         self.inner
             .scale_ids()
@@ -433,15 +315,14 @@ impl PyRatingScaleRegistry {
             .collect()
     }
 
-    /// Return ``True`` if *id* is registered after trim and ASCII lowercasing.
-    #[pyo3(text_signature = "(self, id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.is_known_rating_scale")]
+    #[pyo3(text_signature = "($self, id)")]
     fn is_known_rating_scale(&self, id: &str) -> bool {
         self.inner.is_known_rating_scale(id)
     }
 
-    /// Resolve a registered entry by id. Raises ``ValueError`` for an
-    /// unknown id; no alias or fallback is applied.
-    #[pyo3(text_signature = "(self, id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.entry")]
+    #[pyo3(text_signature = "($self, id)")]
     fn entry(&self, id: &str) -> PyResult<PyRatingScaleEntry> {
         self.inner
             .entry(id)
@@ -451,9 +332,8 @@ impl PyRatingScaleRegistry {
             .map_err(core_to_py)
     }
 
-    /// Resolve a registered scale by id. Raises ``ValueError`` for an
-    /// unknown id; no alias or fallback is applied.
-    #[pyo3(text_signature = "(self, id)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.rating_scale")]
+    #[pyo3(text_signature = "($self, id)")]
     fn rating_scale(&self, id: &str) -> PyResult<PyScorecardScale> {
         self.inner
             .rating_scale(id)
@@ -461,7 +341,6 @@ impl PyRatingScaleRegistry {
             .map_err(core_to_py)
     }
 
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "RatingScaleRegistry(scale_ids={:?})",
@@ -469,7 +348,6 @@ impl PyRatingScaleRegistry {
         )
     }
 
-    /// Canonical Rust structural equality.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         let Ok(rhs) = other.extract::<PyRef<'_, PyRatingScaleRegistry>>() else {
             return Ok(false);
@@ -481,13 +359,11 @@ impl PyRatingScaleRegistry {
 wire_methods!(
     PyRatingScaleRegistry,
     RatingScaleRegistry,
-    "RatingScaleRegistry"
+    "RatingScaleRegistry",
+    module = "finstack_quant.core.rating_scales"
 );
 
-/// Load the rating-scale registry held in a ``FinstackConfig``.
-///
-/// Raises ``ValueError`` if the ``core.rating_scales.v1`` extension is absent
-/// or invalid; there is no embedded fallback.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "registry_from_config")]
 #[pyfunction]
 #[pyo3(name = "registry_from_config", text_signature = "(config)")]
 fn py_registry_from_config(config: PyRef<'_, PyFinstackConfig>) -> PyResult<PyRatingScaleRegistry> {
@@ -501,7 +377,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "rating_scales")?;
     m.setattr(
         "__doc__",
-        "Caller-supplied credit rating-scale registry (scorecard scales) from finstack-quant-core.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "__module__"),
     )?;
 
     m.add_class::<PyRatingLevel>()?;
@@ -527,11 +403,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.setattr("__all__", all)?;
 
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

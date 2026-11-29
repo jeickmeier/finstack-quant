@@ -67,7 +67,7 @@ it.each([
 ])(
   "inverts the %s price back to the volatility that produced it",
   (model, vol) => {
-    expect(value(`${model}_implied_vol`).implied_vol).toBeCloseTo(vol, 10);
+    expect(value(`${model}_inversion`).implied_vol).toBeCloseTo(vol, 10);
   },
 );
 // A central difference of the returned price pins each Greeks call against the
@@ -253,9 +253,9 @@ it("lists Black-Scholes Greeks in Rust's order with their units", () => {
 it("shows an implied volatility under the model's own name", () => {
   render(
     <OptionCalculator
-      defaultRequest={cases.bachelier_implied_vol!.request}
+      defaultRequest={cases.bachelier_inversion!.request}
       onSubmit={() => undefined}
-      result={value("bachelier_implied_vol")}
+      result={value("bachelier_inversion")}
       formatValue={sixPlaces}
     />,
   );
@@ -263,7 +263,7 @@ it("shows an implied volatility under the model's own name", () => {
     name: "Implied normal volatility",
   });
   expect(tile.textContent).toContain(
-    sixPlaces(value("bachelier_implied_vol").implied_vol),
+    sixPlaces(value("bachelier_inversion").implied_vol),
   );
 });
 it("fails the whole calculation when Rust rejects the Greeks at zero volatility", () => {

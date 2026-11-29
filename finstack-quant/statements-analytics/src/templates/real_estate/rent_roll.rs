@@ -1,7 +1,9 @@
 //! Lease-level rent roll specifications and buildup generator.
 
 use super::buildup::{checked_growth_exponent, sum_expr};
+use finstack_quant_core::Result as TableResult;
 use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::types::AmountOrScalar;
 use finstack_quant_statements::{Error, Result};
@@ -63,6 +65,41 @@ fn default_rent_factor() -> f64 {
 }
 
 impl RenewalSpec {
+    /// Export this renewal's lease terms as one table row. Nonfinite rates are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if column validation fails.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        let columns = vec![
+            TableColumn::new(
+                "downtime_periods",
+                TableColumnData::NullableInt64(vec![Some(i64::from(self.downtime_periods))]),
+            ),
+            TableColumn::new(
+                "term_periods",
+                TableColumnData::NullableInt64(vec![Some(i64::from(self.term_periods))]),
+            ),
+            TableColumn::new(
+                "probability",
+                TableColumnData::NullableFloat64(vec![
+                    self.probability.is_finite().then_some(self.probability),
+                ]),
+            ),
+            TableColumn::new(
+                "rent_factor",
+                TableColumnData::NullableFloat64(vec![
+                    self.rent_factor.is_finite().then_some(self.rent_factor),
+                ]),
+            ),
+            TableColumn::new(
+                "free_rent_periods",
+                TableColumnData::NullableInt64(vec![Some(i64::from(self.free_rent_periods))]),
+            ),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
     /// Validate renewal inputs that are independent of the model period grid.
     ///
     /// # Errors
@@ -123,7 +160,9 @@ impl RenewalSpec {
 ///   anniversary. The bump counter resets at each rent step.
 /// - `PerPeriod`: `growth_rate` is applied every model period. Must be set
 ///   explicitly; omitted / defaulted values are never per-period.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum LeaseGrowthConvention {
@@ -185,6 +224,81 @@ pub struct LeaseSpec {
 }
 
 impl LeaseSpec {
+    /// Export this lease as one table row with period labels and counts of its
+    /// additional rent steps and rent windows. Missing end periods and
+    /// nonfinite numeric values are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the growth convention cannot be read, a count
+    /// exceeds the integer column range, or column validation fails.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        let convention = finstack_quant_core::wire::serde_label(&self.growth_convention)?;
+        let rent_step_count = i64::try_from(self.rent_steps.len()).map_err(|_| {
+            finstack_quant_core::Error::Validation(
+                "rent step count is outside the int64 range".into(),
+            )
+        })?;
+        let free_rent_window_count = i64::try_from(self.free_rent_windows.len()).map_err(|_| {
+            finstack_quant_core::Error::Validation(
+                "free rent window count is outside the int64 range".into(),
+            )
+        })?;
+        let columns = vec![
+            TableColumn::new(
+                "node_id",
+                TableColumnData::NullableString(vec![Some(self.node_id.clone())]),
+            ),
+            TableColumn::new(
+                "start",
+                TableColumnData::NullableString(vec![Some(self.start.to_string())]),
+            ),
+            TableColumn::new(
+                "end",
+                TableColumnData::NullableString(vec![self.end.map(|period| period.to_string())]),
+            ),
+            TableColumn::new(
+                "base_rent",
+                TableColumnData::NullableFloat64(vec![
+                    self.base_rent.is_finite().then_some(self.base_rent),
+                ]),
+            ),
+            TableColumn::new(
+                "growth_rate",
+                TableColumnData::NullableFloat64(vec![
+                    self.growth_rate.is_finite().then_some(self.growth_rate),
+                ]),
+            ),
+            TableColumn::new(
+                "growth_convention",
+                TableColumnData::NullableString(vec![Some(convention)]),
+            ),
+            TableColumn::new(
+                "free_rent_periods",
+                TableColumnData::NullableInt64(vec![Some(i64::from(self.free_rent_periods))]),
+            ),
+            TableColumn::new(
+                "occupancy",
+                TableColumnData::NullableFloat64(vec![
+                    self.occupancy.is_finite().then_some(self.occupancy),
+                ]),
+            ),
+            TableColumn::new(
+                "rent_step_count",
+                TableColumnData::NullableInt64(vec![Some(rent_step_count)]),
+            ),
+            TableColumn::new(
+                "free_rent_window_count",
+                TableColumnData::NullableInt64(vec![Some(free_rent_window_count)]),
+            ),
+            TableColumn::new(
+                "has_renewal",
+                TableColumnData::NullableBoolean(vec![Some(self.renewal.is_some())]),
+            ),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
     /// Validate lease inputs that are independent of the model period grid.
     ///
     /// # Errors
@@ -276,6 +390,38 @@ pub struct RentRollOutputNodes {
     pub vacancy_loss_node: String,
     /// Total effective rent (EGI rent component): `rent_pgi - free_rent - vacancy_loss`.
     pub rent_effective_node: String,
+}
+
+impl RentRollOutputNodes {
+    /// Export the rent roll's output node ids as one table row.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if column validation fails.
+    pub fn to_table(&self) -> TableResult<TableEnvelope> {
+        TableEnvelope::new(Vec::from(self.table_columns()), Default::default())
+    }
+
+    pub(super) fn table_columns(&self) -> [TableColumn; 4] {
+        [
+            TableColumn::new(
+                "rent_pgi_node",
+                TableColumnData::NullableString(vec![Some(self.rent_pgi_node.clone())]),
+            ),
+            TableColumn::new(
+                "free_rent_node",
+                TableColumnData::NullableString(vec![Some(self.free_rent_node.clone())]),
+            ),
+            TableColumn::new(
+                "vacancy_loss_node",
+                TableColumnData::NullableString(vec![Some(self.vacancy_loss_node.clone())]),
+            ),
+            TableColumn::new(
+                "rent_effective_node",
+                TableColumnData::NullableString(vec![Some(self.rent_effective_node.clone())]),
+            ),
+        ]
+    }
 }
 
 impl Default for RentRollOutputNodes {

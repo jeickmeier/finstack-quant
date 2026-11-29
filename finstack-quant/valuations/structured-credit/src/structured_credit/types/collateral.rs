@@ -15,12 +15,14 @@
 //! overrides. [`ReserveInterestDestination`] says where the earnings on the
 //! deal reserve account go.
 
+use std::str::FromStr;
+
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
-use finstack_quant_core::{FxHashSet, Result};
+use finstack_quant_core::{Error, FxHashSet, Result};
 use serde::{Deserialize, Serialize};
 
 use super::enums::AssetType;
@@ -57,6 +59,24 @@ pub enum CallExercisePolicy {
     },
 }
 
+impl FromStr for CallExercisePolicy {
+    type Err = Error;
+
+    /// Parse a fieldless call exercise label.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Canonical label `"contractual"`, `"first_call"` or `"worst"`. Surrounding whitespace is ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an unknown label or a variant that
+    /// requires additional fields.
+    fn from_str(name: &str) -> Result<Self> {
+        parse_pool_option(name, "policy", "call_exercise")
+    }
+}
+
 /// Rule the pool engine applies to holder put options on the collateral.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -76,6 +96,24 @@ pub enum PutExercisePolicy {
         /// that triggers exercise.
         threshold_bp: f64,
     },
+}
+
+impl FromStr for PutExercisePolicy {
+    type Err = Error;
+
+    /// Parse a fieldless put exercise label.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Canonical label `"never"` or `"first_put"`. Surrounding whitespace is ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an unknown label or a variant that
+    /// requires additional fields.
+    fn from_str(name: &str) -> Result<Self> {
+        parse_pool_option(name, "policy", "put_exercise")
+    }
 }
 
 /// Per-instrument override of the deal-level exercise policies.
@@ -111,11 +149,38 @@ pub enum ReserveInterestDestination {
     Retain,
 }
 
+impl FromStr for ReserveInterestDestination {
+    type Err = Error;
+
+    /// Parse a fieldless reserve interest destination label.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Canonical label `"waterfall"` or `"retain"`. Surrounding whitespace is ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an unknown label or a variant that
+    /// requires additional fields.
+    fn from_str(name: &str) -> Result<Self> {
+        parse_pool_option(name, "kind", "reserve_interest_destination")
+    }
+}
+
 impl ReserveInterestDestination {
     /// `true` for the default destination, used to omit it from serialized pools.
     pub fn is_default(&self) -> bool {
         matches!(self, Self::Waterfall)
     }
+}
+
+fn parse_pool_option<T: serde::de::DeserializeOwned>(
+    name: &str,
+    tag: &str,
+    field: &str,
+) -> Result<T> {
+    serde_json::from_value(serde_json::json!({ tag: name.trim() }))
+        .map_err(|error| Error::Validation(format!("invalid {field}: {error}")))
 }
 
 /// Real instruments held as pool collateral.
@@ -221,6 +286,39 @@ impl<'a> CollateralInstrument<'a> {
 }
 
 impl InstrumentCollateral {
+    /// Assemble instrument collateral and resolve omitted deal-level policies.
+    ///
+    /// # Arguments
+    ///
+    /// * `bonds` - Bonds driven by their contractual schedules, in order.
+    /// * `term_loans` - Term loans including any delayed-draw commitments.
+    /// * `revolvers` - Revolving facilities including stochastic draw terms.
+    /// * `call_exercise` - Default issuer call rule. `None` runs each
+    ///   instrument to its contractual schedule unless overridden.
+    /// * `put_exercise` - Default holder put rule. `None` never exercises a
+    ///   put unless overridden.
+    /// * `overrides` - Per-instrument rules keyed by the collateral instrument
+    ///   ID. Validation against the pool currency and held instruments takes
+    ///   place when the pool is normalized.
+    #[must_use]
+    pub fn new(
+        bonds: Vec<Bond>,
+        term_loans: Vec<TermLoan>,
+        revolvers: Vec<RevolvingCredit>,
+        call_exercise: Option<CallExercisePolicy>,
+        put_exercise: Option<PutExercisePolicy>,
+        overrides: Vec<InstrumentExerciseOverride>,
+    ) -> Self {
+        Self {
+            bonds,
+            term_loans,
+            revolvers,
+            call_exercise: call_exercise.unwrap_or_default(),
+            put_exercise: put_exercise.unwrap_or_default(),
+            overrides,
+        }
+    }
+
     /// Number of instruments across the three lists.
     pub fn len(&self) -> usize {
         self.bonds.len() + self.term_loans.len() + self.revolvers.len()

@@ -10,10 +10,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::extract_records;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::table_builders::serde_rows_to_arrow_table;
-use crate::errors::{portfolio_to_py, serde_json_to_py};
+use crate::errors::portfolio_to_py;
 
 /// Column schema for [`PyFactorBrinsonResult::to_arrow_table`] (per-factor
 /// contributions).
@@ -33,9 +34,7 @@ const ASSET_CONTRIBUTION_COLUMNS: &[(&str, &str)] = &[
     ("contribution", "float64"),
 ];
 
-/// Factor-Brinson unified attribution result.
-///
-/// Returned by :func:`factor_brinson_attribution`.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult")]
 #[pyclass(
     name = "FactorBrinsonResult",
     module = "finstack_quant.portfolio",
@@ -50,60 +49,55 @@ pub struct PyFactorBrinsonResult {
 crate::bindings::macros::wire_methods!(
     PyFactorBrinsonResult,
     finstack_quant_portfolio::factor_brinson::FactorBrinsonResult,
-    "FactorBrinsonResult"
+    "FactorBrinsonResult",
+    module = "finstack_quant.portfolio._factor_brinson"
 );
 
 #[pymethods]
 impl PyFactorBrinsonResult {
-    /// Portfolio total return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.portfolio_return")]
     #[getter]
     fn portfolio_return(&self) -> f64 {
         self.inner.portfolio_return
     }
 
-    /// Benchmark total return.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.benchmark_return")]
     #[getter]
     fn benchmark_return(&self) -> f64 {
         self.inner.benchmark_return
     }
 
-    /// Active return, ``portfolio_return - benchmark_return``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.active_return")]
     #[getter]
     fn active_return(&self) -> f64 {
         self.inner.active_return
     }
 
-    /// Factor (allocation) contribution.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.allocation")]
     #[getter]
     fn allocation(&self) -> f64 {
         self.inner.allocation
     }
 
-    /// Specific (selection) contribution.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.selection")]
     #[getter]
     fn selection(&self) -> f64 {
         self.inner.selection
     }
 
-    /// Per-factor breakdown of ``allocation`` as a list of dicts, in
-    /// ``factor_names`` order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.factor_contributions")]
     #[getter]
     fn factor_contributions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.factor_contributions)
     }
 
-    /// Per-asset breakdown of ``selection`` as a list of dicts, in
-    /// ``asset_ids`` order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.asset_contributions")]
     #[getter]
     fn asset_contributions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.asset_contributions)
     }
 
-    /// Per-asset specific contributions as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// Columns: ``asset``, ``specific_return``, ``active_weight``,
-    /// ``contribution``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.to_asset_contributions_table")]
     fn to_asset_contributions_table(&self) -> PyResult<PyArrowTable> {
         serde_rows_to_arrow_table(&self.inner.asset_contributions, ASSET_CONTRIBUTION_COLUMNS)
     }
@@ -127,7 +121,11 @@ impl PyFactorBrinsonResult {
     }
 }
 
-tabular_methods!(PyFactorBrinsonResult);
+tabular_methods!(
+    PyFactorBrinsonResult,
+    "FactorBrinsonResult",
+    module = "finstack_quant.portfolio._factor_brinson"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "factor_brinson_attribution")]
 #[pyfunction]
@@ -137,14 +135,11 @@ fn factor_brinson_attribution(
     input: &Bound<'_, PyAny>,
     factor_returns: &Bound<'_, PyAny>,
 ) -> PyResult<PyFactorBrinsonResult> {
-    let input = crate::bindings::extract::extract_records_json(py, input, "input")?;
+    let input = extract_records(py, input, "input")?;
     let factor_returns =
         crate::bindings::dataframe_utils::extract_f64_vec(factor_returns, "factor_returns")?;
     Ok(PyFactorBrinsonResult {
         inner: py.detach(move || {
-            let input: finstack_quant_portfolio::factor_brinson::FactorBrinsonInput =
-                serde_json::from_str(&input)
-                    .map_err(|err| serde_json_to_py(err, "invalid factor-Brinson input JSON"))?;
             finstack_quant_portfolio::factor_brinson::factor_brinson_attribution(
                 &input,
                 &factor_returns,

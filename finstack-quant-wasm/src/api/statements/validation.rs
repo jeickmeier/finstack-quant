@@ -64,8 +64,8 @@ pub fn validate_financial_model_json(
 
 /// Get the node identifiers from a model specification JSON.
 ///
-/// Returns a JS array of node ID strings in declaration order. The model is
-/// validated first (Rust `FinancialModelSpec::from_json`), so a model that
+/// Calls Rust `FinancialModelSpec::node_ids` after validation by
+/// `FinancialModelSpec::from_json`, so a model that
 /// `validateFinancialModelJson` rejects is rejected here too.
 ///
 /// # Errors
@@ -82,7 +82,7 @@ pub fn model_node_ids(
 ) -> Result<JsValue, JsValue> {
     let json: &str = &crate::utils::input::json_text_exact(&json, "json")?;
     let model = crate::api::statements::load_model_text(json)?;
-    let ids: Vec<&str> = model.nodes.keys().map(|k| k.as_str()).collect();
+    let ids: Vec<&str> = model.node_ids().collect();
     crate::utils::to_js_value(&ids)
 }
 

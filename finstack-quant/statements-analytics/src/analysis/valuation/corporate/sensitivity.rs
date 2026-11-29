@@ -1,10 +1,8 @@
 //! Fixed-statement DCF sensitivity with explicitly requested shock endpoints.
 
-use super::{
-    CorporateDcfRequest, SENSITIVITY_PARAM_EXIT_MULTIPLE, SENSITIVITY_PARAM_TERMINAL_GROWTH,
-    SENSITIVITY_PARAM_WACC, evaluate_dcf_from_results,
-};
+use super::{CorporateDcfRequest, evaluate_dcf_from_results};
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::DecimalWire;
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
@@ -14,6 +12,10 @@ use finstack_quant_valuations::instruments::equity::dcf_equity::{
 };
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
+
+const SENSITIVITY_PARAM_WACC: &str = "wacc";
+const SENSITIVITY_PARAM_TERMINAL_GROWTH: &str = "terminal_growth";
+const SENSITIVITY_PARAM_EXIT_MULTIPLE: &str = "exit_multiple";
 
 /// Decimal-rate distances in the low and high directions from an admitted rate.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -115,7 +117,7 @@ fn sensitivity_endpoint(
     baseline: &DiscountedCashFlow,
     baseline_ev: Money,
     level: f64,
-    max_stable_growth_rate: Option<f64>,
+    stable_growth_ceiling: Option<f64>,
     shock: impl FnOnce(&mut DiscountedCashFlow, f64),
 ) -> Result<DcfSensitivityEndpoint> {
     let mut dcf = baseline.clone();
@@ -136,7 +138,7 @@ fn sensitivity_endpoint(
             Some("Stable growth must be above -100% and below WACC")
         } else if high.is_some_and(|high| high < stable) {
             Some("Stable growth exceeds the baseline H-model high growth")
-        } else if max_stable_growth_rate.is_some_and(|ceiling| stable > ceiling) {
+        } else if stable_growth_ceiling.is_some_and(|ceiling| stable > ceiling) {
             Some("Stable growth exceeds the elected ceiling")
         } else {
             None
@@ -188,6 +190,43 @@ pub struct DcfSensitivityGridResult {
     pub cells: Vec<Vec<DcfSensitivityEndpoint>>,
 }
 
+impl DcfSensitivityGridResult {
+    /// Export WACC as the first column and one enterprise-value column per
+    /// requested terminal level.
+    ///
+    /// WACC is a decimal rate. Terminal-level column names are the authored
+    /// decimal rates or multiples formatted as strings. Enterprise values
+    /// are floats in the baseline reporting currency. Unavailable cells
+    /// are null.
+    ///
+    /// # Errors
+    ///
+    /// Rejects duplicate column names or inconsistent row counts.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let mut columns = vec![TableColumn::new(
+            "wacc",
+            TableColumnData::Float64(self.axes.wacc_values.clone()),
+        )];
+        for (index, level) in self.axes.terminal_values.iter().enumerate() {
+            let values = self
+                .cells
+                .iter()
+                .map(|row| match row.get(index) {
+                    Some(DcfSensitivityEndpoint::Priced {
+                        enterprise_value, ..
+                    }) => Some(enterprise_value.amount()),
+                    _ => None,
+                })
+                .collect();
+            columns.push(TableColumn::new(
+                level.to_string(),
+                TableColumnData::NullableFloat64(values),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
 impl DcfSensitivityGridSpec {
     /// Verify the two axes contain nonempty unique sets of finite levels.
     ///
@@ -233,7 +272,7 @@ fn dcf_grid_from_instrument(
     dcf: &DiscountedCashFlow,
     baseline_enterprise_value: Money,
     grid: &DcfSensitivityGridSpec,
-    max_stable_growth_rate: Option<f64>,
+    stable_growth_ceiling: Option<f64>,
 ) -> Result<DcfSensitivityGridResult> {
     grid.validate()?;
     let cells = grid
@@ -247,7 +286,7 @@ fn dcf_grid_from_instrument(
                         dcf,
                         baseline_enterprise_value,
                         level,
-                        max_stable_growth_rate,
+                        stable_growth_ceiling,
                         |endpoint, level| {
                             endpoint.wacc = wacc;
                             set_dcf_terminal_level(endpoint, level);
@@ -339,6 +378,69 @@ pub struct DcfShockReport {
     /// Complete pairs ranked by absolute swing, then identifier.
     /// Pairs with an unavailable endpoint follow complete pairs.
     pub pairs: Vec<DcfSensitivityPair>,
+}
+
+impl DcfShockReport {
+    /// Export low and high endpoints in report order, as one row per direction.
+    ///
+    /// Rate levels are decimal fractions and exit-multiple levels are turns.
+    /// Enterprise value and its signed change use exact decimal text in the
+    /// baseline currency. Unavailable endpoints retain their requested level and
+    /// reason and leave both amount columns empty.
+    pub fn to_table(&self) -> TableEnvelope {
+        let mut parameters = Vec::new();
+        let mut directions = Vec::new();
+        let mut statuses = Vec::new();
+        let mut levels = Vec::new();
+        let mut enterprise_values = Vec::new();
+        let mut changes = Vec::new();
+        let mut reasons = Vec::new();
+        for pair in &self.pairs {
+            for (direction, endpoint) in [("low", &pair.low), ("high", &pair.high)] {
+                parameters.push(pair.parameter_id.clone());
+                directions.push(direction.to_owned());
+                match endpoint {
+                    DcfSensitivityEndpoint::Priced {
+                        level,
+                        enterprise_value,
+                        change,
+                    } => {
+                        statuses.push("priced".to_owned());
+                        levels.push(*level);
+                        enterprise_values.push(Some(enterprise_value.amount_decimal().to_string()));
+                        changes.push(Some(change.amount_decimal().to_string()));
+                        reasons.push(None);
+                    }
+                    DcfSensitivityEndpoint::Unavailable { level, reason } => {
+                        statuses.push("unavailable".to_owned());
+                        levels.push(*level);
+                        enterprise_values.push(None);
+                        changes.push(None);
+                        reasons.push(Some(reason.clone()));
+                    }
+                }
+            }
+        }
+        TableEnvelope {
+            row_count: parameters.len(),
+            columns: vec![
+                TableColumn::new("parameter_id", TableColumnData::String(parameters)),
+                TableColumn::new("direction", TableColumnData::String(directions)),
+                TableColumn::new("status", TableColumnData::String(statuses)),
+                TableColumn::new("level", TableColumnData::Float64(levels)),
+                TableColumn::new(
+                    "enterprise_value",
+                    TableColumnData::NullableString(enterprise_values),
+                ),
+                TableColumn::new("change", TableColumnData::NullableString(changes)),
+                TableColumn::new("reason", TableColumnData::NullableString(reasons)),
+            ],
+            metadata: indexmap::IndexMap::from([(
+                "currency".to_owned(),
+                serde_json::Value::String(self.baseline_enterprise_value.currency().to_string()),
+            )]),
+        }
+    }
 }
 
 /// Price each sensitivity endpoint from one verified evaluated statement run.

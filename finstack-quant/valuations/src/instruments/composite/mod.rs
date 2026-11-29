@@ -99,7 +99,7 @@ mod spec_support;
 #[cfg(test)]
 mod tests;
 
-pub use history::{CompositeHistoryRow, history, history_from_spec};
+pub use history::{CompositeHistoryRow, history, history_from_spec, history_to_table};
 pub use instrument::CompositeInstrument;
 pub use reporting::{CompositeRebalanceResult, CompositeTrade};
 pub use spec::CompositeSpec;

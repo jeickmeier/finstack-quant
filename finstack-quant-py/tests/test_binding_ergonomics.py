@@ -8,6 +8,7 @@ and date-valued parameters accept both ISO strings and `datetime.date`.
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 import re
 from typing import Any
@@ -17,7 +18,9 @@ import pytest
 
 import finstack_quant as fq
 from finstack_quant.core.dates import StubKind
+from finstack_quant.core.money import Money
 from finstack_quant.statements import Evaluator, ModelBuilder
+from finstack_quant.statements_analytics import ScenarioResults, ScenarioSet, evaluate_scenario_set
 
 
 class TestVersion:
@@ -42,6 +45,22 @@ class TestVersion:
         assert "__version__" in fq.__all__
         # A lazily-imported name would be a module, not a string.
         assert not hasattr(fq.__version__, "__name__")
+
+
+def test_signatures_show_the_receiver_only_on_unbound_methods() -> None:
+    amount = Money(1, "USD")
+    assert str(inspect.signature(Money.round)) == "(self, /, scale, mode)"
+    assert str(inspect.signature(amount.round)) == "(scale, mode)"
+    assert str(inspect.signature(Money.zero)) == "(currency)"
+
+    builder = ModelBuilder("signatures").periods("2025Q1..Q1").value("revenue", [("2025Q1", 100.0)])
+    scenarios = ScenarioSet({"base": {}})
+    results = evaluate_scenario_set(builder.build(), scenarios)
+    assert str(inspect.signature(ScenarioSet.trace)) == "(self, /, scenario)"
+    assert str(inspect.signature(scenarios.trace)) == "(scenario)"
+    for method in ("to_pandas", "to_polars", "to_pyarrow"):
+        assert str(inspect.signature(getattr(ScenarioResults, method))) == "(self, /, metrics)"
+        assert str(inspect.signature(getattr(results, method))) == "(metrics)"
 
 
 class TestModelBuilderChaining:

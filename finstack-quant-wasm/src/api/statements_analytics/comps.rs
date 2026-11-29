@@ -112,30 +112,28 @@ pub fn regression_fair_value(
     }
 }
 
-/// Compute a canonical valuation multiple for a company-metric bag.
+/// Compute a canonical valuation multiple for one company.
 ///
 /// # Errors
 ///
-/// Rejects when `company_metrics` is not an object of numbers (or `null`),
+/// Rejects when `company_metrics` does not meet the `CompanyMetrics` schema,
 /// `multiple` is not a supported canonical identifier, or the computed value
 /// cannot be serialized. Missing, `null` or non-finite inputs and
 /// non-positive denominators return `undefined`.
-/// @param companyMetrics - Flat snake_case metric object (`enterprise_value`, `ebitda`, ...) supplying numerator and denominator inputs; a `null` value means the metric is missing.
-/// @param multiple - Supported valuation multiple identifier, such as EV/EBITDA or P/E.
+/// @param companyMetrics - Canonical `CompanyMetrics` (object or JSON), with company id and numerator and denominator inputs in the same currency where monetary.
+/// @param multiple - Supported valuation multiple identifier, such as `ev_ebitda` or `pe`.
 /// @returns The requested multiple, or `undefined` when inputs are missing or the denominator is not positive.
 #[wasm_bindgen(js_name = computeMultiple, unchecked_return_type = "number | undefined")]
 pub fn compute_multiple(
     #[wasm_bindgen(
         js_name = "companyMetrics",
-        unchecked_param_type = "Record<string, number | null | undefined> | string"
+        unchecked_param_type = "generated.statements_analytics.CompanyMetrics | string"
     )]
     company_metrics: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] multiple: JsValue,
 ) -> Result<Option<JsValue>, JsValue> {
     let multiple: &str = &js_string(&multiple, "multiple")?;
-    let metrics_map: std::collections::BTreeMap<String, Option<f64>> =
-        from_js_json(&company_metrics, "companyMetrics")?;
-    let metrics = fc::CompanyMetrics::from_flat_metrics("subject", metrics_map);
+    let metrics: fc::CompanyMetrics = from_js_json(&company_metrics, "companyMetrics")?;
     let multiple = multiple.parse::<fc::Multiple>().map_err(to_js_err)?;
     match fc::compute_multiple(&metrics, multiple) {
         Some(result) => to_js_value(&result).map(Some),

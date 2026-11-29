@@ -7,6 +7,7 @@ from typing import Any, Iterator, Optional
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.core import PeriodCalendar
 from finstack_quant.core.table import ArrowTable
 
 # Periods
@@ -121,6 +122,15 @@ class PeriodKind(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[type[PeriodKind], str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[type[PeriodKind], str]]
+            ``getattr``, the ``PeriodKind`` type, and the name of its class constant.
+        """
+        ...
 
 class PeriodId(_FactoryOnly):
     """
@@ -415,7 +425,7 @@ class PeriodId(_FactoryOnly):
         """
         ...
 
-    def shift(self, periods: int, calendar: str | dict[str, object]) -> PeriodId:
+    def shift(self, periods: int, calendar: PeriodCalendar | FiscalConfig) -> PeriodId:
         """
         Move by a signed number of periods of the same kind in a calendar.
 
@@ -424,11 +434,10 @@ class PeriodId(_FactoryOnly):
         periods : int
             Number of periods to move; negative moves back and ``0`` returns
             the identifier unchanged after validating it in ``calendar``.
-        calendar : str or dict
-            Serde form of the identifier's calendar context: ``"gregorian"``
-            for unprefixed ids, or ``{"fiscal": {"start_month": m,
-            "start_day": d}}`` for ``FY`` ids. The fiscal start sets how many
-            weeks and days a fiscal year holds.
+        calendar : PeriodCalendar | FiscalConfig
+            Use ``"gregorian"`` for an unprefixed identifier and a ``FiscalConfig``
+            or ``{"fiscal": {"start_month": m, "start_day": d}}`` for an ``FY``
+            identifier. The fiscal start determines the length of its year.
 
         Returns
         -------
@@ -446,10 +455,10 @@ class PeriodId(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.core.dates import PeriodId
+        >>> from finstack_quant.core.dates import FiscalConfig, PeriodId
         >>> str(PeriodId.quarter(2025, 4).shift(1, "gregorian"))
         '2026Q1'
-        >>> fiscal = {"fiscal": {"start_month": 10, "start_day": 1}}
+        >>> fiscal = FiscalConfig(10, 1)
         >>> str(PeriodId.parse("FY2025Q1").shift(-1, fiscal))
         'FY2024Q4'
         """
@@ -464,6 +473,15 @@ class PeriodId(_FactoryOnly):
     def __le__(self, other: PeriodId) -> bool: ...
     def __gt__(self, other: PeriodId) -> bool: ...
     def __ge__(self, other: PeriodId) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The period parser and the canonical period label.
+        """
+        ...
 
 class Period(_FactoryOnly):
     """
@@ -601,6 +619,15 @@ class Period(_FactoryOnly):
     def __str__(self) -> str: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class PeriodPlan(_FactoryOnly):
     """
@@ -780,6 +807,15 @@ class PeriodPlan(_FactoryOnly):
     def __repr__(self) -> str: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class FiscalConfig:
     """
@@ -884,6 +920,15 @@ class FiscalConfig:
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[type[FiscalConfig], tuple[int, int]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[type[FiscalConfig], tuple[int, int]]
+            The fiscal configuration type and its start month and day.
+        """
+        ...
 
 def build_periods(
     spec: str,

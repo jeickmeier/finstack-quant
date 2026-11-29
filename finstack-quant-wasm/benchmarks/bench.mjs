@@ -520,13 +520,6 @@ async function main() {
 
   function runValuationBenchmarks() {
     benchRequired(
-      'portfolio',
-      'parsePortfolioSpecJson (2 deposits)',
-      4000,
-      () => w.parsePortfolioSpecJson(PORTFOLIO_SPEC_JSON),
-      (result) => assert.equal(JSON.parse(result).positions.length, 2)
-    );
-    benchRequired(
       'valuations',
       'validateInstrumentJson (deposit)',
       2000,
@@ -1362,8 +1355,8 @@ async function main() {
     });
   }
 
-  bench('scenarios', 'validateScenarioSpec', 5000, () => {
-    w.validateScenarioSpec(SCENARIO_SPEC_JSON);
+  bench('scenarios', 'validateScenarioSpecJson', 5000, () => {
+    w.validateScenarioSpecJson(SCENARIO_SPEC_JSON);
   });
 
   // --- Extended benchmarks (additional coverage) --------------------------------

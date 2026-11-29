@@ -96,8 +96,8 @@ use indexmap::IndexMap;
 /// let result = ValuationResult::stamped("BOND-001", as_of, pv)
 ///     .with_measures(measures);
 ///
-/// assert_eq!(result.metric_str("ytm"), Some(0.0475));
-/// assert_eq!(result.metric_str("dv01"), Some(425.0));
+/// assert_eq!(result.get_metric("ytm"), Some(0.0475));
+/// assert_eq!(result.get_metric("dv01"), Some(425.0));
 /// # Ok(())
 /// # }
 /// ```
@@ -444,8 +444,12 @@ impl ValuationResult {
     }
 
     /// Get a metric by its exact string identifier.
-    pub fn metric_str(&self, id: &str) -> Option<f64> {
-        self.measures.get(id).copied()
+    ///
+    /// # Arguments
+    /// * `key` - Canonical wire metric key, including all encoded components
+    ///   for a bucketed measure. Returns `None` if the key is absent.
+    pub fn get_metric(&self, key: &str) -> Option<f64> {
+        self.measures.get(key).copied()
     }
 
     /// Return structured components and values for a composite base metric.
@@ -502,7 +506,7 @@ mod tests {
     use time::macros::date;
 
     #[test]
-    fn metric_str_matches_only_the_exact_canonical_wire_key() {
+    fn get_metric_matches_only_the_exact_canonical_wire_key() {
         let mut measures = IndexMap::new();
         measures.insert(MetricId::Dv01, 1.0);
         measures.insert(MetricId::composite(&MetricId::Pv01, &["USD-OIS"]), 2.0);
@@ -514,12 +518,12 @@ mod tests {
         )
         .with_measures(measures);
 
-        assert_eq!(result.metric_str("dv01"), Some(1.0));
-        assert_eq!(result.metric_str("pv01::USD-OIS"), Some(2.0));
-        assert_eq!(result.metric_str("pv01::USD_x2dOIS"), None);
-        assert_eq!(result.metric_str("pv01::EUR_x5fx2dOIS"), Some(3.0));
-        assert_eq!(result.metric_str("pv01::GBP-OIS"), None);
-        assert_eq!(result.metric_str("dv02"), None);
+        assert_eq!(result.get_metric("dv01"), Some(1.0));
+        assert_eq!(result.get_metric("pv01::USD-OIS"), Some(2.0));
+        assert_eq!(result.get_metric("pv01::USD_x2dOIS"), None);
+        assert_eq!(result.get_metric("pv01::EUR_x5fx2dOIS"), Some(3.0));
+        assert_eq!(result.get_metric("pv01::GBP-OIS"), None);
+        assert_eq!(result.get_metric("dv02"), None);
         assert_eq!(
             result.closest_metric_keys("DV01", 1),
             vec!["dv01".to_string()]
@@ -531,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn metric_str_is_exact_and_accessors_return_option_or_result() {
+    fn get_metric_is_exact_and_accessors_return_option_or_result() {
         let mut measures = IndexMap::new();
         measures.insert(MetricId::Dv01, 12.5);
         measures.insert(MetricId::custom("dv01_extra"), 99.0);
@@ -543,9 +547,9 @@ mod tests {
         )
         .with_measures(measures);
 
-        assert_eq!(result.metric_str("dv01"), Some(12.5));
-        assert_eq!(result.metric_str("dv01_extra"), Some(99.0));
-        assert_eq!(result.metric_str("dv"), None);
+        assert_eq!(result.get_metric("dv01"), Some(12.5));
+        assert_eq!(result.get_metric("dv01_extra"), Some(99.0));
+        assert_eq!(result.get_metric("dv"), None);
         assert_eq!(result.metric(MetricId::Dv01), Some(12.5));
         assert_eq!(result.metric(MetricId::Dv01), Some(12.5));
         assert_eq!(result.metric(MetricId::Cs01), None);

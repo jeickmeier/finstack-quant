@@ -145,3 +145,31 @@ test('M1-A: core instruments support toBuilder() id round-trip', () => {
     rebuilt.free();
   }
 });
+
+test('Seeded FX and credit builders preserve fields and leave the source untouched', () => {
+  const cases = [
+    instruments.FxForward,
+    instruments.FxOption,
+    instruments.AssetBackedFacility,
+    instruments.StructuredCredit,
+    instruments.CreditDefaultSwap,
+    instruments.CdsIndex,
+    instruments.CdsTranche,
+    instruments.CdsOption,
+  ];
+  for (const Instrument of cases) {
+    const original = Instrument.example();
+    const originalSpec = JSON.parse(original.toJson()).instrument.spec;
+    const builder = original.toBuilder();
+    const updated = builder.id('EDITED-CONTRACT').build();
+    assert.equal(updated.id, 'EDITED-CONTRACT');
+    assert.deepEqual(JSON.parse(updated.toJson()).instrument.spec, {
+      ...originalSpec,
+      id: 'EDITED-CONTRACT',
+    });
+    assert.deepEqual(JSON.parse(original.toJson()).instrument.spec, originalSpec);
+    updated.free();
+    builder.free();
+    original.free();
+  }
+});

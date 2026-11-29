@@ -8,6 +8,7 @@
 
 use crate::utils::input::{from_js_json, js_f64, js_string, js_uint, json_text, opt_json_text};
 use crate::utils::{to_js_err, to_js_value};
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::composite::{
     CompositeInstrument, CompositeMarketObservation, CompositeSpec, history, history_from_spec,
 };
@@ -86,6 +87,52 @@ pub fn initialize_composite(
         )
         .map_err(to_js_err)?;
     to_js_value(&result)
+}
+
+/// Collect the market-data identifiers required by a resolved composite.
+///
+/// # Arguments
+///
+/// * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
+///
+/// # Errors
+///
+/// Throws if the envelope or a leg is invalid or a leg cannot enumerate its market dependencies.
+///
+/// @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
+/// @returns Market dependencies merged across the composite legs, including its configured FX01 pair when present.
+/// @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for invalid instrument or dependency data.
+#[wasm_bindgen(js_name = compositeMarketDependencies, unchecked_return_type = "generated.valuations.MarketDependencies")]
+pub fn composite_market_dependencies(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.InstrumentEnvelope | string")]
+    instrument: JsValue,
+) -> Result<JsValue, JsValue> {
+    let json = json_text(&instrument, "instrument")?;
+    let composite = parse_composite(&json)?;
+    super::typed::market_dependencies(&composite)
+}
+
+/// Return the canonical default pricing-model label for a resolved composite.
+///
+/// # Arguments
+///
+/// * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
+///
+/// # Errors
+///
+/// Throws if the argument cannot be decoded as a valid composite envelope.
+///
+/// @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
+/// @returns The Rust instrument's default pricing-model label, currently `"discounting"`.
+/// @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for an invalid or non-composite envelope.
+#[wasm_bindgen(js_name = compositeDefaultModel)]
+pub fn composite_default_model(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.InstrumentEnvelope | string")]
+    instrument: JsValue,
+) -> Result<String, JsValue> {
+    let json = json_text(&instrument, "instrument")?;
+    let composite = parse_composite(&json)?;
+    Ok(composite.default_model().to_string())
 }
 
 /// Explicitly rebalance a resolved composite without mutating the prior state.

@@ -195,6 +195,16 @@ class ScorecardMetric:
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class ScorecardConfig:
     """
     Configuration for credit scorecard analysis.
@@ -379,6 +389,16 @@ class ScorecardConfig:
         >>> ScorecardConfig.from_json(config.to_json()).period
         '2025Q1'
 
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 
@@ -646,6 +666,16 @@ class ScorecardReport(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class CreditScorecardExtension:
     """
     Credit scorecard extension for rating assignment and stress testing.
@@ -669,6 +699,16 @@ class CreditScorecardExtension:
     'credit policy 2026'
 
     """
+
+    def __repr__(self) -> str:
+        """Display the identifier of the resolved rating scale.
+
+        Returns
+        -------
+        str
+            A summary naming the extension and its scale.
+        """
+        ...
 
     def __init__(self, config: ScorecardConfig, registry: RatingScaleRegistry) -> None:
         """

@@ -19,7 +19,7 @@ class CovenantBreach(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     >>> _ = engine.evaluate_and_track({"total_leverage": 7.5, "senior_leverage": 3.0}, "2026-03-31", "incurrence")
     >>> breach = engine.breach_history[0]
     >>> breach.covenant_id, breach.breach_date.isoformat(), breach.is_cured
@@ -186,13 +186,22 @@ class CovenantBreach(_FactoryOnly):
         """
 
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class CovenantEngine:
     """
     Covenant package: specifications, waivers and accumulated breach history.
 
     Build it empty and chain ``add_spec`` / ``add_waiver``, or start from a
-    template with :meth:`from_specs`. ``evaluate`` returns a ``dict`` keyed by
+    template with :meth:`from_template`. ``evaluate`` returns a ``dict`` keyed by
     covenant label in spec order. Only ``specs`` is required in the JSON
     document; ``breach_history``, ``windows`` and ``waivers`` default to
     empty. Windows (``CovenantWindow``) are reachable only through JSON.
@@ -200,7 +209,7 @@ class CovenantEngine:
     Examples
     --------
     >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50.0)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50.0)))
     >>> list(
     ...     engine.evaluate(
     ...         {"debt_to_ebitda": 4.0, "interest_coverage": 3.0, "fixed_charge_coverage": 1.5, "capex": 40.0},
@@ -212,17 +221,29 @@ class CovenantEngine:
     4
     """
 
-    def __init__(self) -> None:
-        """
-        Create an empty engine.
+    def __init__(self, specs: list[CovenantSpec] | None = None) -> None:
+        """Create an engine with authored specifications and empty history.
 
-        Inputs are stored verbatim, so this constructor does not raise.
+        Parameters
+        ----------
+        specs : list[CovenantSpec] | None
+            Specifications in evaluation order. ``None`` starts an empty
+            package. Verify thresholds and scopes before execution with
+            :meth:`validate`.
+
+        Raises
+        ------
+        TypeError
+            If the supplied specifications cannot be read as a sequence of
+            ``CovenantSpec`` instances.
 
         Examples
         --------
-        >>> from finstack_quant.covenants import CovenantEngine
+        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
         >>> len(CovenantEngine())
         0
+        >>> len(CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5))))
+        3
         """
 
     @staticmethod
@@ -252,35 +273,6 @@ class CovenantEngine:
         3
         """
         ...
-
-    @staticmethod
-    def from_specs(specs: list[CovenantSpec]) -> CovenantEngine:
-        """
-        Create an engine holding ``specs``.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        specs : list[CovenantSpec]
-            Specifications in evaluation order, for example a template package.
-
-        Returns
-        -------
-        CovenantEngine
-            Engine with the given specs and no waivers or breaches.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> [
-        ...     s.covenant.label
-        ...     for s in CovenantEngine.from_specs(
-        ...         covenant_template(CovenantTemplate.real_estate(1.25, 0.08, 0.75))
-        ...     ).specs
-        ... ]
-        ['min_dscr', 'min_debt_yield', 'max_ltv']
-        """
 
     def add_spec(self, spec: CovenantSpec) -> CovenantEngine:
         """
@@ -364,7 +356,7 @@ class CovenantEngine:
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+        >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
         >>> report = engine.evaluate({"total_leverage": 5.0, "senior_leverage": 3.0}, "2026-03-31")[
         ...     "max_senior_leverage"
         ... ]
@@ -410,7 +402,7 @@ class CovenantEngine:
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+        >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
         >>> _ = engine.evaluate_and_track({"total_leverage": 7.5, "senior_leverage": 3.0}, "2026-03-31", "incurrence")
         >>> _ = engine.evaluate_and_track({"total_leverage": 6.5, "senior_leverage": 3.0}, "2026-04-15", "incurrence")
         >>> engine.breach_history[0].is_cured
@@ -455,7 +447,7 @@ class CovenantEngine:
         --------
         >>> import pandas as pd
         >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+        >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
         >>> frame = pd.DataFrame(
         ...     {"total_leverage": [6.0, 7.5], "senior_leverage": [3.0, 3.5]},
         ...     index=pd.to_datetime(["2026-03-31", "2026-06-30"]),
@@ -484,7 +476,8 @@ class CovenantEngine:
         Raises
         ------
         ValueError
-            If ``json`` is malformed or carries unknown fields.
+            If ``json`` is malformed, carries unknown fields, or contains
+            invalid specs, testing windows or waivers.
 
         Examples
         --------
@@ -552,6 +545,15 @@ class CovenantEngine:
 
     def __len__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
 
 class CovenantTemplate(_FactoryOnly):
     """
@@ -793,7 +795,15 @@ class CovenantTemplate(_FactoryOnly):
             If serialization fails.
         """
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __eq__(self, other: object) -> bool: ...
 
 def covenant_template(template: CovenantTemplate) -> list[CovenantSpec]:
@@ -809,7 +819,7 @@ def covenant_template(template: CovenantTemplate) -> list[CovenantSpec]:
     -------
     list[CovenantSpec]
         The package's specs in their documented order, ready for
-        :meth:`CovenantEngine.from_specs`.
+        :meth:`CovenantEngine`.
 
     Raises
     ------
@@ -847,7 +857,7 @@ def reports_table(reports: dict[str, CovenantReport]) -> ArrowTable:
     Examples
     --------
     >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template, reports_table
-    >>> engine = CovenantEngine.from_specs(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
+    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
     >>> table = reports_table(engine.evaluate({"total_leverage": 5.0, "senior_leverage": 3.0}, "2026-03-31"))
     >>> table.to_dict()["covenant"]
     ['max_total_leverage', 'max_senior_leverage', 'negative']

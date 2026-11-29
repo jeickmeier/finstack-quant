@@ -436,7 +436,7 @@ fn test_mc_utilization_mean_reversion() {
 /// - One without a cap → uses full 8% index rate
 /// - One with `index_cap_bp = 300` (3% cap) → caps index to 3%
 ///
-/// Uses `RevolvingCreditPricer::price_with_paths` to invoke the MC engine directly
+/// Uses `RevolvingCredit::price_with_paths` to invoke the MC engine directly
 /// (the `value()` fast path falls back to deterministic pricing for stochastic specs).
 ///
 /// Near-zero utilization volatility ensures deterministic paths so the
@@ -445,7 +445,6 @@ fn test_mc_utilization_mean_reversion() {
 fn test_mc_stochastic_floating_rate_index_cap() {
     use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
     use rust_decimal::Decimal;
 
     let val_date = date!(2025 - 01 - 01);
@@ -534,15 +533,15 @@ fn test_mc_stochastic_floating_rate_index_cap() {
     // Price via the MC engine (not value() which uses the deterministic fast path)
     // Facility without cap: index rate ≈ 8%, all-in ≈ 9%
     let facility_no_cap = make_stoch_spec("RC-MC-NOCAP", None);
-    let mc_no_cap =
-        RevolvingCreditPricer::price_with_paths(&facility_no_cap, &market, val_date).unwrap();
+    let mc_no_cap = facility_no_cap.price_with_paths(&market, val_date).unwrap();
     let pv_no_cap = mc_no_cap.mc_result.estimate.mean.amount();
 
     // Facility with index cap at 300 bp (3%): index rate capped at 3%, all-in ≈ 4%
     let cap_300 = Decimal::try_from(300.0).expect("valid");
     let facility_with_cap = make_stoch_spec("RC-MC-CAP300", Some(cap_300));
-    let mc_with_cap =
-        RevolvingCreditPricer::price_with_paths(&facility_with_cap, &market, val_date).unwrap();
+    let mc_with_cap = facility_with_cap
+        .price_with_paths(&market, val_date)
+        .unwrap();
     let pv_with_cap = mc_with_cap.mc_result.estimate.mean.amount();
 
     // Both should produce positive PV
@@ -580,7 +579,6 @@ fn test_mc_stochastic_floating_rate_index_cap() {
 fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
     use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
     use finstack_quant_valuations_fixed_income::revolving_credit::{
         CreditSpreadProcessSpec, InterestRateProcessSpec, McConfig,
     };
@@ -659,14 +657,16 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
             .expect("overnight revolver")
     };
 
-    let err = RevolvingCreditPricer::price_with_paths(&make_facility(0.01), &market, val_date)
+    let err = make_facility(0.01)
+        .price_with_paths(&market, val_date)
         .expect_err("overnight + HW sigma>0 must fail");
     assert!(
         err.to_string().contains("daily fixing path"),
         "unexpected error: {err}"
     );
 
-    let priced = RevolvingCreditPricer::price_with_paths(&make_facility(0.0), &market, val_date)
+    let priced = make_facility(0.0)
+        .price_with_paths(&market, val_date)
         .expect("overnight + HW sigma=0 must price");
     assert!(
         priced.mc_result.estimate.mean.amount().is_finite(),
@@ -676,7 +676,6 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
 
 #[test]
 fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
-    use finstack_quant_valuations_fixed_income::revolving_credit::RevolvingCreditPricer;
     let start = date!(2025 - 01 - 01);
     let end = date!(2026 - 01 - 01);
     let market = MarketContext::new()
@@ -723,8 +722,7 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
             config.mc_paths = Some(20_000);
             config.mc_antithetic = Some(false);
             config.mc_seed_scenario = Some(seed.into());
-            let result =
-                RevolvingCreditPricer::price_with_paths(&facility, &market, start).unwrap();
+            let result = facility.price_with_paths(&market, start).unwrap();
             let estimate = result.mc_result.estimate;
             let half_width = 2.5758293035489004 * estimate.stderr;
             assert!(

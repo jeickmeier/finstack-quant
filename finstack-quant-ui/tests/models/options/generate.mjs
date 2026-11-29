@@ -51,7 +51,7 @@ for (const [name, model] of Object.entries(models)) {
     solve: { kind: "implied_vol", price: priceResult.value.price },
   };
   cases[`${name}_price`] = { request: priced, envelope: priceResult };
-  cases[`${name}_implied_vol`] = {
+  cases[`${name}_inversion`] = {
     request: solved,
     envelope: calculate(solved),
   };

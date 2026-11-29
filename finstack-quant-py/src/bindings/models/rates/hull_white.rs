@@ -44,7 +44,7 @@ impl PyHullWhiteParams {
 
     #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.piecewise")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, kappa, times, values)")]
+    #[pyo3(text_signature = "($cls, kappa, times, values)")]
     fn piecewise(
         _cls: &Bound<'_, PyType>,
         kappa: f64,
@@ -54,12 +54,6 @@ impl PyHullWhiteParams {
         HullWhiteParams::piecewise(kappa, times, values)
             .map(Self::from_inner)
             .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.kappa")]
-    #[getter]
-    fn kappa(&self) -> f64 {
-        self.inner.kappa
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.get_times")]
@@ -73,19 +67,19 @@ impl PyHullWhiteParams {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.get_sigma")]
-    #[pyo3(text_signature = "(self, t)")]
+    #[pyo3(text_signature = "($self, t)")]
     fn get_sigma(&self, t: f64) -> PyResult<f64> {
         self.inner.get_sigma(t).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.state_variance")]
-    #[pyo3(text_signature = "(self, t)")]
+    #[pyo3(text_signature = "($self, t)")]
     fn state_variance(&self, t: f64) -> PyResult<f64> {
         self.inner.state_variance(t).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.state_covariance")]
-    #[pyo3(text_signature = "(self, left_time, right_time)")]
+    #[pyo3(text_signature = "($self, left_time, right_time)")]
     fn state_covariance(&self, left_time: f64, right_time: f64) -> PyResult<f64> {
         self.inner
             .state_covariance(left_time, right_time)
@@ -93,7 +87,7 @@ impl PyHullWhiteParams {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.bond_vol")]
-    #[pyo3(text_signature = "(self, t, expiry, maturity)")]
+    #[pyo3(text_signature = "($self, t, expiry, maturity)")]
     fn bond_vol(&self, t: f64, expiry: f64, maturity: f64) -> PyResult<f64> {
         self.inner.bond_vol(t, expiry, maturity).map_err(core_to_py)
     }
@@ -107,6 +101,11 @@ impl PyHullWhiteParams {
         )
     }
 }
+
+crate::bindings::macros::py_getters!(PyHullWhiteParams |s| {
+    #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.kappa")]
+    kappa -> f64 = s.inner.kappa;
+});
 
 wire_methods!(
     PyHullWhiteParams,
@@ -196,10 +195,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

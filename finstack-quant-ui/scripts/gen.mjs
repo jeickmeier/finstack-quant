@@ -134,7 +134,7 @@ export async function generate(repo = repoRoot) {
           "relative_value_report",
           "relative_value_report_config",
           "dcf_options",
-          "dcf_sensitivity_result",
+          "dcf_shock_report",
           "lbo_request",
           "lbo_result",
           "sensitivity_result",

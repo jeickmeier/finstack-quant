@@ -1,83 +1,8 @@
 //! DCF, WACC, goal-seek, formula explanation, and report WASM entry points.
 
-use crate::utils::input::{
-    from_js_json, js_f64, js_opt_f64, js_opt_string, js_string, js_string_seq, json_text,
-    opt_json_text,
-};
+use crate::utils::input::{from_js_json, js_string, js_string_seq, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
-
-/// Rank the headline DCF assumptions by enterprise-value impact.
-///
-/// The statement model is evaluated once; each shocked point re-runs only the
-/// DCF. Returns a structured JavaScript object with the baseline enterprise
-/// value, tornado entries as deltas versus that baseline sorted by descending
-/// absolute swing, and the effective (possibly clamped) shock levels.
-///
-/// # Errors
-///
-/// Rejects malformed model, terminal-value or options JSON (an
-/// unknown options key included), model-evaluation failures, a missing UFCF
-/// series or model currency, inconsistent WACC or terminal-value assumptions,
-/// a missing or incomplete exit-multiple metric node, missing bridge inputs,
-/// valuation failures, or failure to serialize the sensitivity result.
-/// @param modelJson - Financial-model specification JSON.
-/// @param wacc - Baseline weighted average cost of capital in decimal form (0.10 = 10%).
-/// @param terminalValueJson - Terminal-value spec JSON selecting whether growth or the exit multiple is shocked.
-/// @param ufcfNode - Node identifier holding monetary unlevered free cash flow in model currency for the forecast periods; omitted uses the canonical "ufcf" node. Gordon Growth / H-Model terminal cash flow requires a complete contiguous calendar year at the forecast end.
-/// @param netDebtOverride - Optional net debt in model currency; otherwise requires debt and cash in that currency from a period ending on or before valuation.
-/// @param optionsJson - Optional Rust `DcfOptions` JSON; every field is optional and a missing one takes its default: `mid_year_convention` (false), `wacc_sensitivity_bump` (0.01 = +/-100 bp), `wacc_denominator_epsilon` (0.005), `max_stable_growth_rate` (0.05), `exit_multiple_bump` (`{"absolute": 1.0}` turns or `{"relative": 0.10}`), `exit_multiple_metric_node` (flow node whose complete trailing year supplies the exit-multiple metric), `equity_bridge`, `shares_outstanding`, `valuation_discounts`. Unknown keys are rejected.
-/// @returns Ranked DCF-assumption impacts on enterprise value.
-#[wasm_bindgen(js_name = dcfSensitivity, unchecked_return_type = "DcfSensitivityResult")]
-pub fn dcf_sensitivity(
-    #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] wacc: JsValue,
-    #[wasm_bindgen(js_name = "terminalValueJson", unchecked_param_type = "JsonInput")]
-    terminal_value_json: JsValue,
-    #[wasm_bindgen(js_name = "ufcfNode", unchecked_optional_param_type = "string | null")]
-    ufcf_node: Option<JsValue>,
-    #[wasm_bindgen(
-        js_name = "netDebtOverride",
-        unchecked_optional_param_type = "number | null"
-    )]
-    net_debt_override: Option<JsValue>,
-    #[wasm_bindgen(
-        js_name = "optionsJson",
-        unchecked_optional_param_type = "JsonInput | null"
-    )]
-    options_json: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let wacc = js_f64(&wacc, "wacc")?;
-    let net_debt_override = js_opt_f64(net_debt_override.as_ref(), "netDebtOverride")?;
-    use finstack_quant_statements_analytics::analysis::{DEFAULT_UFCF_NODE, DcfOptions};
-
-    let model_json: &str = &json_text(&model_json, "modelJson")?;
-    let terminal_value_json: &str = &json_text(&terminal_value_json, "terminalValueJson")?;
-    let ufcf_node = js_opt_string(ufcf_node.as_ref(), "ufcfNode")?;
-    let options_json = opt_json_text(options_json.as_ref(), "optionsJson")?;
-
-    let model = crate::api::statements::load_model_text(model_json)?;
-    let terminal_value: finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec =
-        serde_json::from_str(terminal_value_json).map_err(to_js_err)?;
-    let options: DcfOptions = options_json
-        .map(|json| serde_json::from_str(&json).map_err(to_js_err))
-        .transpose()?
-        .unwrap_or_default();
-
-    let result = finstack_quant_statements_analytics::analysis::dcf_sensitivity(
-        &model,
-        wacc,
-        terminal_value,
-        ufcf_node.as_deref().unwrap_or(DEFAULT_UFCF_NODE),
-        net_debt_override,
-        &options,
-    )
-    .map_err(to_js_err)?;
-
-    // Serde form of the Rust `DcfSensitivityResult`; `baseline_enterprise_value`
-    // is a `Money` wire object (`{amount, currency}`).
-    to_js_value(&result)
-}
 
 /// Compute weighted-average cost of capital (WACC) using exact capital weights.
 ///
@@ -252,36 +177,21 @@ pub fn pl_summary_report_text(
     Ok(report.to_string())
 }
 
-/// Generate a credit assessment report as formatted text.
+/// Format the assessment-period credit metrics without evaluating the statements again.
 ///
-/// Trailing-year ratios step through the results' period plan and are
-/// omitted when the twelve months are incomplete; a daily plan needs every
-/// calendar day.
-///
-/// # Errors
-///
-/// Rejects malformed `results_json`, a `period` value that is not a valid
-/// statement period identifier, a `period` absent from the results' plan,
-/// or a ratio that requires a trailing-year window on a weekly plan.
-/// @param resultsJson - Evaluated statement-result JSON.
-/// @param period - Statement period identifier, such as `2025Q4`, in the results' own timeline and frequency.
-/// @returns Formatted text with the available credit metrics at the requested period.
-#[wasm_bindgen(js_name = creditAssessmentReportText)]
-pub fn credit_assessment_report_text(
-    #[wasm_bindgen(js_name = "resultsJson", unchecked_param_type = "JsonInput")]
-    results_json: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "string")] period: JsValue,
+/// @param assessment - Structured report returned by `creditAssessment`, or its JSON encoding.
+/// @returns Multiline text headed by the assessment period, with available ratios in turns and free cash flow in millions.
+/// @throws FinstackError with kind `validation` if the assessment does not match its JSON schema, or TypeError if the input contains a non-JSON value.
+#[wasm_bindgen(js_name = creditAssessmentToText)]
+pub fn credit_assessment_to_text(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.CreditAssessment | string"
+    )]
+    assessment: JsValue,
 ) -> Result<String, JsValue> {
-    let results_json: &str = &json_text(&results_json, "resultsJson")?;
-    let period: &str = &js_string(&period, "period")?;
-    let results: finstack_quant_statements::evaluator::StatementResult =
-        serde_json::from_str(results_json).map_err(to_js_err)?;
-    let period: finstack_quant_core::dates::PeriodId = period.parse().map_err(to_js_err)?;
-    let report = finstack_quant_statements_analytics::analysis::CreditAssessmentReport::new(
-        &results, period,
-    )
-    .map_err(to_js_err)?;
-    Ok(report.to_string())
+    let assessment: finstack_quant_statements_analytics::analysis::CreditAssessment =
+        from_js_json(&assessment, "assessment")?;
+    Ok(assessment.to_text())
 }
 
 /// Compute a structured credit assessment (leverage, coverage, FCF).
@@ -316,7 +226,7 @@ pub fn credit_assessment(
         serde_json::from_str(results_json).map_err(to_js_err)?;
     let period: finstack_quant_core::dates::PeriodId = period.parse().map_err(to_js_err)?;
     let assessment =
-        finstack_quant_statements_analytics::analysis::CreditAssessment::compute(&results, period)
+        finstack_quant_statements_analytics::analysis::credit_assessment(&results, period)
             .map_err(to_js_err)?;
     to_js_value(&assessment)
 }

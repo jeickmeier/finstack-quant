@@ -215,8 +215,8 @@ pub fn instrument_envelope_from_spec(
 
 /// Parse a canonical envelope into one concrete instrument type.
 ///
-/// This is the typed twin of [`validate_typed_instrument_json`]: the envelope
-/// is parsed and validated by [`parse_instrument_from_json`], then converted
+/// The canonical envelope is parsed and validated by
+/// [`parse_instrument_from_json`], then converted
 /// with the registry-generated `TryFrom<InstrumentJson>` impl of `T`.
 ///
 /// # Arguments
@@ -237,32 +237,6 @@ where
     T::try_from(parse_instrument_from_json(json)?)
 }
 
-/// Validate a canonical envelope for one exact instrument type.
-///
-/// # Arguments
-///
-/// * `type_tag` - Canonical instrument discriminator expected by the caller.
-/// * `json` - Required canonical v1 instrument envelope.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` when `json` is malformed, uses another
-/// instrument type, fails validation, or cannot be canonically serialized.
-pub fn validate_typed_instrument_json(
-    type_tag: &str,
-    json: &str,
-) -> finstack_quant_core::Result<String> {
-    let instrument = parse_instrument_from_json(json)?;
-    let actual = instrument.type_tag();
-    if actual != type_tag {
-        return Err(crate::instruments::json_loader::instrument_type_mismatch(
-            type_tag, actual,
-        ));
-    }
-    serde_json::to_string(&InstrumentEnvelope::new(instrument))
-        .map_err(|error| Error::Validation(format!("invalid instrument JSON: {error}")))
-}
-
 /// Validate a v1 instrument envelope against the pricing contract and return
 /// its canonical JSON representation.
 ///
@@ -275,11 +249,14 @@ pub fn validate_typed_instrument_json(
 ///   envelope configuration. Only supplied fields replace stored values;
 ///   omitted fields, including individual `bump_config` fields, are retained.
 ///   Explicit `null` clears an optional field to its default behavior.
+/// * `type_tag` - Optional canonical discriminator required by the caller,
+///   such as `"bond"`. `None` accepts every registered instrument type.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when parsing, metric-pricing override merging,
-/// instrument validation, or canonical serialization fails.
+/// Returns `Error::Validation` for malformed JSON, invalid metric-pricing
+/// overrides, invalid instruments, a mismatch against `type_tag`, or failed
+/// canonical serialization.
 #[tracing::instrument(
     name = "valuations.json.validate_instrument",
     level = "debug",
@@ -293,9 +270,18 @@ pub fn validate_typed_instrument_json(
 pub fn validate_instrument_json(
     json: &str,
     metric_pricing_overrides: Option<&str>,
+    type_tag: Option<&str>,
 ) -> finstack_quant_core::Result<String> {
     let envelope = decode_envelope_with_metric_overrides(json, metric_pricing_overrides)?;
     envelope.instrument.validate_for_pricing()?;
+    let actual = envelope.instrument.type_tag();
+    if let Some(expected) = type_tag
+        && actual != expected
+    {
+        return Err(crate::instruments::json_loader::instrument_type_mismatch(
+            expected, actual,
+        ));
+    }
     serde_json::to_string(&envelope)
         .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))
 }
@@ -383,28 +369,6 @@ pub fn parse_boxed_instruments_from_json(
                 .into_boxed()
         })
         .collect()
-}
-
-/// Pretty-print JSON for inspection-oriented binding APIs.
-///
-/// This reformats arbitrary valid JSON; it does not validate that the value is
-/// an instrument payload. Use [`validate_instrument_json`] when the caller also
-/// needs pricing-contract validation.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` when `json` is malformed or cannot be rendered
-/// as a JSON string.
-///
-/// # Arguments
-///
-/// * `json` - UTF-8 JSON text to parse and reserialize with canonical
-///   indentation; it need not be an instrument envelope.
-pub fn pretty_instrument_json(json: &str) -> finstack_quant_core::Result<String> {
-    let value: Value = serde_json::from_str(json)
-        .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))?;
-    serde_json::to_string_pretty(&value)
-        .map_err(|e| Error::Validation(format!("invalid instrument JSON: {e}")))
 }
 
 pub(super) fn resolve_model_key(
@@ -644,7 +608,7 @@ pub fn price_instrument(
 /// Returns an error for the same input, market-data, or pricing failures as
 /// [`price_instrument`], and a validation error if any computed greek is
 /// non-finite (hosts would otherwise emit `null`).
-pub fn present_standard_option_greeks(
+pub fn standard_option_greeks(
     instrument: &ParsedInstrument,
     market: &MarketContext,
     as_of: &str,
@@ -679,7 +643,7 @@ pub fn present_standard_option_greeks(
     )?;
     let pairs: Vec<(&'static str, f64)> = STANDARD_OPTION_GREEKS
         .iter()
-        .filter_map(|m| result.metric_str(m).map(|v| (*m, v)))
+        .filter_map(|m| result.get_metric(m).map(|v| (*m, v)))
         .collect();
     if let Some((metric, value)) = pairs.iter().find(|(_, v)| !v.is_finite()) {
         return Err(finstack_quant_core::Error::Validation(format!(

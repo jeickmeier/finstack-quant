@@ -27,14 +27,12 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Sequence
-from types import ModuleType
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import polars as pl
-from finstack_quant.core.table import ArrowTable
 
 TransformParams = dict[str, Any]
 KeyColumn = Sequence[str | datetime.date] | pd.Series | pl.Series | npt.NDArray[Any] | Any
@@ -69,7 +67,6 @@ __all__ = [
     "PanelTransformResult",
     "PanelTransformSpec",
     "TimeSeriesOp",
-    "dataframe",
     "neutralize",
     "neutralize_and_zscore",
     "rank_to_weights",
@@ -81,5 +78,3 @@ __all__ = [
     "transform_timeseries",
     "transform_timeseries_pairwise",
 ]
-
-dataframe: ModuleType

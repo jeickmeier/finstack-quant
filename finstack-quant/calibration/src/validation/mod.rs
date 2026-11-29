@@ -19,8 +19,5 @@ pub(crate) mod surfaces;
 pub use config::{RateBounds, RateBoundsPolicy, ValidationConfig, ValidationMode};
 pub use curves::CurveValidator;
 pub(crate) use preflight::preflight_step;
-pub use surfaces::{
-    validate_butterfly_spread, validate_calendar_spread, validate_surface, validate_vol_bounds,
-};
 
 pub(crate) use attach::attach_validation_result;

@@ -20,7 +20,7 @@
 //!   model.
 //! - Use [`crate::analysis::ScenarioSet`] and [`crate::analysis::run_variance`] when comparing multiple
 //!   operating cases.
-//! - Use [`crate::analysis::forecast_breaches`] and [`crate::analysis::compute_credit_context`] for lender-style
+//! - Use [`crate::analysis::forecast_statement_covenants`] and [`crate::analysis::evaluate_credit_context`] for lender-style
 //!   compliance and coverage analysis.
 //!
 //! ## Conventions
@@ -56,11 +56,9 @@ pub use credit::capital_structure::{
     CapitalStructureSummary, CapitalStructureSummaryConfig, CapitalStructureTranche,
     DebtInstrumentKind, MaturityWallBucket, capital_structure_summary,
 };
-pub use credit::covenants::{StatementsAdapter, evaluate_covenants, forecast_breaches};
 pub use credit::credit_context::{
-    CreditContextMetrics, CreditContextReport, CreditContextSpec, CreditMeasure,
-    CreditMeasureCoverage, CreditMeasureRow, CreditMeasureValue, CreditNumeratorNodes,
-    CreditReferenceValue, compute_credit_context, evaluate_credit_context,
+    CreditContextReport, CreditContextSpec, CreditMeasure, CreditMeasureCoverage, CreditMeasureRow,
+    CreditMeasureValue, CreditReferenceValue, evaluate_credit_context,
 };
 pub use credit::scoring_bridge::{
     CreditScoringModel, StatementScoringMapping, score_statement, score_statement_series,
@@ -75,10 +73,11 @@ pub use introspection::{
     DependencyTracer, DependencyTree, Explanation, ExplanationStep, explain_formula,
     render_tree_ascii, render_tree_detailed,
 };
-pub use reports::{
-    CreditAssessment, CreditAssessmentPoint, CreditAssessmentReport, PLSummaryReport,
+pub use reports::{CreditAssessment, CreditAssessmentPoint, PLSummaryReport, credit_assessment};
+pub use scenarios::scenario_set::{
+    ScenarioDefinition, ScenarioDiff, ScenarioResults, ScenarioSet, evaluate_scenario_set,
+    scenario_diff,
 };
-pub use scenarios::scenario_set::{ScenarioDefinition, ScenarioDiff, ScenarioResults, ScenarioSet};
 pub use scenarios::sensitivity::{generate_tornado_entries, run_sensitivity};
 pub use scenarios::types::{
     ParameterSpec, SensitivityConfig, SensitivityMode, SensitivityResult, SensitivityScenario,
@@ -88,9 +87,7 @@ pub use scenarios::variance::{
     BridgeChart, BridgeStep, VarianceConfig, VarianceReport, VarianceRow, run_variance,
     variance_bridge,
 };
-pub use valuation::corporate::dcf::{
-    evaluate_corporate_dcf, evaluate_dcf, evaluate_dcf_from_results,
-};
+pub use valuation::corporate::dcf::{evaluate_dcf, evaluate_dcf_from_results};
 pub use valuation::corporate::path::{
     DcfDistributionResult, DcfPathQuantile, DcfPathValue, evaluate_dcf_monte_carlo,
 };
@@ -101,16 +98,17 @@ pub use valuation::corporate::sensitivity::{
 };
 pub use valuation::corporate::types::{
     CorporateDcfRequest, CorporateValuationResult, DEFAULT_UFCF_NODE, DcfInputs, DcfOptions,
-    DcfPeriodRow, DcfProjection, ExitMultipleBump, StatementValuationCut, TerminalFcffBasis,
+    DcfPeriodRow, DcfProjection, StatementValuationCut, TerminalFcffBasis,
 };
-pub use valuation::corporate::wacc::{DcfSensitivityResult, WaccInputs, dcf_sensitivity, wacc};
+pub use valuation::corporate::wacc::{WaccInputs, wacc};
 pub use valuation::lbo::{
     LboAcquisition, LboCheckMappings, LboCheckSuite, LboDebtFunding, LboEarnings, LboEarningsBasis,
     LboExitBridge, LboFunding, LboFundingResult, LboQualification, LboRequest, LboResult,
     evaluate_lbo,
 };
 pub use valuation::orchestrator::{
-    CorporateAnalysis, CorporateAnalysisBuilder, CorporateAnalysisOptions, run_corporate_analysis,
+    CorporateAnalysis, CorporateAnalysisBuilder, CorporateAnalysisOptions, CorporateCreditRequest,
+    run_corporate_analysis,
 };
 
 pub use checks::consistency::growth_rate::GrowthRateConsistency;

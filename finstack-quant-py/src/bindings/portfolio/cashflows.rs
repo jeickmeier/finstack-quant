@@ -1,5 +1,4 @@
-//! Python bindings for the portfolio cashflow ladder: `aggregate_full_cashflows`,
-//! `net_in_currency_by_date_json` and `PortfolioCashflows`.
+//! Python bindings for `aggregate_full_cashflows` and `PortfolioCashflows`.
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
@@ -9,8 +8,6 @@ use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::core_to_py;
-use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::types::CurveId;
@@ -38,48 +35,18 @@ crate::bindings::macros::serde_repr!(
 
 #[pymethods]
 impl PyPortfolioCashflowPositionSummary {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.position_id")]
-    #[getter]
-    fn position_id(&self) -> &str {
-        self.inner.position_id.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.instrument_id")]
-    #[getter]
-    fn instrument_id(&self) -> &str {
-        &self.inner.instrument_id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.instrument_type")]
-    #[getter]
-    fn instrument_type(&self) -> &str {
-        self.inner.instrument_type.as_str()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.representation")]
     #[getter]
     fn representation(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.representation).map_err(core_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.event_count")]
-    #[getter]
-    fn event_count(&self) -> usize {
-        self.inner.event_count
+        crate::bindings::extract::label(&self.inner.representation)
     }
 }
 
-/// Classified portfolio cashflow ladder.
-///
-/// Holds the flat position-scaled ``events`` (sorted by payment date), the
-/// per-position drill-down ``by_position``, the ``(date -> currency -> kind)``
-/// totals ``by_date``, and the extraction ``issues`` recorded for positions
-/// that could not produce a schedule. Returned by
-/// :func:`aggregate_full_cashflows`; typed getters return JSON-shaped Python
-/// objects and the ``*_json`` twins return the same payload as compact JSON.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows")]
 #[pyclass(
     name = "PortfolioCashflows",
     module = "finstack_quant.portfolio",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone)]
@@ -122,58 +89,23 @@ impl PyPortfolioCashflows {
 
 #[pymethods]
 impl PyPortfolioCashflows {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let payload = self.to_json(py)?;
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, payload)
-    }
-
-    /// Parse a cashflow ladder from a JSON string.
-    #[staticmethod]
-    #[pyo3(text_signature = "(cashflows_json)")]
-    fn from_json(py: Python<'_>, cashflows_json: &str) -> PyResult<Self> {
-        let cashflows_json = cashflows_json.to_owned();
-        let inner: finstack_quant_portfolio::cashflows::PortfolioCashflows = py
-            .detach(move || serde_json::from_str(&cashflows_json))
-            .map_err(display_to_py)?;
-        Ok(Self { inner })
-    }
-
-    /// Serialize the full ladder back to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
-        let cashflows = &self.inner;
-        py.detach(|| serde_json::to_string(cashflows))
-            .map_err(display_to_py)
-    }
-
-    /// Number of dated cashflow events.
     fn __len__(&self) -> usize {
         self.inner.events.len()
     }
 
-    /// Flat position-scaled events as a list of JSON-shaped dicts (payment
-    /// date order). Each carries ``position_id``, ``instrument_id``,
-    /// ``instrument_type``, ``date``, ``amount`` (``{"amount", "currency"}``),
-    /// ``kind``, ``reset_date``, ``accrual_factor`` and ``rate``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.events")]
     #[getter]
     fn events<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.events)
     }
 
-    /// Per-position event drill-down: ``dict[position_id, list[event]]``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.by_position")]
     #[getter]
     fn by_position<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.by_position)
     }
 
-    /// Totals by payment date, then ISO currency, then cashflow kind:
-    /// ``dict[date_iso, dict[currency, dict[kind, {"amount", "currency"}]]]``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.by_date")]
     #[getter]
     fn by_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.by_date)
@@ -195,25 +127,20 @@ impl PyPortfolioCashflows {
         Ok(summaries)
     }
 
-    /// Extraction issues as a list of JSON-shaped dicts (``position_id``,
-    /// ``instrument_id``, ``instrument_type``, ``message``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.issues")]
     #[getter]
     fn issues<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.issues)
     }
 
-    /// FX policy stamped for :meth:`collapse_to_base_by_date_kind` (serde
-    /// name).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.fx_collapse_policy")]
     #[getter]
     fn fx_collapse_policy(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_label(&self.inner.fx_collapse_policy).map_err(core_to_py)
+        crate::bindings::extract::label(&self.inner.fx_collapse_policy)
     }
 
-    /// Export the extraction ``issues`` as an :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// Columns: ``position_id``, ``instrument_id``, ``instrument_type``,
-    /// ``message`` (why the schedule could not be built).
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.to_issues_table")]
+    #[pyo3(text_signature = "($self)")]
     fn to_issues_table(&self) -> PyResult<PyArrowTable> {
         let issues = &self.inner.issues;
         let position_ids: Vec<String> = issues
@@ -237,20 +164,8 @@ impl PyPortfolioCashflows {
             .build()
     }
 
-    /// Net same-currency cashflow amounts across kinds for each payment date.
-    ///
-    /// Parameters
-    /// ----------
-    /// currency : Currency | str
-    ///     ISO-4217 currency whose per-date kind buckets are summed.
-    ///
-    /// Returns
-    /// -------
-    /// list[tuple[str, float]]
-    ///     ``(ISO date, net amount)`` pairs in ladder date order; dates with
-    ///     no flows in ``currency`` are omitted. Totals use compensated
-    ///     summation and fail on non-finite or overflowing sums.
-    #[pyo3(text_signature = "(self, currency)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.net_in_currency_by_date")]
+    #[pyo3(text_signature = "($self, currency)")]
     fn net_in_currency_by_date(&self, currency: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
         let ccy = extract_currency(currency)?;
         let rows = self
@@ -263,43 +178,8 @@ impl PyPortfolioCashflows {
             .collect())
     }
 
-    /// Collapse multi-currency flows into a single base-currency ladder
-    /// bucketed by ``(date, kind)`` and return it as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// Payments on or before ``as_of`` use spot FX at ``as_of``. Later
-    /// payments use the CIP forward ``F(T) = S × DF_from(T) / DF_base(T)``.
-    /// ``discount_curves`` maps ISO currency codes to discount-curve ids;
-    /// omitted currencies fall back to ``market.get_discount(currency)``.
-    ///
-    /// Parameters
-    /// ----------
-    /// market : MarketContext
-    ///     Market supplying FX spot and discount curves.
-    /// base_currency : Currency | str
-    ///     Target currency of the collapsed ladder.
-    /// as_of : datetime.date | str
-    ///     Spot/forward split date (date-like or ISO 8601 string).
-    /// discount_curves : dict[str, str] | None
-    ///     Optional ``{currency_code: curve_id}`` overrides.
-    ///
-    /// Returns
-    /// -------
-    /// ArrowTable
-    ///     Columns ``date`` (ISO 8601 string), ``kind``, ``amount`` (float in
-    ///     ``base_currency``), ``currency``; one row per ``(date, kind)``.
-    ///     Use :meth:`collapse_to_base_by_date_kind_json` for the nested wire
-    ///     form.
-    ///
-    /// Raises
-    /// ------
-    /// PortfolioError
-    ///     If an FX rate or discount factor needed for a conversion is missing
-    ///     or invalid.
-    #[pyo3(
-        signature = (market, base_currency, as_of, discount_curves=None),
-        text_signature = "(self, market, base_currency, as_of, discount_curves=None)"
-    )]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.collapse_to_base_by_date_kind")]
+    #[pyo3(signature = (market, base_currency, as_of, discount_curves=None))]
     fn collapse_to_base_by_date_kind<'py>(
         &self,
         py: Python<'py>,
@@ -327,25 +207,6 @@ impl PyPortfolioCashflows {
             .f64("amount", amounts)?
             .utf8("currency", currencies)?
             .build()
-    }
-
-    /// Wire twin of :meth:`collapse_to_base_by_date_kind`: same inputs, the
-    /// nested ``{date: {kind: {"amount", "currency"}}}`` ladder as JSON.
-    #[pyo3(
-        signature = (market, base_currency, as_of, discount_curves=None),
-        text_signature = "(self, market, base_currency, as_of, discount_curves=None)"
-    )]
-    fn collapse_to_base_by_date_kind_json(
-        &self,
-        py: Python<'_>,
-        market: PyRef<'_, PyMarketContext>,
-        base_currency: &Bound<'_, PyAny>,
-        as_of: &Bound<'_, PyAny>,
-        discount_curves: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<String> {
-        let collapsed = self.collapse(py, market, base_currency, as_of, discount_curves)?;
-        py.detach(move || serde_json::to_string(&collapsed))
-            .map_err(display_to_py)
     }
 
     fn __repr__(&self) -> String {
@@ -402,7 +263,11 @@ impl PyPortfolioCashflows {
     }
 }
 
-tabular_methods!(PyPortfolioCashflows);
+tabular_methods!(
+    PyPortfolioCashflows,
+    "PortfolioCashflows",
+    module = "finstack_quant.portfolio._cashflows"
+);
 
 fn extract_discount_curve_map(
     discount_curves: Option<&Bound<'_, PyDict>>,
@@ -419,35 +284,7 @@ fn extract_discount_curve_map(
     Ok(Some(map))
 }
 
-/// Aggregate the full classified cashflow ladder.
-///
-/// Parameters
-/// ----------
-/// portfolio : Portfolio
-///     A built :class:`Portfolio`.
-/// market : MarketContext
-///     A ``MarketContext`` used to build
-///     instrument schedules.
-/// allow_partial : bool | None
-///     ``None`` uses the Rust ``CashflowAggregationOptions`` default,
-///     ``False``: any schedule-construction issue aborts the call. If
-///     ``True``, remaining positions still contribute to the ladder and
-///     issues are returned on the result.
-///
-/// Returns
-/// -------
-/// PortfolioCashflows
-///     Typed wrapper around the full cashflow ladder. Use
-///     ``to_json()``/``from_json()`` for round-tripping and typed accessors
-///     (``events``, ``by_date``, ``collapse_to_base_by_date_kind``)
-///     to drill in without re-parsing.
-///
-/// Raises
-/// ------
-/// PortfolioError
-///     If any position fails schedule construction while
-///     ``allow_partial`` is ``False``, or same-date same-currency
-///     same-kind amounts cannot be added.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "aggregate_full_cashflows")]
 #[pyfunction]
 #[pyo3(signature = (portfolio, market, allow_partial=None))]
 fn aggregate_full_cashflows(
@@ -476,26 +313,35 @@ fn aggregate_full_cashflows(
     Ok(PyPortfolioCashflows::from_inner(cashflows))
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "net_in_currency_by_date_json")]
-#[pyfunction]
-#[pyo3(text_signature = "(cashflows_json, currency)")]
-fn net_in_currency_by_date_json(
-    py: Python<'_>,
-    cashflows_json: String,
-    currency: &Bound<'_, PyAny>,
-) -> PyResult<Vec<(String, f64)>> {
-    let code = extract_currency(currency)?.to_string();
-    py.detach(move || {
-        finstack_quant_portfolio::cashflows::net_in_currency_by_date_json(&cashflows_json, &code)
-    })
-    .map_err(portfolio_to_py)
-}
-
 /// Register the cashflows bindings on the portfolio submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPortfolioCashflows>()?;
     m.add_class::<PyPortfolioCashflowPositionSummary>()?;
     m.add_function(pyo3::wrap_pyfunction!(aggregate_full_cashflows, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(net_in_currency_by_date_json, m)?)?;
     Ok(())
 }
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioCashflowPositionSummary,
+    finstack_quant_portfolio::cashflows::PortfolioCashflowPositionSummary,
+    "PortfolioCashflowPositionSummary",
+    module = "finstack_quant.portfolio._cashflows"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioCashflows,
+    finstack_quant_portfolio::cashflows::PortfolioCashflows,
+    "PortfolioCashflows",
+    module = "finstack_quant.portfolio._cashflows"
+);
+
+crate::bindings::macros::py_getters!(PyPortfolioCashflowPositionSummary |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.position_id")]
+    position_id -> &str = item.inner.position_id.as_str();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.instrument_id")]
+    instrument_id -> &str = &item.inner.instrument_id;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.instrument_type")]
+    instrument_type -> &str = item.inner.instrument_type.as_str();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.event_count")]
+    event_count -> usize = item.inner.event_count;
+});

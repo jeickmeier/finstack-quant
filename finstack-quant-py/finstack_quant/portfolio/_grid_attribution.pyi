@@ -295,6 +295,16 @@ class GridAttributionResult(_FactoryOnly):
         """
         ...
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 class GridCarinoLinkedResult(_FactoryOnly):
     """
     Multi-period Carino-linked hierarchical grid attribution result.
@@ -525,6 +535,16 @@ class GridCarinoLinkedResult(_FactoryOnly):
         >>> doc = '{"periods": [], "portfolio_return_compounded": 0.0, "benchmark_return_compounded": 0.0, "linked_curve": 0.0, "linked_sector": 0.0, "linked_selection": 0.0}'
         >>> GridCarinoLinkedResult.from_json(doc).linked_curve
         0.0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
 

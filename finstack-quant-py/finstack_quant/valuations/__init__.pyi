@@ -38,11 +38,15 @@ from finstack_quant.valuations._result import (
     ValuationResult as ValuationResult,
 )
 
+from finstack_quant.valuations._var import VarResult as VarResult, calculate_var as calculate_var
+
 __all__ = [
     "composite",
     "instruments",
     "market",
     "schema",
     "ValuationResult",
+    "VarResult",
     "calculate_simm",
+    "calculate_var",
 ]

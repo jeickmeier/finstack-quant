@@ -111,6 +111,8 @@ const sources = {
   statementExport: "tests/statements/export/cases.json",
   covenantSeries: "src/fixtures/covenants/analyst-covenant-series.json",
   covenantEngine: "src/fixtures/covenants/analyst-covenants.json",
+  covenantAssessmentSpec: "src/fixtures/covenants/analyst-assessment-spec.json",
+  covenantForecastSpec: "src/fixtures/covenants/analyst-forecast-spec.json",
   covenantForecastConfig: "src/fixtures/covenants/analyst-forecast-config.json",
   covenantBreachForecast: "src/fixtures/covenants/analyst-breach-forecast.json",
 };

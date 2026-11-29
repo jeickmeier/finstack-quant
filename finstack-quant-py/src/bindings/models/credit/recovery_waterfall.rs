@@ -104,12 +104,7 @@ pub struct PyRecoveryAllocation {
     inner: RecoveryAllocation,
 }
 
-#[pymethods]
-impl PyRecoveryAllocation {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RecoveryAllocation", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyRecoveryAllocation, "RecoveryAllocation");
 
 py_getters!(PyRecoveryAllocation |s| {
     #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.id")]
@@ -162,12 +157,7 @@ pub struct PyRecoveryWaterfallResult {
     inner: RecoveryWaterfallResult,
 }
 
-#[pymethods]
-impl PyRecoveryWaterfallResult {
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("RecoveryWaterfallResult", &self.inner)
-    }
-}
+crate::bindings::macros::serde_repr!(PyRecoveryWaterfallResult, "RecoveryWaterfallResult");
 
 py_getters!(PyRecoveryWaterfallResult |s| {
     #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryWaterfallResult.total_distributed")]
@@ -250,10 +240,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

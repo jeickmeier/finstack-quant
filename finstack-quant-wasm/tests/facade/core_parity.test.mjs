@@ -201,8 +201,7 @@ const schedule = () =>
     .paymentLagDays(2)
     .build();
 const config = () => {
-  const cfg = new core.FinstackConfig('midpoint_away_from_zero');
-  cfg.setOutputScale('JPY', 2);
+  const cfg = new core.FinstackConfig('midpoint_away_from_zero').withOutputScale('JPY', 2);
   cfg.setExtension('core.example.v1', { flag: true, levels: [1, 2] });
   return cfg;
 };
@@ -371,7 +370,7 @@ const CASES = {
     })(),
   }),
   credit_rating: () => [
-    new core.CreditRating('Baa3').toString(),
+    core.CreditRating.fromName('Baa3').toString(),
     core.CreditRating.bbb().notchesTo('BB'),
     core.CreditRating.aaPlus().toMoodysString(),
     core.CreditRating.bbPlus().isInvestmentGrade(),
@@ -958,8 +957,10 @@ test('FinstackConfig extensions hold JSON values, not JSON text', () => {
   assert.equal(cfg.removeExtension('core.example.v1'), false);
   assert.throws(() => cfg.setExtension('bad key', 1), kind('validation'));
   assert.throws(() => new core.FinstackConfig(null, { generic_epsilon: -1 }), kind('validation'));
-  cfg.setIngestScale('USD', 8);
-  assert.deepEqual(cfg.ingestScaleOverrides(), { USD: 8 });
+  const scaled = cfg.withIngestScale('USD', 8);
+  assert.deepEqual(scaled.ingestScaleOverrides(), { USD: 8 });
+  scaled.free();
+  assert.deepEqual(cfg.ingestScaleOverrides(), {});
   assert.deepEqual(cfg.outputScaleOverrides(), {});
 });
 

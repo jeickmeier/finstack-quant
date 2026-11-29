@@ -325,7 +325,7 @@ json_round_trip!(JsBps, Bps);
 /// ```typescript
 /// import init, { core } from "finstack-quant-wasm";
 /// await init();
-/// const rating = new core.CreditRating("Baa3"); // Moody's spelling
+/// const rating = core.CreditRating.fromName("Baa3"); // Moody's spelling
 /// rating.toString(); // "BBB-"
 /// rating.isInvestmentGrade(); // true
 /// core.CreditRating.bbb().notchesTo("BB"); // 3
@@ -344,7 +344,7 @@ impl JsCreditRating {
 
 #[wasm_bindgen(js_class = CreditRating)]
 impl JsCreditRating {
-    /// Parse a rating (Rust `CreditRating::from_str`).
+    /// Parse a rating (Rust `CreditRating::from_name`).
     ///
     /// # Arguments
     ///
@@ -356,12 +356,11 @@ impl JsCreditRating {
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
     /// `FinstackError` (kind `validation`) if it is not a rating.
     /// @param name - Rating text in S&P/Fitch (`"BBB-"`) or Moody's (`"Baa3"`) spelling; case and spaces are ignored, and `"NR"`, `"Not Rated"` and `"Unrated"` all mean not rated.
-    #[wasm_bindgen(constructor)]
-    pub fn new(
+    #[wasm_bindgen(js_name = fromName)]
+    pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsCreditRating, JsValue> {
-        js_string(&name, "name")?
-            .parse()
+        CreditRating::from_name(&js_string(&name, "name")?)
             .map(Self::from_inner)
             .map_err(to_js_err)
     }
@@ -611,7 +610,7 @@ impl JsCreditRating {
 
     /// S&P/Fitch spelling of the rating, such as `"BBB-"`.
     ///
-    /// @returns The rating text accepted by `new CreditRating(name)`.
+    /// @returns The rating text accepted by `CreditRating.fromName(name)`.
     #[wasm_bindgen(js_name = toString)]
     #[allow(clippy::inherent_to_string)]
     pub fn to_string(&self) -> String {

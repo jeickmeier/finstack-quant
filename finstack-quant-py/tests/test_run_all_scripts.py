@@ -99,7 +99,7 @@ def test_example_modules_export_symbols_used_by_scripts(
         "vg_cos_price",
     }
     liquidity_exports = {
-        "almgren_chriss_impact",
+        "AlmgrenChrissModel",
         "amihud_illiquidity",
         "days_to_liquidate",
         "kyle_lambda",

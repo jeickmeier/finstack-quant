@@ -10,6 +10,7 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
+use crate::bindings::repr_support::py_bool;
 use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
 use finstack_quant_models::credit::lgd::{
     self, BetaRecovery, CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator,
@@ -55,12 +56,13 @@ impl PyBetaRecovery {
         py.detach(|| self.inner.sample_seeded(n_samples, seed))
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "BetaRecovery.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("BetaRecovery", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "BetaRecovery.__repr__")]
+    PyBetaRecovery,
+    "BetaRecovery"
+);
 
 impl PyBetaRecovery {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -137,23 +139,25 @@ impl PyCollateralPiece {
     #[new]
     #[pyo3(text_signature = "(collateral_type, book_value, haircut)")]
     fn new(collateral_type: &str, book_value: f64, haircut: f64) -> PyResult<Self> {
-        let collateral_type =
-            finstack_quant_core::wire::serde_parse::<WorkoutCollateralType>(collateral_type)
-                .map_err(core_to_py)?;
+        let collateral_type = crate::bindings::extract::parse_label::<WorkoutCollateralType>(
+            collateral_type,
+            "collateral_type",
+        )?;
         CollateralPiece::new(collateral_type, book_value, haircut)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("CollateralPiece", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.__repr__")]
+    PyCollateralPiece,
+    "CollateralPiece"
+);
 
 py_getters!(PyCollateralPiece |s| {
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.collateral_type")]
-    collateral_type -> PyResult<String> = finstack_quant_core::wire::serde_label(&s.inner.collateral_type).map_err(core_to_py);
+    collateral_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.collateral_type);
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.book_value")]
     book_value -> f64 = s.inner.book_value;
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.haircut")]
@@ -209,12 +213,13 @@ impl PyWorkoutCosts {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutCosts.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("WorkoutCosts", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutCosts.__repr__")]
+    PyWorkoutCosts,
+    "WorkoutCosts"
+);
 
 py_getters!(PyWorkoutCosts |s| {
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutCosts.direct_cost_rate")]
@@ -245,13 +250,11 @@ pub(crate) struct PyWorkoutLgdResult {
     pub(crate) inner: WorkoutLgdResult,
 }
 
-#[pymethods]
-impl PyWorkoutLgdResult {
+crate::bindings::macros::serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgdResult.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("WorkoutLgdResult", &self.inner)
-    }
-}
+    PyWorkoutLgdResult,
+    "WorkoutLgdResult"
+);
 
 py_getters!(PyWorkoutLgdResult |s| {
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgdResult.net_recovery")]
@@ -315,12 +318,13 @@ impl PyWorkoutLgd {
             .map(|inner| PyWorkoutLgdResult { inner })
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgd.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("WorkoutLgd", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgd.__repr__")]
+    PyWorkoutLgd,
+    "WorkoutLgd"
+);
 
 py_getters!(PyWorkoutLgd |s| {
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutLgd.collateral")]
@@ -391,11 +395,10 @@ impl PyWorkoutLgdBuilder {
 
 #[pymethods]
 impl PyWorkoutLgdBuilder {
-    /// Return ``repr(self)``.
     fn __repr__(&self) -> String {
         format!(
             "WorkoutLgdBuilder(consumed={})",
-            crate::bindings::valuations::convert::bool_repr(self.inner.is_none())
+            py_bool(self.inner.is_none())
         )
     }
 
@@ -518,23 +521,23 @@ impl PyDownturnLgd {
         self.inner.adjust(base_lgd).map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.method")]
-    #[getter]
-    fn method(&self) -> PyResult<String> {
-        finstack_quant_core::wire::serde_tag(self.inner.method()).map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.params")]
     #[getter]
     fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, self.inner.method())
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("DownturnLgd", &self.inner)
-    }
 }
+
+py_getters!(PyDownturnLgd |s| {
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.method")]
+    method -> PyResult<String> = finstack_quant_core::wire::serde_tag(s.inner.method()).map_err(core_to_py);
+});
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.__repr__")]
+    PyDownturnLgd,
+    "DownturnLgd"
+);
 
 wire_methods!(
     PyDownturnLgd,
@@ -591,12 +594,13 @@ impl PyEadCalculator {
     fn leq_from_observed_ead(&self, observed_ead: f64) -> Option<f64> {
         self.inner.leq_from_observed_ead(observed_ead)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.__repr__")]
-    fn __repr__(&self) -> String {
-        crate::bindings::repr_support::repr_from_serde("EadCalculator", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.__repr__")]
+    PyEadCalculator,
+    "EadCalculator"
+);
 
 py_getters!(PyEadCalculator |s| {
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "EadCalculator.ead")]
@@ -649,11 +653,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         ],
     )?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

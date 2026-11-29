@@ -160,97 +160,51 @@ def run_variance(base: StatementResult, comparison: StatementResult, config: Var
     10.0
     """
 
-def evaluate_scenario_set(model: FinancialModelSpec, scenario_set: ScenarioSet) -> ScenarioResults:
-    """Evaluate all scenarios in a scenario set.
-
-    Like ``Evaluator.evaluate``, a capital structure is evaluated from an
-    empty market, which serves fixed-rate instruments; use
-    :func:`evaluate_scenario_set_with_market` for instruments that need market
-    data.
-
-    Parameters
-    ----------
-    model : FinancialModelSpec
-        A ``FinancialModelSpec``.
-    scenario_set : ScenarioSet
-        The scenario set.
-
-    Returns
-    -------
-    ScenarioResults
-        Typed mapping of scenario names to statement results.
-
-    Raises
-    ------
-    ValueError
-        If the set is empty, a parent chain cycles, an override is
-        incompatible with its node, a forecast override has invalid
-        parameters, or evaluation fails.
-    KeyError
-        If an override names a node missing from the model, or a
-        capital-structure instrument needs market data.
-    RuntimeError
-        If capital-structure cashflow generation or the waterfall fails.
-
-    Examples
-    --------
-    >>> from finstack_quant.statements import ModelBuilder
-    >>> from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set
-    >>> b = ModelBuilder("m")
-    >>> _ = b.periods("2025Q1..Q2", None)
-    >>> _ = b.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
-    >>> results = evaluate_scenario_set(b.build(), ScenarioSet({"base": {}, "down": {"revenue": 90.0}}))
-    >>> results.names
-    ['base', 'down']
-    """
-
-def evaluate_scenario_set_with_market(
+def evaluate_scenario_set(
     model: FinancialModelSpec,
     scenario_set: ScenarioSet,
-    market: MarketContext,
-    as_of: date | str,
-    observation_cutoff: date | str,
+    market: MarketContext | None = None,
+    as_of: date | str | None = None,
+    observation_cutoff: date | str | None = None,
 ) -> ScenarioResults:
-    """Evaluate all scenarios with market pricing and an explicit observation cutoff.
+    """Evaluate each scenario against the same model and observation context.
 
-    Each scenario is evaluated like ``Evaluator.evaluate_with_market``: the
-    capital structure's instruments are priced from ``market`` as of
-    ``as_of`` (floating coupons, swaps, caps), so models with a capital
-    structure each return ``cs_cashflows``. The market is shared unchanged
-    by every scenario. Observation visibility is set by ``observation_cutoff``.
+    Without a supplied context, capital-structure instruments use an empty
+    market and the first model period's start as the pricing date, and all
+    observations remain visible. To supply a different context, give
+    ``market``, ``as_of``, and ``observation_cutoff`` together.
 
     Parameters
     ----------
     model : FinancialModelSpec
-        A ``FinancialModelSpec``.
+        Baseline model to which each scenario applies its overrides.
     scenario_set : ScenarioSet
-        The scenario set.
-    market : MarketContext
-        Curves, fixings and FX the instruments are priced from.
-    as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
-        Valuation date for the instruments' cashflows. Accepts ISO ``YYYY-MM-DD`` strings.
-    observation_cutoff : str | datetime.date | datetime.datetime | pandas.Timestamp
-        ``"full_snapshot"`` reads every observation in the model. A date or
-        ISO date string reads observations published on or before that date.
-        A dated cutoff requires a source snapshot and availability dates for
-        actual observations. Undated forecast assumptions remain visible.
+        Named scenarios with overrides and optional parent scenarios.
+    market : MarketContext or None
+        Curves, fixings and FX used to price capital-structure instruments.
+    as_of : date, str or None
+        Pricing date shared by each scenario. Text uses ISO YYYY-MM-DD.
+    observation_cutoff : date, str or None
+        Use ``"full_snapshot"`` to read every observation. A date or ISO date
+        string reads observations published through that date, inclusive.
+        A dated cutoff requires a source snapshot and publication dates
+        for actual observations. Undated forecast assumptions stay visible.
 
     Returns
     -------
     ScenarioResults
-        Typed mapping of scenario names to statement results.
+        Evaluated statement results keyed by scenario name.
 
     Raises
     ------
     ValueError
-        If a string is malformed, a dated cutoff lacks provenance, the set is
-        empty, a parent chain cycles, an override is incompatible with its
-        node, a forecast override has invalid parameters, or evaluation fails.
+        If the three optional context inputs are only partly supplied,
+        a date string or scenario is invalid, a dated cutoff lacks
+        provenance, or a statement evaluation fails.
     TypeError
-        If either date argument has an unsupported type.
+        If a supplied date has an unsupported type.
     KeyError
-        If an override names a node missing from the model, or an instrument
-        needs market data ``market`` lacks.
+        If an override names an unknown node, or market data is missing.
     RuntimeError
         If capital-structure cashflow generation or the waterfall fails.
 
@@ -258,23 +212,19 @@ def evaluate_scenario_set_with_market(
     --------
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.statements import ModelBuilder
-    >>> from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set_with_market
+    >>> from finstack_quant.statements_analytics import ScenarioSet, evaluate_scenario_set
     >>> b = ModelBuilder("m")
     >>> _ = b.periods("2025Q1..Q2", None)
     >>> _ = b.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
-    >>> results = evaluate_scenario_set_with_market(
-    ...     b.build(),
-    ...     ScenarioSet({"base": {}, "down": {"revenue": 90.0}}),
-    ...     MarketContext(),
-    ...     "2025-01-01",
-    ...     "full_snapshot",
-    ... )
-    >>> results.names
+    >>> model = b.build()
+    >>> scenarios = ScenarioSet({"base": {}, "down": {"revenue": 90.0}})
+    >>> evaluate_scenario_set(model, scenarios).names
+    ['base', 'down']
+    >>> evaluate_scenario_set(model, scenarios, MarketContext(), "2025-01-01", "full_snapshot").names
     ['base', 'down']
     """
 
 def scenario_diff(
-    scenario_set: ScenarioSet,
     results: ScenarioResults,
     baseline: str,
     comparison: str,
@@ -285,10 +235,8 @@ def scenario_diff(
 
     Parameters
     ----------
-    scenario_set : ScenarioSet
-        The scenario set.
     results : ScenarioResults
-        Output of ``evaluate_scenario_set`` for the same scenario set.
+        Evaluated statements keyed by scenario name, from ``evaluate_scenario_set``.
     baseline : str
         Name of the scenario to treat as the baseline.
     comparison : str
@@ -321,7 +269,7 @@ def scenario_diff(
     >>> _ = b.compute("profit", "revenue * 0.5")
     >>> scenarios = ScenarioSet({"base": {}, "down": {"revenue": 90.0}})
     >>> results = evaluate_scenario_set(b.build(), scenarios)
-    >>> scenario_diff(scenarios, results, "base", "down", ["profit"], ["2025Q1"]).variance.rows[0].abs_var
+    >>> scenario_diff(results, "base", "down", ["profit"], ["2025Q1"]).variance.rows[0].abs_var
     -5.0
     """
 
@@ -545,6 +493,16 @@ class ForecastMetrics(_FactoryOnly):
         ValueError: ...
         """
 
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+
 def backtest_forecast(actual: list[float], forecast: list[float]) -> ForecastMetrics:
     """Compute forecast accuracy metrics (MAE, MAPE, sMAPE, RMSE).
 
@@ -640,6 +598,204 @@ class GoalSeekSpec:
         ------
         ValueError
             If dates, search limits, tolerances or any required key are invalid.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this GoalSeekSpec to its native JSON representation.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be represented as JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> GoalSeekSpec:
+        """Read a GoalSeekSpec from its native JSON representation.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON with field names and types from ``to_json``.
+
+        Returns
+        -------
+        GoalSeekSpec
+            The restored typed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not meet the GoalSeekSpec contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import GoalSeekSpec
+        >>> try:
+        ...     GoalSeekSpec.from_json("!")
+        ... except ValueError:
+        ...     print("Invalid JSON")
+        Invalid JSON
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the restoration callable and JSON arguments used by pickle."""
+        ...
+
+    @property
+    def driver_tolerance(self) -> float:
+        """Return the absolute numerical tolerance in driver units.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        float
+            A positive absolute solve tolerance expressed in the driver's units.
+        """
+        ...
+
+    @property
+    def max_iterations(self) -> int:
+        """Return the iteration limit following bracket construction.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        int
+            The maximum number of iterations for the root solver after bracketing.
+        """
+        ...
+
+    @property
+    def update_model(self) -> bool:
+        """Return whether to retain the trial model with the solved driver installed.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        bool
+            True includes the solved trial model in the result.
+        """
+        ...
+
+    @property
+    def driver(self) -> GoalSeekCell:
+        """Return the node and period of the editable forecast observation.
+
+        Returns
+        -------
+        GoalSeekCell
+            A wire record containing the forecast node identifier and exact period label to
+            edit.
+
+        Raises
+        ------
+        ValueError
+            If a stored record cannot be serialized to its canonical wire form.
+        """
+        ...
+
+    @property
+    def target(self) -> GoalSeekCell:
+        """Return the node and period of the target observation.
+
+        Returns
+        -------
+        GoalSeekCell
+            A wire record containing the node and period whose observation is matched.
+
+        Raises
+        ------
+        ValueError
+            If a stored record cannot be serialized to its canonical wire form.
+        """
+        ...
+
+    @property
+    def target_value(self) -> Money | float:
+        """Return the requested outcome in the target observation's native units.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money | float
+            The requested value as exact Money for a monetary target or as a float for a scalar
+            target.
+        """
+        ...
+
+    @property
+    def target_tolerance(self) -> Money | float:
+        """Return the absolute tolerance in the target observation's native units.
+
+        Reading this property never raises.
+
+        Returns
+        -------
+        Money | float
+            The nonnegative permitted distance from the target, in its own currency or scalar
+            units.
+        """
+        ...
+
+    @property
+    def search(self) -> GoalSeekSearch:
+        """Return the admitted bracket or bounded search controls.
+
+        Returns
+        -------
+        GoalSeekSearch
+            A tagged record with the admissible bounds and any authored starting point and
+            expansion budget.
+
+        Raises
+        ------
+        ValueError
+            If a stored record cannot be serialized to its canonical wire form.
+        """
+        ...
+
+    @property
+    def as_of(self) -> date:
+        """Return the pricing date shared by all trial evaluations.
+
+        Returns
+        -------
+        date
+            The market pricing day shared by every trial and final evaluation.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
+        """
+        ...
+
+    @property
+    def observed_through(self) -> date:
+        """Return the inclusive publication cutoff held fixed throughout the solve.
+
+        Returns
+        -------
+        date
+            The latest publication date of actual observations eligible for the solve.
+
+        Raises
+        ------
+        ValueError
+            If the stored date is outside the range of Python's calendar dates.
         """
         ...
 

@@ -94,7 +94,7 @@ def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:
         "id": "ROLL-FRN",
         "notional": Money(1_000_000, "USD"),
         "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": 150,
+        "spread_bp": "150",
         "issue_date": "2025-01-03",
         "maturity": "2026-01-03",
         "frequency": Tenor.quarterly(),

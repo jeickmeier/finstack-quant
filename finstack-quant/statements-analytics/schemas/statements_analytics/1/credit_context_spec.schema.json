@@ -1,7 +1,7 @@
 {
   "$defs": {
     "CreditMeasure": {
-      "description": "The measure to calculate for an identified borrowing and reporting period.",
+      "description": "Ratio measured on the selected borrowing and verified statement period.",
       "oneOf": [
         {
           "const": "cash_dscr",

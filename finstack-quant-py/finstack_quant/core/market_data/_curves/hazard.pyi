@@ -138,7 +138,8 @@ class HazardCurve:
             hazard rate, ``recovery_rate`` is outside ``[0, 1]``, ``day_count``
             is invalid or lacks a required calendar, or a label is unknown.
         TypeError
-            If ``recovery_rate`` or ``day_count`` is omitted.
+            If ``recovery_rate`` or ``day_count`` is omitted, or a knot or
+            ``recovery_rate`` contains a boolean or another nonnumeric value.
 
         Examples
         --------
@@ -686,6 +687,14 @@ class HazardCurve:
         ...
 
     def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[Any, tuple[str]]: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
     def __repr__(self) -> str: ...
     def _repr_html_(self) -> Optional[str]: ...

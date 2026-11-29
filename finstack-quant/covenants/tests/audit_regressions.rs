@@ -17,7 +17,7 @@ fn source(value: f64) -> HashMapMetricSource {
     HashMapMetricSource::from_pairs([("leverage", value)])
 }
 fn engine(spec: CovenantSpec) -> CovenantEngine {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_spec(spec);
     engine
 }
@@ -104,7 +104,7 @@ fn window_breach_retains_cure_and_consequences_after_window_expires() {
 
 #[test]
 fn window_only_breach_has_cure_deadline() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_window(CovenantWindow {
         start: date!(2026 - 01 - 01),
         end: date!(2026 - 12 - 31),
@@ -417,7 +417,7 @@ fn net_cash_passes_but_non_positive_denominator_does_not() {
 
 #[test]
 fn forecasts_respect_windows_waivers_and_inactivity() {
-    let mut engine = CovenantEngine::new();
+    let mut engine = CovenantEngine::default();
     engine.add_window(CovenantWindow {
         start: date!(2026 - 01 - 01),
         end: date!(2026 - 12 - 31),

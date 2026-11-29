@@ -110,148 +110,235 @@
       ],
       "type": "object"
     },
-    "CreditContextMetrics": {
-      "description": "Per-instrument credit context metrics derived from statement data.\n\nRatios are plain scalars: `2.0` means `2.0x` coverage and `0.40` means\n`40%` loan-to-value.\n\nDSCR is reported in three flavours, all using cash flow available for debt\nservice (`cfads_node`) rather than EBITDA:\n\n- [`CreditContextMetrics::dscr`] / [`CreditContextMetrics::dscr_min`]:\n  CFADS divided by cash interest plus principal.\n- [`CreditContextMetrics::dscr_total`] /\n  [`CreditContextMetrics::dscr_total_min`]: CFADS divided by total interest\n  (cash plus PIK) and principal.\n- [`CreditContextMetrics::dscr_incl_fees`] /\n  [`CreditContextMetrics::dscr_incl_fees_min`]: CFADS divided by cash\n  interest, principal, and fees.\n\nInterest coverage uses a separate `interest_coverage_node`, normally EBITDA\nor EBIT, so changing the DSCR numerator cannot silently redefine interest\ncoverage.",
+    "CreditContextReport": {
+      "additionalProperties": false,
+      "description": "Dated credit measurements and coverage for an identified borrowing.",
       "properties": {
-        "dscr": {
-          "description": "Cash DSCR by period: `CFADS / (interest_cash + principal)`.",
+        "borrowing_id": {
+          "description": "Borrowing whose obligations and balance were measured.",
+          "type": "string"
+        },
+        "coverage": {
+          "description": "Coverage counts and minima in requested measure order.",
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/PeriodId"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+            "$ref": "#/$defs/CreditMeasureCoverage"
           },
           "type": "array"
         },
-        "dscr_incl_fees": {
-          "description": "Fee-inclusive cash DSCR by period:\n`CFADS / (interest_cash + principal + fees)`.",
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Same currency for all reported monetary operands."
+        },
+        "rows": {
+          "description": "All elected period and measure pairs, including unavailable rows.",
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/PeriodId"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+            "$ref": "#/$defs/CreditMeasureRow"
           },
           "type": "array"
         },
-        "dscr_incl_fees_min": {
-          "description": "Minimum fee-inclusive cash DSCR across all periods.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "dscr_min": {
-          "description": "Minimum cash DSCR across all periods.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "dscr_total": {
-          "description": "Total DSCR by period: `CFADS / (interest_total + principal)`.",
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/PeriodId"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "dscr_total_min": {
-          "description": "Minimum total DSCR across all periods.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "interest_coverage": {
-          "description": "Interest coverage by period:\n`interest_coverage_node_value / interest_expense_total`.",
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/PeriodId"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "interest_coverage_min": {
-          "description": "Minimum interest coverage across all periods.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "ltv": {
-          "description": "LTV by period: current debt face divided by the selected same-date collateral value.\nA missing value leaves LTV unavailable for that period.",
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/PeriodId"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "skipped_periods": {
-          "default": [],
-          "description": "Periods requested but excluded from one or more coverage series.\n\nMissing cashflows, missing numerator values, and non-positive\ndenominators exclude a period. Non-finite and cross-currency inputs are\nerrors rather than skipped observations.",
-          "items": {
-            "$ref": "#/$defs/PeriodId"
-          },
-          "type": "array"
+        "run": {
+          "$ref": "#/$defs/RunProvenance",
+          "description": "Verified statement run that produced both cash flows and period metadata."
         }
       },
       "required": [
-        "dscr",
-        "dscr_total",
-        "dscr_incl_fees",
-        "interest_coverage",
-        "ltv"
+        "borrowing_id",
+        "run",
+        "currency",
+        "rows",
+        "coverage"
       ],
       "type": "object"
+    },
+    "CreditMeasure": {
+      "description": "Ratio measured on the selected borrowing and verified statement period.",
+      "oneOf": [
+        {
+          "const": "cash_dscr",
+          "description": "Cash flow available for debt service divided by scheduled cash interest and principal due.",
+          "type": "string"
+        },
+        {
+          "const": "cash_and_pik_dscr",
+          "description": "Cash flow available for debt service divided by scheduled debt service and recognized PIK.",
+          "type": "string"
+        },
+        {
+          "const": "cash_dscr_with_fees",
+          "description": "Cash flow available for debt service divided by scheduled debt service and selected cash fees.",
+          "type": "string"
+        },
+        {
+          "const": "interest_coverage",
+          "description": "Elected earnings divided by separately evidenced recognized interest including PIK.",
+          "type": "string"
+        },
+        {
+          "const": "loan_to_value",
+          "description": "Closing economic face divided by a matched positive collateral valuation.",
+          "type": "string"
+        },
+        {
+          "const": "debt_to_enterprise_value",
+          "description": "Closing economic face divided by an explicitly elected enterprise valuation at the same cut.",
+          "type": "string"
+        }
+      ]
+    },
+    "CreditMeasureCoverage": {
+      "additionalProperties": false,
+      "description": "Coverage summary for one elected measure.",
+      "properties": {
+        "full_path_minimum": {
+          "description": "Minimum of the eligible path, present only when every applicable period is measured.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inapplicable": {
+          "description": "Number of verified periods where the measure had zero debt service.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "measure": {
+          "$ref": "#/$defs/CreditMeasure",
+          "description": "Elected measure summarized."
+        },
+        "measured": {
+          "description": "Number of measured periods.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observed_minimum": {
+          "description": "Minimum among the available observed periods.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Number of requested periods where applicable coverage could not be verified.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "measure",
+        "measured",
+        "inapplicable",
+        "unavailable"
+      ],
+      "type": "object"
+    },
+    "CreditMeasureRow": {
+      "additionalProperties": false,
+      "description": "Per-period calculation evidence for one of the elected credit measures.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual reporting date that closes the period."
+        },
+        "measure": {
+          "$ref": "#/$defs/CreditMeasure",
+          "description": "Elected measure for this row."
+        },
+        "period": {
+          "$ref": "#/$defs/PeriodId",
+          "description": "Elected reporting period."
+        },
+        "reference_source_id": {
+          "description": "Source valuation identifier for a collateral or enterprise denominator.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/CreditMeasureValue",
+          "description": "Ratio, absence or explicit inapplicability."
+        }
+      },
+      "required": [
+        "period",
+        "date",
+        "measure",
+        "value"
+      ],
+      "type": "object"
+    },
+    "CreditMeasureValue": {
+      "description": "Typed result for one measure and period, retaining reasons for missing or zero debt service.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Complete monetary operands and calculated ratio.",
+          "properties": {
+            "denominator": {
+              "$ref": "#/$defs/Money",
+              "description": "Positive denominator in reporting currency."
+            },
+            "numerator": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed numerator in reporting currency."
+            },
+            "ratio": {
+              "description": "Unitless ratio, where 1.5 represents 1.5x or 150%.",
+              "format": "double",
+              "type": "number"
+            },
+            "status": {
+              "const": "measured",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "numerator",
+            "denominator",
+            "ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The specifically measured denominator was exactly zero.",
+          "properties": {
+            "status": {
+              "const": "inapplicable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One or more required inputs were unavailable.",
+          "properties": {
+            "reason": {
+              "description": "Specific input or exposure admission evidence that is missing.",
+              "type": "string"
+            },
+            "status": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
@@ -1171,6 +1258,42 @@
       },
       "type": "object"
     },
+    "ForecastStream": {
+      "additionalProperties": false,
+      "description": "Replay provenance of one stochastic forecast node in a single run.\n\nThe generator is the shared PCG64 started at `state` on stream `stream`\n(`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the\nversioned key: the key version, the configured seed, the node and the\nsingle-run mode. Unsigned 64-bit values are decimal strings in JSON.",
+      "properties": {
+        "node_id": {
+          "description": "The stochastic forecast node.",
+          "type": "string"
+        },
+        "seed": {
+          "description": "The forecast method's exact configured seed.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Effective PCG64 starting state.",
+          "type": "string"
+        },
+        "stream": {
+          "description": "Effective PCG64 stream selector.",
+          "type": "string"
+        },
+        "stream_version": {
+          "description": "Version of the mapping from the key to the stream.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node_id",
+        "stream_version",
+        "seed",
+        "state",
+        "stream"
+      ],
+      "type": "object"
+    },
     "Money": {
       "additionalProperties": false,
       "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
@@ -1190,9 +1313,93 @@
       ],
       "type": "object"
     },
+    "ObservationCutoff": {
+      "description": "Which explicit observations an evaluation may read.\n\nOn the wire: `\"full_snapshot\"`, or `{\"through\": \"2025-04-25\"}`.",
+      "oneOf": [
+        {
+          "const": "full_snapshot",
+          "description": "Read every observation in the model's snapshot, with no publication\ncutoff.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read an observation only when its availability date is on or before\nthis date, inclusive through the end of the day.",
+          "properties": {
+            "through": {
+              "$ref": "#/$defs/DateWire"
+            }
+          },
+          "required": [
+            "through"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "PeriodId": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
+    },
+    "RunProvenance": {
+      "additionalProperties": false,
+      "description": "What a result was evaluated from.\n\nA consumer that is handed a result checks this against the model, period\nplan and run it expects before trusting the cells.",
+      "properties": {
+        "forecast_streams": {
+          "description": "The random stream of every stochastic forecast node in a single run,\nin model node order: enough to replay its draws.",
+          "items": {
+            "$ref": "#/$defs/ForecastStream"
+          },
+          "type": "array"
+        },
+        "market_content_hash": {
+          "description": "Canonical snapshot hash of the market held for an explicitly priced run.\nAbsent if the supplied provider cannot furnish a coherent capture.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_content_hash": {
+          "description": "Canonical content hash of the evaluated model\n([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).",
+          "type": "string"
+        },
+        "model_id": {
+          "description": "Identifier of the evaluated model.",
+          "type": "string"
+        },
+        "observation_cutoff": {
+          "$ref": "#/$defs/ObservationCutoff",
+          "description": "Observations the run was allowed to read."
+        },
+        "run_id": {
+          "description": "Identity of this evaluation run: the canonical content hash of the\nfields above, including the market snapshot identity when it was supplied.",
+          "type": "string"
+        },
+        "source_snapshot": {
+          "description": "Identity of the source snapshot the model's observations came from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "valuation_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Valuation date the capital structure was priced at, when the run used\na market."
+        }
+      },
+      "required": [
+        "model_id",
+        "model_content_hash",
+        "observation_cutoff",
+        "run_id"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
@@ -1201,9 +1408,9 @@
   "properties": {
     "credit": {
       "additionalProperties": {
-        "$ref": "#/$defs/CreditContextMetrics"
+        "$ref": "#/$defs/CreditContextReport"
       },
-      "description": "Per-instrument coverage and leverage metrics.",
+      "description": "Verified credit reports in requested borrowing order.",
       "type": "object"
     },
     "equity": {
@@ -1215,11 +1422,11 @@
           "type": "null"
         }
       ],
-      "description": "Equity valuation result (if DCF was configured)"
+      "description": "Equity valuation when requested."
     },
     "statement": {
       "$ref": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
-      "description": "Full statement evaluation (all nodes, all periods)"
+      "description": "Statement evaluation used by every reported result."
     }
   },
   "required": [

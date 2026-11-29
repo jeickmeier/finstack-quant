@@ -5,19 +5,14 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
+use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 
-/// Variation margin calculation result.
-///
-/// Sign convention: ``gross_exposure`` is the signed mark-to-market from our
-/// side (positive = the counterparty owes us). ``post_amount`` is what we
-/// post and ``collect_amount`` what we receive back; at most one is non-zero.
-/// Amounts are floats in the CSA base currency.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult")]
 #[pyclass(
     name = "VmResult",
     module = "finstack_quant.margin",
@@ -28,50 +23,50 @@ pub struct PyVmResult {
     pub(super) inner: fm::calculators::VmResult,
 }
 
-wire_methods!(PyVmResult, fm::calculators::VmResult, "VmResult");
+wire_methods!(
+    PyVmResult,
+    fm::calculators::VmResult,
+    "VmResult",
+    module = "finstack_quant.margin._calculators"
+);
 py_getters!(PyVmResult |s| {
-    /// Gross mark-to-market exposure (positive = counterparty owes us).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.gross_exposure")]
     gross_exposure -> f64 = s.inner.gross_exposure.amount();
-    /// Net exposure after threshold and independent amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.net_exposure")]
     net_exposure -> f64 = s.inner.net_exposure.amount();
-    /// Delivery amount (positive = we post margin).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.post_amount")]
     post_amount -> f64 = s.inner.post_amount.amount();
-    /// Return amount (positive = we receive margin back).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.collect_amount")]
     collect_amount -> f64 = s.inner.collect_amount.amount();
-    /// Net desk cash outflow (post minus collect).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.net_margin")]
     net_margin -> f64 = s.inner.net_margin().amount();
-    /// CSA threshold applied symmetrically to ``|gross_exposure|``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.threshold")]
     threshold -> f64 = s.inner.threshold.amount();
-    /// CSA independent amount added to the threshold-adjusted exposure.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.independent_amount")]
     independent_amount -> f64 = s.inner.independent_amount.amount();
-    /// Signed collateral balance netted against ``net_exposure`` (positive =
-    /// held by us, negative = posted by us).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.collateral_balance")]
     collateral_balance -> f64 = s.inner.collateral_balance.amount();
-    /// Signed call before the MTA test and rounding:
-    /// ``net_exposure - collateral_balance`` (positive = collect).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.unrounded_call")]
     unrounded_call -> f64 = s.inner.unrounded_call.amount();
-    /// CSA minimum transfer amount; no transfer when
-    /// ``abs(unrounded_call) < mta``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.mta")]
     mta -> f64 = s.inner.mta.amount();
-    /// CSA rounding increment applied to a transfer that passes the MTA test
-    /// (up for a delivery, down for a return; zero disables rounding).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.rounding_increment")]
     rounding_increment -> f64 = s.inner.rounding_increment.amount();
-    /// CSA base currency of every amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.currency")]
     currency -> String = s.inner.gross_exposure.currency().to_string();
-    /// Whether a margin call is required.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.requires_call")]
     requires_call -> bool = s.inner.requires_call();
 });
 
 #[pymethods]
 impl PyVmResult {
-    /// Calculation date as ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.date")]
     #[getter]
     fn date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.date)
     }
 
-    /// Settlement date of the margin transfer (calculation date plus the CSA
-    /// settlement lag, adjusted on the CSA calendar) as ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.settlement_date")]
     #[getter]
     fn settlement_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.settlement_date)
@@ -130,15 +125,13 @@ impl PyVmResult {
     }
 }
 
-tabular_methods!(PyVmResult);
+tabular_methods!(
+    PyVmResult,
+    "VmResult",
+    module = "finstack_quant.margin._calculators"
+);
 
-/// Variation margin calculator following ISDA CSA rules.
-///
-/// Applies the CSA threshold, independent amount, minimum transfer amount
-/// and rounding to a signed exposure, dates the settlement on the CSA
-/// calendar, and can run a whole MTM series into a margin-call schedule
-/// (``generate_margin_calls``) or list the contractual call dates
-/// (``margin_call_dates``).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator")]
 #[pyclass(
     name = "VmCalculator",
     module = "finstack_quant.margin",
@@ -162,13 +155,13 @@ fn extract_dated_exposures(
 }
 
 py_getters!(PyVmCalculator |s| {
-    /// CSA specification this calculator applies.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.csa")]
     csa -> PyCsaSpec = PyCsaSpec { inner: s.inner.get_csa().clone() };
 });
 
 #[pymethods]
 impl PyVmCalculator {
-    /// Create a new VM calculator bound to one CSA specification.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.__init__")]
     #[new]
     fn new(csa: &PyCsaSpec) -> Self {
         Self {
@@ -176,28 +169,7 @@ impl PyVmCalculator {
         }
     }
 
-    /// Calculate variation margin.
-    ///
-    /// Parameters
-    /// ----------
-    /// exposure : float
-    ///     Signed mark-to-market in ``currency`` (positive = the counterparty
-    ///     owes us, negative = we owe them).
-    /// posted_collateral : float
-    ///     Signed balance in ``currency``: positive held, negative posted, including pending agreed calls.
-    /// currency : str
-    ///     ISO-4217 code; must equal the CSA base currency.
-    /// as_of : datetime.date | str
-    ///     Calculation date (``date``, ``datetime``, ``pandas.Timestamp`` or
-    ///     ISO ``YYYY-MM-DD``); the settlement date is derived from it.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the currency is unknown or differs from the CSA base currency,
-    ///     an amount is non-finite, or the date string is not ISO 8601.
-    /// TypeError
-    ///     If ``as_of`` is neither a string nor date-like.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.calculate")]
     #[pyo3(signature = (exposure, posted_collateral, currency, as_of))]
     fn calculate(
         &self,
@@ -217,43 +189,13 @@ impl PyVmCalculator {
         Ok(PyVmResult { inner: result })
     }
 
-    /// Run an exposure time series into a margin-call schedule.
-    ///
-    /// Parameters
-    /// ----------
-    /// exposures : list[tuple[datetime.date | str, float]] | pandas.Series
-    ///     Dated signed exposures in the CSA base currency (positive = the
-    ///     counterparty owes us). A ``Series`` contributes its index as the
-    ///     dates. Dates are processed in the order given.
-    /// initial_collateral : float
-    ///     Collateral posted before the first date, in the CSA base currency.
-    ///
-    /// Returns an :class:`~finstack_quant.core.table.ArrowTable` with columns
-    /// ``call_date``, ``settlement_date`` (ISO 8601 strings), ``call_type``
-    /// (``"variation_margin_post"`` or ``"variation_margin_collect"``),
-    /// ``amount``, ``mtm_trigger``, ``threshold``, ``mta_applied`` (floats in
-    /// ``currency``) and ``currency``. Dates without a call produce no row.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If an amount is non-finite or a date string is not ISO 8601.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.generate_margin_calls")]
     #[pyo3(signature = (exposures, initial_collateral))]
     fn generate_margin_calls(
         &self,
         exposures: &Bound<'_, PyAny>,
         initial_collateral: f64,
     ) -> PyResult<PyArrowTable> {
-        const COLUMNS: &[(&str, &str)] = &[
-            ("call_date", "str"),
-            ("settlement_date", "str"),
-            ("call_type", "str"),
-            ("amount", "float64"),
-            ("mtm_trigger", "float64"),
-            ("threshold", "float64"),
-            ("mta_applied", "float64"),
-            ("currency", "str"),
-        ];
         let currency = self.inner.get_csa().base_currency;
         let exposures = extract_dated_exposures(exposures, currency)?;
         let initial = Money::new(initial_collateral, currency).map_err(core_to_py)?;
@@ -261,39 +203,11 @@ impl PyVmCalculator {
             .inner
             .generate_margin_calls(&exposures, initial)
             .map_err(core_to_py)?;
-        let rows: Vec<serde_json::Value> = calls
-            .iter()
-            .map(|call| {
-                serde_json::json!({
-                    "call_date": call.call_date.to_string(),
-                    "settlement_date": call.settlement_date.to_string(),
-                    "call_type": call.call_type.to_string(),
-                    "amount": call.amount.amount(),
-                    "mtm_trigger": call.mtm_trigger.amount(),
-                    "threshold": call.threshold.amount(),
-                    "mta_applied": call.mta_applied.amount(),
-                    "currency": call.amount.currency().to_string(),
-                })
-            })
-            .collect();
-        serde_rows_to_arrow_table(&rows, COLUMNS)
+        let table = fm::types::MarginCall::to_table(&calls).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
-    /// Contractual margin-call dates between ``start`` and ``end``.
-    ///
-    /// Follows the CSA VM frequency on the CSA calendar: daily lists every
-    /// business day, weekly/monthly roll from ``start`` with each date
-    /// adjusted forward, on-demand returns just the adjusted endpoints.
-    ///
-    /// Parameters
-    /// ----------
-    /// start : datetime.date | str
-    ///     First date of the window (inclusive).
-    /// end : datetime.date | str
-    ///     Last date of the window (inclusive).
-    ///
-    /// Returns a list of ``datetime.date``. Raises ``ValueError`` if a date
-    /// string is not ISO 8601 or the CSA calendar is not registered.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.margin_call_dates")]
     #[pyo3(signature = (start, end))]
     fn margin_call_dates<'py>(
         &self,
@@ -320,15 +234,7 @@ impl PyVmCalculator {
     }
 }
 
-/// Initial margin calculation result.
-///
-/// ``amount`` is a float in ``currency``; ``breakdown_keys`` are
-/// methodology-specific component labels — SIMM publishes ``IR_Delta``,
-/// ``IR_Vega``, ``Credit_Qualifying_Delta``, ``Credit_Qualifying_Vega``,
-/// ``Credit_NonQualifying_Delta``, ``Credit_NonQualifying_Vega``,
-/// ``Equity_Delta``, ``Equity_Vega``, ``FX_Delta``, ``FX_Vega``,
-/// ``Commodity_Delta``, ``Commodity_Vega`` and ``Curvature``; the schedule
-/// calculator publishes the normalised asset class (e.g. ``interest_rate``).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult")]
 #[pyclass(
     name = "ImResult",
     module = "finstack_quant.margin",
@@ -345,66 +251,50 @@ impl PyImResult {
     }
 }
 
-wire_methods!(PyImResult, fm::calculators::ImResult, "ImResult");
+wire_methods!(
+    PyImResult,
+    fm::calculators::ImResult,
+    "ImResult",
+    module = "finstack_quant.margin._calculators"
+);
 py_getters!(PyImResult |s| {
-    /// Calculated initial margin amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.amount")]
     amount -> f64 = s.inner.amount.amount();
-    /// Currency of the IM amount.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.currency")]
     currency -> String = s.inner.amount.currency().to_string();
-    /// Methodology used for calculation.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.methodology")]
     methodology -> PyImMethodology = PyImMethodology { inner: s.inner.methodology };
-    /// Margin period of risk in business days.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days;
-    /// Whether the amount is a conservative approximation (proxy) rather than
-    /// an exact computation under the named methodology.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.approximation")]
     approximation -> bool = s.inner.approximation;
 });
 
 #[pymethods]
 impl PyImResult {
-    /// Calculation date as ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.as_of")]
     #[getter]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
     }
 
-    /// SIMM aggregation detail as a nested dict, or ``None`` for results not
-    /// produced by the SIMM calculator.
-    ///
-    /// Keys: ``components`` (one per breakdown key, each with ``component``,
-    /// ``risk_class``, ``historical_volatility_ratio``, ``margin`` and
-    /// ``buckets``; a bucket has ``bucket``, ``k``, ``signed_sum`` and
-    /// ``weighted_sensitivities`` rows of ``risk_factor``, ``tenor``,
-    /// ``sensitivity``, ``risk_weight``, ``concentration_factor``,
-    /// ``weighted_sensitivity``), ``risk_class_margins`` and ``mpor_scale``.
-    /// Margins are before the MPOR scale.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.simm_detail")]
     #[getter]
     fn simm_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.simm_detail)
     }
 
-    /// Breakdown component labels present (see the class docstring for the
-    /// SIMM and schedule label sets), in canonical sorted order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.breakdown_keys")]
     fn breakdown_keys(&self) -> Vec<String> {
-        self.inner.breakdown.keys().cloned().collect()
+        self.inner.breakdown_keys().map(str::to_owned).collect()
     }
 
-    /// Breakdown amount for one component label, or ``None`` if absent.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.breakdown_amount")]
     fn breakdown_amount(&self, key: &str) -> Option<f64> {
-        self.inner.breakdown.get(key).map(|m| m.amount())
+        self.inner.breakdown_amount(key).map(|money| money.amount())
     }
 
-    /// Export the per-component breakdown as an :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// Columns: ``risk_class``, ``amount``, ``currency``. One row per
-    /// component label (SIMM: ``IR_Delta``, ``IR_Vega``, ``FX_Delta``,
-    /// ``Curvature``, ...; schedule: the asset class such as
-    /// ``interest_rate``), sorted by ``risk_class`` so repeated runs are
-    /// byte-identical. Methodologies that publish no breakdown yield a
-    /// zero-row table that still carries all three columns.
-    ///
-    /// Breakdown components do not generally sum to ``amount``: SIMM and
-    /// other methodologies aggregate risk classes with correlations.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.to_breakdown_table")]
     fn to_breakdown_table(&self) -> PyResult<PyArrowTable> {
         let risk_classes: Vec<String> = self.inner.breakdown.keys().cloned().collect();
         let amounts: Vec<f64> = self
@@ -457,7 +347,11 @@ impl PyImResult {
     }
 }
 
-tabular_methods!(PyImResult);
+tabular_methods!(
+    PyImResult,
+    "ImResult",
+    module = "finstack_quant.margin._calculators"
+);
 
 /// Register calculator classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {

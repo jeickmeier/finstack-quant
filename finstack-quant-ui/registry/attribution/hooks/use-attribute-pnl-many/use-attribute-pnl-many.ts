@@ -9,7 +9,7 @@ export type {
   AttributedPnl,
   AttributePnlManyRequest,
 } from "@/workers/finstack-contract";
-/** Key the attribution on the complete snapshotted request; the JSON texts are never parsed and nothing is defaulted. */
+/** Key the attribution on the complete snapshotted request. The hook leaves execution defaults to Rust. */
 export function attributePnlManyOptions(
   client: FinstackClient | null,
   session: number,

@@ -270,6 +270,79 @@
             "values"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Nullable boolean column. A missing flag is distinct from `false`.",
+          "properties": {
+            "type": {
+              "const": "nullable_boolean",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Non-null civil calendar date column, encoded as ISO dates in JSON.",
+          "properties": {
+            "type": {
+              "const": "date",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "$ref": "#/$defs/d_8c81b1d50bed4b295dc1"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Nullable civil calendar date column, with missing dates represented by `None`.",
+          "properties": {
+            "type": {
+              "const": "nullable_date",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/d_8c81b1d50bed4b295dc1"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -341,6 +414,11 @@
         }
       ],
       "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+    },
+    "d_8c81b1d50bed4b295dc1": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
     },
     "d_bc00f88f44950a08d00d": {
       "description": "Optional semantic hint for a column.",

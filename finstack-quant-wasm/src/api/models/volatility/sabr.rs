@@ -82,13 +82,13 @@ macro_rules! sabr_preset_wasm {
 sabr_preset_wasm!(
     /// Default SABR parameters for equity underlyings.
     /// @returns A `SabrParameters` handle.
-    equity_default as equityDefault ()
+    equity_default as equityDefault()
 );
 
 sabr_preset_wasm!(
     /// Default SABR parameters for rates underlyings.
     /// @returns A `SabrParameters` handle.
-    rates_default as ratesDefault ()
+    rates_default as ratesDefault()
 );
 
 sabr_preset_wasm!(
@@ -104,7 +104,7 @@ sabr_preset_wasm!(
     /// @param alpha - Positive initial volatility on the `beta = 0.5` CEV backbone (decimal).
     /// @param nu - Finite non-negative volatility of volatility per square-root year.
     /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    rates_standard as ratesStandard (alpha, nu, rho)
+    rates_standard as ratesStandard(alpha, nu, rho)
 );
 
 sabr_preset_wasm!(
@@ -120,7 +120,7 @@ sabr_preset_wasm!(
     /// @param alpha - Positive initial normal volatility in absolute rate units.
     /// @param nu - Finite non-negative volatility of volatility per square-root year.
     /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    normal as normal (alpha, nu, rho)
+    normal as normal(alpha, nu, rho)
 );
 
 sabr_preset_wasm!(
@@ -136,7 +136,7 @@ sabr_preset_wasm!(
     /// @param alpha - Positive initial Black volatility as a decimal.
     /// @param nu - Finite non-negative volatility of volatility per square-root year.
     /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    lognormal as lognormal (alpha, nu, rho)
+    lognormal as lognormal(alpha, nu, rho)
 );
 
 sabr_preset_wasm!(
@@ -153,7 +153,7 @@ sabr_preset_wasm!(
     /// @param nu - Finite non-negative volatility of volatility per square-root year.
     /// @param rho - Forward/volatility correlation in `(-1, 1)`.
     /// @param shift - Finite signed displacement added to forward and strike, in the forward's rate units.
-    shifted_normal as shiftedNormal (alpha, nu, rho, shift)
+    shifted_normal as shiftedNormal(alpha, nu, rho, shift)
 );
 
 sabr_preset_wasm!(
@@ -170,7 +170,7 @@ sabr_preset_wasm!(
     /// @param nu - Finite non-negative volatility of volatility per square-root year.
     /// @param rho - Forward/volatility correlation in `(-1, 1)`.
     /// @param shift - Finite signed displacement added to forward and strike, in the forward's rate units.
-    shifted_lognormal as shiftedLognormal (alpha, nu, rho, shift)
+    shifted_lognormal as shiftedLognormal(alpha, nu, rho, shift)
 );
 
 #[wasm_bindgen(js_class = SabrParameters)]
@@ -371,8 +371,7 @@ impl JsSabrSmile {
 
     /// Butterfly + strike-monotonicity static-arbitrage check of the smile.
     ///
-    /// Returns the Rust `ArbitrageValidationResult` serde object:
-    /// `arbitrage_free`, `butterfly_violations` and `monotonicity_violations`.
+    /// Returns the Rust `ArbitrageReport` with the pass verdict, violations and counts.
     /// @param strikes - Finite, strictly ascending strikes with arbitrary spacing; convexity uses the actual strike distances.
     /// @param r - Finite continuously compounded risk-free rate (decimal) that discounts the
     /// forward-based call prices in the selected model compared against the 1e-6 tolerance.
@@ -383,8 +382,8 @@ impl JsSabrSmile {
     /// stored smile and supplied strikes, strikes are non-finite or not strictly
     /// ascending, the rate is non-finite, call prices are non-finite, or the
     /// result cannot be converted to a JavaScript value.
-    /// @returns The Rust `ArbitrageValidationResult` for the supplied strike grid.
-    #[wasm_bindgen(js_name = validateNoArbitrage, unchecked_return_type = "ArbitrageValidationResult")]
+    /// @returns The Rust `ArbitrageReport` for the supplied strike grid.
+    #[wasm_bindgen(js_name = validateNoArbitrage, unchecked_return_type = "generated.models.ArbitrageReport")]
     pub fn validate_no_arbitrage(
         &self,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
@@ -423,31 +422,6 @@ impl JsSabrSmile {
         let is_call = js_bool(&is_call, "isCall")?;
         self.inner
             .strike_from_delta(delta, is_call)
-            .map_err(to_js_err)
-    }
-
-    /// Throw when the smile has static arbitrage on `strikes`.
-    ///
-    /// Same butterfly and monotonicity checks as `validateNoArbitrage`; the
-    /// error message counts each kind of violation.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (kind `validation`) if any violation is found,
-    /// the grid is not finite and strictly ascending, `r` is non-finite, or the
-    /// smile cannot be evaluated on the grid.
-    /// @param strikes - Finite, strictly ascending strikes with arbitrary spacing.
-    /// @param r - Finite continuously compounded risk-free rate (decimal) that discounts the forward-based call prices in the selected model.
-    #[wasm_bindgen(js_name = checkNoArbitrage)]
-    pub fn check_no_arbitrage(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] r: JsValue,
-    ) -> Result<(), JsValue> {
-        let strikes = js_f64_seq(&strikes, "strikes")?;
-        let r = js_f64(&r, "r")?;
-        self.inner
-            .check_no_arbitrage(&strikes, r)
             .map_err(to_js_err)
     }
 

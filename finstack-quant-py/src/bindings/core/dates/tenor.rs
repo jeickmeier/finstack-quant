@@ -8,11 +8,7 @@ use finstack_quant_core::dates::{HolidayCalendar, Tenor, TenorUnit};
 use pyo3::prelude::*;
 use pyo3::types::{PyModule, PyType};
 
-/// Frequency/tenor unit (Days, Weeks, Months, Years).
-///
-/// Immutable, hashable enum-style type. ``str()`` gives the single-letter
-/// designator (``"D"``, ``"W"``, ``"M"``, ``"Y"``) accepted by
-/// ``TenorUnit.from_name`` and ``Tenor``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "TenorUnit")]
 #[pyclass(
     name = "TenorUnit",
     module = "finstack_quant.core.dates",
@@ -35,16 +31,12 @@ impl PyTenorUnit {
 }
 
 label_enum!(
-    PyTenorUnit, TenorUnit, "TenorUnit", from_name,
+    PyTenorUnit, TenorUnit, "TenorUnit", module = "finstack_quant.core.dates._tenor", from_name,
     label = |unit| unit.designator().to_string(),
     {
-    /// Day unit.
     DAYS => Days,
-    /// Week unit.
     WEEKS => Weeks,
-    /// Month unit.
     MONTHS => Months,
-    /// Year unit.
     YEARS => Years,
     }
 );
@@ -56,37 +48,7 @@ typed_or_label!(
     |label| label.parse().map_err(core_to_py)
 );
 
-/// A tenor such as ``3M``, ``1Y``, or ``2W``.
-///
-/// Immutable, hashable value type combining a positive count and a
-/// ``TenorUnit``. The constructor takes a count plus unit (``Tenor(3, "M")``,
-/// ``Tenor(3, TenorUnit.MONTHS)``); ``Tenor.parse`` reads tenor strings
-/// (``"3M"``); parsing ignores surrounding whitespace and ASCII case.
-///
-/// Parameters
-/// ----------
-/// count : int
-///     Positive integer count.
-/// unit : TenorUnit | str
-///     Calendar unit; a ``TenorUnit`` or a one-letter designator
-///     ``"D"``/``"W"``/``"M"``/``"Y"``.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If the count is zero or exceeds the supported range for its unit
-///     (200 years).
-/// TypeError
-///     If ``count`` is not an ``int`` or ``unit`` is neither a ``TenorUnit``
-///     nor a unit letter.
-/// OverflowError
-///     If ``count`` is negative or exceeds the 32-bit range.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import Tenor, TenorUnit
-/// >>> Tenor.parse("3M") == Tenor(3, "M") == Tenor(3, TenorUnit.MONTHS)
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor")]
 #[pyclass(
     name = "Tenor",
     module = "finstack_quant.core.dates",
@@ -110,9 +72,7 @@ impl PyTenor {
 
 #[pymethods]
 impl PyTenor {
-    /// Construct a tenor from a positive count and a unit
-    /// (``Tenor(3, "M")`` / ``Tenor(3, TenorUnit.MONTHS)``); ``Tenor.parse``
-    /// reads tenor strings such as ``"3M"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.__init__")]
     #[new]
     #[pyo3(text_signature = "(count, unit)")]
     fn new(count: u32, unit: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -121,144 +81,87 @@ impl PyTenor {
             .map_err(core_to_py)
     }
 
-    /// Parse a positive integer and D/W/M/Y unit, ignoring outer whitespace and ASCII case.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.parse")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, s)")]
+    #[pyo3(text_signature = "($cls, s)")]
     fn parse(_cls: &Bound<'_, PyType>, s: &str) -> PyResult<Self> {
         Tenor::parse(s).map(Self::from_inner).map_err(core_to_py)
     }
 
-    /// 1-day tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.daily")]
     #[classmethod]
     fn daily(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::daily())
     }
 
-    /// 1-week tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.weekly")]
     #[classmethod]
     fn weekly(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::weekly())
     }
 
-    /// 2-week tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.biweekly")]
     #[classmethod]
     fn biweekly(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::biweekly())
     }
 
-    /// 1-month tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.monthly")]
     #[classmethod]
     fn monthly(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::monthly())
     }
 
-    /// 2-month tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.bimonthly")]
     #[classmethod]
     fn bimonthly(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::bimonthly())
     }
 
-    /// 3-month (quarterly) tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.quarterly")]
     #[classmethod]
     fn quarterly(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::quarterly())
     }
 
-    /// 6-month (semi-annual) tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.semi_annual")]
     #[classmethod]
     fn semi_annual(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::semi_annual())
     }
 
-    /// 12-month (annual) tenor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.annual")]
     #[classmethod]
     fn annual(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(Tenor::annual())
     }
 
-    /// Construct from the number of coupon payments per year.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.from_payments_per_year")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, payments)")]
+    #[pyo3(text_signature = "($cls, payments)")]
     fn from_payments_per_year(_cls: &Bound<'_, PyType>, payments: u32) -> PyResult<Self> {
         Tenor::from_payments_per_year(payments)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Positive integer multiplying this tenor's calendar unit.
-    #[getter]
-    fn count(&self) -> u32 {
-        self.inner.count()
-    }
-
-    /// Unit of the tenor.
-    #[getter]
-    fn unit(&self) -> PyTenorUnit {
-        PyTenorUnit::from_inner(self.inner.unit())
-    }
-
-    /// Equivalent whole months (``None`` for day/week tenors).
-    #[getter]
-    fn months(&self) -> Option<u32> {
-        self.inner.months()
-    }
-
-    /// Equivalent whole days (``None`` for month/year tenors).
-    #[getter]
-    fn days(&self) -> Option<u32> {
-        self.inner.days()
-    }
-
-    /// Approximate tenor length in years (1D = 1/365, 1W = 7/365, 1M = 1/12, no calendar).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.to_years_approx")]
     fn to_years_approx(&self) -> f64 {
         self.inner.to_years_approx()
     }
 
-    /// Nominal payments per year of a month or year tenor (``3M`` gives ``4.0``,
-    /// ``2Y`` gives ``0.5``); day and week tenors raise ``ValueError``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.payments_per_year")]
     fn payments_per_year(&self) -> PyResult<f64> {
         self.inner.payments_per_year().map_err(core_to_py)
     }
 
-    /// Approximate tenor length in calendar days.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.to_days_approx")]
     fn to_days_approx(&self) -> i64 {
         self.inner.to_days_approx()
     }
 
-    /// Add this tenor to a date with optional business-day adjustment.
-    ///
-    /// Month and year tenors clamp to the last valid day of the target month
-    /// (Jan 31 + 1M gives Feb 28/29).
-    ///
-    /// Parameters
-    /// ----------
-    /// date : datetime.date | str
-    ///     Anchor date (``datetime.date``, ``pandas.Timestamp`` or ISO
-    ///     ``YYYY-MM-DD`` string).
-    /// calendar : HolidayCalendar | str | None
-    ///     Holiday calendar (object or registered id such as ``"usny"``;
-    ///     ``"nyse+gblo"`` joins calendars). ``None`` skips adjustment.
-    /// business_day_convention : BusinessDayConvention | str
-    ///     Roll rule applied when ``calendar`` is given (required keyword;
-    ///     there is no default convention; canonical names ignore outer
-    ///     whitespace and ASCII case).
-    ///
-    /// Returns
-    /// -------
-    /// datetime.date
-    ///     The (optionally adjusted) end date.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``calendar`` names an unknown calendar.
-    /// ValueError
-    ///     If the convention string is unknown, the date is invalid, or no
-    ///     business day exists before the end of the supported date range.
-    #[pyo3(
-        signature = (date, calendar=None, *, business_day_convention),
-        text_signature = "(self, date, calendar=None, *, business_day_convention)"
-    )]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.add_to_date")]
+    #[pyo3(signature = (date, calendar=None, *, business_day_convention))]
     fn add_to_date<'py>(
         &self,
         py: Python<'py>,
@@ -274,46 +177,8 @@ impl PyTenor {
         date_to_py(py, end)
     }
 
-    /// Exact year fraction of this tenor from ``as_of`` under a day count.
-    ///
-    /// Adds the tenor to ``as_of`` (see ``add_to_date``) and measures the
-    /// result with ``day_count``, so calendars and roll conventions are
-    /// honoured, unlike the fixed approximation in ``to_years_approx()``.
-    ///
-    /// Parameters
-    /// ----------
-    /// as_of : datetime.date | str
-    ///     Start date of the measurement.
-    /// day_count : DayCount | str
-    ///     Convention used to measure the span (required keyword).
-    /// calendar : HolidayCalendar | str | None
-    ///     Holiday calendar for the end-date roll; ``None`` skips adjustment.
-    /// business_day_convention : BusinessDayConvention | str
-    ///     Roll rule for the end date (required keyword; there is no default
-    ///     convention).
-    /// ctx : DayCountContext | None
-    ///     Caller's day-count context (frequency, coupon period, calendar,
-    ///     termination status) for conventions that need one; ``None`` is the
-    ///     empty context. No frequency or coupon period is invented from the
-    ///     tenor.
-    ///
-    /// Returns
-    /// -------
-    /// float
-    ///     Year fraction between ``as_of`` and the rolled end date.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If ``calendar`` names an unknown calendar.
-    /// ValueError
-    ///     If ``day_count`` or the convention is unrecognized, the day-count
-    ///     needs context that ``ctx`` lacks (e.g. ``BUS_252`` without a
-    ///     calendar), or the rolled end precedes ``as_of``.
-    #[pyo3(
-        signature = (as_of, *, day_count, calendar=None, business_day_convention, ctx=None),
-        text_signature = "(self, as_of, *, day_count, calendar=None, business_day_convention, ctx=None)"
-    )]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.to_years_with_context")]
+    #[pyo3(signature = (as_of, *, day_count, calendar=None, business_day_convention, ctx=None))]
     fn to_years_with_context(
         &self,
         as_of: &Bound<'_, PyAny>,
@@ -333,7 +198,7 @@ impl PyTenor {
             .map_err(core_to_py)
     }
 
-    /// Support ``pickle`` by reconstructing through ``Tenor.parse``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.__reduce__")]
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
         let parse = py.get_type::<Self>().getattr("parse")?;
         Ok((parse, (self.inner.to_string(),)))
@@ -347,6 +212,17 @@ impl PyTenor {
         self.inner.to_string()
     }
 }
+
+crate::bindings::macros::py_getters!(PyTenor |s| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.count")]
+    count -> u32 = s.inner.count();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.unit")]
+    unit -> PyTenorUnit = PyTenorUnit::from_inner(s.inner.unit());
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.months")]
+    months -> Option<u32> = s.inner.months();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.days")]
+    days -> Option<u32> = s.inner.days();
+});
 
 typed_or_label!(
     pub(crate) fn extract_tenor -> Tenor,

@@ -7,7 +7,7 @@ use finstack_quant_core::contract::{
     ContractDescriptor, ContractError, Diagnostic, LoadLimits, LoadPhase, Severity,
     ValidationReport,
 };
-use finstack_quant_core::dates::PeriodPlan;
+use finstack_quant_core::dates::{PeriodId, PeriodPlan};
 use finstack_quant_core::wire::SchemaVersion;
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
@@ -81,6 +81,39 @@ pub struct FinancialModelSpec {
 }
 
 impl FinancialModelSpec {
+    /// Identifiers of the declared nodes in model order.
+    pub fn node_ids(&self) -> impl Iterator<Item = &str> + '_ {
+        self.nodes.keys().map(|id| id.as_str())
+    }
+
+    /// Number of nodes declared by the model.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Number of actual and forecast periods in the model timeline.
+    #[must_use]
+    pub fn period_count(&self) -> usize {
+        self.periods.len()
+    }
+
+    /// Identifiers of historical periods in model timeline order.
+    pub fn actual_periods(&self) -> impl Iterator<Item = PeriodId> + '_ {
+        self.periods
+            .iter()
+            .filter(|period| period.is_actual)
+            .map(|period| period.id)
+    }
+
+    /// Identifiers of forecast periods in model timeline order.
+    pub fn forecast_periods(&self) -> impl Iterator<Item = PeriodId> + '_ {
+        self.periods
+            .iter()
+            .filter(|period| !period.is_actual)
+            .map(|period| period.id)
+    }
+
     /// Start an independent builder with this model's periods, nodes, and settings.
     ///
     /// # Errors

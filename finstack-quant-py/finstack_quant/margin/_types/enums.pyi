@@ -20,12 +20,79 @@ class ImCollateralResult(_FactoryOnly):
 
     Examples
     --------
+    >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.margin import CsaSpec
-    >>> csa = CsaSpec.usd_regulatory().with_im("simm", 10, 1000.0, 100.0)
+    >>> terms = {
+    ...     "methodology": "simm",
+    ...     "mpor_days": 10,
+    ...     "threshold": Money(1000, "USD"),
+    ...     "mta": Money(100, "USD"),
+    ...     "segregated": True,
+    ... }
+    >>> csa = CsaSpec.usd_regulatory().to_builder().im_params(terms).build()
     >>> result = csa.apply_im_terms(2000.0, 950.0)
     >>> result.required_collateral, result.transfer, result.segregated
     (1000.0, 0.0, True)
     """
+
+    @staticmethod
+    def from_json(json: str) -> ImCollateralResult:
+        """Restore a one-way IM collateral result from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            Canonical JSON document produced by :meth:`to_json`. Unknown fields are rejected.
+
+        Returns
+        -------
+        ImCollateralResult
+            The restored value with its original fields and units.
+
+        Raises
+        ------
+        ValueError
+            If the document is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import ImCollateralResult
+        >>> from finstack_quant.margin import CsaSpec
+        >>> result = CsaSpec.usd_regulatory().apply_im_terms(2000.0, 950.0)
+        >>> ImCollateralResult.from_json(result.to_json()).currency
+        'USD'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize a one-way IM collateral result to its canonical JSON document.
+
+        Returns
+        -------
+        str
+            Compact JSON accepted by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Supply the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and the encoded arguments it accepts.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @property
     def gross_initial_margin(self) -> float:
@@ -267,6 +334,15 @@ class ImMethodology(_FactoryOnly):
     def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[()]]
+            The ``ImMethodology`` factory for this variant and an empty argument tuple.
+        """
+        ...
 
 class MarginTenor(_FactoryOnly):
     """
@@ -402,6 +478,15 @@ class MarginTenor(_FactoryOnly):
     def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[()]]
+            The ``MarginTenor`` factory for this variant and an empty argument tuple.
+        """
+        ...
 
 class MarginCallType(_FactoryOnly):
     """
@@ -563,6 +648,15 @@ class MarginCallType(_FactoryOnly):
     def __hash__(self) -> int: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[()]]
+            The ``MarginCallType`` factory for this variant and an empty argument tuple.
+        """
+        ...
 
 class ClearingStatus(_FactoryOnly):
     """
@@ -582,6 +676,67 @@ class ClearingStatus(_FactoryOnly):
     >>> ClearingStatus.cleared("LCH").is_cleared
     True
     """
+
+    @staticmethod
+    def from_json(json: str) -> ClearingStatus:
+        """Restore the bilateral or centrally cleared status from canonical JSON.
+
+        A cleared status retains its supplied central counterparty identifier.
+
+        Parameters
+        ----------
+        json : str
+            Compact JSON produced by :meth:`to_json`.
+
+        Returns
+        -------
+        ClearingStatus
+            Restored the bilateral or centrally cleared status with its original units and conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or violates the wire contract.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import ClearingStatus
+        >>> ClearingStatus.from_json('"bilateral"').is_bilateral
+        True
+        >>> ClearingStatus.from_json('{"cleared":{"ccp":"LCH"}}') == ClearingStatus.cleared("LCH")
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the bilateral or centrally cleared status using the canonical wire representation.
+
+        Returns
+        -------
+        str
+            Compact JSON read by :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Provide the reconstruction recipe for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's JSON loader and its single encoded argument.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized.
+        """
+        ...
 
     @staticmethod
     def bilateral() -> ClearingStatus:
@@ -937,6 +1092,15 @@ class CollateralAssetClass(_FactoryOnly):
     def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
+    def __reduce__(self) -> tuple[object, tuple[()]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[()]]
+            The ``CollateralAssetClass`` factory for this variant and an empty argument tuple.
+        """
+        ...
 
 class NettingSetId(_FactoryOnly):
     """

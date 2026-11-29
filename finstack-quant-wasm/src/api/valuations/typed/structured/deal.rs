@@ -24,7 +24,7 @@ instrument_class!(
     ///   .attachPct(0)
     ///   .detachPct(100)
     ///   .seniority("senior")
-    ///   .originalBalance(new core.Money(100, new core.Currency("USD")))
+    ///   .balance(new core.Money(100, new core.Currency("USD")))
     ///   .coupon({ fixed: { rate: 0.05 } })
     ///   .maturity("2029-01-01")
     ///   .build();
@@ -43,6 +43,12 @@ instrument_surface!(
     "StructuredCredit",
     JsStructuredCreditBuilder,
     "generated.valuations.StructuredCredit"
+);
+
+to_builder_method!(
+    /// Copy this structured-credit deal into an independent editable builder.
+    /// @returns Builder seeded with the pool, tranches, waterfall configuration and pricing overrides.
+    JsStructuredCredit, "StructuredCredit", JsStructuredCreditBuilder
 );
 
 factories!(JsStructuredCredit, "StructuredCredit", finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit, {
@@ -505,7 +511,7 @@ impl JsStructuredCredit {
         to_js_value(&self.inner.create_waterfall().map_err(to_js_err)?)
     }
 
-    /// Equity-tranche return metrics (mirrors Rust `calculate_equity_metrics`).
+    /// Equity-tranche return metrics (mirrors Rust `StructuredCredit::equity_metrics`).
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.
     /// @param asOf - ISO-8601 valuation date.
     /// @param purchasePricePct - Optional equity purchase price in percent of its current balance (`60` = 60%); omit to invest at par. Must be finite and non-negative.
@@ -528,13 +534,10 @@ impl JsStructuredCredit {
         let purchase_price_pct =
             crate::utils::input::js_opt_f64(purchase_price_pct.as_ref(), "purchasePricePct")?;
         to_js_value(
-            &finstack_quant_valuations::instruments::fixed_income::structured_credit::calculate_equity_metrics(
-                &self.inner,
-                &market,
-                as_of,
-                purchase_price_pct,
-            )
-            .map_err(to_js_err)?,
+            &self
+                .inner
+                .equity_metrics(&market, as_of, purchase_price_pct)
+                .map_err(to_js_err)?,
         )
     }
 

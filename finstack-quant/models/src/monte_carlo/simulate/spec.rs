@@ -301,3 +301,51 @@ pub struct PathSummary {
     /// `values[(p * times.len() + s) * dim + f]`.
     pub values: Vec<f64>,
 }
+
+impl PathSummary {
+    /// Validate the flat state buffer and return its path, time, and factor dimensions.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when there are no times or factors, the
+    /// factor count disagrees with the labels, or the dimensions cannot
+    /// describe exactly the number of stored values.
+    pub fn validate(&self) -> Result<[usize; 3]> {
+        let shape = [self.num_simulated_paths, self.times.len(), self.dim];
+        let [paths, times, dim] = shape;
+        let expected = paths
+            .checked_mul(times)
+            .and_then(|points| points.checked_mul(dim));
+        if times == 0
+            || dim == 0
+            || dim != self.factor_names.len()
+            || expected != Some(self.values.len())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "PathSummary dimensions do not match stored paths, times, and factors".into(),
+            ));
+        }
+        Ok(shape)
+    }
+
+    /// Return the final observed state of one factor for each path in storage order.
+    ///
+    /// # Arguments
+    ///
+    /// * `factor` - Zero-based column index within the state vector. An index
+    ///   outside the factor dimension returns `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the shape validation errors from [`Self::validate`].
+    pub fn terminal_values(&self, factor: usize) -> Result<Option<Vec<f64>>> {
+        let [paths, times, dim] = self.validate()?;
+        if factor >= dim {
+            return Ok(None);
+        }
+        let terminal = (0..paths)
+            .map(|path| self.values[(path * times + (times - 1)) * dim + factor])
+            .collect();
+        Ok(Some(terminal))
+    }
+}

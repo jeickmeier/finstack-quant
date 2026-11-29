@@ -8,7 +8,7 @@
 use crate::attribution::attribution_support::calibrated_hazard_curve;
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, CreditFactorDetailOptions,
-    PnlAttribution,
+    PnlAttribution, attribute_pnl_envelope,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, create_date};
@@ -271,8 +271,7 @@ fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("taylor attribution with credit detail should succeed");
     let attribution = result.result.attribution;
 
@@ -455,8 +454,7 @@ fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
         },
     };
 
-    let result = AttributionEnvelope::new(spec)
-        .execute()
+    let result = attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("attribution should succeed even with a twisted hazard curve");
     let attribution = result.result.attribution;
 

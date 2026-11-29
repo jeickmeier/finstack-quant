@@ -31,7 +31,6 @@ use crate::bindings::core::market_data::curves::{
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::repr_from_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::volatility as vol;
@@ -82,12 +81,13 @@ impl PySabrParameters {
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters.implied_vol")]
     fn implied_vol(&self, forward: f64, strike: f64, t: f64, quote_type: &str) -> PyResult<f64> {
-        let quote_type = finstack_quant_core::wire::serde_parse(quote_type).map_err(core_to_py)?;
+        let quote_type = crate::bindings::extract::parse_label(quote_type, "quote_type")?;
         self.inner
             .implied_vol(forward, strike, t, quote_type)
             .map_err(core_to_py)
     }
 
+    // Foreign operands compare unequal without invoking their reflected comparison.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other
             .extract::<PyRef<'_, PySabrParameters>>()
@@ -181,6 +181,12 @@ pub struct PySabrCalibrationOutcome {
 }
 
 crate::bindings::macros::serde_repr!(PySabrCalibrationOutcome, "SabrCalibrationOutcome");
+crate::bindings::macros::wire_methods!(
+    PySabrCalibrationOutcome,
+    SabrCalibrationOutcome,
+    "SabrCalibrationOutcome",
+    module = "finstack_quant.models.volatility"
+);
 
 py_getters!(PySabrCalibrationOutcome |s| {
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.parameters")]
@@ -212,7 +218,7 @@ impl PySabrSmile {
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.__init__")]
     #[new]
     fn new(params: PySabrParameters, forward: f64, t: f64, quote_type: &str) -> PyResult<Self> {
-        let quote_type = finstack_quant_core::wire::serde_parse(quote_type).map_err(core_to_py)?;
+        let quote_type = crate::bindings::extract::parse_label(quote_type, "quote_type")?;
         Ok(Self {
             inner: SabrSmile::new(params.inner, forward, t, quote_type),
         })
@@ -235,30 +241,21 @@ impl PySabrSmile {
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.validate_no_arbitrage")]
     #[pyo3(signature = (strikes, r))]
-    fn validate_no_arbitrage<'py>(
+    fn validate_no_arbitrage(
         &self,
-        py: Python<'py>,
         strikes: Vec<f64>,
         r: f64,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let result = self
-            .inner
+    ) -> PyResult<super::volatility_arbitrage::PyArbitrageReport> {
+        self.inner
             .validate_no_arbitrage(&strikes, r)
-            .map_err(core_to_py)?;
-        serde_to_py(py, &result)
+            .map(|inner| super::volatility_arbitrage::PyArbitrageReport { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.strike_from_delta")]
     fn strike_from_delta(&self, delta: f64, is_call: bool) -> PyResult<f64> {
         self.inner
             .strike_from_delta(delta, is_call)
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.check_no_arbitrage")]
-    fn check_no_arbitrage(&self, strikes: Vec<f64>, r: f64) -> PyResult<()> {
-        self.inner
-            .check_no_arbitrage(&strikes, r)
             .map_err(core_to_py)
     }
 
@@ -275,27 +272,27 @@ impl PySabrSmile {
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_arrow")]
-    #[pyo3(signature = (strikes), text_signature = "($self, strikes)")]
+    #[pyo3(signature = (strikes))]
     fn to_arrow(&self, strikes: Vec<f64>) -> PyResult<PyArrowTable> {
         self.sabr_smile_table(&strikes)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_pandas")]
-    #[pyo3(signature = (strikes), text_signature = "($self, strikes)")]
+    #[pyo3(signature = (strikes))]
     fn to_pandas<'py>(&self, py: Python<'py>, strikes: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(py, self.sabr_smile_table(&strikes)?)?;
         PyArrowTable::to_pandas(&table, py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_polars")]
-    #[pyo3(signature = (strikes), text_signature = "($self, strikes)")]
+    #[pyo3(signature = (strikes))]
     fn to_polars<'py>(&self, py: Python<'py>, strikes: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(py, self.sabr_smile_table(&strikes)?)?;
         PyArrowTable::to_polars(&table, py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_pyarrow")]
-    #[pyo3(signature = (strikes), text_signature = "($self, strikes)")]
+    #[pyo3(signature = (strikes))]
     fn to_pyarrow<'py>(&self, py: Python<'py>, strikes: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(py, self.sabr_smile_table(&strikes)?)?;
         PyArrowTable::to_pyarrow(&table, py)
@@ -388,7 +385,7 @@ impl PySabrCalibrator {
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.calibrate")]
     fn calibrate(
-        &self,
+        slf: PyRef<'_, Self>,
         forward: f64,
         strikes: Vec<f64>,
         market_vols: Vec<f64>,
@@ -396,15 +393,12 @@ impl PySabrCalibrator {
         beta: f64,
         quote_type: &str,
     ) -> PyResult<PySabrCalibrationOutcome> {
-        let quote_type = finstack_quant_core::wire::serde_parse(quote_type).map_err(core_to_py)?;
-        Python::attach(|py| {
-            py.detach(|| {
-                self.inner
-                    .calibrate(forward, &strikes, &market_vols, t, beta, quote_type)
-            })
-        })
-        .map(|inner| PySabrCalibrationOutcome { inner })
-        .map_err(core_to_py)
+        let quote_type = crate::bindings::extract::parse_label(quote_type, "quote_type")?;
+        let calibrator = &slf.inner;
+        slf.py()
+            .detach(|| calibrator.calibrate(forward, &strikes, &market_vols, t, beta, quote_type))
+            .map(|inner| PySabrCalibrationOutcome { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.with_shift")]
@@ -535,7 +529,7 @@ fn materialize_cube_tenor_slice(
     interpolation_mode: &str,
 ) -> PyResult<PyVolSurface> {
     let convention: VolatilityConvention = py_to_serde(py, convention, "convention")?;
-    let mode = finstack_quant_core::wire::serde_parse(interpolation_mode).map_err(core_to_py)?;
+    let mode = crate::bindings::extract::parse_label(interpolation_mode, "interpolation_mode")?;
     vol::materialize_cube_tenor_slice(&cube.inner, tenor, &strikes, convention, mode)
         .map(|surface| PyVolSurface::from_inner(Arc::new(surface)))
         .map_err(core_to_py)
@@ -601,7 +595,7 @@ fn materialize_fx_delta_surface(
     delivery_forwards: Vec<f64>,
     interpolation_mode: &str,
 ) -> PyResult<PyVolSurface> {
-    let mode = finstack_quant_core::wire::serde_parse(interpolation_mode).map_err(core_to_py)?;
+    let mode = crate::bindings::extract::parse_label(interpolation_mode, "interpolation_mode")?;
     vol::materialize_fx_delta_surface(&surface.inner, &delivery_forwards, mode)
         .map(|surface| PyVolSurface::from_inner(Arc::new(surface)))
         .map_err(core_to_py)
@@ -684,11 +678,9 @@ impl PySviParams {
     fn durrleman_g(&self, k: f64) -> f64 {
         self.inner.durrleman_g(k)
     }
-
-    fn __repr__(&self) -> String {
-        repr_from_serde("SviParams", &self.inner)
-    }
 }
+
+crate::bindings::macros::serde_repr!(PySviParams, "SviParams");
 
 py_getters!(PySviParams |s| {
     #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.a")]
@@ -736,8 +728,12 @@ impl PyLocalVolSurface {
     #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.from_implied_vol")]
     #[staticmethod]
     #[pyo3(signature = (surface, forwards))]
-    fn from_implied_vol(surface: &PyVolSurface, forwards: Vec<f64>) -> PyResult<Self> {
-        LocalVolSurface::from_implied_vol(&surface.inner, &forwards)
+    fn from_implied_vol(
+        py: Python<'_>,
+        surface: &PyVolSurface,
+        forwards: Vec<f64>,
+    ) -> PyResult<Self> {
+        py.detach(|| LocalVolSurface::from_implied_vol(&surface.inner, &forwards))
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
@@ -746,13 +742,16 @@ impl PyLocalVolSurface {
     #[staticmethod]
     #[pyo3(signature = (surface, forwards, sigma_strikes))]
     fn from_implied_vol_smoothed(
+        py: Python<'_>,
         surface: &PyVolSurface,
         forwards: Vec<f64>,
         sigma_strikes: f64,
     ) -> PyResult<Self> {
-        LocalVolSurface::from_implied_vol_smoothed(&surface.inner, &forwards, sigma_strikes)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
+        py.detach(|| {
+            LocalVolSurface::from_implied_vol_smoothed(&surface.inner, &forwards, sigma_strikes)
+        })
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.value")]
@@ -903,10 +902,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             ],
         )?,
     )?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Python,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

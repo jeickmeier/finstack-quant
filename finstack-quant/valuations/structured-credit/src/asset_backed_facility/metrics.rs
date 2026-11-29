@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use crate::asset_backed_facility::AssetBackedFacility;
-use crate::structured_credit::calculate_equity_metrics;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricRegistry};
@@ -109,7 +108,7 @@ impl MetricCalculator for AbfResidualIrrCalculator {
         let facility: &AssetBackedFacility = context.instrument_as()?;
         let market = Arc::clone(&context.curves);
         let deal = facility.synthesized_deal()?;
-        calculate_equity_metrics(&deal, &market, context.as_of, None)?
+        deal.equity_metrics(&market, context.as_of, None)?
             .irr
             .ok_or_else(|| {
                 finstack_quant_core::Error::Validation(

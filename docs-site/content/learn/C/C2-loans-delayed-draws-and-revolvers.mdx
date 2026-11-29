@@ -65,7 +65,6 @@ The native revolver's `utilization_rate` is the observed ratio. The two-state pr
 ```python exec id=revolver-observed-state role=build
 from copy import deepcopy
 from datetime import date
-import json
 import math
 import numpy as np
 import pandas as pd
@@ -130,7 +129,7 @@ l.update({"id":"C2-FLOORED-LOAN","settlement_days":2,"upfront_fee":{"amount":{"a
               {"date":"2025-07-15","price_pct_of_par":101.,"call_type":"soft"},
               {"date":"2026-01-15","price_pct_of_par":100.,"call_type":"hard"}]}})
 l["rate"]["floating"].update({"spread_bp":"325","index_floor_bp":"100"})
-validate_instrument_json(json.dumps(loan))
+validate_instrument_json(loan)
 loan_quote=deepcopy(loan)
 loan_quote["instrument"]["spec"]["instrument_pricing_overrides"]={"market_quotes":{"quoted_clean_price_pct":98.5,"implied_volatility":.01}}
 loan_measures=price_instrument(loan_quote,credit_market,AS_OF,
@@ -156,7 +155,7 @@ penalty["instrument"]["spec"]["covenants"]={"margin_steps":[{"date":"2025-07-15"
 event_rows=[]
 for name,payload in [("contract",contract),("penalty_and_toggle",penalty)]:
     env=instrument_cashflows(payload,credit_market,AS_OF,"discounting")
-    flows=env.to_dataframe()
+    flows=env.to_pandas()
     print(name,flows[["date","kind","amount"]].head(10))
     dated_payload=deepcopy(payload)
     if name=="penalty_and_toggle":

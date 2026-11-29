@@ -304,7 +304,7 @@ test('RevolvingCredit exposes isStochastic and the expected cashflow schedule', 
   envelope.instrument.spec.rate = { fixed: { rate: 0.06 } };
   const facility = RevolvingCredit.fromJson(JSON.stringify(envelope));
   assert.equal(facility.isStochastic, false);
-  const schedule = facility.expectedCashflows(FLAT_USD_MARKET, '2024-01-15');
+  const schedule = facility.rawCashflowSchedule(FLAT_USD_MARKET, '2024-01-15');
   assert.ok(schedule.flows.length > 0);
   assert.equal(schedule.notional.initial.currency, 'USD');
 });
@@ -572,11 +572,13 @@ test('portfolio cashflow readers net and collapse the Rust ladder', () => {
     ['2028-01-17', 0],
     ['2029-01-15', 1000000],
   ]);
-  assert.deepEqual(
-    portfolio.netInCurrencyByDateJson(JSON.stringify(ladder.by_date), 'USD'),
-    portfolio.netInCurrencyByDate(ladder, 'USD')
+  const mislabeled = structuredClone(ladder);
+  mislabeled.by_date['2024-01-15'].EUR = { fixed: { amount: '7', currency: 'GBP' } };
+  assert.throws(
+    () => portfolio.netInCurrencyByDate(mislabeled, 'USD'),
+    (error) =>
+      error.kind === 'validation' && error.message.includes('has currency GBP, expected EUR')
   );
-  assert.throws(() => portfolio.netInCurrencyByDateJson(ladder, 'USD'), TypeError);
   assert.throws(() => portfolio.netInCurrencyByDate(JSON.stringify(ladder), 'USD'), TypeError);
   const collapsed = portfolio.collapseToBaseByDateKind(
     ladder,
@@ -886,7 +888,6 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
   assert.equal(bridge.toString(), 'USD -60.42');
 
   const params = {
-    instrument: CONVERTIBLE.instrument.instrument,
     market_t0: CONVERTIBLE.market_t0,
     market_t1: CONVERTIBLE.market_t1,
     as_of_t0: CONVERTIBLE.as_of_t0,
@@ -894,16 +895,14 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
     method: 'parallel',
     full_cross_attribution: false,
   };
-  const single = attribution.attributePnl(params);
-  const sharedInputs = { ...params };
-  delete sharedInputs.instrument;
-  const many = attribution.attributePnlMany(sharedInputs, [
+  const single = attribution.attributePnl(CONVERTIBLE.instrument, params);
+  const many = attribution.attributePnlMany(params, [
     CONVERTIBLE.instrument,
     JSON.stringify(CONVERTIBLE.instrument),
   ]);
   assert.equal(many.length, 2);
   assert.deepEqual(many[1].total_pnl, single.total_pnl);
-  assert.deepEqual(attribution.attributePnlMany(sharedInputs, []), []);
+  assert.deepEqual(attribution.attributePnlMany(params, []), []);
   assert.deepEqual(many[0].total_pnl, single.total_pnl);
 
   assert.match(attribution.pnlAttributionExplainText(single), /Total P&L/);

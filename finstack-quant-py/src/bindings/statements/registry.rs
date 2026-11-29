@@ -6,10 +6,7 @@ use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use pyo3::prelude::*;
 
-/// Read-only view of one registry metric definition.
-///
-/// Returned by ``Registry.get``; carries the formula, documentation, and
-/// declared dependencies of a reusable metric such as ``fin.gross_margin``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition")]
 #[pyclass(
     name = "MetricDefinition",
     module = "finstack_quant.statements",
@@ -23,37 +20,37 @@ pub struct PyMetricDefinition {
 wire_methods!(
     PyMetricDefinition,
     finstack_quant_statements::registry::MetricDefinition,
-    "MetricDefinition"
+    "MetricDefinition",
+    module = "finstack_quant.statements._registry"
 );
 
 #[pymethods]
 impl PyMetricDefinition {
-    /// Metric identifier within its namespace (``"gross_margin"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.id")]
     #[getter]
     fn id(&self) -> &str {
         &self.inner.id
     }
 
-    /// Human-readable metric name.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.name")]
     #[getter]
     fn name(&self) -> &str {
         &self.inner.name
     }
 
-    /// Statements DSL formula, with unqualified references to sibling
-    /// metrics (``"gross_profit / revenue"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.formula")]
     #[getter]
     fn formula(&self) -> &str {
         &self.inner.formula
     }
 
-    /// Description of what the metric represents, or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.description")]
     #[getter]
     fn description(&self) -> Option<&str> {
         self.inner.description.as_deref()
     }
 
-    /// Grouping category (``"margins"``, ``"leverage"``, ...), or ``None``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.category")]
     #[getter]
     fn category(&self) -> Option<&str> {
         self.inner.category.as_deref()
@@ -79,25 +76,24 @@ impl PyMetricDefinition {
             .transpose()
     }
 
-    /// Node identifiers the formula requires as inputs.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.requires")]
     #[getter]
     fn requires(&self) -> Vec<String> {
         self.inner.requires.clone()
     }
 
-    /// Free-form tags for filtering.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.tags")]
     #[getter]
     fn tags(&self) -> Vec<String> {
         self.inner.tags.clone()
     }
 
-    /// Additional metadata as a plain ``dict``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         serde_to_py(py, &self.inner.meta)
     }
 
-    /// Return ``MetricDefinition(id='gross_margin', formula='...')``.
     fn __repr__(&self) -> String {
         format!(
             "MetricDefinition(id={:?}, name={:?}, formula={:?})",
@@ -106,7 +102,7 @@ impl PyMetricDefinition {
     }
 }
 
-/// Metric registry used to add reusable statement metrics to a model.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry")]
 #[pyclass(
     name = "Registry",
     module = "finstack_quant.statements",
@@ -119,7 +115,7 @@ pub struct PyRegistry {
 
 #[pymethods]
 impl PyRegistry {
-    /// Create an empty metric registry.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.__init__")]
     #[new]
     fn new() -> Self {
         Self {
@@ -127,7 +123,7 @@ impl PyRegistry {
         }
     }
 
-    /// Create a registry preloaded with built-in metrics.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.with_builtins")]
     #[staticmethod]
     fn with_builtins() -> PyResult<Self> {
         let inner = finstack_quant_statements::registry::Registry::with_builtins()
@@ -135,12 +131,12 @@ impl PyRegistry {
         Ok(Self { inner })
     }
 
-    /// Load built-in metrics into this registry.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.load_builtins")]
     fn load_builtins(&mut self) -> PyResult<()> {
         self.inner.load_builtins().map_err(statements_to_py)
     }
 
-    /// Load metrics from a JSON string.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.load_from_json_str")]
     fn load_from_json_str(&mut self, json: &str) -> PyResult<()> {
         self.inner
             .load_from_json_str(json)
@@ -148,37 +144,18 @@ impl PyRegistry {
             .map_err(statements_to_py)
     }
 
-    /// Return whether a fully qualified metric exists.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.has")]
     fn has(&self, qualified_id: &str) -> bool {
         self.inner.has(qualified_id)
     }
 
-    /// Fully qualified identifiers of every registered metric
-    /// (``["fin.gross_profit", "fin.gross_margin", ...]``), in load order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.metric_ids")]
     #[pyo3(text_signature = "($self)")]
     fn metric_ids(&self) -> Vec<String> {
-        self.inner
-            .all_metrics()
-            .map(|(id, _)| id.to_string())
-            .collect()
+        self.inner.metric_ids().map(str::to_owned).collect()
     }
 
-    /// Look up one metric definition.
-    ///
-    /// Parameters
-    /// ----------
-    /// qualified_id : str
-    ///     Fully qualified ``namespace.metric_id`` (``"fin.gross_margin"``).
-    ///
-    /// Returns
-    /// -------
-    /// MetricDefinition
-    ///     The registered definition.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If no metric with that id is registered.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry.get")]
     #[pyo3(text_signature = "($self, qualified_id)")]
     fn get(&self, qualified_id: &str) -> PyResult<PyMetricDefinition> {
         let stored = self.inner.get(qualified_id).map_err(statements_to_py)?;
@@ -195,12 +172,10 @@ impl PyRegistry {
             .map_err(statements_to_py)
     }
 
-    /// Number of metrics in the registry.
     fn __len__(&self) -> usize {
         self.inner.len()
     }
 
-    /// Return ``Registry(metrics=22)``.
     fn __repr__(&self) -> String {
         format!("Registry(metrics={})", self.inner.len())
     }

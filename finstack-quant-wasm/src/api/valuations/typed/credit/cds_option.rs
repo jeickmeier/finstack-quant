@@ -28,6 +28,12 @@ instrument_surface!(
     "generated.valuations.CdsOption"
 );
 
+to_builder_method!(
+    /// Copy this CDS option into an independent editable builder.
+    /// @returns Builder seeded with the strike representation, expiry, underlying CDS conventions and pricing overrides.
+    JsCdsOption, "CdsOption", JsCdsOptionBuilder
+);
+
 getters!(JsCdsOption, "CdsOption", |i| {
         /// Canonical model key used when `model="default"` is passed to `price`.
         /// @returns Registered model key of the Bloomberg CDSO quadrature pricer.

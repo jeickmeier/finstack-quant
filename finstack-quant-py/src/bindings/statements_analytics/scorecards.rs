@@ -15,53 +15,10 @@ use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use finstack_quant_statements_analytics::extensions as rust_scorecards;
 use pyo3::prelude::*;
 
-/// Column schema for [`PyScorecardReport`] summary tabular exports.
-const SUMMARY_COLUMNS: [(&str, &str); 10] = [
-    ("status", "str"),
-    ("message", "str"),
-    ("rating", "str"),
-    ("rating_scale", "str"),
-    ("period", "str"),
-    ("total_score", "float64"),
-    ("partial", "bool"),
-    ("weight_coverage", "float64"),
-    ("warning_count", "int64"),
-    ("error_count", "int64"),
-];
-
-/// Column schema for [`PyScorecardReport::to_metric_scores_table`].
-const METRIC_SCORE_COLUMNS: [(&str, &str); 5] = [
-    ("metric", "str"),
-    ("value", "float64"),
-    ("score", "float64"),
-    ("weight", "float64"),
-    ("weighted_score", "float64"),
-];
-
-/// A single scorecard metric definition.
-///
-/// Parameters
-/// ----------
-/// name : str
-///     Metric name.
-/// formula : str
-///     DSL formula computing the metric value.
-/// weight : float
-///     Weight in the overall score (default 1.0).
-/// thresholds : dict[str, tuple[float, float]] | None
-///     Rating label to ``(min, max)`` band (default ``{}``).
-/// description : str | None
-///     Optional human-readable description.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.statements_analytics import ScorecardMetric
-/// >>> ScorecardMetric("leverage", "total_debt / ebitda", 1.0, {"A": (0.0, 2.0)}).thresholds
-/// {'A': (0.0, 2.0)}
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric")]
 #[pyclass(
     name = "ScorecardMetric",
     module = "finstack_quant.statements_analytics",
@@ -74,6 +31,7 @@ pub struct PyScorecardMetric {
 
 #[pymethods]
 impl PyScorecardMetric {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.__init__")]
     #[new]
     #[pyo3(signature = (name, formula, weight=1.0, thresholds=None, description=None))]
     fn new(
@@ -99,35 +57,31 @@ impl PyScorecardMetric {
         })
     }
 
-    /// Metric name, used as the key in the report's metric scores.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.name")]
     #[getter]
     fn name(&self) -> &str {
         &self.inner.name
     }
 
-    /// DSL formula evaluated to produce the metric value.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.formula")]
     #[getter]
     fn formula(&self) -> &str {
         &self.inner.formula
     }
 
-    /// Weight of this metric in the overall score.
-    ///
-    /// Weights are relative and need not sum to 1; the report divides the
-    /// included weight by the configured weight to report
-    /// ``weight_coverage``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.weight")]
     #[getter]
     fn weight(&self) -> f64 {
         self.inner.weight
     }
 
-    /// Optional human-readable description of the metric.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.description")]
     #[getter]
     fn description(&self) -> Option<&str> {
         self.inner.description.as_deref()
     }
 
-    /// Rating label to ``(min, max)`` band, sorted by rating label.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.thresholds")]
     #[getter]
     fn thresholds(&self) -> std::collections::BTreeMap<String, (f64, f64)> {
         self.inner
@@ -148,24 +102,11 @@ impl PyScorecardMetric {
 wire_methods!(
     PyScorecardMetric,
     rust_scorecards::ScorecardMetric,
-    "ScorecardMetric"
+    "ScorecardMetric",
+    module = "finstack_quant.statements_analytics._scorecards"
 );
 
-/// Configuration for credit scorecard analysis.
-///
-/// Parameters
-/// ----------
-/// rating_scale : str
-///     Id of the scale in the registry the extension is built with; matched
-///     after trim and ASCII lowercasing. Required: there is no default scale.
-/// metrics : list[ScorecardMetric]
-///     Scorecard metrics to evaluate.
-/// min_rating : str | None
-///     Optional minimum acceptable rating.
-/// period : str | None
-///     Optional period to rate, as a parseable period string (e.g.
-///     ``"2025Q4"``). When ``None``, the scorecard rates the last actual
-///     period in the model if any exists, otherwise the last model period.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig")]
 #[pyclass(
     name = "ScorecardConfig",
     module = "finstack_quant.statements_analytics",
@@ -178,6 +119,7 @@ pub struct PyScorecardConfig {
 
 #[pymethods]
 impl PyScorecardConfig {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.__init__")]
     #[new]
     #[pyo3(signature = (rating_scale, metrics=Vec::new(), min_rating=None, period=None))]
     fn new(
@@ -196,29 +138,25 @@ impl PyScorecardConfig {
         }
     }
 
-    /// Id of the scale in the supplied registry.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.rating_scale")]
     #[getter]
     fn rating_scale(&self) -> &str {
         &self.inner.rating_scale
     }
 
-    /// Minimum acceptable rating on ``rating_scale``, or ``None`` when the
-    /// scorecard imposes no floor.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.min_rating")]
     #[getter]
     fn min_rating(&self) -> Option<&str> {
         self.inner.min_rating.as_deref()
     }
 
-    /// Period to rate, as a period-id string (e.g. ``"2025Q4"``).
-    ///
-    /// ``None`` means the last actual period in the model if any exists,
-    /// otherwise the last model period.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.period")]
     #[getter]
     fn period(&self) -> Option<&str> {
         self.inner.period.as_deref()
     }
 
-    /// Metric definitions evaluated by the scorecard, in configured order.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.metrics")]
     #[getter]
     fn metrics(&self) -> Vec<PyScorecardMetric> {
         self.inner
@@ -229,10 +167,10 @@ impl PyScorecardConfig {
             .collect()
     }
 
-    /// Validate the configuration against a registry without executing.
-    #[pyo3(text_signature = "(self, registry)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.validate")]
     fn validate(&self, registry: PyRef<'_, PyRatingScaleRegistry>) -> PyResult<()> {
-        rust_scorecards::CreditScorecardExtension::validate_config(&self.inner, &registry.inner)
+        self.inner
+            .validate(&registry.inner)
             .map_err(crate::errors::statements_to_py)
     }
 
@@ -250,10 +188,11 @@ impl PyScorecardConfig {
 wire_methods!(
     PyScorecardConfig,
     rust_scorecards::ScorecardConfig,
-    "ScorecardConfig"
+    "ScorecardConfig",
+    module = "finstack_quant.statements_analytics._scorecards"
 );
 
-/// Report produced by [`PyCreditScorecardExtension.execute`].
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport")]
 #[pyclass(
     name = "ScorecardReport",
     module = "finstack_quant.statements_analytics",
@@ -272,53 +211,37 @@ impl PyScorecardReport {
         crate::bindings::extract::label(&self.inner.status)
     }
 
-    /// Human-readable summary of the run.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.message")]
     #[getter]
     fn message(&self) -> &str {
         &self.inner.message
     }
 
-    /// Non-fatal warnings raised while scoring (e.g. an excluded metric).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.warnings")]
     #[getter]
     fn warnings(&self) -> Vec<String> {
         self.inner.warnings.clone()
     }
 
-    /// Per-metric failures. A non-empty list means ``status`` is
-    /// ``"failed"``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.errors")]
     #[getter]
     fn errors(&self) -> Vec<String> {
         self.inner.errors.clone()
     }
 
-    /// Structured data payload as a dict.
-    ///
-    /// Includes the rated ``period``, the ``partial`` flag, and
-    /// ``weight_coverage`` alongside the per-metric scores and rating.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.data")]
     #[getter]
     fn data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.data)
     }
 
-    /// Export the per-metric scores as an ``ArrowTable``.
-    ///
-    /// Columns: ``metric``, ``value``, ``score``, ``weight``,
-    /// ``weighted_score``. One row per scored metric, in configured order;
-    /// a report with no scored metrics still carries the full column schema.
-    ///
-    /// ``value`` is the metric's evaluated value in its own units, ``score``
-    /// its mapped rating score, ``weight`` the configured weight, and
-    /// ``weighted_score`` is ``score * weight``. Metrics that errored or were
-    /// excluded do not appear here — see ``errors`` and ``weight_coverage``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.to_metric_scores_table")]
     fn to_metric_scores_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self
+        let table = self
             .inner
-            .data
-            .get("metric_scores")
-            .and_then(serde_json::Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        serde_rows_to_arrow_table(&rows, &METRIC_SCORE_COLUMNS)
+            .to_metric_scores_table()
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -334,36 +257,14 @@ impl PyScorecardReport {
 wire_methods!(
     PyScorecardReport,
     rust_scorecards::ScorecardReport,
-    "ScorecardReport"
+    "ScorecardReport",
+    module = "finstack_quant.statements_analytics._scorecards"
 );
 
 impl PyScorecardReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let row = serde_json::json!({
-            "status": self.status()?,
-            "message": self.inner.message,
-            "rating": self.data_field("rating"),
-            "rating_scale": self.data_field("rating_scale"),
-            "period": self.data_field("period"),
-            "total_score": self.data_field("total_score"),
-            "partial": self.data_field("partial"),
-            "weight_coverage": self.data_field("weight_coverage"),
-            "warning_count": self.inner.warnings.len(),
-            "error_count": self.inner.errors.len(),
-        });
-        serde_rows_to_arrow_table(&[row], &SUMMARY_COLUMNS)
-    }
-
-    /// Read one scalar entry out of the structured `data` payload.
-    ///
-    /// Returns JSON `null` when the key is absent, which Arrow/pandas renders
-    /// as a missing value rather than raising.
-    fn data_field(&self, key: &str) -> serde_json::Value {
-        self.inner
-            .data
-            .get(key)
-            .cloned()
-            .unwrap_or(serde_json::Value::Null)
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -373,10 +274,11 @@ tabular_methods!(
     module = "finstack_quant.statements_analytics._scorecards"
 );
 
-/// Credit scorecard extension for rating assignment and stress testing.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension")]
 #[pyclass(
     name = "CreditScorecardExtension",
     module = "finstack_quant.statements_analytics",
+    frozen,
     skip_from_py_object
 )]
 pub struct PyCreditScorecardExtension {
@@ -385,8 +287,15 @@ pub struct PyCreditScorecardExtension {
 
 #[pymethods]
 impl PyCreditScorecardExtension {
-    /// Construct an extension on a scale of the supplied registry; the
-    /// selected entry is resolved once and kept as a snapshot.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.__repr__")]
+    fn __repr__(&self) -> String {
+        format!(
+            "CreditScorecardExtension(rating_scale={:?})",
+            self.inner.rating_scale().get_id()
+        )
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.__init__")]
     #[new]
     #[pyo3(text_signature = "(config, registry)")]
     fn new(
@@ -398,7 +307,7 @@ impl PyCreditScorecardExtension {
             .map_err(crate::errors::statements_to_py)
     }
 
-    /// Snapshot of the selected registry entry (id, source and scale).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.rating_scale")]
     #[getter]
     fn rating_scale(&self) -> PyRatingScaleEntry {
         PyRatingScaleEntry {
@@ -406,14 +315,14 @@ impl PyCreditScorecardExtension {
         }
     }
 
-    /// Return the current configuration.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.config")]
     fn config(&self) -> PyScorecardConfig {
         PyScorecardConfig {
             inner: self.inner.config().clone(),
         }
     }
 
-    /// Run the scorecard against a model and pre-computed statement results.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "CreditScorecardExtension.execute")]
     fn execute(
         &self,
         model: PyRef<'_, PyFinancialModelSpec>,

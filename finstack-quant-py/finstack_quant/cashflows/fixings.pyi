@@ -96,6 +96,69 @@ class ProjectedFixing:
         """
         ...
 
+    def to_json(self) -> str:
+        """Serialize one raw fixing observation for replay.
+
+        Returns
+        -------
+        str
+            Compact JSON with the fixing-series identifier, contractual observation
+            date, and raw decimal rate or oriented FX quote. An unavailable
+            observation is represented by JSON null.
+
+        Raises
+        ------
+        ValueError
+            If the raw value is non-finite.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ProjectedFixing:
+        """Read one raw fixing observation from its canonical JSON form.
+
+        Parameters
+        ----------
+        json : str
+            Object with a string series identifier, observation date, and raw
+            rate or FX quote. JSON null represents an unavailable observation.
+
+        Returns
+        -------
+        ProjectedFixing
+            The stored observation for later materialization. Fixing-series
+            identifiers are checked when a roll crosses the observation.
+
+        Raises
+        ------
+        ValueError
+            If JSON is malformed, the date or value cannot be decoded, or
+            the object carries an unknown field.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.fixings import ProjectedFixing
+        >>> observation = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
+        >>> ProjectedFixing.from_json(observation.to_json()).value
+        0.03
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the pickle reconstruction callable and its wire input.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The class's ``from_json`` function and a tuple holding the serialized value.
+
+        Raises
+        ------
+        ValueError
+            If the raw value is non-finite.
+        """
+        ...
+
 def materialize_fixings(
     market: MarketContext,
     schedules: list[CashFlowSchedule],

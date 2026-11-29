@@ -13,7 +13,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::bindings::module_utils::new_submodule(parent, "math")?;
     m.setattr(
         "__doc__",
-        "Numerical helpers: linear algebra, statistics, special functions, summation.",
+        crate::bindings::pydoc::pydoc!("finstack_quant.core.math", "__module__"),
     )?;
 
     linalg::register(py, &m)?;
@@ -23,11 +23,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
 
     let all = PyList::new(py, ["linalg", "special_functions", "stats", "summation"])?;
     m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(
-        parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
     Ok(())
 }

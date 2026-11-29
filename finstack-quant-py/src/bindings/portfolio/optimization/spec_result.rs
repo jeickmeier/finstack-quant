@@ -1,7 +1,6 @@
 use indexmap::{IndexMap, IndexSet};
 use pyo3::prelude::*;
 
-use crate::errors::core_to_py;
 use pyo3::types::{PyDict, PyType};
 
 use finstack_quant_portfolio::optimization::{
@@ -16,14 +15,12 @@ use crate::bindings::table_builders::{TableBuilder, serde_rows_to_arrow_table};
 use super::enums::{PyMissingMetricPolicy, PyWeightingScheme};
 use super::expressions::{PyConstraint, PyObjective, PyPositionFilter};
 use super::status_trade::{PyOptimizationStatus, PyTradeSpec};
-use crate::bindings::json_bridge::{deserialize_json, serialize_json};
 
-/// Candidate instrument that could be added to the portfolio by the
-/// optimizer (starts at weight zero; bounded by ``min_weight`` /
-/// ``max_weight``).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition")]
 #[pyclass(
     name = "CandidatePosition",
     module = "finstack_quant.portfolio",
+    frozen,
     from_py_object
 )]
 #[derive(Clone)]
@@ -39,32 +36,10 @@ impl PyCandidatePosition {
 
 #[pymethods]
 impl PyCandidatePosition {
-    /// Create a candidate.
-    ///
-    /// Parameters
-    /// ----------
-    /// id : str
-    ///     Identifier that becomes the position id if the optimizer trades it.
-    ///     Must be unique among candidates and absent from existing positions;
-    ///     optimization raises ``PortfolioError`` for a collision.
-    /// entity_id : str
-    ///     Owning entity for the candidate.
-    /// instrument : Bond | InterestRateSwap | ... | dict
-    ///     Typed instrument wrapper or canonical instrument-envelope dict.
-    /// unit : str | dict | None
-    ///     Position unit (``"units"`` default, ``"face_value"``,
-    ///     ``"percentage"``, or the mapping ``{"notional": "USD"}`` /
-    ///     ``{"notional": None}``; the bare string ``"notional"`` is rejected).
-    /// max_weight : float
-    ///     Maximum weight the candidate may receive (default ``1.0``).
-    /// min_weight : float
-    ///     Minimum weight when included (default ``0.0`` lets the optimizer
-    ///     skip the candidate).
-    /// attributes : dict[str, str | float] | None
-    ///     Attributes used by filters and exposure constraints.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.__init__")]
     #[new]
     #[pyo3(
-        signature = (id, entity_id, instrument, unit=None, max_weight=1.0, min_weight=0.0, attributes=None),
+        signature = (id, entity_id, instrument, unit=None, max_weight=CandidatePosition::DEFAULT_MAX_WEIGHT, min_weight=CandidatePosition::DEFAULT_MIN_WEIGHT, attributes=None),
         text_signature = "(id, entity_id, instrument, unit=None, max_weight=1.0, min_weight=0.0, attributes=None)"
     )]
     fn new(
@@ -77,7 +52,7 @@ impl PyCandidatePosition {
         attributes: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
         let py = instrument.py();
-        let boxed = crate::bindings::portfolio::container::extract_position_instrument(instrument)?;
+        let boxed = crate::bindings::extract::extract_boxed_instrument(instrument)?;
         let unit = crate::bindings::portfolio::container::extract_position_unit(py, unit)?;
         let mut inner = CandidatePosition::new(id, entity_id, std::sync::Arc::from(boxed), unit)
             .with_max_weight(max_weight)
@@ -89,52 +64,7 @@ impl PyCandidatePosition {
         Ok(Self::from_inner(inner))
     }
 
-    /// Parse from JSON (instrument carried as its canonical tagged payload).
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: CandidatePosition = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Serialize to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Candidate identifier, unique among candidates and absent from existing
-    /// positions; becomes the position id when traded.
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id.as_str().to_owned()
-    }
-
-    /// Owning entity identifier.
-    #[getter]
-    fn entity_id(&self) -> String {
-        self.inner.entity_id.as_str().to_owned()
-    }
-
-    /// Maximum admissible weight (fraction).
-    #[getter]
-    fn max_weight(&self) -> f64 {
-        self.inner.max_weight
-    }
-
-    /// Minimum admissible weight when included (fraction).
-    #[getter]
-    fn min_weight(&self) -> f64 {
-        self.inner.min_weight
-    }
-
-    /// Instrument id, taken from the underlying ``Instrument::id()``.
-    #[getter]
-    fn instrument_id(&self) -> String {
-        self.inner.instrument.id().to_owned()
-    }
-
-    /// Candidate attributes as a ``dict[str, str | float]``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.attributes")]
     #[getter]
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.attributes)
@@ -150,17 +80,11 @@ impl PyCandidatePosition {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyCandidatePosition, "Support `pickle` via the same serde round-trip as ``to_json``.");
-
-/// Universe of tradeable existing positions and candidate additions.
-///
-/// Build with :meth:`all_positions` or :meth:`filtered`, then chain
-/// :meth:`with_candidate` / :meth:`allow_shorting_candidates` and attach the
-/// universe to a :class:`PortfolioOptimizationSpec` via
-/// ``with_trade_universe``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse")]
 #[pyclass(
     name = "TradeUniverse",
     module = "finstack_quant.portfolio",
+    frozen,
     from_py_object
 )]
 #[derive(Clone)]
@@ -176,53 +100,38 @@ impl PyTradeUniverse {
 
 #[pymethods]
 impl PyTradeUniverse {
-    /// Universe where all existing positions are tradeable and no candidates exist.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.all_positions")]
     #[classmethod]
     fn all_positions(_cls: &Bound<'_, PyType>) -> Self {
         Self::from_inner(TradeUniverse::default())
     }
 
-    /// Universe where only positions matching ``filter`` may trade.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.filtered")]
     #[classmethod]
-    #[pyo3(text_signature = "(cls, filter)")]
+    #[pyo3(text_signature = "($cls, filter)")]
     fn filtered(_cls: &Bound<'_, PyType>, filter: PyPositionFilter) -> Self {
         Self::from_inner(TradeUniverse::filtered(filter.inner))
     }
 
-    /// Return a copy with ``candidate`` appended.
-    #[pyo3(text_signature = "(self, candidate)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.with_candidate")]
+    #[pyo3(text_signature = "($self, candidate)")]
     fn with_candidate(&self, candidate: PyCandidatePosition) -> Self {
         Self::from_inner(self.inner.clone().with_candidate(candidate.inner))
     }
 
-    /// Return a copy that allows candidates to receive negative weights.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.allow_shorting_candidates")]
+    #[pyo3(text_signature = "($self)")]
     fn allow_shorting_candidates(&self) -> Self {
         Self::from_inner(self.inner.clone().allow_shorting_candidates())
     }
 
-    /// Parse from JSON.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: TradeUniverse = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Serialize to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Filter selecting the existing positions the optimizer may resize.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.tradeable_filter")]
     #[getter]
     fn tradeable_filter(&self) -> PyPositionFilter {
         PyPositionFilter::from_inner(self.inner.tradeable_filter.clone())
     }
 
-    /// Filter selecting positions whose exact quantities and weights remain
-    /// fixed under every weighting scheme, including zero-PV holdings, if any.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.held_filter")]
     #[getter]
     fn held_filter(&self) -> Option<PyPositionFilter> {
         self.inner
@@ -231,7 +140,7 @@ impl PyTradeUniverse {
             .map(PyPositionFilter::from_inner)
     }
 
-    /// Candidate instruments not currently held.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.candidates")]
     #[getter]
     fn candidates(&self) -> Vec<PyCandidatePosition> {
         self.inner
@@ -240,12 +149,6 @@ impl PyTradeUniverse {
             .cloned()
             .map(PyCandidatePosition::from_inner)
             .collect()
-    }
-
-    /// Whether candidates may take negative (short) weights.
-    #[getter]
-    fn allow_short_candidates(&self) -> bool {
-        self.inner.allow_short_candidates
     }
 
     fn __repr__(&self) -> String {
@@ -261,16 +164,11 @@ impl PyTradeUniverse {
     }
 }
 
-crate::bindings::macros::wire_methods!(@reduce PyTradeUniverse, "Support `pickle` via the same serde round-trip as ``to_json``.");
-
-/// JSON-serializable portfolio optimization specification, mirroring the
-/// Rust builder pattern.
-///
-/// The portfolio body is held as a ``PortfolioSpec`` payload captured from the
-/// built :class:`Portfolio` passed to ``new``.
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec")]
 #[pyclass(
     name = "PortfolioOptimizationSpec",
     module = "finstack_quant.portfolio",
+    frozen,
     from_py_object
 )]
 #[derive(Clone)]
@@ -286,94 +184,61 @@ impl PyPortfolioOptimizationSpec {
 
 #[pymethods]
 impl PyPortfolioOptimizationSpec {
-    /// Build a spec from a portfolio and an objective. Constraints,
-    /// weighting, policy and trade universe start at the Rust defaults.
-    ///
-    /// Parameters
-    /// ----------
-    /// portfolio : Portfolio
-    ///     Built :class:`Portfolio`; its canonical spec is captured. Load JSON
-    ///     text with ``Portfolio.from_json``.
-    /// objective : Objective
-    ///     Optimization objective.
-    #[classmethod]
-    #[pyo3(text_signature = "(cls, portfolio, objective)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.__init__")]
+    #[new]
     fn new(
-        _cls: &Bound<'_, PyType>,
         portfolio: PyRef<'_, crate::bindings::portfolio::container::PyPortfolio>,
         objective: PyObjective,
-    ) -> PyResult<Self> {
-        Ok(Self::from_inner(PortfolioOptimizationSpec::new(
+    ) -> Self {
+        Self::from_inner(PortfolioOptimizationSpec::new(
             portfolio.inner.to_spec(),
             objective.inner,
-        )))
+        ))
     }
 
-    /// Replace the trade universe (tradeable/held filters and candidates).
-    #[pyo3(text_signature = "(self, universe)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.with_trade_universe")]
+    #[pyo3(text_signature = "($self, universe)")]
     fn with_trade_universe(&self, universe: PyTradeUniverse) -> Self {
         Self::from_inner(self.inner.clone().with_trade_universe(universe.inner))
     }
 
-    /// Append a constraint (returns a new spec).
-    #[pyo3(text_signature = "(self, constraint)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.with_constraint")]
+    #[pyo3(text_signature = "($self, constraint)")]
     fn with_constraint(&self, constraint: PyConstraint) -> Self {
-        let mut next = self.inner.clone();
-        next.constraints.push(constraint.inner);
-        Self::from_inner(next)
+        Self::from_inner(self.inner.clone().with_constraint(constraint.inner))
     }
 
-    /// Replace the objective.
-    #[pyo3(text_signature = "(self, objective)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.with_objective")]
+    #[pyo3(text_signature = "($self, objective)")]
     fn with_objective(&self, objective: PyObjective) -> Self {
-        let mut next = self.inner.clone();
-        next.objective = objective.inner;
-        Self::from_inner(next)
+        Self::from_inner(self.inner.clone().with_objective(objective.inner))
     }
 
-    /// Replace the weighting scheme.
-    #[pyo3(text_signature = "(self, weighting)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.with_weighting")]
+    #[pyo3(text_signature = "($self, weighting)")]
     fn with_weighting(&self, weighting: PyWeightingScheme) -> Self {
-        let mut next = self.inner.clone();
-        next.weighting = weighting.inner;
-        Self::from_inner(next)
+        Self::from_inner(self.inner.clone().with_weighting(weighting.inner))
     }
 
-    /// Replace the missing-metric policy.
-    #[pyo3(text_signature = "(self, policy)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.with_missing_metric_policy")]
+    #[pyo3(text_signature = "($self, policy)")]
     fn with_missing_metric_policy(&self, policy: PyMissingMetricPolicy) -> Self {
-        let mut next = self.inner.clone();
-        next.missing_metric_policy = policy.inner;
-        Self::from_inner(next)
+        Self::from_inner(self.inner.clone().with_missing_metric_policy(policy.inner))
     }
 
-    /// Replace the auditability label.
-    #[pyo3(text_signature = "(self, label)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.with_label")]
+    #[pyo3(text_signature = "($self, label)")]
     fn with_label(&self, label: String) -> Self {
-        let mut next = self.inner.clone();
-        next.label = Some(label);
-        Self::from_inner(next)
+        Self::from_inner(self.inner.clone().with_label(label))
     }
 
-    /// Parse from a JSON string.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner: PortfolioOptimizationSpec = deserialize_json(json_str)?;
-        Ok(Self::from_inner(inner))
-    }
-
-    /// Serialize to JSON.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.objective")]
     #[getter]
     fn objective(&self) -> PyObjective {
         PyObjective::from_inner(self.inner.objective.clone())
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.constraints")]
     #[getter]
     fn constraints(&self) -> Vec<PyConstraint> {
         self.inner
@@ -384,6 +249,7 @@ impl PyPortfolioOptimizationSpec {
             .collect()
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.weighting")]
     #[getter]
     fn weighting(&self) -> PyWeightingScheme {
         PyWeightingScheme {
@@ -391,6 +257,7 @@ impl PyPortfolioOptimizationSpec {
         }
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.missing_metric_policy")]
     #[getter]
     fn missing_metric_policy(&self) -> PyMissingMetricPolicy {
         PyMissingMetricPolicy {
@@ -398,13 +265,7 @@ impl PyPortfolioOptimizationSpec {
         }
     }
 
-    #[getter]
-    fn label(&self) -> Option<String> {
-        self.inner.label.clone()
-    }
-
-    /// Trade universe restricting the optimizer, or ``None`` for the default
-    /// (every position tradeable, no candidates).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.trade_universe")]
     #[getter]
     fn trade_universe(&self) -> Option<PyTradeUniverse> {
         self.inner
@@ -413,10 +274,10 @@ impl PyPortfolioOptimizationSpec {
             .map(PyTradeUniverse::from_inner)
     }
 
-    /// Portfolio specification body (raw JSON).
-    #[pyo3(text_signature = "(self)")]
-    fn portfolio_spec_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner.portfolio)
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.portfolio_spec")]
+    #[getter]
+    fn portfolio_spec<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.portfolio)
     }
 
     fn __repr__(&self) -> String {
@@ -427,8 +288,6 @@ impl PyPortfolioOptimizationSpec {
         )
     }
 }
-
-crate::bindings::macros::wire_methods!(@reduce PyPortfolioOptimizationSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Column schema for the trade-list DataFrame, in `TradeSpec` field order.
 ///
@@ -446,11 +305,11 @@ const TRADE_COLUMNS: &[(&str, &str)] = &[
     ("target_weight", "float64"),
 ];
 
-/// Result of an optimization run (wraps Rust `PortfolioOptimizationResult`,
-/// which is also the canonical JSON wire contract).
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult")]
 #[pyclass(
     name = "PortfolioOptimizationResult",
-    module = "finstack_quant.portfolio"
+    module = "finstack_quant.portfolio",
+    frozen
 )]
 pub(super) struct PyPortfolioOptimizationResult {
     pub(crate) inner: PortfolioOptimizationResult,
@@ -464,62 +323,18 @@ impl PyPortfolioOptimizationResult {
 
 #[pymethods]
 impl PyPortfolioOptimizationResult {
-    /// Configuration and numerical provenance stamped by the Rust solver.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.meta")]
     #[getter]
     fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.meta)
     }
-
-    /// Serialize to the canonical JSON wire format.
-    #[pyo3(text_signature = "(self)")]
-    fn to_json(&self) -> PyResult<String> {
-        serialize_json(&self.inner)
-    }
-
-    /// Rebuild from :meth:`to_json` output.
-    ///
-    /// Parameters
-    /// ----------
-    /// json_str : str
-    ///     Canonical JSON produced by :meth:`to_json`.
-    ///
-    /// Returns
-    /// -------
-    /// PortfolioOptimizationResult
-    ///     The reconstructed result, field for field.
-    #[staticmethod]
-    #[pyo3(text_signature = "(json_str)")]
-    fn from_json(json_str: &str) -> PyResult<Self> {
-        let inner = serde_json::from_str(json_str)
-            .map_err(|e| crate::errors::serde_json_to_py(e, "invalid optimization result JSON"))?;
-        Ok(Self { inner })
-    }
-    /// Solver outcome (optimal, infeasible, unbounded or error).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.status")]
     #[getter]
     fn status(&self) -> PyOptimizationStatus {
         PyOptimizationStatus::from_inner(self.inner.status.clone())
     }
 
-    /// Whether :attr:`status` represents a solution that may be consumed;
-    /// derived from :attr:`status`, never stored.
-    #[getter]
-    fn is_feasible(&self) -> bool {
-        self.inner.is_feasible()
-    }
-
-    /// Value of the objective function at the solution, in the objective's own
-    /// units (which depend on the configured ``Objective``).
-    #[getter]
-    fn objective_value(&self) -> f64 {
-        self.inner.objective_value
-    }
-
-    /// Pre-trade weights by position id.
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, float]
-    ///     Weights are **fractions** of the portfolio, not percentages.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.current_weights")]
     #[getter]
     fn current_weights(&self) -> IndexMap<String, f64> {
         self.inner
@@ -529,13 +344,7 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Post-trade target weights by position id.
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, float]
-    ///     Fractions, not percentages. Only covers positions in the trade
-    ///     universe; positions outside it implicitly keep their current weight.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.optimal_weights")]
     #[getter]
     fn optimal_weights(&self) -> IndexMap<String, f64> {
         self.inner
@@ -545,7 +354,7 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Weight changes ``optimal - current`` by position id, as fractions.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.weight_deltas")]
     #[getter]
     fn weight_deltas(&self) -> IndexMap<String, f64> {
         self.inner
@@ -555,15 +364,7 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Implied target quantities by position id.
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, float]
-    ///     Quantities in each position's unit convention, including percentage
-    ///     points for ``percentage``. Held existing positions retain their exact
-    ///     current quantity under every weighting scheme, including zero-PV
-    ///     holdings.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.implied_quantities")]
     #[getter]
     fn implied_quantities(&self) -> IndexMap<String, f64> {
         self.inner
@@ -573,13 +374,7 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Constraint slack by constraint label.
-    ///
-    /// Returns
-    /// -------
-    /// dict[str, float]
-    ///     Positive means slack remains; approximately zero means the
-    ///     constraint is binding.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.constraint_slacks")]
     #[getter]
     fn constraint_slacks(&self) -> IndexMap<String, f64> {
         self.inner
@@ -589,14 +384,8 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Total turnover (sum of absolute weight changes).
-    #[getter]
-    fn turnover(&self) -> f64 {
-        self.inner.turnover
-    }
-
-    /// Trade list sorted by absolute quantity delta (largest first).
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.to_trade_list")]
+    #[pyo3(text_signature = "($self)")]
     fn to_trade_list(&self) -> Vec<PyTradeSpec> {
         self.inner
             .trades
@@ -606,8 +395,8 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Subset of :meth:`to_trade_list` whose ``trade_type`` is ``NewPosition``.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.new_position_trades")]
+    #[pyo3(text_signature = "($self)")]
     fn new_position_trades(&self) -> Vec<PyTradeSpec> {
         self.inner
             .new_position_trades()
@@ -616,28 +405,15 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 
-    /// Export the per-position weight and quantity solution as a pandas
-    /// ``DataFrame`` indexed by position id.
-    /// Export :meth:`to_trade_list` as an
-    /// :class:`~finstack_quant.core.table.ArrowTable`.
-    ///
-    /// One row per trade, in the same order as :meth:`to_trade_list` (sorted by
-    /// absolute quantity delta, largest first). A solution that requires no
-    /// trades yields a zero-row table that still carries the column schema.
-    ///
-    /// Columns: ``position_id``, ``instrument_id``, ``trade_type``
-    /// (``"existing"``, ``"new_position"``, ``"close_out"``),
-    /// ``current_quantity``, ``target_quantity``, ``delta_quantity``,
-    /// ``direction`` (``"buy"``, ``"sell"``, ``"hold"``), ``current_weight``,
-    /// ``target_weight`` (weights are fractions, not percentages).
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.to_trade_table")]
+    #[pyo3(text_signature = "($self)")]
     fn to_trade_table(&self) -> PyResult<PyArrowTable> {
         let trades = self.inner.trades.clone();
         serde_rows_to_arrow_table(&trades, TRADE_COLUMNS)
     }
 
-    /// Binding constraint labels and their slack values.
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.binding_constraints")]
+    #[pyo3(text_signature = "($self)")]
     fn binding_constraints(&self) -> Vec<(String, f64)> {
         self.inner
             .binding_constraints()
@@ -649,14 +425,12 @@ impl PyPortfolioOptimizationResult {
     fn __repr__(&self) -> PyResult<String> {
         Ok(format!(
             "PortfolioOptimizationResult(status={:?}, objective_value={}, turnover={})",
-            finstack_quant_core::wire::serde_tag(&self.inner.status).map_err(core_to_py)?,
+            crate::bindings::extract::tag(&self.inner.status)?,
             self.inner.objective_value,
             self.inner.turnover,
         ))
     }
 }
-
-crate::bindings::macros::wire_methods!(@reduce PyPortfolioOptimizationResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 impl PyPortfolioOptimizationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -686,4 +460,69 @@ impl PyPortfolioOptimizationResult {
     }
 }
 
-tabular_methods!(PyPortfolioOptimizationResult, index = "position_id");
+tabular_methods!(
+    PyPortfolioOptimizationResult,
+    "PortfolioOptimizationResult",
+    module = "finstack_quant.portfolio._optimization.spec_result",
+    index = "position_id"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyCandidatePosition,
+    CandidatePosition,
+    "CandidatePosition",
+    module = "finstack_quant.portfolio._optimization.spec_result"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyTradeUniverse,
+    TradeUniverse,
+    "TradeUniverse",
+    module = "finstack_quant.portfolio._optimization.spec_result"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioOptimizationSpec,
+    PortfolioOptimizationSpec,
+    "PortfolioOptimizationSpec",
+    module = "finstack_quant.portfolio._optimization.spec_result"
+);
+
+crate::bindings::macros::wire_methods!(
+    PyPortfolioOptimizationResult,
+    PortfolioOptimizationResult,
+    "PortfolioOptimizationResult",
+    module = "finstack_quant.portfolio._optimization.spec_result"
+);
+
+crate::bindings::macros::py_getters!(PyCandidatePosition |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.id")]
+    id -> String = item.inner.id.as_str().to_owned();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.entity_id")]
+    entity_id -> String = item.inner.entity_id.as_str().to_owned();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.max_weight")]
+    max_weight -> f64 = item.inner.max_weight;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.min_weight")]
+    min_weight -> f64 = item.inner.min_weight;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "CandidatePosition.instrument_id")]
+    instrument_id -> String = item.inner.instrument.id().to_owned();
+});
+
+crate::bindings::macros::py_getters!(PyTradeUniverse |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "TradeUniverse.allow_short_candidates")]
+    allow_short_candidates -> bool = item.inner.allow_short_candidates;
+});
+
+crate::bindings::macros::py_getters!(PyPortfolioOptimizationSpec |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationSpec.label")]
+    label -> Option<String> = item.inner.label.clone();
+});
+
+crate::bindings::macros::py_getters!(PyPortfolioOptimizationResult |item| {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.is_feasible")]
+    is_feasible -> bool = item.inner.is_feasible();
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.objective_value")]
+    objective_value -> f64 = item.inner.objective_value;
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.spec_result", "PortfolioOptimizationResult.turnover")]
+    turnover -> f64 = item.inner.turnover;
+});

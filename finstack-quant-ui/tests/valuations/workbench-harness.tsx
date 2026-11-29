@@ -236,8 +236,8 @@ beforeEach(() => {
         return unwrap(await scenarioService.applyMarketScenario(request));
       case "horizonReturn":
         return unwrap(await scenarioService.horizonReturn(request));
-      case "validateScenarioSpec":
-        return unwrap(await scenarioService.validateScenarioSpec(request));
+      case "parseScenarioSpec":
+        return unwrap(await scenarioService.parseScenarioSpec(request));
       case "listBuiltinTemplateMetadata":
         return unwrap(await scenarioService.listBuiltinTemplateMetadata());
       case "attributePnlMany":

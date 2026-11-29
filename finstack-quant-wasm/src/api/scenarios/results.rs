@@ -6,7 +6,7 @@
 
 use crate::utils::input::{from_js_json, js_string};
 use crate::utils::to_js_err;
-use finstack_quant_scenarios::HorizonResult;
+use finstack_quant_scenarios::{ApplicationReport, HorizonResult};
 use wasm_bindgen::prelude::*;
 
 fn horizon_result(value: &JsValue) -> Result<HorizonResult, JsValue> {
@@ -49,6 +49,38 @@ pub fn scenario_spec_mutates_instruments(
     Ok(super::spec::scenario_spec(&spec, "spec")?.mutates_instruments())
 }
 
+/// Total horizon P&L divided by the initial capital base.
+/// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+/// @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
+///
+/// # Errors
+///
+/// Throws a `TypeError` when the argument cannot be encoded as JSON and a
+/// `FinstackError` with kind `validation` for a malformed horizon result.
+#[wasm_bindgen(js_name = horizonResultTotalReturn)]
+pub fn horizon_result_total_return(
+    #[wasm_bindgen(unchecked_param_type = "HorizonReport | HorizonResult | string")]
+    result: JsValue,
+) -> Result<f64, JsValue> {
+    Ok(horizon_result(&result)?.total_return())
+}
+
+/// Compound the total horizon return over a 365-day year.
+/// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+/// @returns Annualized return as a decimal fraction, or `undefined` without a positive horizon day count, for an undefined total return, for a loss beyond 100%, or when the compounded result is nonfinite.
+///
+/// # Errors
+///
+/// Throws a `TypeError` when the argument cannot be encoded as JSON and a
+/// `FinstackError` with kind `validation` for a malformed horizon result.
+#[wasm_bindgen(js_name = horizonResultAnnualizedReturn)]
+pub fn horizon_result_annualized_return(
+    #[wasm_bindgen(unchecked_param_type = "HorizonReport | HorizonResult | string")]
+    result: JsValue,
+) -> Result<Option<f64>, JsValue> {
+    Ok(horizon_result(&result)?.annualized_return())
+}
+
 /// Render a horizon result as a multi-line text summary.
 ///
 /// Free-function twin of Python `HorizonResult.explain` (Rust
@@ -70,6 +102,22 @@ pub fn horizon_result_explain(
     Ok(horizon_result(&result)?.to_string())
 }
 
+/// Count nonfatal warnings from applying a scenario.
+/// @param report - Application report returned by `applyScenario`, as an object or JSON text.
+/// @returns Number of warning entries in the report.
+///
+/// # Errors
+///
+/// Throws a `TypeError` when the argument cannot be encoded as JSON and a
+/// `FinstackError` with kind `validation` for a malformed application report.
+#[wasm_bindgen(js_name = applicationReportWarningCount)]
+pub fn application_report_warning_count(
+    #[wasm_bindgen(unchecked_param_type = "ApplicationReport | string")] report: JsValue,
+) -> Result<usize, JsValue> {
+    let report: ApplicationReport = from_js_json(&report, "report")?;
+    Ok(report.warning_count())
+}
+
 /// The valuation date that holds after a scenario.
 ///
 /// Free-function twin of Python `ApplicationReport.effective_as_of` (Rust
@@ -88,7 +136,7 @@ pub fn application_report_effective_as_of(
     #[wasm_bindgen(unchecked_param_type = "ApplicationReport | string")] report: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
 ) -> Result<String, JsValue> {
-    let report: finstack_quant_scenarios::ApplicationReport = from_js_json(&report, "report")?;
+    let report: ApplicationReport = from_js_json(&report, "report")?;
     let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
     Ok(crate::utils::date::date_to_iso(
         report.effective_as_of(as_of),
@@ -113,8 +161,9 @@ pub fn horizon_result_factor_contribution(
     result: JsValue,
     #[wasm_bindgen(unchecked_param_type = "AttributionFactor")] factor: JsValue,
 ) -> Result<f64, JsValue> {
-    let factor: finstack_quant_attribution::AttributionFactor =
-        finstack_quant_core::wire::serde_parse(&js_string(&factor, "factor")?)
+    let factor = js_string(&factor, "factor")?;
+    let factor =
+        finstack_quant_core::wire::serde_parse_with_context("invalid factor", &factor, &factor)
             .map_err(to_js_err)?;
     Ok(horizon_result(&result)?.factor_contribution(&factor))
 }

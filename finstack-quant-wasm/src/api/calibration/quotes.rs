@@ -5,23 +5,20 @@
 //! methods on typed wrappers. WASM calibration inputs are plain objects, so
 //! each constructor is a free function returning the serde wire object of the
 //! Rust type. Both hosts convert their arguments and call the same typed Rust
-//! constructors (`RateQuote::deposit`, `CdsQuote::par_spread`,
-//! `VolQuote::option_vol`, ...), which own the defaults and quote validation;
-//! quotes without a constructor (`cdsQuoteUpfront`, `cdsTrancheQuote`) are
-//! deserialized from their serde fields and checked with their `validate()`.
+//! constructors such as `RateQuote::deposit`, `CdsQuote::upfront` and
+//! `VolQuote::option_vol`. Rust supplies defaults and validates the quote.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_opt_bool, js_opt_f64, js_opt_string, js_string,
+    from_js_json, invalid_type, js_f64, js_opt_bool, js_opt_f64, js_opt_string, js_string,
 };
 use crate::utils::{parse_iso_date, to_js_err, to_js_value};
 use finstack_quant_calibration::quotes::InflationQuote;
 use finstack_quant_calibration::quotes::Pillar;
 use finstack_quant_calibration::quotes::RateQuote;
 use finstack_quant_calibration::quotes::VolQuote;
-use finstack_quant_calibration::quotes::{CdsQuote, CdsTrancheQuote, XccyQuote};
+use finstack_quant_calibration::quotes::{CdsQuote, CdsTrancheQuote, CdsUpfrontParams, XccyQuote};
 use finstack_quant_calibration::validation::RateBounds;
 use finstack_quant_core::currency::Currency;
-use serde_json::{Map, Value};
 use wasm_bindgen::prelude::*;
 
 fn js_pillar(value: &JsValue, label: &str) -> Result<Pillar, JsValue> {
@@ -172,6 +169,20 @@ pub fn rate_quote_swap(
     to_js_value(&quote)
 }
 
+/// Read the decimal rate implied by a calibrated rate quote.
+/// @param quote - Rate quote as an object or JSON string. Futures prices are quoted per 100 and the convexity adjustment is a decimal rate.
+/// @returns Stored decimal rate for a deposit, FRA or swap. For futures, returns the price-implied forward rate after subtracting the convexity adjustment.
+/// @throws `TypeError` for an unsupported input type or `FinstackError` if the quote fields are malformed or nonfinite.
+#[wasm_bindgen(js_name = rateQuoteImpliedRate)]
+pub fn rate_quote_implied_rate(
+    #[wasm_bindgen(unchecked_param_type = "generated.calibration.RateQuote | string")]
+    quote: JsValue,
+) -> Result<f64, JsValue> {
+    let quote: RateQuote = from_js_json(&quote, "quote")?;
+    quote.validate().map_err(to_js_err)?;
+    Ok(quote.implied_rate())
+}
+
 /// Build a running par-spread CDS quote.
 ///
 /// Free-function twin of Python `CdsQuote.par_spread` (Rust `CdsQuote::par_spread`).
@@ -214,10 +225,8 @@ pub fn cds_quote_par_spread(
 
 /// Build an upfront-plus-running-coupon CDS quote.
 ///
-/// Free-function twin of Python `CdsQuote.upfront`. The object is the Rust
-/// `CdsQuote::CdsUpfront` variant without its `type` tag, which this function
-/// sets to `"cds_upfront"`; the quote is then checked with `CdsQuote::validate`.
-/// @param params - Object (or JSON text) holding every field of the variant, keyed by its snake_case serde name; all are required:
+/// Uses the Rust `CdsQuote::upfront` constructor to validate the quote.
+/// @param params - Object containing the required quote and settlement fields.
 ///   - `id` (string): Unique quote identifier, the residual label.
 ///   - `entity` (string): Reference entity name.
 ///   - `convention` (object): CDS convention key `{ currency, doc_clause }`; `currency` is an upper-case ISO-4217 code and `doc_clause` one of `"cr14"`, `"mr14"`, `"mm14"`, `"xr14"`, `"isda_na"`, `"isda_eu"`, `"isda_as"`, `"isda_au"`, `"isda_nz"` or `"custom"`.
@@ -230,25 +239,20 @@ pub fn cds_quote_par_spread(
 ///
 /// # Errors
 ///
-/// Throws a `TypeError` (`kind: "invalid_type"`) if `params` is neither an
-/// object nor JSON text or holds a non-finite number, and a `FinstackError`
-/// (`kind: "validation"`) if a field is missing, unknown or malformed (an
-/// unknown currency or doc clause, a bad pillar) or the quote fails validation.
+/// Throws `TypeError` (`kind: "invalid_type"`) if `params` is not an
+/// object or contains a non-finite number. Throws `FinstackError`
+/// (`kind: "validation"`) for missing, unknown or malformed fields and
+/// invalid quote terms.
 #[wasm_bindgen(js_name = cdsQuoteUpfront, unchecked_return_type = "generated.calibration.CdsQuote")]
 pub fn cds_quote_upfront(
-    #[wasm_bindgen(
-        unchecked_param_type = "Omit<Extract<generated.calibration.CdsQuote, { type: \"cds_upfront\" }>, \"type\"> | string"
-    )]
+    #[wasm_bindgen(unchecked_param_type = "generated.calibration.CdsUpfrontParams")]
     params: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let mut fields: Map<String, Value> = from_js_json(&params, "params")?;
-    fields.insert("type".to_string(), Value::from("cds_upfront"));
-    let quote: CdsQuote = serde_json::from_value(Value::Object(fields)).map_err(|error| {
-        to_js_err(finstack_quant_core::Error::Validation(format!(
-            "params: {error}"
-        )))
-    })?;
-    quote.validate().map_err(to_js_err)?;
+    if !params.is_object() || js_sys::Array::is_array(&params) {
+        return Err(invalid_type("params", "expected a quote parameter object"));
+    }
+    let params: CdsUpfrontParams = from_js_json(&params, "params")?;
+    let quote = CdsQuote::upfront(params).map_err(to_js_err)?;
     to_js_value(&quote)
 }
 

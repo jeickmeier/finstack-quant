@@ -5,7 +5,7 @@
 
 use finstack_quant_attribution::{
     AttributionEnvelope, AttributionMethod, AttributionSpec, PnlAttribution,
-    TaylorAttributionConfig, default_waterfall_order,
+    TaylorAttributionConfig, attribute_pnl_envelope, default_waterfall_order,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::create_date;
@@ -88,8 +88,7 @@ fn run_attribution(method: AttributionMethod) -> PnlAttribution {
         },
     };
 
-    AttributionEnvelope::new(spec)
-        .execute()
+    attribute_pnl_envelope(&AttributionEnvelope::new(spec))
         .expect("attribution should succeed")
         .result
         .attribution

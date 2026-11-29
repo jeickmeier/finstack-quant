@@ -357,13 +357,13 @@
     {
       "name": "covenant-breach-forecast",
       "type": "registry:component",
-      "docs": "Composes schema-form over the generated covenant_forecast_config contract (started from defaultConfigJson; Rust publishes no example and an empty config takes Rust's deterministic maintenance-scope defaults; Rust validates the config when it forecasts, so the form checks structure only and a uint64 random_seed stays exact) and a finstack-table of native FutureBreach rows (statements_analytics.forecastBreaches) in the order supplied, which Rust sorts by breach date, then covenant id: date, covenant, Rust's test description, projected value, threshold, headroom and breach probability with every supplied digit (a host may inject formatValue), an unset value as a dash. Deterministic forecasts list breached dates with probability 1; a stochastic config also lists dates whose probability reaches its breach_probability_threshold. Connect onSubmit to the useForecastBreaches request. Accepts defaultConfigJson, onSubmit, breaches, loading, error, formatValue and density props. No worker is required.",
+      "docs": "Composes schema-form over the generated covenant_forecast_config contract (started from defaultConfigJson; Rust publishes no example and a statement-based forecast requires a named reference date; Rust validates the config when it forecasts, so the form checks structure only and a uint64 random_seed stays exact) and a finstack-table of native FutureBreach rows (statements_analytics.forecastStatementCovenants) in the order supplied, which Rust sorts by breach date, then covenant id: date, covenant, Rust's test description, projected value, threshold, headroom and breach probability with every supplied digit (a host may inject formatValue), an unset value as a dash. Deterministic forecasts list breached dates with probability 1; a stochastic config also lists dates whose probability reaches its breach_probability_threshold. Connect onSubmit to the useForecastStatementCovenants request. Accepts defaultConfigJson, onSubmit, breaches, loading, error, formatValue and density props. No worker is required.",
       "worker": "none"
     },
     {
       "name": "covenant-compliance",
       "type": "registry:component",
-      "docs": "Present native DatedCovenantReports rows (statements_analytics.evaluateCovenants over statement results, or CovenantEngine#evaluateSeries over dated rows) as a grid: one column per test date in the order supplied, one row per covenant instance key in first-appearance order, each cell the returned verdict as Passed or Failed, or a dash when Rust returned no report for that covenant on that date. A date header button selects the date (the latest initially) and its reports render below through covenant-report. Nothing is computed, sorted or inferred. No worker is required.",
+      "docs": "Present native verified statement assessments or DatedCovenantReports from CovenantEngine#evaluateSeries as a grid: one column per test date in the order supplied, one row per covenant instance key in first-appearance order, each cell showing the returned verdict or the recorded observation status for qualified statements. A date header button selects the date (the latest initially) and its reports render below through covenant-report. Nothing is computed, sorted or inferred. No worker is required.",
       "worker": "none"
     },
     {
@@ -627,19 +627,19 @@
     {
       "name": "tornado-chart",
       "type": "registry:component",
-      "docs": "Present native TornadoEntry rows (for example DcfSensitivityResult.entries or generateTornadoEntries output) as returned: one band per parameter in Rust's order, a bar from zero to each returned downside and upside delta, and a table of the same values. Deltas Rust returns as non-finite are left out of the chart and shown in the table. Parameter labels default to labelFor; a host may inject parameterLabel and formatValue. It sorts, sums and computes nothing. Accepts entries, valueLabel, caption, parameterLabel, formatValue and density props. No worker is required.",
+      "docs": "Present native TornadoEntry rows (for example generateTornadoEntries output) as returned: one band per parameter in Rust's order, a bar from zero to each returned downside and upside delta, and a table of the same values. Deltas Rust returns as non-finite are left out of the chart and shown in the table. Parameter labels default to labelFor; a host may inject parameterLabel and formatValue. It sorts, sums and computes nothing. Accepts entries, valueLabel, caption, parameterLabel, formatValue and density props. No worker is required.",
       "worker": "none"
     },
     {
       "name": "dcf-report",
       "type": "registry:component",
-      "docs": "Present a native CorporateValuationResult (statements_analytics.evaluateDcf) as returned: enterprise value, equity value and per-share value tiles; the enterprise-to-equity bridge fields (net debt, valuation discount, diluted shares) and the equity bridge inputs Rust used, in Rust's order; the explicit forecast periods with their free cash flow, discount years, discount factor and present value, and the explicit present value; the undiscounted terminal value, its discount years and present value, and the WACC. A supplied DcfSensitivityResult (statements_analytics.dcfSensitivity) adds the baseline enterprise value, the effective WACC and terminal-growth shocks with their clamp flags, and a tornado-chart of the returned deltas. Monetary amounts keep Rust's exact decimal text; nothing is summed, discounted or rearranged. Accepts result, sensitivity, loading, error, sensitivityLoading, sensitivityError, sensitivityNote, formatValue and density props. No worker is required.",
+      "docs": "Display the native valuation, equity bridge, forecast present values and terminal value. An optional DcfShockReport adds the baseline enterprise value, requested shock levels, exact signed deltas and unavailable reasons in native ranked order. Accepts result, sensitivity, loading, error, sensitivityError, formatValue and density props. No worker is required.",
       "worker": "none"
     },
     {
       "name": "dcf-assumptions-form",
       "type": "registry:component",
-      "docs": "Edit the evaluateDcf assumptions: WACC as a decimal, the TerminalValueSpec variant (Gordon growth, exit multiple or H-model, the one hand-written Rust wire union) and its fields, the UFCF node and the exit-multiple metric node as id-comboboxes over the supplied model node ids, an optional net-debt override, and the remaining DcfOptions in the schema form over the generated contract. A cleared required number is sent as NaN, never 0; an empty optional value and empty options stay unset so Rust applies its defaults. The facade has no standalone DcfOptions parse, so the options are checked structurally here and validated by Rust (unknown keys included) when the model is valued. Calculate passes the submission to the caller (usually the useEvaluateDcf and useDcfSensitivity requests). A host may hold the WACC field text through wacc and onWaccChange, so a rate can be set without remounting the rest of the form. Accepts defaultAssumptions, nodeIds, wacc, onWaccChange, onSubmit, submitLabel, disabled and density props.",
+      "docs": "Author the valuation date, information cutoff, reporting currency, WACC, terminal basis and forecast horizon. Optional shocks name positive low and high distances in each parameter’s units. Rust validates the request and prices only admitted endpoints. The WACC field may be controlled by the host for calculator integration.",
       "worker": "none"
     },
     {
@@ -711,7 +711,7 @@
     {
       "name": "statements-workbench",
       "type": "registry:block",
-      "docs": "Open on complete host-supplied financial statements with report-style inline editing, a table and CSV export of the shown result, selectable periods, configurable native forecast methods, service-supplied roll forward with a native review since the last roll forward (variance, a variance bridge and a forecast backtest over the newly reported periods, offering only nodes present before and after), formula-backed calculated metrics with the active period's native credit assessment and P&L summary and, in a disclosure, a native normalization of the reported result (adjusted EBITDA: a NormalizationConfig editor and statements.normalize's base-to-adjusted bridge) and, in another, the native debt stack (statements_analytics.capitalStructureSummary: leverage and coverage through each payment class and the maturity wall; a model with no capital structure shows Rust's error), a native DCF valuation with its enterprise-value tornado, a native WACC calculator that sets the DCF WACC field on the user's click, and a native LBO in Valuation, a native Monte Carlo of the stochastic forecasts with its percentile fan and breach probability in Monte Carlo, covenant compliance in Covenants (a covenant engine from defaultCovenantEngineJson or a Rust package template, tested by statements_analytics.evaluateCovenants at the end of every result period, with a metric the model lacks returned as Rust's not_found error, and a native breach forecast, statements_analytics.forecastBreaches, under a submitted CovenantForecastConfig), and checks. Scenarios override driver values and whole forecast specs and run natively, with the capital structure priced from the host market when one is supplied; each scenario shows its native lineage, and the active period's deltas against a chosen baseline (its parent by default) come from statements_analytics.scenarioDiff. Below the scenarios, a native sensitivity run ranks driver moves with a tornado, and a native goal seek solves for a driver value on Solve; applying the solved model is a separate, explicit action with no undo. The Annual view rolls results up natively: flows sum, balances take the year end and ratios are recalculated, with per-line methods editable. The schema editor and JSON import are in Advanced. density prop (compact default) sets SurfaceContext and data-density on the root; data-theme is inherited from the host. Host owns data ingestion and persistence. Requires FinstackQueryProvider.",
+      "docs": "Open on complete host-supplied financial statements with report-style inline editing, a table and CSV export of the shown result, selectable periods, configurable native forecast methods, service-supplied roll forward with a native review since the last roll forward (variance, a variance bridge and a forecast backtest over the newly reported periods, offering only nodes present before and after), formula-backed calculated metrics with the active period's native credit assessment and P&L summary and, in a disclosure, a native normalization of the reported result (adjusted EBITDA: a NormalizationConfig editor and statements.normalize's base-to-adjusted bridge) and, in another, the native debt stack (statements_analytics.capitalStructureSummary: leverage and coverage through each payment class and the maturity wall; a model with no capital structure shows Rust's error), a native DCF valuation with its enterprise-value tornado, a native WACC calculator that sets the DCF WACC field on the user's click, and a native LBO in Valuation, a native Monte Carlo of the stochastic forecasts with its percentile fan and breach probability in Monte Carlo, verified covenant assessment and breach forecasting in Covenants, driven by authored scope, cutoff, reporting periods, metric bindings and reference date, and checks. Scenarios override driver values and whole forecast specs and run natively, with the capital structure priced from the host market when one is supplied; each scenario shows its native lineage, and the active period's deltas against a chosen baseline (its parent by default) come from statements_analytics.scenarioDiff. Below the scenarios, a native sensitivity run ranks driver moves with a tornado, and a native goal seek solves for a driver value on Solve; applying the solved model is a separate, explicit action with no undo. The Annual view rolls results up natively: flows sum, balances take the year end and ratios are recalculated, with per-line methods editable. The schema editor and JSON import are in Advanced. density prop (compact default) sets SurfaceContext and data-density on the root; data-theme is inherited from the host. Host owns data ingestion and persistence. Requires FinstackQueryProvider.",
       "worker": "host"
     }
   ],
@@ -801,11 +801,11 @@
       "type": "registry:hook"
     },
     {
-      "name": "use-evaluate-covenants",
+      "name": "use-assess-statement-covenants",
       "type": "registry:hook"
     },
     {
-      "name": "use-forecast-breaches",
+      "name": "use-forecast-statement-covenants",
       "type": "registry:hook"
     },
     {
@@ -1074,10 +1074,6 @@
     },
     {
       "name": "use-evaluate-dcf",
-      "type": "registry:hook"
-    },
-    {
-      "name": "use-dcf-sensitivity",
       "type": "registry:hook"
     },
     {
@@ -1597,7 +1593,7 @@
       "type": "registry:lib"
     },
     {
-      "name": "contract-dcf-sensitivity-result",
+      "name": "contract-dcf-shock-report",
       "type": "registry:lib"
     },
     {
@@ -1736,7 +1732,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/valuations/scenario-table/equity-tranche.json",
-      "sha256": "e92195b1f8b8f1d3dd70fa3279c02a6eaf59af9be0065220272cfae5fd38788d"
+      "sha256": "bac64a921b1dba24cb56a88d2046a8d69102419ba8f390a440fd7f1e832302ec"
     },
     {
       "path": "finstack-quant-ui/tests/valuations/cashflows/cases.json",
@@ -1776,7 +1772,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/attribution/cases.json",
-      "sha256": "e6efe3e873a48aa9ee2afc2e604b454222481939d3a2f45fb45ec090014ea53a"
+      "sha256": "d4bae44ecd239a3f57ee62069a70894ec3ff2619ea7d9bc7ece3f53220d86103"
     },
     {
       "path": "finstack-quant-ui/tests/analytics/explicit.json",
@@ -1808,7 +1804,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/models/options/cases.json",
-      "sha256": "cfa7d8042c7ecf9c37ce1ee16cc484f928bad0fa62cf6a31876ba6d13e060d5c"
+      "sha256": "936c662094648f173ca542097f7f9770c91aa3eaf47b1e8905d16dd74c5c1a9a"
     },
     {
       "path": "finstack-quant-ui/tests/models/liability-management/cases.json",
@@ -1896,7 +1892,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-dcf-assumptions.json",
-      "sha256": "83de4737b547e30539d43d16e5570c6ce38bde43348cf50f18716f492ebba580"
+      "sha256": "cb2734cadfac6f11316264195afc6964b1098a3904197d70b38dbd6393fe2f16"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-dcf.json",
@@ -1904,7 +1900,7 @@
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-dcf-sensitivity.json",
-      "sha256": "9fd078e6604b6765e0de97cb79f30fe73e414c64d9258e261d3cdd1caced444b"
+      "sha256": "f9cfd3285cecc39e424f647e0cf2d8bcc78cda2d82eb3de3244bb83a7f48c635"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/statements/analyst-lbo-request.json",
@@ -1999,12 +1995,20 @@
       "sha256": "3d7aa1a9f985846d4e9b921ffc2590f61a14df31051968ed3df42006da1d1bb9"
     },
     {
+      "path": "finstack-quant-ui/src/fixtures/covenants/analyst-assessment-spec.json",
+      "sha256": "f6e8364f59e05f28de62d824a86aba6d54bd3632ac539d5846e74ccfb6790cdc"
+    },
+    {
+      "path": "finstack-quant-ui/src/fixtures/covenants/analyst-forecast-spec.json",
+      "sha256": "ad4190b985e710dc27f5fc0de0f0a93fc38a8de8d859e9d9d52b5fa422f7a83b"
+    },
+    {
       "path": "finstack-quant-ui/src/fixtures/covenants/analyst-forecast-config.json",
-      "sha256": "3d22875ec75b92c4ba9ea8c9158f0d27459ec0bdc918bddf473711f174ec079e"
+      "sha256": "7a84a95d8efaf271e3822a3c3d508a4fbb24f2f8c7b3fe06404634abc2b28fae"
     },
     {
       "path": "finstack-quant-ui/src/fixtures/covenants/analyst-breach-forecast.json",
-      "sha256": "1c9c9a527284ee713c18c71486edc4a01f10b80a47df0111616c0908afd9f7f3"
+      "sha256": "231d4eee9084a1a6442059f257c7b6cfa2484aae40deeab255ca91d2616284f9"
     }
   ]
 }

@@ -18,7 +18,6 @@ export const liquidity = {
   daysToLiquidate: wasm.daysToLiquidate,
   liquidityTier: wasm.liquidityTier,
   lvarBangia: wasm.lvarBangia,
-  almgrenChrissImpact: wasm.almgrenChrissImpact,
   kyleLambda: wasm.kyleLambda,
   liquidityProfileSpread: wasm.liquidityProfileSpread,
   liquidityProfileRelativeSpread: wasm.liquidityProfileRelativeSpread,

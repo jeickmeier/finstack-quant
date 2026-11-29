@@ -10,16 +10,7 @@ use finstack_quant_core::dates::{GridMode, Schedule, ScheduleBuilder, ScheduleSp
 use pyo3::prelude::*;
 use pyo3::types::{PyIterator, PyList, PyModule};
 
-/// Stub positioning rule for schedule generation.
-///
-/// Immutable, hashable enum-style type. ``str()`` gives the snake_case wire
-/// name (``"short_front"``), which ``from_name`` parses.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import StubKind
-/// >>> StubKind.from_name("short_front") == StubKind.SHORT_FRONT
-/// True
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "StubKind")]
 #[pyclass(
     name = "StubKind",
     module = "finstack_quant.core.dates",
@@ -41,16 +32,11 @@ impl PyStubKind {
     }
 }
 
-label_enum!(PyStubKind, StubKind, "StubKind", from_name, {
-    /// No stub — periods divide evenly.
+label_enum!(PyStubKind, StubKind, "StubKind", module = "finstack_quant.core.dates._schedule", from_name, {
     NONE => None,
-    /// Short stub at the front.
     SHORT_FRONT => ShortFront,
-    /// Short stub at the back.
     SHORT_BACK => ShortBack,
-    /// Long stub at the front.
     LONG_FRONT => LongFront,
-    /// Long stub at the back.
     LONG_BACK => LongBack,
 });
 
@@ -61,16 +47,23 @@ typed_or_label!(
     |label| label.parse().map_err(core_to_py)
 );
 
-/// Regular-grid selection for schedule generation.
+/// Extract a stub rule, using the caller's fallback for Python `None`.
 ///
-/// Immutable, hashable enum-style type. ``str()`` gives the snake_case wire
-/// name (``"end_of_month"``), which ``from_name`` parses.
+/// # Arguments
 ///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import GridMode
-/// >>> GridMode.from_name("quarterly_imm") == GridMode.QUARTERLY_IMM
-/// True
+/// * `obj` - Python stub wrapper, convention name, or `None`.
+/// * `default` - Rule applied only when the Python value is `None`.
+pub(crate) fn extract_stub_kind_or(
+    obj: &Bound<'_, PyAny>,
+    default: StubKind,
+) -> PyResult<StubKind> {
+    if obj.is_none() {
+        return Ok(default);
+    }
+    extract_stub_kind(obj)
+}
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "GridMode")]
 #[pyclass(
     name = "GridMode",
     module = "finstack_quant.core.dates",
@@ -85,12 +78,9 @@ pub struct PyGridMode {
     pub(crate) inner: GridMode,
 }
 
-label_enum!(PyGridMode, GridMode, "GridMode", from_name, {
-    /// Tenor-arithmetic dates with no snapping.
+label_enum!(PyGridMode, GridMode, "GridMode", module = "finstack_quant.core.dates._schedule", from_name, {
     NATURAL => Natural,
-    /// Last calendar day of each month.
     END_OF_MONTH => EndOfMonth,
-    /// Third Wednesday of March, June, September and December.
     QUARTERLY_IMM => QuarterlyImm,
 });
 
@@ -106,22 +96,7 @@ fn extract_schedule_spec(obj: &Bound<'_, PyAny>) -> PyResult<ScheduleSpec> {
     crate::bindings::module_utils::py_to_serde(obj.py(), obj, "ScheduleSpec")
 }
 
-/// A generated date schedule.
-///
-/// Immutable value type produced by ``ScheduleBuilder``.
-/// ``dates`` is the unadjusted accrual grid (start plus every period end);
-/// ``payment_dates`` and ``fixing_dates`` are one per accrual period.
-/// Iterating a schedule yields its ``dates``.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.core.dates import Schedule
-/// >>> schedule = (
-/// ...     Schedule.builder("2025-01-15", "2025-07-15")
-/// ...     .frequency("3M").stub_rule("none").grid("natural").unadjusted().build()
-/// ... )
-/// >>> [d.isoformat() for d in schedule]
-/// ['2025-01-15', '2025-04-15', '2025-07-15']
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule")]
 #[pyclass(
     name = "Schedule",
     module = "finstack_quant.core.dates",
@@ -144,12 +119,7 @@ impl PySchedule {
 
 #[pymethods]
 impl PySchedule {
-    /// Start a schedule build between two dates.
-    ///
-    /// The canonical entry point, mirroring the ``Type.builder()`` form every
-    /// other builder-backed type uses. There are no financial defaults: the
-    /// frequency, stub rule, grid and payment convention must all be chosen
-    /// before ``build()``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.builder")]
     #[staticmethod]
     #[pyo3(text_signature = "(start, end)")]
     fn builder(start: &Bound<'_, PyAny>, end: &Bound<'_, PyAny>) -> PyResult<PyScheduleBuilder> {
@@ -158,47 +128,37 @@ impl PySchedule {
         })
     }
 
-    /// Build a schedule from a serialized spec (a ``dict``)
-    /// with the canonical ``ScheduleSpec`` fields (``start``, ``end``,
-    /// ``frequency``, ``stub``, ``grid``,
-    /// ``business_day_convention``, ``calendar_id``, and the optional
-    /// ``payment_lag_days`` and ``fixing_lag_business_days``).
-    ///
-    /// Raises ``ValueError`` when the spec is malformed or the schedule
-    /// cannot be built.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.from_spec")]
     #[staticmethod]
     #[pyo3(text_signature = "(spec)")]
     fn from_spec(spec: &Bound<'_, PyAny>) -> PyResult<Self> {
-        ScheduleBuilder::from(extract_schedule_spec(spec)?)
-            .build()
+        Schedule::from_spec(extract_schedule_spec(spec)?)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
-    /// Unadjusted accrual dates as a list of ``datetime.date``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.dates")]
     #[getter]
     fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
         crate::bindings::date_utils::dates_to_pylist(py, self.inner.get_dates())
     }
 
-    /// Payment date for each accrual period (one per period end).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.payment_dates")]
     #[getter]
     fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
         crate::bindings::date_utils::dates_to_pylist(py, self.inner.get_payment_dates())
     }
 
-    /// Fixing dates for each accrual period. Empty when no fixing lag is set.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.fixing_dates")]
     #[getter]
     fn fixing_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
         crate::bindings::date_utils::dates_to_pylist(py, self.inner.get_fixing_dates())
     }
 
-    /// Iterate over the unadjusted accrual dates.
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         PyList::new(py, self.dates(py)?)?.into_any().try_iter()
     }
 
-    /// Number of dates in the schedule.
     fn __len__(&self) -> usize {
         self.inner.get_dates().len()
     }
@@ -243,8 +203,17 @@ impl PySchedule {
     }
 }
 
-tabular_methods!(PySchedule);
-wire_methods!(PySchedule, Schedule, "Schedule");
+tabular_methods!(
+    PySchedule,
+    "Schedule",
+    module = "finstack_quant.core.dates._schedule"
+);
+wire_methods!(
+    PySchedule,
+    Schedule,
+    "Schedule",
+    module = "finstack_quant.core.dates._schedule"
+);
 
 /// Registry id for a ``HolidayCalendar`` wrapper or calendar-id string.
 ///
@@ -259,30 +228,12 @@ fn calendar_code(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(code) = obj.extract::<String>() {
         return Ok(code);
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
+    Err(crate::errors::type_error(
         "expected HolidayCalendar or str calendar code",
     ))
 }
 
-/// Builder for constructing date schedules.
-///
-/// Setters mutate the builder in place and return the same instance, so
-/// calls chain. Obtain one through ``Schedule.builder(start, end)``.
-///
-/// Examples
-/// --------
-/// >>> from datetime import date
-/// >>> from finstack_quant.core.dates import Schedule, StubKind
-/// >>> schedule = (
-/// ...     Schedule.builder(date(2025, 1, 15), date(2030, 1, 15))
-/// ...     .frequency("3M")
-/// ...     .stub_rule(StubKind.SHORT_FRONT)
-/// ...     .grid("natural")
-/// ...     .adjust_with("modified_following", "usny")
-/// ...     .build()
-/// ... )
-/// >>> len(schedule)
-/// 21
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder")]
 #[pyclass(
     name = "ScheduleBuilder",
     module = "finstack_quant.core.dates",
@@ -295,7 +246,7 @@ pub struct PyScheduleBuilder {
 
 #[pymethods]
 impl PyScheduleBuilder {
-    /// Set the coupon/roll frequency (accepts ``Tenor`` or a string like ``"3M"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.frequency")]
     fn frequency<'py>(
         mut slf: PyRefMut<'py, Self>,
         frequency: &Bound<'_, PyAny>,
@@ -304,7 +255,7 @@ impl PyScheduleBuilder {
         Ok(slf)
     }
 
-    /// Set the stub rule (``StubKind`` or its name such as ``"short_front"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.stub_rule")]
     fn stub_rule<'py>(
         mut slf: PyRefMut<'py, Self>,
         stub: &Bound<'_, PyAny>,
@@ -313,7 +264,7 @@ impl PyScheduleBuilder {
         Ok(slf)
     }
 
-    /// Select the regular grid (``GridMode`` or its name such as ``"end_of_month"``).
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.grid")]
     fn grid<'py>(
         mut slf: PyRefMut<'py, Self>,
         grid: &Bound<'_, PyAny>,
@@ -322,27 +273,13 @@ impl PyScheduleBuilder {
         Ok(slf)
     }
 
-    /// Keep payment dates on the raw period ends, with no calendar.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.unadjusted")]
     fn unadjusted(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
         slf.inner = slf.inner.clone().unadjusted();
         slf
     }
 
-    /// Set the business-day convention and calendar used to adjust payment dates.
-    ///
-    /// Parameters
-    /// ----------
-    /// convention : BusinessDayConvention | str
-    ///     Roll rule (for example ``"modified_following"``), ignoring outer whitespace and ASCII case.
-    /// calendar : HolidayCalendar | str
-    ///     Holiday calendar object or registry id (``"usny"``; ``"nyse+gblo"``
-    ///     joins calendars). A string id is resolved strictly at ``build()``
-    ///     (``KeyError`` for unknown ids).
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If ``convention`` is unknown.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.adjust_with")]
     fn adjust_with<'py>(
         mut slf: PyRefMut<'py, Self>,
         convention: &Bound<'_, PyAny>,
@@ -354,31 +291,26 @@ impl PyScheduleBuilder {
         Ok(slf)
     }
 
-    /// Shift each payment date by ``lag`` business days after the adjusted period end.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.payment_lag_days")]
     fn payment_lag_days(mut slf: PyRefMut<'_, Self>, lag: i32) -> PyRefMut<'_, Self> {
         slf.inner = slf.inner.clone().payment_lag_days(lag);
         slf
     }
 
-    /// Set a T-minus fixing lag from each period's unadjusted accrual start.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.fixing_lag_business_days")]
     fn fixing_lag_business_days(mut slf: PyRefMut<'_, Self>, lag: i32) -> PyRefMut<'_, Self> {
         slf.inner = slf.inner.clone().fixing_lag_business_days(lag);
         slf
     }
 
-    /// Current builder state as a ``ScheduleSpec`` dict (the input accepted by
-    /// ``Schedule.from_spec``).
-    #[pyo3(text_signature = "(self)")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.to_spec")]
+    #[pyo3(text_signature = "($self)")]
     fn to_spec<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let spec = self.inner.to_spec().map_err(core_to_py)?;
         crate::bindings::json_bridge::serde_to_py(py, &spec)
     }
 
-    /// Build the schedule.
-    ///
-    /// Delegates entirely to the canonical Rust ``ScheduleBuilder::build``,
-    /// which returns a complete schedule or an error: a generation failure
-    /// raises ``ValueError`` and an unknown calendar id ``KeyError``.
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "ScheduleBuilder.build")]
     fn build(&self) -> PyResult<PySchedule> {
         self.inner
             .clone()
