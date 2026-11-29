@@ -860,12 +860,14 @@ def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:
 
 
 def test_tail_scenario_uses_parent_ids_without_duplicating_them_on_wire() -> None:
-    attribution = StressAttribution.from_json(_stress_attribution().to_json())
+    parent_json = _stress_attribution().to_json()
+    attribution = StressAttribution.from_json(parent_json)
     scenario = attribution.tail_scenarios[0]
 
     assert scenario.position_ids == attribution.position_ids
     assert list(scenario.to_pandas()["position_id"]) == attribution.position_ids
-    assert "position_ids" not in json.loads(scenario.to_json())
+    assert "position_ids" not in json.loads(parent_json)["tail_scenarios"][0]
+    assert json.loads(scenario.to_json())["position_ids"] == attribution.position_ids
 
 
 def test_stress_attribution_rejects_misaligned_scenario_on_load() -> None:
