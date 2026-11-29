@@ -498,8 +498,8 @@ fn instrument_cashflows(
     let as_of = crate::bindings::date_utils::extract_date_iso(as_of)?;
     let model = model.to_owned();
     py.detach(move || {
-        finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
-            instrument.as_instrument(),
+        finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows_validated(
+            instrument.lifecycle(),
             &market,
             &as_of,
             &model,

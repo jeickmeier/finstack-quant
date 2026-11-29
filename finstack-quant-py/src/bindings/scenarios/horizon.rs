@@ -1,6 +1,6 @@
 //! Python bindings for horizon total return analysis.
 
-use crate::bindings::attribution::pnl_attribution::PyPnlAttribution;
+use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::PyPnlAttribution};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::serde_to_py;
@@ -38,8 +38,10 @@ pub(crate) fn compute_horizon_return<'py>(
     let market_ctx = market.inner.clone();
     let date = crate::bindings::date_utils::py_to_date(as_of)?;
     let scenario = scenario.inner.clone();
-    let attribution_method =
-        crate::bindings::module_utils::opt_py_to_serde(py, method, "attribution method")?;
+    let attribution_method = method
+        .filter(|value| !value.is_none())
+        .map(|value| extract_attribution_method(value, "attribution method"))
+        .transpose()?;
     let config = config.map(|config| config.inner.clone());
 
     // Run analysis with the GIL released: horizon attribution revalues the

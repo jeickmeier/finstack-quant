@@ -75,7 +75,6 @@
     "scenarios.buildTemplateComponent",
     "scenarios.composeScenarios",
     "scenarios.computeHorizonReturn",
-    "scenarios.horizonResultExplainText",
     "scenarios.listBuiltinTemplateMetadata",
     "scenarios.parseScenarioSpec",
     "statements.Evaluator",

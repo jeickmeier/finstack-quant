@@ -479,6 +479,24 @@ def test_compute_horizon_return_config_and_method_handling() -> None:
         compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, calendar_id="not-a-calendar")
 
 
+def test_scenario_attribution_accepts_method_labels_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finstack_quant.portfolio import Portfolio, attribute_scenario_pnl
+    from finstack_quant.valuations.instruments import Equity
+
+    instrument = Equity.example()
+    market = MarketContext()
+    market.insert_price(instrument.spot_id, 100.0, "USD")
+    scenario = ScenarioSpec("base", [])
+    portfolio = Portfolio.builder("base", "USD", AS_OF).build()
+
+    def reject_json(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("a method label should be decoded directly")
+
+    monkeypatch.setattr(json, "dumps", reject_json)
+    assert compute_horizon_return(instrument, market, AS_OF, scenario, method="parallel").total_return == 0.0
+    assert attribute_scenario_pnl(portfolio, scenario, market, method="parallel").total_pnl.amount == 0.0
+
+
 def test_compute_horizon_return_matches_the_wasm_summary() -> None:
     # finstack-quant-wasm/tests/facade/scenarios.test.mjs pins the same values
     # from computeHorizonReturn(...).summary on these inputs.

@@ -596,7 +596,8 @@ instead of `Option<&str>` JSON. Results are unchanged. Old → new:
 
 - `price_instrument(instrument, market, as_of, model, metrics, metric_pricing_overrides=None, market_history=None, explain=False)` → `price_instrument(instrument, market, as_of, model="default", metrics=None, extras=None)`
 - `Instrument.price(market, as_of, model, metrics, metric_pricing_overrides=None, market_history=None, explain=False)` → removed in Python; use `price_instrument(instrument, market, as_of, model="default", metrics=None, extras=None)` (see "`price_instrument` is the one pricing verb")
-- WASM `priceInstrument(instrumentJson, marketJson, asOf, model?, metrics?, metricPricingOverrides?, marketHistory?, explain?)` → `priceInstrument(instrumentJson, marketJson, asOf, model?, metrics?, extras?)`; the same for `priceInstrumentWithMarket(instrumentJson, market, asOf, …)` and the typed `price(marketJson, asOf, model?, metrics?, extras?)`
+- WASM `priceInstrument(instrumentJson, marketJson, asOf, model?, metrics?, metricPricingOverrides?, marketHistory?, explain?)` → `priceInstrument(instrumentJson, marketJson, asOf, model?, metrics?, extras?)`. Typed `price` methods also take the one `extras` argument.
+- For a cached market, prepare an instrument with `new valuations.instruments.ParsedInstrument(instrumentJson, metricPricingOverrides?, instrumentPricingOverrides?)`. Its `price(market, asOf, model?, metrics?, extras?)` and `cashflows(market, asOf, model)` replace `priceInstrumentWithMarket` and `instrumentCashflowsWithMarket`.
 
 ### Statements: capital-structure swap and convention-bond setters take the Rust params objects
 

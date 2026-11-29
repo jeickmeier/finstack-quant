@@ -387,7 +387,7 @@
     {
       "name": "horizon-return-report",
       "type": "registry:component",
-      "docs": "Display-only view of the HorizonReport returned by scenarios.computeHorizonReturn (useHorizonReturn): total and annualized return and each factor contribution as the decimal fractions Rust computed (an undefined value, such as the annualized return without a time roll, reads \"not defined\", never zero), the horizon in calendar days, the exact initial and terminal values, the Rust explain text (scenarios.horizonResultExplainText), the attribution through pnl-attribution-report and the scenario application report through market-scenario-report in a disclosure. Nothing is computed here. Accepts report, explain, loading, error and density props; no worker or query provider required.",
+      "docs": "Display-only view of the HorizonReport from useHorizonReturn: total and annualized return and each factor contribution as the decimal fractions Rust computed (an undefined value, such as the annualized return without a time roll, reads \"not defined\"), the horizon in calendar days, the exact initial and terminal values, the explain text and attribution buckets returned by Rust, and the scenario application report through market-scenario-report in a disclosure. Accepts report, explain, loading, error and density props. No worker or query provider is required.",
       "worker": "none"
     },
     {
@@ -1764,7 +1764,7 @@
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/horizon/cases.json",
-      "sha256": "9b93a243a9b4a5184899ce6900cb5d89280f959efdd8e3909f5405b8bc645530"
+      "sha256": "678abadd40b9c9ffe993b8fc12d438f58ee475716471aade654eee8c7858b354"
     },
     {
       "path": "finstack-quant-ui/tests/scenarios/templates/cases.json",

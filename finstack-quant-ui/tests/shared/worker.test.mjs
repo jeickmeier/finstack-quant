@@ -338,8 +338,17 @@ it("prepares and releases a single instrument for independent metric rows", asyn
 
   const malformedHistory = { ...request, marketHistory: "{" };
   const rows = unwrap(await proxy.metricValues(malformedHistory));
-  expect(rows.map(({ metric, value }) => [metric, value.ok])).toEqual(
-    metrics.map((metric) => [metric, false]),
+  expect(rows).toMatchObject(
+    metrics.map((metric) => ({
+      metric,
+      value: {
+        ok: false,
+        error: {
+          kind: "validation",
+          message: expect.stringContaining("marketHistory"),
+        },
+      },
+    })),
   );
   expect(
     unwrap(await proxy.metricValues({ ...malformedHistory, metrics: [] })),
@@ -480,9 +489,21 @@ it("keeps native instrument and override validation ahead of market errors", asy
   for (const request of [
     { ...requests.bond, instrumentJson: "{", marketJson: "{" },
     { ...requests.bond, instrumentJson: "{}", marketJson: "{" },
-    { ...requests.bond, metricPricingOverrides: "{", marketJson: "{" },
   ])
     same(await proxy.price(request), direct(request));
+  expect(
+    await proxy.price({
+      ...requests.bond,
+      metricPricingOverrides: "{",
+      marketJson: "{",
+    }),
+  ).toMatchObject({
+    ok: false,
+    error: {
+      kind: "validation",
+      message: expect.stringContaining("metricPricingOverrides"),
+    },
+  });
   const document = JSON.parse(requests.bond.instrumentJson);
   document.instrument.spec.metric_pricing_overrides = {
     theta_period: "invalid",

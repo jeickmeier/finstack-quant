@@ -219,7 +219,7 @@ test('Bond presets, zeroCoupon and return floors construct validated bonds', () 
   );
 });
 
-test('instrumentCashflows accepts JSON and market handles', () => {
+test('instrumentCashflows and prepared cashflows agree', () => {
   const zc = valuations.instruments.Bond.zeroCoupon(
     'ZC',
     new core.Money(1_000_000, usd()),
@@ -232,14 +232,14 @@ test('instrumentCashflows accepts JSON and market handles', () => {
   const envelope = valuations.instruments.instrumentCashflows(...args);
   assert.equal(typeof envelope, 'object');
   const market = core.MarketContext.fromJson(FLAT_USD_MARKET);
-  const handled = valuations.instruments.instrumentCashflowsWithMarket(
-    zc.toJson(),
-    market,
-    '2024-01-15',
-    'discounting'
-  );
-  assert.deepEqual(handled, envelope);
-  market.free();
+  const instrument = new valuations.instruments.ParsedInstrument(zc.toJson());
+  try {
+    assert.deepEqual(instrument.cashflows(market, '2024-01-15', 'discounting'), envelope);
+  } finally {
+    instrument.free();
+    market.free();
+    zc.free();
+  }
 
   // The success-path content: dated flows whose PVs sum to the priced value.
   assert.equal(typeof envelope.total_pv, 'number');
@@ -887,13 +887,16 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
   );
   assert.equal(bridge.toString(), 'USD -60.42');
 
-  const params = {
-    market_t0: CONVERTIBLE.market_t0,
-    market_t1: CONVERTIBLE.market_t1,
+  const options = {
     as_of_t0: CONVERTIBLE.as_of_t0,
     as_of_t1: CONVERTIBLE.as_of_t1,
     method: 'parallel',
     full_cross_attribution: false,
+  };
+  const params = {
+    ...options,
+    market_t0: CONVERTIBLE.market_t0,
+    market_t1: CONVERTIBLE.market_t1,
   };
   const single = attribution.attributePnl(CONVERTIBLE.instrument, params);
   const instruments = [CONVERTIBLE.instrument, JSON.stringify(CONVERTIBLE.instrument)];
@@ -902,16 +905,23 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
   assert.deepEqual(many[1].total_pnl, single.total_pnl);
   assert.deepEqual(attribution.attributePnlMany(params, []), []);
   assert.deepEqual(many[0].total_pnl, single.total_pnl);
-  assert.deepEqual(
-    attribution.attributePnlManyWithReport(params, instruments),
-    many.map((pnl) => ({
-      attribution: pnl,
-      explain: attribution.pnlAttributionExplainText(pnl),
-      residualWithinTolerance: attribution.pnlAttributionResidualWithinTolerance(pnl),
-      buckets: attribution.pnlAttributionPctOfTotalByBucket(pnl),
-    }))
-  );
-  assert.deepEqual(attribution.attributePnlManyWithReport(params, []), []);
+  const opening = core.MarketContext.fromJson(JSON.stringify(params.market_t0));
+  const closing = core.MarketContext.fromJson(JSON.stringify(params.market_t1));
+  try {
+    assert.deepEqual(
+      attribution.attributePnlManyWithReport(options, opening, closing, instruments),
+      many.map((pnl) => ({
+        attribution: pnl,
+        explain: attribution.pnlAttributionExplainText(pnl),
+        residualWithinTolerance: attribution.pnlAttributionResidualWithinTolerance(pnl),
+        buckets: attribution.pnlAttributionPctOfTotalByBucket(pnl),
+      }))
+    );
+    assert.deepEqual(attribution.attributePnlManyWithReport(options, opening, closing, []), []);
+  } finally {
+    opening.free();
+    closing.free();
+  }
 
   assert.match(attribution.pnlAttributionExplainText(single), /Total P&L/);
   assert.ok(

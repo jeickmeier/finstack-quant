@@ -4920,7 +4920,6 @@
       "futureOptionTerms",
       "futureOptionTermsExample",
       "instrumentCashflows",
-      "instrumentCashflowsWithMarket",
       "instrumentEnvelopeFromSpec",
       "liquidationSpecNetProceedsFraction",
       "listModels",
@@ -4945,7 +4944,6 @@
       "prepaymentPenaltyYieldMaintenance",
       "priceDriverFields",
       "priceInstrument",
-      "priceInstrumentWithMarket",
       "scenarioTableFieldUnits",
       "simulationFieldUnits",
       "standardDealFamilies",
@@ -5174,16 +5172,10 @@
   "valuations.instruments.priceInstrument": {
     "kind": "function"
   },
-  "valuations.instruments.priceInstrumentWithMarket": {
-    "kind": "function"
-  },
   "valuations.instruments.standardOptionGreeks": {
     "kind": "function"
   },
   "valuations.instruments.instrumentCashflows": {
-    "kind": "function"
-  },
-  "valuations.instruments.instrumentCashflowsWithMarket": {
     "kind": "function"
   },
   "valuations.instruments.calendarYearLadderByCurrency": {

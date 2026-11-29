@@ -88,7 +88,7 @@ test('Json-suffixed exports declare their wire return shape', () => {
 test('computation results are structured, not strings', () => {
   for (const key of [
     'priceInstrument',
-    'priceInstrumentWithMarket',
+    'ParsedInstrument#price',
     'calibrate',
     'dryRun',
     'attributePnl',
@@ -104,7 +104,7 @@ test('computation results are structured, not strings', () => {
     'FactorCovarianceForecast#factorModelAt',
     'FxHandle#price',
     'instrumentCashflows',
-    'instrumentCashflowsWithMarket',
+    'ParsedInstrument#cashflows',
     'attributePnlMany',
     'attributeReturnContribution',
     'collapseToBaseByDateKind',

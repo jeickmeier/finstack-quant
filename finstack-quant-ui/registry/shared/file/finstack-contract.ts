@@ -504,7 +504,7 @@ export interface StatementDefaultRollupRequest {
 /** Native cashflow envelope object returned by the facade's instrument cashflow export. */
 export type { CurrencyLadder };
 export type CashflowEnvelope = ReturnType<
-  typeof valuations.instruments.instrumentCashflowsWithMarket
+  InstanceType<typeof valuations.instruments.ParsedInstrument>["cashflows"]
 >;
 /** One built-in scenario template, or one component of a composite template. */
 export interface TemplateComponentRequest {
@@ -546,28 +546,25 @@ export interface HorizonReturnRequest {
   /** Built-in holiday calendar id for business-day roll targets; omitted is Rust's weekends-only calendar. */
   readonly calendarId?: string | null;
 }
-/** The native horizon report and its Rust explain text. */
+/** The native horizon report with its display text and attribution buckets. */
 export interface HorizonReturn {
-  /** scenarios.computeHorizonReturn as returned (HorizonResult plus its Rust summary). */
+  /** HorizonResult plus the Rust summary computed by scenarios.computeHorizonReturn. */
   readonly report: HorizonReport;
-  /** scenarios.horizonResultExplainText of the report. */
+  /** Rust display text for the result. */
   readonly explain: string;
-  /** attribution.pnlAttributionPctOfTotalByBucket of the report's attribution. */
+  /** Rust's attribution buckets and their shares of total P&L. */
   readonly attributionBuckets: readonly PnlBucketShare[];
 }
 /** One attribution configuration over T0 -> T1 for an ordered list of instruments. */
 export interface AttributePnlManyRequest {
   /** Canonical instrument envelope JSON texts, attributed in this order. */
   readonly instrumentJsons: readonly string[];
-  /** MarketContext JSON at T0. The worker canonicalizes and decodes it as `market_t0`. */
+  /** MarketContext JSON at T0. The worker reuses its native market handle. */
   readonly marketT0Json: string;
-  /** MarketContext JSON at T1. The worker canonicalizes and decodes it as `market_t1`. */
+  /** MarketContext JSON at T1. The worker reuses its native market handle. */
   readonly marketT1Json: string;
-  /** Every other Rust AttributionInputs field (as_of_t0, as_of_t1, method, and the optional config and credit-factor settings), passed through unchanged. */
-  readonly inputs: Omit<
-    attributionWire.AttributionInputs,
-    "market_t0" | "market_t1"
-  >;
+  /** Shared dates, method and optional execution controls, passed to Rust unchanged. */
+  readonly inputs: attributionWire.AttributionOptions;
 }
 /** One native attribution with the Rust helpers a report shows beside it. */
 export interface AttributedPnl {
@@ -1290,7 +1287,7 @@ export interface ScenariosApi {
   applyMarketScenario(
     request: MarketScenarioApplicationRequest,
   ): Promise<Envelope<MarketScenarioApplication>>;
-  /** scenarios.computeHorizonReturn (omitted method, config and calendar left to Rust) + horizonResultExplainText. */
+  /** scenarios.computeHorizonReturn with omitted method, config and calendar left to Rust. */
   horizonReturn(
     request: HorizonReturnRequest,
   ): Promise<Envelope<HorizonReturn>>;
@@ -1311,7 +1308,7 @@ export interface ScenariosApi {
 }
 /** attribution: single-instrument T0 -> T1 P&L attribution and its Rust helpers. */
 export interface AttributionApi {
-  /** attribution.attributePnlManyWithReport over the two canonical market states, returning one report entry per instrument in input order. */
+  /** attribution.attributePnlManyWithReport over two native market handles, returning one report entry per instrument in input order. */
   attributePnlMany(
     request: AttributePnlManyRequest,
   ): Promise<Envelope<AttributedPnl[]>>;

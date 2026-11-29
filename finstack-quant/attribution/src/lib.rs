@@ -162,6 +162,7 @@ pub use result::types::{
 };
 
 pub use api::{AttributionRequest, attribute_pnl, pnl_bridge};
+pub use execution::{attribute_pnl_many, attribute_pnl_many_with_markets};
 /// Snapshot/restore primitives used by benches and integration tests.
 #[doc(hidden)]
 pub use factors::{MarketRestoreFlags, MarketSnapshot};
@@ -174,9 +175,9 @@ pub use return_contribution::{
     attribute_return_contribution_json, validate_return_contribution_json,
 };
 pub use spec::{
-    AttributionConfig, AttributionEnvelope, AttributionInputs, AttributionResult,
-    AttributionResultEnvelope, AttributionSchema, AttributionSpec, attribute_pnl_envelope,
-    attribute_pnl_many, default_attribution_metrics, validate_attribution_json,
+    AttributionConfig, AttributionEnvelope, AttributionInputs, AttributionOptions,
+    AttributionResult, AttributionResultEnvelope, AttributionSchema, AttributionSpec,
+    attribute_pnl_envelope, default_attribution_metrics, validate_attribution_json,
 };
 pub use target_currency::translate_to_target_currency;
 pub use taylor::engine::TaylorAttributionConfig;

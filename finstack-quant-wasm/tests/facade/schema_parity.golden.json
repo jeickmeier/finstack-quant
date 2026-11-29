@@ -320,6 +320,13 @@
             "bytes": 236488
           },
           {
+            "path": "schemas/attribution/1/attribution_options.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
+            "type_name": "AttributionOptions",
+            "kind": "input",
+            "bytes": 116502
+          },
+          {
             "path": "schemas/attribution/1/attribution_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
@@ -4408,6 +4415,14 @@
             "type_name": "AttributionInputs",
             "kind": "input",
             "bytes": 236488
+          },
+          {
+            "domain": "attribution",
+            "path": "schemas/attribution/1/attribution_options.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
+            "type_name": "AttributionOptions",
+            "kind": "input",
+            "bytes": 116502
           },
           {
             "domain": "attribution",

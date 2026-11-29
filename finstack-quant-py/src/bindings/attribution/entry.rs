@@ -10,7 +10,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::extract_instrument;
+use crate::bindings::extract::{extract_instrument, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{serde_repr, wire_methods};
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
@@ -18,7 +18,7 @@ use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde, py_
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_attribution::{
-    AttributionEnvelope, AttributionInputs, AttributionMethod, AttributionSpec,
+    AttributionEnvelope, AttributionInputs, AttributionMethod, AttributionOptions, AttributionSpec,
 };
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_valuations::pricer::ParsedInstrument;
@@ -42,12 +42,7 @@ pub(in crate::bindings) fn extract_attribution_method(
     label: &str,
 ) -> PyResult<AttributionMethod> {
     if let Ok(text) = method.extract::<std::borrow::Cow<'_, str>>() {
-        return finstack_quant_core::wire::serde_parse_with_context(
-            &format!("invalid {label}"),
-            &text,
-            &text,
-        )
-        .map_err(core_to_py);
+        return parse_label(&text, label);
     }
     py_to_serde(method.py(), method, label)
 }
@@ -105,39 +100,34 @@ impl PyAttributionInputs {
                     "invalid AttributionInputs market snapshot: {error}"
                 ))
             })?;
-        let mut inner = AttributionInputs {
-            market_t0,
-            market_t1,
+        let mut controls = AttributionOptions::new(
             as_of_t0,
             as_of_t1,
-            method: extract_attribution_method(method, "AttributionInputs.method")?,
-            config: None,
-            model_params_t0: None,
-            credit_factor_model: None,
-            credit_factor_detail_options: Default::default(),
-            full_cross_attribution: false,
-        };
+            extract_attribution_method(method, "AttributionInputs.method")?,
+        );
         for (key, value) in options.into_iter().flat_map(PyDictMethods::iter) {
             let key = key.extract::<String>()?;
             let label = format!("AttributionInputs.{key}");
             let supplied = Some(&value);
             match key.as_str() {
-                "config" => inner.config = opt_py_to_serde(py, supplied, &label)?,
-                "model_params_t0" => inner.model_params_t0 = opt_py_to_serde(py, supplied, &label)?,
+                "config" => controls.config = opt_py_to_serde(py, supplied, &label)?,
+                "model_params_t0" => {
+                    controls.model_params_t0 = opt_py_to_serde(py, supplied, &label)?
+                }
                 "credit_factor_model" if value.is_none() => {}
                 "credit_factor_model" => {
                     let model =
                         extract_typed_or_serde(&value, &label, |model: &PyCreditFactorModel| {
                             model.inner.clone()
                         })?;
-                    inner.credit_factor_model = Some(Box::new(model));
+                    controls.credit_factor_model = Some(Box::new(model));
                 }
                 "credit_factor_detail_options" => {
-                    inner.credit_factor_detail_options =
+                    controls.credit_factor_detail_options =
                         opt_py_to_serde(py, supplied, &label)?.unwrap_or_default();
                 }
                 "full_cross_attribution" => {
-                    inner.full_cross_attribution = match value.cast::<PyBool>() {
+                    controls.full_cross_attribution = match value.cast::<PyBool>() {
                         Ok(flag) => flag.is_true(),
                         Err(_) => py_to_serde(py, &value, &label)?,
                     };
@@ -149,7 +139,13 @@ impl PyAttributionInputs {
                 }
             }
         }
-        Ok(Self { inner })
+        Ok(Self {
+            inner: AttributionInputs {
+                market_t0,
+                market_t1,
+                options: controls,
+            },
+        })
     }
 
     #[getter]
@@ -171,37 +167,38 @@ impl PyAttributionInputs {
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.as_of_t0")]
     fn as_of_t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of_t0)
+        date_to_py(py, self.inner.options.as_of_t0)
     }
 
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.as_of_t1")]
     fn as_of_t1<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of_t1)
+        date_to_py(py, self.inner.options.as_of_t1)
     }
 
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.method")]
     fn method<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.method)
+        serde_to_py(py, &self.inner.options.method)
     }
 
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.config")]
     fn config<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.config)
+        serde_to_py(py, &self.inner.options.config)
     }
 
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.model_params_t0")]
     fn model_params_t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.model_params_t0)
+        serde_to_py(py, &self.inner.options.model_params_t0)
     }
 
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.credit_factor_model")]
     fn credit_factor_model(&self) -> Option<PyCreditFactorModel> {
         self.inner
+            .options
             .credit_factor_model
             .as_deref()
             .cloned()
@@ -211,13 +208,13 @@ impl PyAttributionInputs {
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.credit_factor_detail_options")]
     fn credit_factor_detail_options<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.credit_factor_detail_options)
+        serde_to_py(py, &self.inner.options.credit_factor_detail_options)
     }
 
     #[getter]
     #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.full_cross_attribution")]
     fn full_cross_attribution(&self) -> bool {
-        self.inner.full_cross_attribution
+        self.inner.options.full_cross_attribution
     }
 }
 

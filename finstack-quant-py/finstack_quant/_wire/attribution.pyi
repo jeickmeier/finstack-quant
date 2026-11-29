@@ -22665,6 +22665,51 @@ class AttributionInputsDict(TypedDict):
     Optional model parameters at T₀ (for attributing parameter changes)
     """
 
+class AttributionOptions(TypedDict):
+    """
+    Shared valuation dates, attribution method and options when native markets are supplied separately
+    """
+
+    as_of_t0: DateWire
+    """
+    Valuation date at T₀
+    """
+    as_of_t1: DateWire
+    """
+    Valuation date at T₁
+    """
+    config: NotRequired[AttributionConfig | None]
+    """
+    Optional configuration overrides (defaults to FinstackConfig::default())
+    """
+    credit_factor_detail_options: NotRequired[CreditFactorDetailOptions]
+    """
+    Detail/payload options for `credit_factor_detail`. Inert when
+    `credit_factor_model` is `None`.
+    """
+    credit_factor_model: NotRequired[CreditFactorModel | None]
+    """
+    Optional calibrated credit factor model. When present (and the
+    instrument has a recognizable issuer + credit-curve exposure), the
+    returned `PnlAttribution` carries a `credit_factor_detail` field with
+    generic / per-level / adder P&L additively decomposing
+    `credit_curves_pnl`. Parallel and waterfall populate the detail via
+    the reprice cascade; metrics-based and Taylor back-solve it after
+    the linear decomposition.
+    """
+    full_cross_attribution: NotRequired[bool]
+    """
+    Option to compute all 36 cross-factor pairs when enabled
+    """
+    method: AttributionMethod
+    """
+    Attribution methodology
+    """
+    model_params_t0: NotRequired[ModelParamsSnapshot | None]
+    """
+    Optional model parameters at T₀ (for attributing parameter changes)
+    """
+
 class AttributionSpec(TypedDict):
     """
     Attribution specification for a single P&L attribution run.
@@ -24689,6 +24734,7 @@ __all__ = [
     "AttributionInputs",
     "AttributionMeta",
     "AttributionMethod",
+    "AttributionOptions",
     "AttributionResult",
     "AttributionResultEnvelope",
     "AttributionSchema",

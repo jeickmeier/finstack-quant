@@ -276,6 +276,16 @@
     "tolerance_pct"
   ],
   "AttributionMethod": [],
+  "AttributionOptions": [
+    "as_of_t0",
+    "as_of_t1",
+    "config",
+    "credit_factor_detail_options",
+    "credit_factor_model",
+    "full_cross_attribution",
+    "method",
+    "model_params_t0"
+  ],
   "AttributionResult": ["attribution", "results_meta"],
   "AttributionResultEnvelope": ["result", "schema"],
   "AttributionSchema": [],

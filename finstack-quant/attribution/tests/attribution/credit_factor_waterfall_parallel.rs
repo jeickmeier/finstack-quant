@@ -235,14 +235,16 @@ fn waterfall_credit_factor_detail_reconciles_to_credit_curves_pnl() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0,
             market_t1,
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Waterfall(default_waterfall_order()),
-            model_params_t0: None,
-            credit_factor_model: Some(Box::new(model)),
-            credit_factor_detail_options: CreditFactorDetailOptions::default(),
-            config: None,
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Waterfall(default_waterfall_order()),
+                model_params_t0: None,
+                credit_factor_model: Some(Box::new(model)),
+                credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                config: None,
+                full_cross_attribution: false,
+            },
         },
     };
 
@@ -314,17 +316,19 @@ fn waterfall_twisted_hazard_attributes_curve_shape_not_adder() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0,
             market_t1,
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Waterfall(default_waterfall_order()),
-            model_params_t0: None,
-            credit_factor_model: Some(Box::new(model)),
-            credit_factor_detail_options: CreditFactorDetailOptions {
-                include_per_issuer_adder: true,
-                ..CreditFactorDetailOptions::default()
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Waterfall(default_waterfall_order()),
+                model_params_t0: None,
+                credit_factor_model: Some(Box::new(model)),
+                credit_factor_detail_options: CreditFactorDetailOptions {
+                    include_per_issuer_adder: true,
+                    ..CreditFactorDetailOptions::default()
+                },
+                config: None,
+                full_cross_attribution: false,
             },
-            config: None,
-            full_cross_attribution: false,
         },
     };
 
@@ -396,17 +400,19 @@ fn parallel_credit_detail_plus_cross_effects_preserves_total() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0,
             market_t1,
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Parallel,
-            model_params_t0: None,
-            credit_factor_model: Some(Box::new(model)),
-            credit_factor_detail_options: CreditFactorDetailOptions {
-                include_per_bucket_breakdown: false,
-                ..CreditFactorDetailOptions::default()
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Parallel,
+                model_params_t0: None,
+                credit_factor_model: Some(Box::new(model)),
+                credit_factor_detail_options: CreditFactorDetailOptions {
+                    include_per_bucket_breakdown: false,
+                    ..CreditFactorDetailOptions::default()
+                },
+                config: None,
+                full_cross_attribution: false,
             },
-            config: None,
-            full_cross_attribution: false,
         },
     };
 
@@ -468,14 +474,16 @@ fn waterfall_no_model_keeps_default_credit_step() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0,
             market_t1,
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Waterfall(default_waterfall_order()),
-            model_params_t0: None,
-            credit_factor_model: None,
-            credit_factor_detail_options: CreditFactorDetailOptions::default(),
-            config: None,
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Waterfall(default_waterfall_order()),
+                model_params_t0: None,
+                credit_factor_model: None,
+                credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                config: None,
+                full_cross_attribution: false,
+            },
         },
     };
 
@@ -503,14 +511,16 @@ fn parallel_model_with_unmapped_issuer_adds_diagnostic_note() {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0: flat_market_state(as_of_t0, 0.01),
             market_t1: flat_market_state(as_of_t1, 0.02),
-            as_of_t0,
-            as_of_t1,
-            method: AttributionMethod::Parallel,
-            model_params_t0: None,
-            credit_factor_model: Some(Box::new(model)),
-            credit_factor_detail_options: CreditFactorDetailOptions::default(),
-            config: None,
-            full_cross_attribution: false,
+            options: finstack_quant_attribution::AttributionOptions {
+                as_of_t0,
+                as_of_t1,
+                method: AttributionMethod::Parallel,
+                model_params_t0: None,
+                credit_factor_model: Some(Box::new(model)),
+                credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                config: None,
+                full_cross_attribution: false,
+            },
         },
     };
 
@@ -548,14 +558,16 @@ fn same_credit_total_different_hierarchy_different_detail() {
             inputs: finstack_quant_attribution::AttributionInputs {
                 market_t0: market_t0.clone(),
                 market_t1: market_t1.clone(),
-                as_of_t0,
-                as_of_t1,
-                method: AttributionMethod::Waterfall(default_waterfall_order()),
-                model_params_t0: None,
-                credit_factor_model: Some(Box::new(model)),
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                config: None,
-                full_cross_attribution: false,
+                options: finstack_quant_attribution::AttributionOptions {
+                    as_of_t0,
+                    as_of_t1,
+                    method: AttributionMethod::Waterfall(default_waterfall_order()),
+                    model_params_t0: None,
+                    credit_factor_model: Some(Box::new(model)),
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    config: None,
+                    full_cross_attribution: false,
+                },
             },
         };
         attribute_pnl_envelope(&AttributionEnvelope::new(spec))
@@ -621,17 +633,19 @@ fn parallel_credit_cascade_attributes_each_step_to_its_own_contribution() {
             inputs: finstack_quant_attribution::AttributionInputs {
                 market_t0: market_t0.clone(),
                 market_t1: market_t1.clone(),
-                as_of_t0,
-                as_of_t1,
-                method,
-                model_params_t0: None,
-                credit_factor_model: Some(Box::new(make_model(vec![
-                    HierarchyDimension::Rating,
-                    HierarchyDimension::Region,
-                ]))),
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                config: None,
-                full_cross_attribution: false,
+                options: finstack_quant_attribution::AttributionOptions {
+                    as_of_t0,
+                    as_of_t1,
+                    method,
+                    model_params_t0: None,
+                    credit_factor_model: Some(Box::new(make_model(vec![
+                        HierarchyDimension::Rating,
+                        HierarchyDimension::Region,
+                    ]))),
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    config: None,
+                    full_cross_attribution: false,
+                },
             },
         };
         attribute_pnl_envelope(&AttributionEnvelope::new(spec))
@@ -765,14 +779,16 @@ fn metrics_based_credit_factor_detail_uses_t1_cs01_baseline() {
             inputs: finstack_quant_attribution::AttributionInputs {
                 market_t0: market_t0.clone(),
                 market_t1: market_t1.clone(),
-                as_of_t0,
-                as_of_t1,
-                method,
-                model_params_t0: None,
-                credit_factor_model: Some(Box::new(model.clone())),
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                config: None,
-                full_cross_attribution: false,
+                options: finstack_quant_attribution::AttributionOptions {
+                    as_of_t0,
+                    as_of_t1,
+                    method,
+                    model_params_t0: None,
+                    credit_factor_model: Some(Box::new(model.clone())),
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    config: None,
+                    full_cross_attribution: false,
+                },
             },
         };
         attribute_pnl_envelope(&AttributionEnvelope::new(spec))
@@ -852,14 +868,18 @@ fn reprice_methods_surface_the_factor_unit_mismatch_note() {
             inputs: finstack_quant_attribution::AttributionInputs {
                 market_t0: market_t0.clone(),
                 market_t1: market_t1.clone(),
-                as_of_t0,
-                as_of_t1,
-                method: method.clone(),
-                model_params_t0: None,
-                credit_factor_model: Some(Box::new(make_model(vec![HierarchyDimension::Rating]))),
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                config: None,
-                full_cross_attribution: false,
+                options: finstack_quant_attribution::AttributionOptions {
+                    as_of_t0,
+                    as_of_t1,
+                    method: method.clone(),
+                    model_params_t0: None,
+                    credit_factor_model: Some(Box::new(make_model(vec![
+                        HierarchyDimension::Rating,
+                    ]))),
+                    credit_factor_detail_options: CreditFactorDetailOptions::default(),
+                    config: None,
+                    full_cross_attribution: false,
+                },
             },
         };
         let attribution = attribute_pnl_envelope(&AttributionEnvelope::new(spec))

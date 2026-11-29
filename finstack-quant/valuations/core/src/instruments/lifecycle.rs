@@ -14,14 +14,11 @@ use std::sync::Arc;
 /// Construction performs the only mandatory invariant/override validation
 /// step. Callers may then resolve the effective date, run their chosen model
 /// kernel, and apply the instrument-owned scenario adjustment exactly once.
-pub struct ValidatedPricingLifecycle<'a, I>
-where
-    I: crate::instruments::Instrument + ?Sized,
-{
-    instrument: &'a I,
+pub struct ValidatedPricingLifecycle<I> {
+    instrument: I,
 }
 
-impl<'a, I> ValidatedPricingLifecycle<'a, I>
+impl<'a, I> ValidatedPricingLifecycle<&'a I>
 where
     I: crate::instruments::Instrument + ?Sized,
 {
@@ -33,6 +30,11 @@ where
     pub fn new(instrument: &'a I) -> finstack_quant_core::Result<Self> {
         instrument.validate_for_pricing()?;
         Ok(Self { instrument })
+    }
+
+    /// Return the instrument carrying this validation.
+    pub fn instrument(&self) -> &'a I {
+        self.instrument
     }
 
     /// Resolve the instrument's effective valuation date after validation.
@@ -61,6 +63,32 @@ where
     /// * `base_value` - Unshocked raw scalar model present value.
     pub fn apply_raw_value(&self, base_value: f64) -> f64 {
         apply_scenario_raw_value(self.instrument, base_value)
+    }
+}
+
+impl<I> ValidatedPricingLifecycle<Box<I>>
+where
+    I: crate::instruments::Instrument + ?Sized,
+{
+    /// Validate and retain an owned instrument for multiple pricing requests.
+    ///
+    /// # Arguments
+    /// * `instrument` - Owned instrument whose invariants and overrides must be valid for pricing.
+    pub fn from_box(instrument: Box<I>) -> finstack_quant_core::Result<Self> {
+        ValidatedPricingLifecycle::new(instrument.as_ref())?;
+        Ok(Self { instrument })
+    }
+
+    /// Borrow the instrument and its existing validation for one request.
+    pub fn borrowed(&self) -> ValidatedPricingLifecycle<&I> {
+        ValidatedPricingLifecycle {
+            instrument: &self.instrument,
+        }
+    }
+
+    /// Consume the lifecycle and release its instrument.
+    pub fn into_boxed(self) -> Box<I> {
+        self.instrument
     }
 }
 

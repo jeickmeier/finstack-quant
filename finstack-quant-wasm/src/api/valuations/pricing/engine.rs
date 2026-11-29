@@ -1,44 +1,28 @@
 //! Pricing, cashflow, and metric-introspection WASM implementations.
 
 use super::super::results::valuation_result_value;
-use crate::api::core::market_context::{JsMarketContext, load_market};
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{
     invalid_type, js_json_value, js_opt_string, js_opt_string_seq, js_string, js_string_seq,
     json_text, opt_from_js_json,
 };
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations::pricer::PriceExtras;
+use finstack_quant_valuations::pricer::{PriceExtras, parse_boxed_instrument_from_json};
 use finstack_quant_valuations::results::ValuationResult;
 use wasm_bindgen::prelude::*;
 
-pub(crate) fn parse_pricing_instrument_json(
-    instrument_json: &str,
-    metric_pricing_overrides: Option<&serde_json::Map<String, serde_json::Value>>,
-) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
-    finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
-        instrument_json,
-        metric_pricing_overrides,
-        None,
-    )
-    .map_err(to_js_err)
-}
-
 pub(super) fn metric_pricing_patch(
-    overrides: Option<JsValue>,
+    overrides: Option<serde_json::Value>,
 ) -> Result<Option<serde_json::Map<String, serde_json::Value>>, JsValue> {
-    overrides
-        .filter(|value| !value.is_null() && !value.is_undefined())
-        .map(
-            |value| match js_json_value(&value, "metricPricingOverrides")? {
-                serde_json::Value::Object(patch) => Ok(patch),
-                _ => Err(invalid_type(
-                    "metricPricingOverrides",
-                    "expected a plain object",
-                )),
-            },
-        )
-        .transpose()
+    match overrides {
+        Some(serde_json::Value::Object(patch)) => Ok(Some(patch)),
+        Some(serde_json::Value::Null) | None => Ok(None),
+        Some(_) => Err(invalid_type(
+            "metricPricingOverrides",
+            "expected a plain object",
+        )),
+    }
 }
 
 pub(crate) fn price_result_with_context(
@@ -95,6 +79,10 @@ pub fn validate_instrument_json(
 ) -> Result<String, JsValue> {
     let json: &str = &json_text(&json, "json")?;
     let type_tag = js_opt_string(type_tag.as_ref(), "typeTag")?;
+    let metric_pricing_overrides = metric_pricing_overrides
+        .filter(|value| !value.is_undefined())
+        .map(|value| js_json_value(&value, "metricPricingOverrides"))
+        .transpose()?;
     let metric_pricing_overrides = metric_pricing_patch(metric_pricing_overrides)?;
     finstack_quant_valuations::pricer::validate_instrument_json(
         json,
@@ -278,7 +266,7 @@ impl PriceRequest {
         &self,
         instrument_json: &str,
     ) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
-        finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
+        parse_boxed_instrument_from_json(
             instrument_json,
             self.extras.metric_pricing_overrides.as_ref(),
             self.extras.instrument_pricing_overrides.as_ref(),
@@ -348,7 +336,8 @@ pub fn instrument_cashflows(
     let as_of: &str = &js_string(&as_of, "asOf")?;
     let model: &str = &js_string(&model, "model")?;
     // Parse the instrument before the market so instrument errors surface first.
-    let instrument = parse_pricing_instrument_json(instrument_json, None)?;
+    let instrument =
+        parse_boxed_instrument_from_json(instrument_json, None, None).map_err(to_js_err)?;
     let market = load_market(&market_json, "marketJson")?;
     cashflows_prepared(&instrument, &market, as_of, model)
 }
@@ -636,107 +625,6 @@ pub fn list_models_grouped() -> Result<JsValue, JsValue> {
     to_js_value(&grouped)
 }
 
-// MarketContext-handle overloads — parse market once, reuse across pricing calls
-
-/// Price an instrument using a pre-parsed `MarketContext` handle.
-///
-/// Avoids the per-call market-parse overhead of `priceInstrument`. Returns the
-/// same plain JavaScript ValuationResult object. For bonds, `"discounting"`
-/// is non-callable rates-only PV, `"hazard_rate"` is non-callable fractional
-/// recovery of par, `"tree"` values rates-only exercise rights, and
-/// `"rates_credit"` values joint rates-credit bonds including call, put, and
-/// return floors. Stochastic `"rates_credit"` runs add tagged Monte Carlo diagnostics to
-/// `result.details`. Their `seed` is a lossless JavaScript `BigInt`; serialize
-/// such results with `valuationResultToJson`.
-/// @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.
-/// @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data for this call.
-/// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-/// @param model - Optional pricing-model identifier; omit, `null`, or `"default"` for the instrument-native model.
-/// @param metrics - Optional canonical metric IDs such as `"ytm"`, `"dv01"`,
-/// `"hvar"`, or `"expected_shortfall"`. Omit, `null`, or `undefined` for a
-/// valuation-only result.
-/// @param extras - Optional `PriceExtras` (plain object or JSON text); omit,
-/// `null`, or `undefined` for none. Keys, each optional:
-/// `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object
-/// applied before validation; only supplied fields replace stored overrides
-/// (`{}` preserves them), supplied `bump_config` fields merge into the stored
-/// object, and an explicit `null` clears a nullable field to its Rust fallback.
-/// Omitted keeps the envelope configuration.
-/// `instrument_pricing_overrides` - a patch for instrument-owned market quotes
-/// and model parameters. Omitted fields keep their stored values, and an
-/// explicit `null` clears a nullable parameter for this pricing request.
-/// `market_history` - a `MarketHistory` object (base date, window and daily
-/// risk-factor shifts) required by historical risk metrics such as `"hvar"` and
-/// `"expected_shortfall"`. Omitted prices without history.
-/// `explain` - boolean, default `false`; `true` attaches a step trace as
-/// `result.explanation`. Under `"discounting"` and `"hazard_rate"` it holds one
-/// `cashflow_pv` entry per projected cashflow (date, amount, discount factor,
-/// curve, survival probability, present value) summing to the price, capped at
-/// 1000 entries; other models get one `computation_step` entry stating that no
-/// per-flow decomposition exists.
-/// @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,
-/// `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
-/// model, requested date, declared market dependencies, scenario adjustment and,
-/// when metrics are requested, the finite-difference bump sizes.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if an instrument or `extras` payload is invalid
-/// (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`,
-/// or a metric identifier is invalid; required market data is missing; pricing
-/// or a metric calculation fails; or the valuation cannot be converted to a
-/// JavaScript value.
-#[wasm_bindgen(js_name = priceInstrumentWithMarket, unchecked_return_type = "ValuationResult")]
-pub fn price_instrument_with_market(
-    #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
-    market: &JsMarketContext,
-    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
-    #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] metrics: Option<JsValue>,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null"
-    )]
-    extras: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let instrument_json = json_text(&instrument_json, "instrumentJson")?;
-    let request = PriceRequest::from_js(&as_of, model.as_ref(), metrics.as_ref(), extras.as_ref())?;
-    let instrument = request.instrument(&instrument_json)?;
-    request.price(&instrument, market.inner())
-}
-
-/// Per-flow cashflow envelope using a pre-parsed `MarketContext` handle, as a
-/// plain object.
-///
-/// Hazard-rate export
-/// rejects bonds with call, put, or return-floor rights because static rows
-/// cannot represent exercise-contingent value.
-/// @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.
-/// @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data.
-/// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-/// @param model - Must be `"discounting"` or `"hazard_rate"`; `"default"` is not accepted.
-/// @returns `InstrumentCashflowEnvelope` with one row per flow and the total PV.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if `instrumentJson` or `asOf` is invalid,
-/// `model` is unsupported or incompatible with the instrument, a bond with
-/// embedded exercise rights is requested under a static cashflow model,
-/// required curves are missing, the schedule mixes currencies, or canonical
-/// pricing fails.
-#[wasm_bindgen(js_name = instrumentCashflowsWithMarket, unchecked_return_type = "generated.valuations.InstrumentCashflowEnvelope")]
-pub fn instrument_cashflows_with_market(
-    #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
-    market: &JsMarketContext,
-    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "string")] model: JsValue,
-) -> Result<JsValue, JsValue> {
-    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
-    let as_of: &str = &js_string(&as_of, "asOf")?;
-    let model: &str = &js_string(&model, "model")?;
-    let instrument = parse_pricing_instrument_json(instrument_json, None)?;
-    cashflows_prepared(&instrument, market.inner(), as_of, model)
-}
-
 pub(super) fn cashflows_prepared(
     instrument: &finstack_quant_valuations::pricer::ParsedInstrument,
     market: &MarketContext,
@@ -744,8 +632,8 @@ pub(super) fn cashflows_prepared(
     model: &str,
 ) -> Result<JsValue, JsValue> {
     to_js_value(
-        &finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows(
-            instrument.as_instrument(),
+        &finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows_validated(
+            instrument.lifecycle(),
             market,
             as_of,
             model,

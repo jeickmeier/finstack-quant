@@ -8,7 +8,7 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-test('call-time clean price patches match typed and envelope pricing', () => {
+test('clean price patches match typed, envelope, and prepared pricing', () => {
   const fixture = JSON.parse(
     readFileSync(
       new URL(
@@ -34,11 +34,39 @@ test('call-time clean price patches match typed and envelope pricing', () => {
     JSON.stringify(extras)
   );
   assert.deepEqual(priced.measures, viaEnvelope.measures);
-  assert.notEqual(
-    priced.measures.clean_price,
-    bond.price(market, '2024-05-01', 'discounting', metrics).measures.clean_price
+  const original = bond.price(market, '2024-05-01', 'discounting', metrics);
+  assert.notEqual(priced.measures.clean_price, original.measures.clean_price);
+  const context = core.MarketContext.fromJson(market);
+  const quote = extras.instrument_pricing_overrides;
+  const prepared = new valuations.instruments.ParsedInstrument(wire, null, JSON.stringify(quote));
+  const cleared = new valuations.instruments.ParsedInstrument(wire, null, {
+    market_quotes: { quoted_clean_price_pct: null },
+  });
+  const withoutQuote = JSON.parse(wire);
+  delete withoutQuote.instrument.spec.instrument_pricing_overrides;
+  const unquoted = valuations.instruments.priceInstrument(
+    withoutQuote,
+    market,
+    '2024-05-01',
+    'discounting',
+    metrics
   );
+  try {
+    assert.deepEqual(
+      prepared.price(context, '2024-05-01', 'discounting', metrics).measures,
+      viaEnvelope.measures
+    );
+    assert.deepEqual(
+      cleared.price(context, '2024-05-01', 'discounting', metrics).measures,
+      unquoted.measures
+    );
+  } finally {
+    cleared.free();
+    prepared.free();
+    context.free();
+  }
   assert.equal(bond.toJson(), wire);
+  bond.free();
 });
 
 test('metric override patches preserve omitted fields and explicitly clear nullable fields', () => {

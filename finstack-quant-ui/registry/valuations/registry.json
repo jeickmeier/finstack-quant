@@ -285,8 +285,8 @@
       "name": "use-metric-values",
       "type": "registry:hook",
       "title": "useMetricValues",
-      "description": "Prices each supplied metric id on its own call through the WASM worker, so one failing id leaves the others.",
-      "docs": "valuations.instruments.priceInstrumentWithMarket once per supplied metric id over the cached market handle, in the supplied order. Null means no request. Requires FinstackQueryProvider. Each id keeps its own native error; a malformed instrument or market is the hook error. Use it where a card must not go blank because one id cannot compute, since one failing id fails a whole native request.",
+      "description": "Prices the supplied metric IDs in one WASM worker call with a shared base valuation and independent errors.",
+      "docs": "Calls valuations.instruments.ParsedInstrument.metricValues over the cached market handle and returns rows in the supplied order. Null means no request. Requires FinstackQueryProvider. Each id keeps its own native error, and a malformed instrument or market is the hook error.",
       "files": [
         {
           "path": "hooks/use-metric-values/use-metric-values.ts",

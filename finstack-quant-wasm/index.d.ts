@@ -2029,8 +2029,10 @@ export interface AttributionNamespace {
    *
    * # Arguments
    *
-   * * `inputs` - Shared opening and closing market states, ISO dates, method
-   *   and optional execution controls.
+   * * `options` - Shared ISO valuation dates, attribution method and optional
+   *   execution controls.
+   * * `market_t0` - Opening market handle supplying T₀ prices, curves, fixings and FX.
+   * * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.
    * * `instruments` - Ordered array of versioned instrument envelopes, each
    *   an object or a JSON string.
    *
@@ -2039,7 +2041,9 @@ export interface AttributionNamespace {
    * Returns a classified error if input decoding, serialization or an
    * instrument's attribution fails.
    *
-   * @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
+   * @param options - Shared ISO valuation dates, attribution method and optional execution controls.
+   * @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.
+   * @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.
    * @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
    * @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.
    * @throws FinstackError if input decoding, serialization or an instrument's attribution fails.
@@ -7507,57 +7511,6 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly priceInstrument: typeof wasm.priceInstrument;
   /**
-   * Price an instrument using a pre-parsed `MarketContext` handle.
-   *
-   * Avoids the per-call market-parse overhead of `priceInstrument`. Returns the
-   * same plain JavaScript ValuationResult object. For bonds, `"discounting"`
-   * is non-callable rates-only PV, `"hazard_rate"` is non-callable fractional
-   * recovery of par, `"tree"` values rates-only exercise rights, and
-   * `"rates_credit"` values joint rates-credit bonds including call, put, and
-   * return floors. Stochastic `"rates_credit"` runs add tagged Monte Carlo diagnostics to
-   * `result.details`. Their `seed` is a lossless JavaScript `BigInt`; serialize
-   * such results with `valuationResultToJson`.
-   * @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.
-   * @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data for this call.
-   * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-   * @param model - Optional pricing-model identifier; omit, `null`, or `"default"` for the instrument-native model.
-   * @param metrics - Optional canonical metric IDs such as `"ytm"`, `"dv01"`,
-   * `"hvar"`, or `"expected_shortfall"`. Omit, `null`, or `undefined` for a
-   * valuation-only result.
-   * @param extras - Optional `PriceExtras` (plain object or JSON text); omit,
-   * `null`, or `undefined` for none. Keys, each optional:
-   * `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object
-   * applied before validation; only supplied fields replace stored overrides
-   * (`{}` preserves them), supplied `bump_config` fields merge into the stored
-   * object, and an explicit `null` clears a nullable field to its Rust fallback.
-   * Omitted keeps the envelope configuration.
-   * `instrument_pricing_overrides` - a patch for instrument-owned market quotes
-   * and model parameters. Omitted fields keep their stored values, and an
-   * explicit `null` clears a nullable parameter for this pricing request.
-   * `market_history` - a `MarketHistory` object (base date, window and daily
-   * risk-factor shifts) required by historical risk metrics such as `"hvar"` and
-   * `"expected_shortfall"`. Omitted prices without history.
-   * `explain` - boolean, default `false`; `true` attaches a step trace as
-   * `result.explanation`. Under `"discounting"` and `"hazard_rate"` it holds one
-   * `cashflow_pv` entry per projected cashflow (date, amount, discount factor,
-   * curve, survival probability, present value) summing to the price, capped at
-   * 1000 entries; other models get one `computation_step` entry stating that no
-   * per-flow decomposition exists.
-   * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,
-   * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
-   * model, requested date, declared market dependencies, scenario adjustment and,
-   * when metrics are requested, the finite-difference bump sizes.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if an instrument or `extras` payload is invalid
-   * (including an unknown `extras` key); `metrics` is not a string array; `asOf`, `model`,
-   * or a metric identifier is invalid; required market data is missing; pricing
-   * or a metric calculation fails; or the valuation cannot be converted to a
-   * JavaScript value.
-   */
-  readonly priceInstrumentWithMarket: typeof wasm.priceInstrumentWithMarket;
-  /**
    * Compute the standard option Greeks available from the selected pricing model.
    * @param instrumentJson - Canonical v1 option envelope as a plain object or JSON text.
    * @param marketJson - Canonical market snapshot supplying curves, quotes, volatilities and FX rates.
@@ -7605,28 +7558,6 @@ export interface ValuationsInstrumentsNamespace {
    * canonical pricing fails.
    */
   readonly instrumentCashflows: typeof wasm.instrumentCashflows;
-  /**
-   * Per-flow cashflow envelope using a pre-parsed `MarketContext` handle, as a
-   * plain object.
-   *
-   * Hazard-rate export
-   * rejects bonds with call, put, or return-floor rights because static rows
-   * cannot represent exercise-contingent value.
-   * @param instrumentJson - Canonical instrument envelope JSON in the Finstack v1 schema.
-   * @param market - Pre-parsed `core.MarketContext` handle supplying curves, quotes, and FX data.
-   * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-   * @param model - Must be `"discounting"` or `"hazard_rate"`; `"default"` is not accepted.
-   * @returns `InstrumentCashflowEnvelope` with one row per flow and the total PV.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `instrumentJson` or `asOf` is invalid,
-   * `model` is unsupported or incompatible with the instrument, a bond with
-   * embedded exercise rights is requested under a static cashflow model,
-   * required curves are missing, the schedule mixes currencies, or canonical
-   * pricing fails.
-   */
-  readonly instrumentCashflowsWithMarket: typeof wasm.instrumentCashflowsWithMarket;
   /**
    * Calendar-year ladders of a cashflow envelope, one per row currency.
    *
@@ -8709,7 +8640,7 @@ export interface ValuationsNamespace {
    * Python `ValuationResult.to_json()`, keeping every integer exact. Use it in
    * place of `JSON.stringify`, which throws on `BigInt`.
    * @param result - Canonical JSON text or a `ValuationResult` object returned by `priceInstrument`,
-   * `priceInstrumentWithMarket`, a typed instrument's `price`, or a portfolio
+   * `ParsedInstrument.price`, a typed instrument's `price`, or a portfolio
    * valuation's `valuation_result` entry; 64-bit fields must be `BigInt` or
    * safe-integer numbers.
    * @returns Canonical `ValuationResult` JSON text.
@@ -12218,11 +12149,10 @@ export interface ScenariosNamespace {
    * `terminal_value` as exact-decimal Money objects, `horizon_days`, null
    * without a time roll, and `scenario_report`) plus `summary`: the Rust-computed
    * `total_return`, `annualized_return`, `currency` and `factor_contributions`
-   * that Python exposes as `HorizonResult` accessors. Rust computes every
-   * derived value. Undefined derived values are null here and NaN in Python:
-   * total return and factor contributions require positive initial value and
-   * matching P&L currency; annualization also requires a positive horizon and
-   * total return at or above -100%.
+   * that Python exposes as `HorizonResult` accessors. The report also includes
+   * `explain`, the Rust display text, and `attributionBuckets`, the native P&L
+   * buckets in result order with their signed percentage-point shares of total
+   * P&L. Undefined returns and shares are null.
    *
    * # Errors
    *
@@ -12239,7 +12169,7 @@ export interface ScenariosNamespace {
    * @param method - `AttributionMethod` wire value: a unit variant name such as `"parallel"` or `"metrics_based"`, an object such as `{ waterfall: ["carry", "rates_curves"] }` or `{ taylor: {} }`, or the same value as JSON text. Omit for the Rust default (`AttributionMethod::default()`, currently "parallel"). "metrics_based" calculates the canonical registry's applicable subset of default attribution metrics at the opening snapshot; metrics unsupported by the instrument type are omitted, and when a hazard curve of the instrument has no calibration recipe and that menu fails, the quote-space credit metrics are dropped with a note and credit-curve P&L flows to residual; any other failure calculating selected metrics throws.
    * @param configJson - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.
    * @param calendarId - Optional built-in holiday calendar (e.g. "nyse", "target") used to business-day adjust `time_roll_forward` targets under `business_days` mode. Omit for a weekends-only calendar; unknown identifiers throw.
-   * @returns The serde `HorizonResult` (`attribution`, `initial_value` and `terminal_value` as exact-decimal Money objects, `horizon_days`, null without a time roll, and `scenario_report`) plus `summary`: the Rust-computed `total_return`, `annualized_return`, `currency` and `factor_contributions` that Python exposes as `HorizonResult` accessors. Rust computes every derived value. Undefined derived values are null here and NaN in Python: total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.
+   * @returns The `HorizonReport` with exact-decimal Money objects and Rust's summary of total, annualized and factor returns. `explain` is the Rust display text, and `attributionBuckets` lists the money buckets in result order with signed percentage-point shares of total P&L. Undefined returns and shares are null. Total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.
    */
   readonly computeHorizonReturn: typeof wasm.computeHorizonReturn;
   /**
@@ -12386,7 +12316,7 @@ export interface ScenariosNamespace {
   readonly applicationReportWarningCount: typeof wasm.applicationReportWarningCount;
   /**
    * Compound the total horizon return over a 365-day year.
-   * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+   * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
    * @returns Annualized return as a decimal fraction, or `undefined` without a positive horizon day count, for an undefined total return, for a loss beyond 100%, or when the compounded result is nonfinite.
    *
    * # Errors
@@ -12402,7 +12332,7 @@ export interface ScenariosNamespace {
    * `Display for HorizonResult`): total and annualized return, horizon length,
    * initial and terminal values, and the carry / rates / credit / residual
    * legs of the attribution.
-   * @param result - Object returned by `computeHorizonReturn` (its `summary` is ignored), or a `HorizonResult` object or JSON.
+   * @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
    * @returns Multi-line human-readable text.
    *
    * # Errors
@@ -12416,7 +12346,7 @@ export interface ScenariosNamespace {
    *
    * Free-function twin of Python `HorizonResult.factor_contribution` (Rust
    * `HorizonResult::factor_contribution`).
-   * @param result - Object returned by `computeHorizonReturn` (its `summary` is ignored), or a `HorizonResult` object or JSON.
+   * @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
    * @param factor - Attribution factor serde name: `"carry"`, `"rates_curves"`, `"credit_curves"`, `"inflation_curves"`, `"correlations"`, `"fx"`, `"volatility"`, `"market_scalars"` or `"model_parameters"`.
    * @returns Factor P&L divided by the initial value, as a decimal fraction (`0.01` = 1%); `NaN` when the initial value is zero or negative or the currencies differ.
    *
@@ -12428,7 +12358,7 @@ export interface ScenariosNamespace {
   readonly horizonResultFactorContribution: typeof wasm.horizonResultFactorContribution;
   /**
    * Total horizon P&L divided by the initial capital base.
-   * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+   * @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
    * @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
    *
    * # Errors

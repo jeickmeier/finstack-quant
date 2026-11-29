@@ -71,7 +71,7 @@ pub(super) fn valuation_result_value(result: &ValuationResult) -> Result<JsValue
 /// Python `ValuationResult.to_json()`, keeping every integer exact. Use it in
 /// place of `JSON.stringify`, which throws on `BigInt`.
 /// @param result - Canonical JSON text or a `ValuationResult` object returned by `priceInstrument`,
-/// `priceInstrumentWithMarket`, a typed instrument's `price`, or a portfolio
+/// `ParsedInstrument.price`, a typed instrument's `price`, or a portfolio
 /// valuation's `valuation_result` entry; 64-bit fields must be `BigInt` or
 /// safe-integer numbers.
 /// @returns Canonical `ValuationResult` JSON text.

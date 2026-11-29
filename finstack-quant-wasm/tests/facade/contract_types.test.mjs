@@ -507,7 +507,7 @@ test('namespace results match their published result types', () => {
   });
   declarations.push([
     'horizon',
-    'fq.HorizonReport',
+    'ReturnType<typeof fq.scenarios.computeHorizonReturn>',
     scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, hold),
   ]);
 

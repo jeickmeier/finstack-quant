@@ -3,24 +3,25 @@
 //! Structured inputs use canonical wire objects. JSON result methods preserve
 //! exact decimal amounts and field order.
 
-use crate::api::core::market_context::load_market;
+use crate::api::core::market_context::{JsMarketContext, load_market};
 use crate::utils::input::{from_js_json, invalid_type, is_plain_object, js_string, json_text};
 use crate::utils::to_js_err;
 use finstack_quant_attribution::{
-    AttributionEnvelope, AttributionInputs, AttributionResult, AttributionResultEnvelope,
-    PnlAttribution, PnlBucketShare,
+    AttributionEnvelope, AttributionInputs, AttributionOptions, AttributionResult,
+    AttributionResultEnvelope, PnlAttribution, PnlBucketShare,
 };
 use finstack_quant_valuations::pricer::{ParsedInstrument, parse_boxed_instrument_from_json};
 use wasm_bindgen::prelude::*;
 
-fn attribution_inputs(value: &JsValue) -> Result<AttributionInputs, JsValue> {
+fn attribution_inputs<T: serde::de::DeserializeOwned>(
+    value: &JsValue,
+    label: &str,
+    expected: &str,
+) -> Result<T, JsValue> {
     if !is_plain_object(value) {
-        return Err(invalid_type(
-            "inputs",
-            "expected an AttributionInputs object",
-        ));
+        return Err(invalid_type(label, expected));
     }
-    from_js_json(value, "inputs")
+    from_js_json(value, label)
 }
 
 fn attribution_instrument(value: &JsValue) -> Result<ParsedInstrument, JsValue> {
@@ -30,9 +31,13 @@ fn attribution_instrument(value: &JsValue) -> Result<ParsedInstrument, JsValue> 
 
 fn run_attribute_pnl(instrument: &JsValue, inputs: &JsValue) -> Result<AttributionResult, JsValue> {
     let instrument = attribution_instrument(instrument)?;
-    attribution_inputs(inputs)?
-        .attribute_pnl(instrument)
-        .map_err(to_js_err)
+    attribution_inputs::<AttributionInputs>(
+        inputs,
+        "inputs",
+        "expected an AttributionInputs object",
+    )?
+    .attribute_pnl(instrument)
+    .map_err(to_js_err)
 }
 
 /// Attribute one instrument using shared market snapshots and execution options.
@@ -233,22 +238,21 @@ pub fn attribute_pnl_many(
     #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
     #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
 ) -> Result<JsValue, JsValue> {
-    crate::utils::to_js_value(&run_attribute_pnl_many(&inputs, instruments)?)
+    let inputs = attribution_inputs(&inputs, "inputs", "expected an AttributionInputs object")?;
+    let instruments = attribution_instruments(instruments)?;
+    let rows =
+        finstack_quant_attribution::attribute_pnl_many(&inputs, instruments).map_err(to_js_err)?;
+    crate::utils::to_js_value(&rows)
 }
 
-fn run_attribute_pnl_many(
-    inputs: &JsValue,
-    instruments: JsValue,
-) -> Result<Vec<PnlAttribution>, JsValue> {
-    let inputs = attribution_inputs(inputs)?;
+fn attribution_instruments(instruments: JsValue) -> Result<Vec<ParsedInstrument>, JsValue> {
     let instruments = instruments
         .dyn_into::<js_sys::Array>()
         .map_err(|_| invalid_type("instruments", "expected an array of instrument envelopes"))?;
-    let instruments = instruments
+    instruments
         .iter()
         .map(|instrument| attribution_instrument(&instrument))
-        .collect::<Result<Vec<_>, JsValue>>()?;
-    finstack_quant_attribution::attribute_pnl_many(&inputs, instruments).map_err(to_js_err)
+        .collect()
 }
 
 #[derive(serde::Serialize)]
@@ -267,8 +271,10 @@ struct PnlReportRow {
 ///
 /// # Arguments
 ///
-/// * `inputs` - Shared opening and closing market states, ISO dates, method
-///   and optional execution controls.
+/// * `options` - Shared ISO valuation dates, attribution method and optional
+///   execution controls.
+/// * `market_t0` - Opening market handle supplying T₀ prices, curves, fixings and FX.
+/// * `market_t1` - Closing market handle supplying T₁ prices, curves, fixings and FX.
 /// * `instruments` - Ordered array of versioned instrument envelopes, each
 ///   an object or a JSON string.
 ///
@@ -277,7 +283,9 @@ struct PnlReportRow {
 /// Returns a classified error if input decoding, serialization or an
 /// instrument's attribution fails.
 ///
-/// @param inputs - Shared opening and closing market states, ISO dates, method and optional execution controls.
+/// @param options - Shared ISO valuation dates, attribution method and optional execution controls.
+/// @param marketT0 - Native handle supplying opening market prices, curves, fixings and FX.
+/// @param marketT1 - Native handle supplying closing market prices, curves, fixings and FX.
 /// @param instruments - Ordered array of versioned instrument envelopes, each an object or JSON string.
 /// @returns One row per instrument in input order, with attribution, explanation, residual verdict, and factor shares.
 /// @throws FinstackError if input decoding, serialization or an instrument's attribution fails.
@@ -286,18 +294,29 @@ struct PnlReportRow {
     unchecked_return_type = "{ attribution: PnlAttribution; explain: string; residualWithinTolerance: boolean; buckets: PnlBucketShare[] }[]"
 )]
 pub fn attribute_pnl_many_with_report(
-    #[wasm_bindgen(unchecked_param_type = "AttributionInputs")] inputs: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "AttributionOptions")] options: JsValue,
+    #[wasm_bindgen(js_name = "marketT0")] market_t0: &JsMarketContext,
+    #[wasm_bindgen(js_name = "marketT1")] market_t1: &JsMarketContext,
     #[wasm_bindgen(unchecked_param_type = "JsonInput[]")] instruments: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let report: Vec<_> = run_attribute_pnl_many(&inputs, instruments)?
-        .into_iter()
-        .map(|attribution| PnlReportRow {
-            explain: attribution.explain(false),
-            residual_within_tolerance: attribution.residual_within_tolerance(None, None),
-            buckets: attribution.pct_of_total_by_bucket(),
-            attribution,
-        })
-        .collect();
+    let options: AttributionOptions =
+        attribution_inputs(&options, "options", "expected an AttributionOptions object")?;
+    let instruments = attribution_instruments(instruments)?;
+    let report: Vec<_> = finstack_quant_attribution::attribute_pnl_many_with_markets(
+        &options,
+        market_t0.inner(),
+        market_t1.inner(),
+        instruments,
+    )
+    .map_err(to_js_err)?
+    .into_iter()
+    .map(|attribution| PnlReportRow {
+        explain: attribution.explain(false),
+        residual_within_tolerance: attribution.residual_within_tolerance(None, None),
+        buckets: attribution.pct_of_total_by_bucket(),
+        attribution,
+    })
+    .collect();
     crate::utils::to_js_value(&report)
 }
 

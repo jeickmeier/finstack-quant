@@ -1,5 +1,4 @@
 import type { valuations } from "finstack-quant-wasm";
-import type { valuations as wire } from "finstack-quant-wasm/types";
 import { exportValuation } from "@/lib/finstack/host";
 import {
   errorValue,
@@ -42,22 +41,6 @@ export type ValuationsNative = {
     >;
   };
 };
-/**
- * The native pricing extras from the request's market-history JSON text.
- */
-function historyExtras(marketHistory: string | null | undefined) {
-  return {
-    market_history:
-      marketHistory == null ? undefined : JSON.parse(marketHistory),
-  };
-}
-
-/** Decode the patch text from the pricing editor before native preparation. */
-function metricPricingPatch(
-  text: string | null | undefined,
-): wire.MetricPricingOverridesPatch | undefined {
-  return text == null ? undefined : JSON.parse(text);
-}
 /** ValuationsApi over the valuations facade namespace and the shared market cache. */
 export function createValuationsService(
   native: ValuationsNative,
@@ -72,7 +55,7 @@ export function createValuationsService(
   ): T {
     const instrument = new instruments.ParsedInstrument(
       instrumentJson,
-      metricPricingPatch(overrides),
+      overrides,
     );
     try {
       return call(instrument);
@@ -102,7 +85,7 @@ export function createValuationsService(
               request.asOf,
               resolveModel(request.model),
               request.metrics == null ? request.metrics : [...request.metrics],
-              historyExtras(request.marketHistory),
+              request.marketHistory,
             ),
         ),
       );
@@ -121,7 +104,7 @@ export function createValuationsService(
                 request.asOf,
                 [...request.metrics],
                 resolveModel(request.model),
-                historyExtras(request.marketHistory),
+                request.marketHistory,
               ),
             );
             if (!values.ok)

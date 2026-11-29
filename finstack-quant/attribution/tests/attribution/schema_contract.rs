@@ -62,28 +62,16 @@ fn checked_in_attribution_schemas_match_derived_types() {
     // Render through the registry, not `generated_schema`: only the registry
     // path applies the packager, the single-branch-union collapse and examples,
     // which is what the checked-in bytes contain.
-    let expected_spec = finstack_quant_attribution::schema::ARTIFACTS[0]
-        .generate()
-        .expect("attribution schema generates");
-    let expected_inputs = finstack_quant_attribution::schema::ARTIFACTS[1]
-        .generate()
-        .expect("attribution inputs schema generates");
-    let expected_result = finstack_quant_attribution::schema::ARTIFACTS[2]
-        .generate()
-        .expect("attribution result schema generates");
-
-    assert_eq!(
-        read_schema(&schema_root().join("attribution.schema.json")),
-        expected_spec
-    );
-    assert_eq!(
-        read_schema(&schema_root().join("attribution_inputs.schema.json")),
-        expected_inputs
-    );
-    assert_eq!(
-        read_schema(&schema_root().join("attribution_result.schema.json")),
-        expected_result
-    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for artifact in finstack_quant_attribution::schema::ARTIFACTS {
+        let expected = artifact.generate().expect("attribution schema generates");
+        assert_eq!(
+            read_schema(&root.join(artifact.relative_path)),
+            expected,
+            "{} differs from its derived schema",
+            artifact.relative_path
+        );
+    }
 }
 
 #[test]
@@ -135,6 +123,7 @@ fn attribution_schema_inventory_is_exact() {
         [
             "attribution.schema.json",
             "attribution_inputs.schema.json",
+            "attribution_options.schema.json",
             "attribution_result.schema.json",
             "pnl_bucket_share.schema.json",
         ]

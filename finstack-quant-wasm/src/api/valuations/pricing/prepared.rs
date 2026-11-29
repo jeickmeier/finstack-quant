@@ -1,12 +1,14 @@
 //! Reusable instrument preparation for the WASM valuation worker.
 
-use super::engine::{
-    PriceRequest, cashflows_prepared, metric_pricing_patch, parse_pricing_instrument_json,
-};
+use super::engine::{PriceRequest, cashflows_prepared, metric_pricing_patch};
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::input::{invalid_type, js_set_object_prop, js_string, json_text};
+use crate::utils::input::{
+    from_js_json, invalid_type, js_set_object_prop, js_string, json_text, opt_from_js_json,
+};
 use crate::utils::to_js_err;
-use finstack_quant_valuations::pricer::{ParsedInstrument, price_metric_values};
+use finstack_quant_valuations::pricer::{
+    ParsedInstrument, parse_boxed_instrument_from_json, price_metric_values,
+};
 use js_sys::{Array, Object};
 use wasm_bindgen::prelude::*;
 
@@ -30,10 +32,11 @@ pub struct JsParsedInstrument {
 
 #[wasm_bindgen(js_class = ParsedInstrument)]
 impl JsParsedInstrument {
-    /// Parse an instrument envelope and apply a metric override patch once.
+    /// Parse an instrument envelope and apply its pricing override patches once.
     ///
     /// @param instrumentJson - Canonical instrument v1 envelope as an object or JSON text.
-    /// @param metricPricingOverrides - Sparse metric overrides in native pricing units. Only supplied fields replace stored values, nested bump fields merge, and explicit null clears optional fields. Omit to use stored settings.
+    /// @param metricPricingOverrides - Sparse metric overrides in native pricing units, as an object or JSON text. Only supplied fields replace stored values, nested bump fields merge, and null fields clear optional controls. Omit or pass null to use stored settings.
+    /// @param instrumentPricingOverrides - Sparse instrument-owned market quotes and model controls in native pricing units, as an object or JSON text. Omitted fields retain stored values, and explicit null clears a nullable control. Omit or pass null to use stored settings.
     /// @throws Error - Invalid envelope or pricing overrides, or failed instrument validation.
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -41,13 +44,28 @@ impl JsParsedInstrument {
         instrument_json: JsValue,
         #[wasm_bindgen(
             js_name = "metricPricingOverrides",
-            unchecked_optional_param_type = "generated.valuations.MetricPricingOverridesPatch | null"
+            unchecked_optional_param_type = "generated.valuations.MetricPricingOverridesPatch | string | null"
         )]
         metric_pricing_overrides: Option<JsValue>,
+        #[wasm_bindgen(
+            js_name = "instrumentPricingOverrides",
+            unchecked_optional_param_type = "generated.valuations.InstrumentPricingOverrides | string | null"
+        )]
+        instrument_pricing_overrides: Option<JsValue>,
     ) -> Result<Self, JsValue> {
-        let json = json_text(&instrument_json, "json")?;
-        let patch = metric_pricing_patch(metric_pricing_overrides)?;
-        parse_pricing_instrument_json(&json, patch.as_ref()).map(|inner| Self { inner })
+        let json = json_text(&instrument_json, "instrumentJson")?;
+        let metric_patch = metric_pricing_patch(opt_from_js_json(
+            metric_pricing_overrides.as_ref(),
+            "metricPricingOverrides",
+        )?)?;
+        let instrument_patch = opt_from_js_json(
+            instrument_pricing_overrides.as_ref(),
+            "instrumentPricingOverrides",
+        )?
+        .flatten();
+        parse_boxed_instrument_from_json(&json, metric_patch.as_ref(), instrument_patch.as_ref())
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
     /// Price the prepared instrument.
@@ -56,7 +74,7 @@ impl JsParsedInstrument {
     /// @param asOf - ISO-8601 valuation date.
     /// @param model - Registered model key. Omit to use the instrument's default.
     /// @param metrics - Exact native metric IDs. Omit to return the valuation without additional requested metrics.
-    /// @param extras - Optional pricing configuration, history and explanation request. Apply instrument overrides when preparing the handle.
+    /// @param extras - Optional object with pricing configuration, market history and explanation settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.
     /// @returns Valuation result with native money and metric units.
     /// @throws Error - Invalid arguments, missing market inputs, or failed instrument or metric pricing.
     #[wasm_bindgen(unchecked_return_type = "ValuationResult")]
@@ -67,7 +85,7 @@ impl JsParsedInstrument {
         #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
         #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] metrics: Option<JsValue>,
         #[wasm_bindgen(
-            unchecked_optional_param_type = "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | null"
+            unchecked_optional_param_type = "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null"
         )]
         extras: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
@@ -81,7 +99,7 @@ impl JsParsedInstrument {
     /// @param asOf - ISO-8601 valuation date.
     /// @param metrics - Exact native metric IDs in output order, including duplicates.
     /// @param model - Registered model key. Omit to use the instrument's default.
-    /// @param extras - Optional pricing configuration, history and explanation request. Apply instrument overrides when preparing the handle.
+    /// @param extras - Optional object with pricing configuration, market history and explanation settings, or JSON text of the market history alone. Omit to use default settings without history or an explanation. Apply instrument overrides when preparing the handle.
     /// @returns One value in native units, or its own native error, for each input ID. A missing exact measure is undefined.
     /// @throws Error - Invalid request arguments, including the valuation date, model, or history shape.
     #[wasm_bindgen(
@@ -95,7 +113,7 @@ impl JsParsedInstrument {
         #[wasm_bindgen(unchecked_param_type = "string[]")] metrics: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
         #[wasm_bindgen(
-            unchecked_optional_param_type = "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | null"
+            unchecked_optional_param_type = "Pick<generated.valuations.PriceExtras, 'config' | 'market_history' | 'explain'> | string | null"
         )]
         extras: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
@@ -136,7 +154,7 @@ impl JsParsedInstrument {
     ///
     /// @param market - Validated market handle supplying curves, quotes, fixings, and FX.
     /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-    /// @param model - Use discounting or hazard_rate, according to the instrument.
+    /// @param model - Use `discounting` or `hazard_rate`, according to the instrument. Hazard-rate cashflows require a bond without call, put, or return-floor rights.
     /// @returns Cashflow envelope containing individual flows and total present value in their native currency.
     /// @throws Error - Invalid date or unsupported model, missing market inputs, or a failed cashflow calculation.
     #[wasm_bindgen(unchecked_return_type = "generated.valuations.InstrumentCashflowEnvelope")]
@@ -158,7 +176,12 @@ fn prepared_request(
     metrics: Option<&JsValue>,
     extras: Option<&JsValue>,
 ) -> Result<PriceRequest, JsValue> {
-    let request = PriceRequest::from_js(as_of, model, metrics, extras)?;
+    let mut request = PriceRequest::from_js(
+        as_of,
+        model,
+        metrics,
+        extras.filter(|value| !value.is_string()),
+    )?;
     if request.extras.metric_pricing_overrides.is_some()
         || request.extras.instrument_pricing_overrides.is_some()
     {
@@ -166,6 +189,9 @@ fn prepared_request(
             "extras",
             "pricing overrides belong to instrument preparation",
         ));
+    }
+    if let Some(history) = extras.filter(|value| value.is_string()) {
+        request.extras.market_history = from_js_json(history, "marketHistory")?;
     }
     Ok(request)
 }

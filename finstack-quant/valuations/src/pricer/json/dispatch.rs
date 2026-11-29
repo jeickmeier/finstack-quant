@@ -5,6 +5,7 @@ use super::overrides::*;
 use crate::instruments::Instrument;
 use crate::instruments::envelope::{MAX_JSON_BYTES, instrument_load_error};
 use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
+use crate::instruments::lifecycle::ValidatedPricingLifecycle;
 #[cfg(feature = "json-schema")]
 use crate::instruments::pricing_overrides::{InstrumentPricingOverrides, MetricPricingOverrides};
 use crate::metrics::MetricId;
@@ -34,7 +35,7 @@ pub const STANDARD_OPTION_GREEKS: &[&str] = &[
 /// extraction. Parsed pricing cores accept it so registry dispatch can avoid
 /// repeating validation while ordinary Rust pricing routes remain guarded.
 pub struct ParsedInstrument {
-    instrument: Box<dyn Instrument>,
+    instrument: ValidatedPricingLifecycle<Box<dyn Instrument>>,
 }
 
 impl ParsedInstrument {
@@ -66,7 +67,7 @@ impl ParsedInstrument {
         if let Some(patch) = instrument_pricing_overrides {
             apply_instrument_pricing_overrides(instrument.as_mut(), patch)?;
         }
-        instrument.validate_for_pricing()?;
+        let instrument = ValidatedPricingLifecycle::from_box(instrument)?;
         Ok(Self { instrument })
     }
 
@@ -106,13 +107,19 @@ impl ParsedInstrument {
     /// Borrow the validated instrument trait object.
     #[must_use]
     pub fn as_instrument(&self) -> &dyn Instrument {
-        self.instrument.as_ref()
+        self.lifecycle().instrument()
+    }
+
+    /// Borrow the instrument and the validation already performed during preparation.
+    #[must_use]
+    pub fn lifecycle(&self) -> ValidatedPricingLifecycle<&dyn Instrument> {
+        self.instrument.borrowed()
     }
 
     /// Consume this validation handle and return the boxed instrument.
     #[must_use]
     pub fn into_boxed(self) -> Box<dyn Instrument> {
-        self.instrument
+        self.instrument.into_boxed()
     }
 }
 
@@ -620,9 +627,8 @@ pub fn price_instrument(
     market_history: Option<&MarketHistory>,
     pricing_options: crate::instruments::PricingOptions,
 ) -> finstack_quant_core::Result<ValuationResult> {
-    let instrument = instrument.as_instrument();
     let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
-    let model = resolve_model_key(instrument, model)?;
+    let model = resolve_model_key(instrument.as_instrument(), model)?;
     let (registry, metric_registry) = pricing_registries(&pricing_options);
     let metric_ids = metric_registry.resolve_metric_ids(metrics)?;
     let pricing_options = pricing_options.with_metric_registry(metric_registry);
@@ -631,8 +637,8 @@ pub fn price_instrument(
         None => pricing_options,
     };
     registry
-        .price_with_metrics(
-            instrument,
+        .price_validated_with_metrics(
+            instrument.lifecycle(),
             model,
             market,
             as_of,
@@ -669,12 +675,18 @@ pub fn price_metric_values(
     metrics: &[String],
     pricing_options: crate::instruments::PricingOptions,
 ) -> finstack_quant_core::Result<Vec<finstack_quant_core::Result<Option<f64>>>> {
-    let instrument = instrument.as_instrument();
     let as_of = finstack_quant_core::dates::parse_iso_date(as_of)?;
-    let model = resolve_model_key(instrument, model)?;
+    let model = resolve_model_key(instrument.as_instrument(), model)?;
     let (registry, metric_registry) = pricing_registries(&pricing_options);
     let pricing_options = pricing_options.with_metric_registry(metric_registry);
-    Ok(registry.price_metric_values(instrument, model, market, as_of, metrics, pricing_options))
+    Ok(registry.price_metric_values(
+        instrument.lifecycle(),
+        model,
+        market,
+        as_of,
+        metrics,
+        pricing_options,
+    ))
 }
 
 fn pricing_registries(

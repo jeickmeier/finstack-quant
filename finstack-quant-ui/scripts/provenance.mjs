@@ -249,7 +249,7 @@ const displays = [
     api: "scenarios.computeHorizonReturn",
     route: "returned-report",
     convention:
-      "Returned HorizonReport: Rust's summary total and annualized return and factor contributions as decimal fractions of the initial value (null shown as not defined, never 0), horizon calendar days, exact initial and terminal values, horizonResultExplainText, the PnlAttribution and the ApplicationReport. Omitted method, config and calendar are left to Rust; nothing is computed in TypeScript.",
+      "The returned HorizonReport contains Rust's total and annualized returns and factor contributions as decimal fractions of the initial value, horizon calendar days, exact initial and terminal values, the PnlAttribution and the ApplicationReport. The same response supplies the Rust display text and attribution bucket shares. Undefined returns are displayed as not defined. Omitted method, config and calendar use Rust's defaults.",
   },
   {
     id: "pnl-attribution-report",

@@ -4,8 +4,9 @@ use super::spec::{parse_config, scenario_spec};
 use crate::api::core::market_context::load_market_text;
 use crate::utils::input::{js_opt_string, js_string, json_text, json_text_exact, opt_json_text};
 use crate::utils::{parse_iso_date, to_js_err};
+use finstack_quant_attribution::PnlBucketShare;
 use finstack_quant_core::Error;
-use finstack_quant_scenarios::{ApplicationReport, instrument_envelopes};
+use finstack_quant_scenarios::{ApplicationReport, HorizonReport, instrument_envelopes};
 use wasm_bindgen::prelude::*;
 
 fn extract_instruments(
@@ -214,11 +215,10 @@ pub fn apply_market_scenario(
 /// `terminal_value` as exact-decimal Money objects, `horizon_days`, null
 /// without a time roll, and `scenario_report`) plus `summary`: the Rust-computed
 /// `total_return`, `annualized_return`, `currency` and `factor_contributions`
-/// that Python exposes as `HorizonResult` accessors. Rust computes every
-/// derived value. Undefined derived values are null here and NaN in Python:
-/// total return and factor contributions require positive initial value and
-/// matching P&L currency; annualization also requires a positive horizon and
-/// total return at or above -100%.
+/// that Python exposes as `HorizonResult` accessors. The report also includes
+/// `explain`, the Rust display text, and `attributionBuckets`, the native P&L
+/// buckets in result order with their signed percentage-point shares of total
+/// P&L. Undefined returns and shares are null.
 ///
 /// # Errors
 ///
@@ -235,8 +235,11 @@ pub fn apply_market_scenario(
 /// @param method - `AttributionMethod` wire value: a unit variant name such as `"parallel"` or `"metrics_based"`, an object such as `{ waterfall: ["carry", "rates_curves"] }` or `{ taylor: {} }`, or the same value as JSON text. Omit for the Rust default (`AttributionMethod::default()`, currently "parallel"). "metrics_based" calculates the canonical registry's applicable subset of default attribution metrics at the opening snapshot; metrics unsupported by the instrument type are omitted, and when a hazard curve of the instrument has no calibration recipe and that menu fails, the quote-space credit metrics are dropped with a note and credit-curve P&L flows to residual; any other failure calculating selected metrics throws.
 /// @param configJson - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.
 /// @param calendarId - Optional built-in holiday calendar (e.g. "nyse", "target") used to business-day adjust `time_roll_forward` targets under `business_days` mode. Omit for a weekends-only calendar; unknown identifiers throw.
-/// @returns The serde `HorizonResult` (`attribution`, `initial_value` and `terminal_value` as exact-decimal Money objects, `horizon_days`, null without a time roll, and `scenario_report`) plus `summary`: the Rust-computed `total_return`, `annualized_return`, `currency` and `factor_contributions` that Python exposes as `HorizonResult` accessors. Rust computes every derived value. Undefined derived values are null here and NaN in Python: total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.
-#[wasm_bindgen(js_name = computeHorizonReturn, unchecked_return_type = "HorizonReport")]
+/// @returns The `HorizonReport` with exact-decimal Money objects and Rust's summary of total, annualized and factor returns. `explain` is the Rust display text, and `attributionBuckets` lists the money buckets in result order with signed percentage-point shares of total P&L. Undefined returns and shares are null. Total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.
+#[wasm_bindgen(
+    js_name = computeHorizonReturn,
+    unchecked_return_type = "HorizonReport & { explain: string; attributionBuckets: PnlBucketShare[] }"
+)]
 pub fn compute_horizon_return(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
@@ -250,6 +253,15 @@ pub fn compute_horizon_return(
     #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
     calendar_id: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReportProjection<'a> {
+        #[serde(flatten)]
+        report: HorizonReport<'a>,
+        explain: String,
+        attribution_buckets: Vec<PnlBucketShare>,
+    }
+
     let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
     let market_json: &str = &json_text(&market_json, "marketJson")?;
     let as_of: &str = &js_string(&as_of, "asOf")?;
@@ -283,5 +295,9 @@ pub fn compute_horizon_return(
     )
     .map_err(to_js_err)?;
 
-    crate::utils::to_js_value(&result.report())
+    crate::utils::to_js_value(&ReportProjection {
+        report: result.report(),
+        explain: result.to_string(),
+        attribution_buckets: result.attribution.pct_of_total_by_bucket(),
+    })
 }

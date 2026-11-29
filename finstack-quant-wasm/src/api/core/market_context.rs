@@ -52,8 +52,8 @@ pub(crate) fn load_market_text(json: &str) -> Result<MarketContext, JsValue> {
 ///
 /// Build one with `new MarketContext()` plus the `insert*` methods, or parse
 /// a persisted snapshot with `MarketContext.fromJson`; then pass the handle
-/// to `priceInstrumentWithMarket` and the other `*WithMarket` entry points so
-/// the market is not re-parsed on every pricing call. The `insert*` methods
+/// to `ParsedInstrument.price` or `ParsedInstrument.cashflows` to reuse the
+/// parsed market across pricing calls. The `insert*` methods
 /// change the context in place and return nothing.
 ///
 /// @example

@@ -20583,6 +20583,50 @@ export interface ToleranceConfig {
   generic_epsilon?: PositiveF64Wire;
 }
 /**
+ * Shared valuation dates, attribution method and options when native markets are supplied separately
+ */
+export interface AttributionOptions {
+  /**
+   * Valuation date at T₀
+   */
+  as_of_t0: DateWire;
+  /**
+   * Valuation date at T₁
+   */
+  as_of_t1: DateWire;
+  /**
+   * Optional configuration overrides (defaults to FinstackConfig::default())
+   */
+  config?: AttributionConfig | null;
+  /**
+   * Detail/payload options for `credit_factor_detail`. Inert when
+   * `credit_factor_model` is `None`.
+   */
+  credit_factor_detail_options?: CreditFactorDetailOptions;
+  /**
+   * Optional calibrated credit factor model. When present (and the
+   * instrument has a recognizable issuer + credit-curve exposure), the
+   * returned `PnlAttribution` carries a `credit_factor_detail` field with
+   * generic / per-level / adder P&L additively decomposing
+   * `credit_curves_pnl`. Parallel and waterfall populate the detail via
+   * the reprice cascade; metrics-based and Taylor back-solve it after
+   * the linear decomposition.
+   */
+  credit_factor_model?: CreditFactorModel | null;
+  /**
+   * Option to compute all 36 cross-factor pairs when enabled
+   */
+  full_cross_attribution?: boolean;
+  /**
+   * Attribution methodology
+   */
+  method: AttributionMethod;
+  /**
+   * Optional model parameters at T₀ (for attributing parameter changes)
+   */
+  model_params_t0?: ModelParamsSnapshot | null;
+}
+/**
  * Complete attribution result with P&L attribution and metadata.
  */
 export interface AttributionResult {

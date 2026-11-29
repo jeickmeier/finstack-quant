@@ -50,7 +50,7 @@ pub fn scenario_spec_mutates_instruments(
 }
 
 /// Total horizon P&L divided by the initial capital base.
-/// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+/// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
 ///
 /// # Errors
@@ -66,7 +66,7 @@ pub fn horizon_result_total_return(
 }
 
 /// Compound the total horizon return over a 365-day year.
-/// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. A report's summary is ignored.
+/// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Annualized return as a decimal fraction, or `undefined` without a positive horizon day count, for an undefined total return, for a loss beyond 100%, or when the compounded result is nonfinite.
 ///
 /// # Errors
@@ -87,7 +87,7 @@ pub fn horizon_result_annualized_return(
 /// `Display for HorizonResult`): total and annualized return, horizon length,
 /// initial and terminal values, and the carry / rates / credit / residual
 /// legs of the attribution.
-/// @param result - Object returned by `computeHorizonReturn` (its `summary` is ignored), or a `HorizonResult` object or JSON.
+/// @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Multi-line human-readable text.
 ///
 /// # Errors
@@ -147,7 +147,7 @@ pub fn application_report_effective_as_of(
 ///
 /// Free-function twin of Python `HorizonResult.factor_contribution` (Rust
 /// `HorizonResult::factor_contribution`).
-/// @param result - Object returned by `computeHorizonReturn` (its `summary` is ignored), or a `HorizonResult` object or JSON.
+/// @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @param factor - Attribution factor serde name: `"carry"`, `"rates_curves"`, `"credit_curves"`, `"inflation_curves"`, `"correlations"`, `"fx"`, `"volatility"`, `"market_scalars"` or `"model_parameters"`.
 /// @returns Factor P&L divided by the initial value, as a decimal fraction (`0.01` = 1%); `NaN` when the initial value is zero or negative or the currencies differ.
 ///

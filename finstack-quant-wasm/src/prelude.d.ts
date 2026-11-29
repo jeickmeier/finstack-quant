@@ -157,6 +157,7 @@ import type {
 } from '../types/generated/valuations/index.js';
 import type {
   AttributionInputs,
+  AttributionOptions,
   AttributionSpec,
   AttributionResultEnvelope,
   PnlAttribution,
@@ -434,6 +435,7 @@ export type {
 export type { Diagnostic } from '../types/generated/valuations/index.js';
 export type {
   AttributionInputs,
+  AttributionOptions,
   AttributionSpec,
   AttributionResultEnvelope,
   PnlAttribution,

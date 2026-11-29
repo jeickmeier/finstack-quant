@@ -1,4 +1,4 @@
-import type { attribution, scenarios } from "finstack-quant-wasm";
+import type { scenarios } from "finstack-quant-wasm";
 import type { ScenariosApi } from "../finstack-contract";
 import type { ServiceContext } from "./context";
 /** scenarios facade members this slice reads. */
@@ -8,13 +8,11 @@ export type ScenariosNative = {
     | "parseScenarioSpec"
     | "applyMarketScenario"
     | "computeHorizonReturn"
-    | "horizonResultExplainText"
     | "listBuiltinTemplateMetadata"
     | "buildFromTemplate"
     | "buildTemplateComponent"
     | "composeScenarios"
   >;
-  attribution: Pick<typeof attribution, "pnlAttributionPctOfTotalByBucket">;
 };
 /** ScenariosApi over the scenarios facade namespace. */
 export function createScenariosService(
@@ -36,23 +34,17 @@ export function createScenariosService(
     horizonReturn(request) {
       return context.result(() => {
         // Omitted method, config and calendar stay unset so Rust applies its defaults.
-        const report = api.computeHorizonReturn(
-          request.instrumentJson,
-          request.marketJson,
-          request.asOf,
-          request.scenarioJson,
-          request.method ?? undefined,
-          undefined,
-          request.calendarId ?? undefined,
-        );
-        return {
-          report,
-          explain: api.horizonResultExplainText(report),
-          attributionBuckets:
-            native.attribution.pnlAttributionPctOfTotalByBucket(
-              report.attribution,
-            ),
-        };
+        const { explain, attributionBuckets, ...report } =
+          api.computeHorizonReturn(
+            request.instrumentJson,
+            request.marketJson,
+            request.asOf,
+            request.scenarioJson,
+            request.method ?? undefined,
+            undefined,
+            request.calendarId ?? undefined,
+          );
+        return { report, explain, attributionBuckets };
       });
     },
     parseScenarioSpec(json) {

@@ -1,6 +1,7 @@
 //! Pricer trait, registry, and dispatch implementation.
 
 use crate::instruments::Instrument;
+use crate::instruments::lifecycle::ValidatedPricingLifecycle;
 use crate::pricer::enrichment::{EnrichmentRequest, enrich};
 use crate::pricer::{InstrumentType, ModelKey, PricerKey, PricingError, PricingErrorContext};
 use finstack_quant_core::config::{FinstackConfig, results_meta};
@@ -286,36 +287,24 @@ impl PricerRegistry {
         self.pricers.get(&key).map(|p| p.as_ref())
     }
 
-    /// Validate an instrument, then resolve its registered pricer.
-    ///
-    /// Keeping this order in one helper ensures malformed instruments fail as
-    /// invalid input before model lookup or any market-dependent computation.
-    fn validated_pricer<'registry, 'instrument>(
-        &'registry self,
-        instrument: &'instrument dyn Instrument,
+    fn validate_instrument(
+        instrument: &dyn Instrument,
         model: ModelKey,
-    ) -> std::result::Result<
-        (
-            crate::instruments::lifecycle::ValidatedPricingLifecycle<
-                'instrument,
-                dyn Instrument + 'instrument,
-            >,
-            &'registry dyn Pricer,
-        ),
-        PricingError,
-    > {
-        let context = PricingErrorContext::from_instrument(instrument).model(model);
-        let lifecycle = crate::instruments::lifecycle::ValidatedPricingLifecycle::new(instrument)
-            .map_err(|error| PricingError::from_core(error, context))?;
+    ) -> std::result::Result<ValidatedPricingLifecycle<&dyn Instrument>, PricingError> {
+        ValidatedPricingLifecycle::new(instrument).map_err(|error| {
+            PricingError::from_core(
+                error,
+                PricingErrorContext::from_instrument(instrument).model(model),
+            )
+        })
+    }
 
-        let key = PricerKey::new(instrument.key(), model);
-        let pricer = self
-            .get_pricer(key)
+    fn pricer(&self, key: PricerKey) -> std::result::Result<&dyn Pricer, PricingError> {
+        self.get_pricer(key)
             .ok_or_else(|| PricingError::UnknownPricer {
                 key,
                 available_models: self.available_models_for_instrument(key.instrument),
-            })?;
-        Ok((lifecycle, pricer))
+            })
     }
 
     /// Return every [`ModelKey`] registered for the given instrument type.
@@ -407,10 +396,6 @@ impl PricerRegistry {
     /// - The pricing calculation fails
     /// - Required market data is missing
     /// - Metric computation fails
-    #[tracing::instrument(
-        skip(self, instrument, market, metrics, options),
-        fields(instrument_id = %instrument.id(), model = %model, num_metrics = metrics.len())
-    )]
     pub fn price_with_metrics(
         &self,
         instrument: &dyn Instrument,
@@ -420,8 +405,39 @@ impl PricerRegistry {
         metrics: &[crate::metrics::MetricId],
         options: crate::instruments::PricingOptions,
     ) -> std::result::Result<crate::results::ValuationResult, PricingError> {
+        let lifecycle = Self::validate_instrument(instrument, model)?;
+        self.price_validated_with_metrics(lifecycle, model, market, as_of, metrics, options)
+    }
+
+    /// Price a prepared instrument and calculate its requested metrics.
+    ///
+    /// # Arguments
+    /// * `lifecycle` - Instrument validated during preparation, borrowed for this request.
+    /// * `model` - Registered model selected for the base valuation and repricing.
+    /// * `market` - Market context providing model and metric inputs.
+    /// * `as_of` - Requested valuation date before instrument-specific date resolution.
+    /// * `metrics` - Standard metric identifiers to calculate. Use an empty slice for model measures only.
+    /// * `options` - Optional config, registries and historical market data.
+    ///
+    /// # Errors
+    /// Returns an error for an unregistered model, missing market data, or failed pricing or metric calculation.
+    #[doc(hidden)]
+    #[tracing::instrument(
+        name = "price_with_metrics",
+        skip(self, lifecycle, market, metrics, options),
+        fields(instrument_id = %lifecycle.instrument().id(), model = %model, num_metrics = metrics.len())
+    )]
+    pub fn price_validated_with_metrics(
+        &self,
+        lifecycle: ValidatedPricingLifecycle<&dyn Instrument>,
+        model: ModelKey,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        metrics: &[crate::metrics::MetricId],
+        options: crate::instruments::PricingOptions,
+    ) -> std::result::Result<crate::results::ValuationResult, PricingError> {
         let prepared =
-            self.prepare_enrichment(instrument, model, market, as_of, metrics.len(), options)?;
+            self.prepare_enrichment(&lifecycle, model, market, as_of, metrics.len(), options)?;
         enrich(prepared, metrics)
     }
 
@@ -433,7 +449,7 @@ impl PricerRegistry {
     ///
     /// # Arguments
     ///
-    /// * `instrument` - Prepared instrument used by the requested pricing model.
+    /// * `lifecycle` - Instrument validated during preparation, borrowed for this request.
     /// * `model` - Registered model used to price the instrument and compute metrics.
     /// * `market` - Market context supplying discount curves, quotes and other model inputs.
     /// * `as_of` - Requested valuation date, resolved through the instrument lifecycle.
@@ -446,7 +462,7 @@ impl PricerRegistry {
     /// or metric failure. A common base pricing failure applies to every valid ID.
     pub fn price_metric_values(
         &self,
-        instrument: &dyn Instrument,
+        lifecycle: ValidatedPricingLifecycle<&dyn Instrument>,
         model: ModelKey,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
@@ -462,7 +478,7 @@ impl PricerRegistry {
                     None => crate::metrics::MetricId::parse_strict(name)?,
                 };
                 let request = prepared.get_or_insert_with(|| {
-                    self.prepare_enrichment(instrument, model, market, as_of, 1, options.clone())
+                    self.prepare_enrichment(&lifecycle, model, market, as_of, 1, options.clone())
                 });
                 enrich(request.clone()?, std::slice::from_ref(&metric))
                     .map(|result| result.get_metric(name))
@@ -473,13 +489,14 @@ impl PricerRegistry {
 
     fn prepare_enrichment<'a>(
         &self,
-        instrument: &'a dyn Instrument,
+        lifecycle: &ValidatedPricingLifecycle<&'a dyn Instrument>,
         model: ModelKey,
         market: &'a MarketContext,
         as_of: finstack_quant_core::dates::Date,
         metric_count: usize,
         options: crate::instruments::PricingOptions,
     ) -> std::result::Result<EnrichmentRequest<'a>, PricingError> {
+        let instrument = lifecycle.instrument();
         let crate::instruments::PricingOptions {
             config: cfg,
             market_history,
@@ -499,7 +516,7 @@ impl PricerRegistry {
             num_metrics = metric_count,
             "dispatching registered pricer"
         );
-        let (lifecycle, pricer) = self.validated_pricer(instrument, model)?;
+        let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
         let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let err_ctx = PricingErrorContext::from_instrument(instrument).model(model);
         let mut base_result = pricer
@@ -575,7 +592,8 @@ impl PricerRegistry {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<f64, PricingError> {
-        let (lifecycle, pricer) = self.validated_pricer(instrument, model)?;
+        let lifecycle = Self::validate_instrument(instrument, model)?;
+        let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
         let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let err_ctx = PricingErrorContext::from_instrument(instrument).model(model);
         let base_value = pricer

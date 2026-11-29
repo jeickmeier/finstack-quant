@@ -58,7 +58,9 @@ use finstack_quant_core::{Error, Result};
 use serde::Serialize;
 
 use crate::instruments::Instrument;
-use crate::pricer::{ModelKey, PricerKey};
+use crate::instruments::lifecycle::ValidatedPricingLifecycle;
+use crate::pricer::{ModelKey, PricerKey, PricerRegistry, PricingError};
+use crate::results::ValuationResult;
 use finstack_quant_cashflows::aggregation::{CalendarYearLadderRow, calendar_year_ladder};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use std::collections::HashMap;
@@ -326,15 +328,14 @@ pub struct CashflowRow {
     pub pv: f64,
 }
 
-/// Build the enriched cashflow envelope for a validated instrument.
+/// Build the enriched cashflow envelope for a Rust instrument.
 ///
-/// Host bindings call it with an already parsed instrument. The instrument is priced once
-/// through its family registry under `model` and its flows are reconciled to
-/// that value.
+/// The instrument is validated and priced through its family registry under
+/// `model` and its flows are reconciled to that value.
 ///
 /// # Arguments
 ///
-/// * `instrument` - Validated instrument whose cashflows are projected and
+/// * `instrument` - Instrument whose cashflows are projected and
 ///   reconciled to canonical pricing.
 /// * `market` - Market context supplying discount, credit, index, and FX data
 ///   required to build and value the cashflow schedule.
@@ -353,6 +354,57 @@ pub fn instrument_cashflows(
     market: &MarketContext,
     as_of: &str,
     model: &str,
+) -> Result<InstrumentCashflowEnvelope> {
+    instrument_cashflows_using(instrument, market, as_of, model, |registry, model, date| {
+        registry.price_with_metrics(instrument, model, market, date, &[], Default::default())
+    })
+}
+
+/// Project cashflows for an instrument validated during preparation.
+///
+/// # Arguments
+/// * `lifecycle` - Instrument validated during preparation, borrowed for this request.
+/// * `market` - Market curves, indices, and FX data used to build and value the schedule.
+/// * `as_of` - ISO-8601 valuation date for schedule eligibility and cashflow valuation.
+/// * `model` - Registered `"discounting"` or `"hazard_rate"` model for the instrument.
+/// # Errors
+/// Returns a validation error for invalid dates, unsupported models, missing
+/// market data, or a schedule that cannot be reconciled to the valuation.
+#[doc(hidden)]
+pub fn instrument_cashflows_validated(
+    lifecycle: ValidatedPricingLifecycle<&dyn Instrument>,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+) -> Result<InstrumentCashflowEnvelope> {
+    instrument_cashflows_using(
+        lifecycle.instrument(),
+        market,
+        as_of,
+        model,
+        |registry, model, date| {
+            registry.price_validated_with_metrics(
+                lifecycle,
+                model,
+                market,
+                date,
+                &[],
+                Default::default(),
+            )
+        },
+    )
+}
+
+fn instrument_cashflows_using(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: &str,
+    model: &str,
+    price: impl FnOnce(
+        &PricerRegistry,
+        ModelKey,
+        Date,
+    ) -> std::result::Result<ValuationResult, PricingError>,
 ) -> Result<InstrumentCashflowEnvelope> {
     let model_key: ModelKey = model.parse().map_err(|e: String| {
         Error::Validation(format!(
@@ -379,14 +431,7 @@ pub fn instrument_cashflows(
     // requested model can actually price the instrument, this supplies the
     // effective valuation date and the scenario-adjusted value used for honest
     // reconciliation below.
-    let canonical_result = registry.price_with_metrics(
-        instrument,
-        model_key,
-        market,
-        requested_as_of,
-        &[],
-        crate::instruments::PricingOptions::default(),
-    )?;
+    let canonical_result = price(registry, model_key, requested_as_of)?;
     envelope_for_priced(instrument, market, model_key, &canonical_result)
 }
 

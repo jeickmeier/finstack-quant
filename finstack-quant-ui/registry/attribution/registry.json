@@ -46,7 +46,7 @@
       "type": "registry:hook",
       "title": "useAttributePnlMany",
       "description": "Attributes the T0 to T1 P&L of priced instruments through the WASM worker.",
-      "docs": "attribution.attributePnlManyWithReport uses one Rust AttributionInputs across the ordered instrument envelopes. The worker canonicalizes the market texts and decodes them as market_t0 and market_t1 with wide integers preserved. Rust computes the explanation, residual verdict against the run's own tolerances and bucket shares alongside each attribution. Omitted options use Rust defaults, and a failing instrument fails the call with the native error. Keyed on the complete request and worker session. Requires the shared Finstack/Query provider.",
+      "docs": "attribution.attributePnlManyWithReport uses shared Rust AttributionOptions and the worker's two cached native market handles across the ordered instrument envelopes. Rust computes the explanation, residual verdict against the run's own tolerances and bucket shares alongside each attribution. Omitted controls use Rust defaults, and a failing instrument fails the call with the native error. Keyed on the complete request and worker session. Requires the shared Finstack/Query provider.",
       "files": [
         {
           "path": "hooks/use-attribute-pnl-many/use-attribute-pnl-many.ts",

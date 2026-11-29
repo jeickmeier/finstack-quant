@@ -1,5 +1,6 @@
 //! Python bindings for scenario application and scenario P&L.
 
+use crate::bindings::attribution::extract_attribution_method;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::macros::tabular_methods;
@@ -143,9 +144,9 @@ fn attribute_scenario_pnl(
     let portfolio = &portfolio.inner;
     let scenario = scenario.inner.clone();
     let market = &market.inner;
-    let method: finstack_quant_attribution::AttributionMethod = method
+    let method = method
         .filter(|value| !value.is_none())
-        .map(|value| crate::bindings::module_utils::py_to_serde(py, value, "method"))
+        .map(|value| extract_attribution_method(value, "method"))
         .transpose()?
         .unwrap_or_default();
     let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;

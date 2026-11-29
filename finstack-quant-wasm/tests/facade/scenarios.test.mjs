@@ -617,16 +617,23 @@ test('built-in templates round-trip through build, component and validate', () =
   assert.throws(() => scenarios.buildFromTemplate('no-such-template'));
 });
 
-test('computeHorizonReturn returns the Rust summary and matches Python', () => {
+test('computeHorizonReturn includes the Rust summary, explanation, and bucket shares', () => {
   const result = scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25);
   assert.deepEqual(Object.keys(result).sort(), [
     'attribution',
+    'attributionBuckets',
+    'explain',
     'horizon_days',
     'initial_value',
     'scenario_report',
     'summary',
     'terminal_value',
   ]);
+  assert.equal(result.explain, scenarios.horizonResultExplainText(result));
+  assert.deepEqual(
+    result.attributionBuckets,
+    attribution.pnlAttributionPctOfTotalByBucket(result.attribution)
+  );
   assert.equal(result.horizon_days, 31);
   assert.equal(result.summary.currency, 'USD');
   // Python: compute_horizon_return(...).total_return / annualized_return /

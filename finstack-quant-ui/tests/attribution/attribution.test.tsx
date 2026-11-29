@@ -152,10 +152,15 @@ it("returns the native error if any instrument in the batch cannot be attributed
     },
   });
 });
-it("requests a native report batch with canonical market states and leaves optional fields unset", async () => {
+it("passes the cached native market handles and leaves optional fields unset", async () => {
   const attributePnlManyWithReport = vi.fn<
     AttributionNative["attribution"]["attributePnlManyWithReport"]
   >(native.attributePnlManyWithReport);
+  const context = createContext({
+    initialize: async () => undefined,
+    core: { MarketContext: native.MarketContext },
+    portfolio: { Portfolio: native.Portfolio },
+  });
   const service = createAttributionService(
     {
       attribution: {
@@ -163,31 +168,25 @@ it("requests a native report batch with canonical market states and leaves optio
         defaultWaterfallOrder: native.defaultWaterfallOrder,
       },
     },
-    createContext({
-      initialize: async () => undefined,
-      core: { MarketContext: native.MarketContext },
-      portfolio: { Portfolio: native.Portfolio },
-    }),
+    context,
   );
   const supplied = await request("usd-ois-50bp", "parallel");
-  // A reformatted market text reaches Rust as the cached canonical form.
+  const opening = context.market(base.marketJson);
+  const closing = context.market(supplied.marketT1Json);
+  // Canonically identical text reuses the cached handle.
   const reformatted = JSON.stringify(JSON.parse(base.marketJson), null, 2);
   unwrap(
     await service.attributePnlMany({ ...supplied, marketT0Json: reformatted }),
   );
   expect(attributePnlManyWithReport).toHaveBeenCalledTimes(1);
-  const [inputs, instruments] = attributePnlManyWithReport.mock.calls[0]!;
+  const [inputs, marketT0, marketT1, instruments] =
+    attributePnlManyWithReport.mock.calls[0]!;
   expect(instruments).toEqual([base.instrumentJson]);
-  const market = native.MarketContext.fromJson(base.marketJson);
-  let canonical: string;
-  try {
-    canonical = market.toJson();
-  } finally {
-    market.free();
-  }
+  expect(marketT0).toBe(opening.handle);
+  expect(marketT1).toBe(closing.handle);
+  expect(opening.handle.toJson()).toBe(opening.json);
+  expect(closing.handle.toJson()).toBe(closing.json);
   expect(inputs).toEqual({
-    market_t0: JSON.parse(canonical),
-    market_t1: JSON.parse(supplied.marketT1Json),
     as_of_t0: base.asOf,
     as_of_t1: supplied.inputs.as_of_t1,
     method: "parallel",

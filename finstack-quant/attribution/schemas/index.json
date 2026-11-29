@@ -19,6 +19,15 @@
       "type_name": "AttributionInputs"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
+      "bytes": 116502,
+      "kind": "input",
+      "path": "schemas/attribution/1/attribution_options.schema.json",
+      "summary": "Shared settings for attributing a batch against two existing market contexts.",
+      "title": "Finstack Quant Attribution Options",
+      "type_name": "AttributionOptions"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
       "bytes": 87418,
       "kind": "output",

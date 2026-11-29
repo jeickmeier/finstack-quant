@@ -31,7 +31,7 @@ export const native = createRequire(import.meta.url)(
 export let call: ReturnType<typeof vi.fn>, close: ReturnType<typeof vi.fn>;
 // The production ScenariosApi over the Node facade; its envelopes unwrap as the client does.
 const scenarioService = createScenariosService(
-  { scenarios: native, attribution: native },
+  { scenarios: native },
   createContext({
     initialize: async () => undefined,
     core: { MarketContext: native.MarketContext },

@@ -235,8 +235,11 @@ test('horizonResultExplainText and horizonResultFactorContribution match Python'
   const { as_of, market, instrument, scenario, explain, factor_contribution, bad_factor_error } =
     GOLDEN.horizon;
   const report = scenarios.computeHorizonReturn(instrument, market, as_of, scenario);
+  assert.equal(report.explain, explain);
   assert.equal(scenarios.horizonResultExplainText(report), explain);
   const { summary, ...result } = report;
+  delete result.explain;
+  delete result.attributionBuckets;
   assert.equal(scenarios.horizonResultExplainText(result), explain);
   assert.equal(scenarios.horizonResultExplainText(JSON.stringify(result)), explain);
   for (const [factor, expected] of Object.entries(factor_contribution)) {
@@ -263,6 +266,8 @@ test('horizon return accessors evaluate raw results and preserve undefined cases
     as_of,
     scenario
   );
+  delete result.explain;
+  delete result.attributionBuckets;
   assert.equal(
     scenarios.horizonResultTotalReturn({ ...result, summary: {} }),
     summary.total_return
