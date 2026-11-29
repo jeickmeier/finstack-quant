@@ -233,11 +233,6 @@ impl PyCalibrationEnvelope {
         Self { inner }
     }
 
-    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| serde_json::to_string(&self.inner))
-            .map_err(|error| serde_json_to_py(error, "failed to serialize CalibrationEnvelope"))
-    }
-
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         super::execute::parse_envelope(py, json).map(Self::from_inner)
     }
@@ -286,18 +281,6 @@ impl PyCalibrationEnvelope {
         finstack_quant_calibration::api::schema::CALIBRATION_SCHEMA.to_string()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.market_data")]
-    #[getter]
-    fn market_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.market_data)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.prior_market")]
-    #[getter]
-    fn prior_market<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.prior_market)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.content_hash")]
     fn content_hash(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| self.inner.content_hash()).map_err(core_to_py)
@@ -319,10 +302,20 @@ crate::bindings::macros::py_getters!(PyCalibrationEnvelope |s| {
     plan -> PyCalibrationPlan = PyCalibrationPlan::from_inner(s.inner.plan.clone());
 });
 
+crate::bindings::macros::serde_getters!(
+    PyCalibrationEnvelope(
+        "CalibrationEnvelope",
+        module = "finstack_quant.calibration._envelope"
+    ) | s
+        | {
+            market_data = &s.inner.market_data;
+            prior_market = &s.inner.prior_market;
+        }
+);
+
 wire_methods!(
     PyCalibrationEnvelope,
     "CalibrationEnvelope",
     module = "finstack_quant.calibration._envelope",
-    encode = encode_json,
     decode = decode_json
 );

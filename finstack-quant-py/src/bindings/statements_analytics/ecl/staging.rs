@@ -64,18 +64,12 @@ impl PyStage {
     }
 }
 
-/// Extract a stage from a `Stage` object or its serde name.
-pub(crate) fn extract_stage(obj: &Bound<'_, PyAny>) -> PyResult<rust_ecl::Stage> {
-    if let Ok(stage) = obj.extract::<PyStage>() {
-        return Ok(stage.inner);
-    }
-    let label: String = obj.extract().map_err(|_| {
-        crate::errors::value_error(
-            "stage must be a Stage or one of 'stage1', 'stage2', 'stage3'".to_string(),
-        )
-    })?;
-    parse_label(&label, "stage")
-}
+crate::bindings::macros::typed_or_label!(
+    pub(crate) fn extract_stage -> rust_ecl::Stage,
+    PyStage,
+    "a Stage or one of 'stage1', 'stage2', 'stage3'",
+    |label| parse_label(label, "stage")
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags")]
 #[pyclass(
@@ -257,32 +251,13 @@ impl PyStagingConfig {
     }
 }
 
-impl PyStagingConfig {
-    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| {
-            self.inner.validate().map_err(core_to_py)?;
-            serde_json::to_string(&self.inner)
-                .map_err(|e| crate::errors::serde_json_to_py(e, "StagingConfig"))
-        })
-    }
-
-    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        py.detach(|| {
-            let inner: rust_ecl::StagingConfig = serde_json::from_str(json)
-                .map_err(|e| crate::errors::serde_json_to_py(e, "invalid StagingConfig JSON"))?;
-            inner.validate().map_err(core_to_py)?;
-            Ok(Self { inner })
-        })
-    }
-}
-
 crate::bindings::macros::serde_repr!(PyStagingConfig, "StagingConfig", field_order);
 wire_methods!(
     PyStagingConfig,
+    rust_ecl::StagingConfig,
     "StagingConfig",
     module = "finstack_quant.statements_analytics._ecl.staging",
-    encode = encode_json,
-    decode = decode_json
+    validate
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult")]

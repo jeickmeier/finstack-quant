@@ -44,11 +44,7 @@ impl PySwaptionQuote {
             self.inner.expiry,
             self.inner.tenor,
             self.inner.volatility,
-            if self.inner.is_normal_vol {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.is_normal_vol)
         )
     }
 }
@@ -106,12 +102,8 @@ impl PyCapFloorQuote {
             self.inner.maturity,
             self.inner.strike,
             self.inner.volatility,
-            if self.inner.is_cap { "True" } else { "False" },
-            if self.inner.is_normal_vol {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.is_cap),
+            crate::bindings::repr_support::py_bool(self.inner.is_normal_vol)
         )
     }
 }

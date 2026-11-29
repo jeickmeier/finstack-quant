@@ -383,16 +383,8 @@ impl PyWaterfallSpec {
         format!(
             "WaterfallSpec(priority={:?}, ecf_sweep={}, pik_toggle={})",
             self.priority_of_payments().unwrap_or_default(),
-            if self.inner.ecf_sweep.is_some() {
-                "True"
-            } else {
-                "False"
-            },
-            if self.inner.pik_toggle.is_some() {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.ecf_sweep.is_some()),
+            crate::bindings::repr_support::py_bool(self.inner.pik_toggle.is_some()),
         )
     }
 }

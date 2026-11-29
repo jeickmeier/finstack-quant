@@ -25,18 +25,6 @@ fn labelled_square_table(
     builder.build()
 }
 
-/// Convert a labelled square [`PyArrowTable`] to a square `pd.DataFrame` indexed by origin label.
-fn labelled_square_pandas<'py>(
-    py: Python<'py>,
-    table: PyArrowTable,
-) -> PyResult<Bound<'py, PyAny>> {
-    let bound = Bound::new(py, table)?;
-    let frame = PyArrowTable::to_pandas(&bound, py)?;
-    frame
-        .call_method1("set_index", ("from_state",))?
-        .call_method1("rename_axis", (py.None(),))
-}
-
 #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale")]
 #[pyclass(
     module = "finstack_quant.models.credit.migration",
@@ -299,12 +287,6 @@ impl PyTransitionMatrix {
         self.inner.to_rows()
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        labelled_square_pandas(py, self.to_arrow_table()?)
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.default_probabilities")]
     #[pyo3(text_signature = "($self)")]
     fn default_probabilities(&self) -> Option<Vec<f64>> {
@@ -341,7 +323,7 @@ tabular_methods!(
     PyTransitionMatrix,
     "TransitionMatrix",
     module = "finstack_quant.models.credit.migration",
-    custom_pandas
+    unnamed_index = "from_state"
 );
 wire_methods!(
     PyTransitionMatrix,
@@ -417,12 +399,6 @@ impl PyGeneratorMatrix {
         self.inner.to_rows()
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        labelled_square_pandas(py, self.to_arrow_table()?)
-    }
-
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.__repr__")]
     fn __repr__(&self) -> String {
         format!(
@@ -455,7 +431,7 @@ tabular_methods!(
     PyGeneratorMatrix,
     "GeneratorMatrix",
     module = "finstack_quant.models.credit.migration",
-    custom_pandas
+    unnamed_index = "from_state"
 );
 wire_methods!(
     PyGeneratorMatrix,

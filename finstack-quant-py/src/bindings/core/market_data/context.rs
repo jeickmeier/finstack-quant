@@ -383,7 +383,7 @@ impl PyMarketContext {
         }
         parts.push(format!(
             "fx={}",
-            if stats.has_fx { "True" } else { "False" }
+            crate::bindings::repr_support::py_bool(stats.has_fx)
         ));
         format!("MarketContext({})", parts.join(", "))
     }
@@ -436,7 +436,7 @@ impl PyConvertedMoney {
                 format!(
                     "FxRateResult(rate={}, triangulated={})",
                     rate.rate,
-                    if rate.triangulated { "True" } else { "False" }
+                    crate::bindings::repr_support::py_bool(rate.triangulated)
                 )
             },
         );

@@ -24,10 +24,11 @@
 ///   `from_json` without `__reduce__`, because label enums pickle through
 ///   their class constant.
 /// - Use `encode = method, decode = method` for a wrapper with a custom
-///   canonical wire representation. The encoder receives `&self` and the
-///   attached Python token, and the decoder receives the token and JSON text.
-///   Append `input = name` when the decoder's Python keyword differs from
-///   `json`. Append `from_signature` to retain an explicit displayed signature.
+///   canonical wire representation, or `decode = method` when only decoding is
+///   custom and encoding is standard GIL-released `serde_json::to_string`.
+///   The encoder receives `&self` and the attached Python token, and the
+///   decoder receives the token and JSON text. Append `input = name` when the
+///   decoder's Python keyword differs from `json`.
 /// - Append `rust_json` when
 ///   the Rust type owns its wire form through inherent `from_json(&str)` /
 ///   `to_json()` methods (both returning `finstack_quant_core::Result`), so both
@@ -136,6 +137,31 @@ macro_rules! wire_methods {
         );
         $crate::bindings::macros::wire_methods!(@reduce $py_type, $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__")));
     };
+    ($py_type:ident, $name:literal, module = $module:literal, decode = $decode:ident) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_json"))]
+            #[allow(clippy::wrong_self_convention)]
+            #[pyo3(text_signature = "($self)")]
+            fn to_json(&self, py: ::pyo3::Python<'_>) -> ::pyo3::PyResult<String> {
+                py.detach(|| ::serde_json::to_string(&self.inner)).map_err(|error| {
+                    $crate::errors::serde_json_to_py(error, concat!("failed to serialize ", $name))
+                })
+            }
+
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".from_json"))]
+            #[staticmethod]
+            #[pyo3(text_signature = "(json)")]
+            fn from_json(py: ::pyo3::Python<'_>, json: &str) -> ::pyo3::PyResult<Self> {
+                Self::$decode(py, json)
+            }
+        }
+        $crate::bindings::macros::wire_methods!(
+            @reduce_json $py_type,
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__")),
+            |value, py| value.to_json(py)
+        );
+    };
     ($py_type:ident, $name:literal, module = $module:literal, encode = $encode:ident, decode = $decode:ident) => {
         $crate::bindings::macros::wire_methods!(
             $py_type, $name, module = $module, encode = $encode, decode = $decode, input = json
@@ -144,7 +170,6 @@ macro_rules! wire_methods {
     (
         $py_type:ident, $name:literal, module = $module:literal,
         encode = $encode:ident, decode = $decode:ident, input = $input:ident
-        $(, from_signature = $from_signature:literal)?
     ) => {
         #[::pyo3::pymethods]
         impl $py_type {
@@ -156,7 +181,6 @@ macro_rules! wire_methods {
 
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".from_json"))]
             #[staticmethod]
-            $(#[pyo3(text_signature = $from_signature)])?
             fn from_json(py: ::pyo3::Python<'_>, $input: &str) -> ::pyo3::PyResult<Self> {
                 Self::$decode(py, $input)
             }
@@ -580,12 +604,13 @@ pub(crate) use typed_or_label;
 
 /// Generate read-only `#[getter]`s whose body is one expression.
 ///
-/// `py_getters!(PyType |s| { #[doc = pydoc!(...)] name -> Ret = expr; ... })` expands
-/// to a `#[pymethods]` block with one `#[getter] fn name(&self) -> Ret` per
-/// entry. Inside `expr`, the binder (`s`) is the wrapper (`&self`), so a body
-/// reads `s.inner.field`. Each entry's docstring is forwarded verbatim.
-/// Getters that need `py`, a lifetime or more than one statement stay
-/// hand-written.
+/// Forms:
+/// - `py_getters!(PyType |s| { #[doc = pydoc!(...)] name -> Ret = expr; ... })`
+/// - `py_getters!(PyType("ClassName", module = "finstack_quant.mod") |s| { name -> Ret = expr; ... })`
+///   resolves each entry's docstring automatically from `pydoc!(module, "ClassName.<name>")`.
+///
+/// Inside `expr`, the binder (`s`) is the wrapper (`&self`), so a body reads
+/// `s.inner.field`. Getters that need `py` use [`py_py_getters!`] or [`serde_getters!`].
 macro_rules! py_getters {
     ($py_type:ident |$s:ident| { $( $(#[$doc:meta])* $name:ident -> $ret:ty = $body:expr_2021; )+ }) => {
         #[::pyo3::pymethods]
@@ -600,21 +625,72 @@ macro_rules! py_getters {
             )+
         }
     };
+    ($py_type:ident($cls:literal, module = $module:literal) |$s:ident| { $( $name:ident -> $ret:ty = $body:expr_2021; )+ }) => {
+        $crate::bindings::macros::py_getters!($py_type |$s| {
+            $(
+                #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($cls, ".", stringify!($name)))]
+                $name -> $ret = $body;
+            )+
+        });
+    };
 }
 pub(crate) use py_getters;
 
+/// Generate read-only `#[getter]`s that require the attached Python token `py`.
+///
+/// `py_py_getters!(PyType("ClassName", module = "finstack_quant.mod") |s, py, 'py| { name -> Ret = expr; ... })`
+/// resolves each entry's docstring from `pydoc!(module, "ClassName.<name>")`.
+macro_rules! py_py_getters {
+    ($py_type:ident($name:literal, module = $module:literal) |$wrapper:ident, $py:ident, $py_lifetime:lifetime| {
+        $($field:ident -> $field_type:ty = $value:expr_2021;)+
+    }) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            $(
+                #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".", stringify!($field)))]
+                #[getter]
+                fn $field<$py_lifetime>(&self, $py: ::pyo3::Python<$py_lifetime>) -> $field_type {
+                    let $wrapper = self;
+                    $value
+                }
+            )+
+        }
+    };
+}
+pub(crate) use py_py_getters;
+
+/// Generate read-only `#[getter]`s that convert a Rust field via `serde_to_py`.
+///
+/// `serde_getters!(PyType("ClassName", module = "finstack_quant.mod") |s| { name = &s.inner.field; ... })`
+/// emits `fn name<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>>`.
+macro_rules! serde_getters {
+    ($py_type:ident($name:literal, module = $module:literal) |$wrapper:ident| {
+        $($field:ident = $value:expr_2021;)+
+    }) => {
+        $crate::bindings::macros::py_py_getters!($py_type($name, module = $module) |$wrapper, py, 'py| {
+            $(
+                $field -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> =
+                    $crate::bindings::json_bridge::serde_to_py(py, $value);
+            )+
+        });
+    };
+}
+pub(crate) use serde_getters;
+
 /// Generate shared Arrow / pandas / Polars / PyArrow export methods for a
-/// wrapper that implements `pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable>`.
+/// wrapper that implements `to_arrow_table(&self)` (or a parameterized builder).
 ///
-/// Emits `to_arrow()`, `to_pandas()` (unless `custom_pandas`), `to_polars()`,
-/// `to_pyarrow()`, `__arrow_c_stream__()`, `__arrow_c_schema__()`, and
-/// `_repr_html_()`.
-///
-/// Forms:
+/// Zero-arg forms:
 /// - `tabular_methods!(PyType, "Name", module = "finstack_quant.domain");`
 /// - `tabular_methods!(PyType, "Name", module = "finstack_quant.domain", index = "col");`
 /// - `tabular_methods!(PyType, "Name", module = "finstack_quant.domain", unnamed_index = "col");`
 /// - `tabular_methods!(PyType, "Name", module = "finstack_quant.domain", custom_pandas);`
+///
+/// Parameterized forms:
+/// - Optional argument with default (also emits `__arrow_c_stream__`, `__arrow_c_schema__`, `_repr_html_`):
+///   `tabular_methods!(PyType, "Name", module = "...", builder = method, arg = (param: Ty = default) [, html_arg = expr] [, custom_pandas]);`
+/// - Required argument (omits zero-arg C-stream / HTML protocol methods):
+///   `tabular_methods!(PyType, "Name", module = "...", builder = method, required_arg = (param: Ty) [, index = "col"]);`
 macro_rules! tabular_methods {
     ($py_type:ident, $name:literal, module = $module:literal) => {
         $crate::bindings::macros::tabular_methods!(
@@ -662,6 +738,157 @@ macro_rules! tabular_methods {
             $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_polars")),
             $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_pyarrow"))
         );
+    };
+
+    (
+        $py_type:ident, $name:literal, module = $module:literal,
+        builder = $builder:ident,
+        arg = ($arg:ident : $arg_ty:ty = $default:expr_2021)
+    ) => {
+        $crate::bindings::macros::tabular_methods!(
+            @arrow_core_opt $py_type, $builder, $arg, $arg_ty, $default, $default,
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_arrow")),
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_polars")),
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_pyarrow"))
+        );
+        #[::pyo3::pymethods]
+        impl $py_type {
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_pandas"))]
+            #[pyo3(signature = ($arg = $default))]
+            fn to_pandas<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                let table = ::pyo3::Bound::new(py, self.$builder($arg)?)?;
+                $crate::bindings::core::table::PyArrowTable::to_pandas(&table, py)
+            }
+        }
+    };
+
+    (
+        $py_type:ident, $name:literal, module = $module:literal,
+        builder = $builder:ident,
+        arg = ($arg:ident : $arg_ty:ty = $default:expr_2021),
+        html_arg = $html_default:expr_2021,
+        custom_pandas
+    ) => {
+        $crate::bindings::macros::tabular_methods!(
+            @arrow_core_opt $py_type, $builder, $arg, $arg_ty, $default, $html_default,
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_arrow")),
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_polars")),
+            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_pyarrow"))
+        );
+    };
+
+    (
+        $py_type:ident, $name:literal, module = $module:literal,
+        builder = $builder:ident,
+        required_arg = ($arg:ident : $arg_ty:ty)
+        $(, index = $col:expr_2021)?
+    ) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_arrow"))]
+            fn to_arrow(
+                &self,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<$crate::bindings::core::table::PyArrowTable> {
+                self.$builder($arg)
+            }
+
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_pandas"))]
+            fn to_pandas<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                let table = ::pyo3::Bound::new(py, self.$builder($arg)?)?;
+                let frame = $crate::bindings::core::table::PyArrowTable::to_pandas(&table, py)?;
+                $(
+                    use ::pyo3::types::PyAnyMethods;
+                    let frame = frame.call_method1("set_index", ($col,))?;
+                )?
+                Ok(frame)
+            }
+
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_polars"))]
+            fn to_polars<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                let table = ::pyo3::Bound::new(py, self.$builder($arg)?)?;
+                $crate::bindings::core::table::PyArrowTable::to_polars(&table, py)
+            }
+
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_pyarrow"))]
+            fn to_pyarrow<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                let table = ::pyo3::Bound::new(py, self.$builder($arg)?)?;
+                $crate::bindings::core::table::PyArrowTable::to_pyarrow(&table, py)
+            }
+        }
+    };
+
+    (@arrow_core_opt $py_type:ident, $builder:ident, $arg:ident, $arg_ty:ty, $default:expr_2021, $html_default:expr_2021, $to_arrow_doc:expr_2021, $to_polars_doc:expr_2021, $to_pyarrow_doc:expr_2021) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            #[doc = $to_arrow_doc]
+            #[pyo3(signature = ($arg = $default))]
+            fn to_arrow(
+                &self,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<$crate::bindings::core::table::PyArrowTable> {
+                self.$builder($arg)
+            }
+
+            #[doc = $to_polars_doc]
+            #[pyo3(signature = ($arg = $default))]
+            fn to_polars<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                let table = ::pyo3::Bound::new(py, self.$builder($arg)?)?;
+                $crate::bindings::core::table::PyArrowTable::to_polars(&table, py)
+            }
+
+            #[doc = $to_pyarrow_doc]
+            #[pyo3(signature = ($arg = $default))]
+            fn to_pyarrow<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                $arg: $arg_ty,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                let table = ::pyo3::Bound::new(py, self.$builder($arg)?)?;
+                $crate::bindings::core::table::PyArrowTable::to_pyarrow(&table, py)
+            }
+
+            #[pyo3(signature = (requested_schema = None))]
+            fn __arrow_c_stream__<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+                requested_schema: Option<::pyo3::Bound<'py, ::pyo3::PyAny>>,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::types::PyCapsule>> {
+                let _ = requested_schema;
+                self.$builder($default)?.arrow_c_stream(py)
+            }
+
+            fn __arrow_c_schema__<'py>(
+                &self,
+                py: ::pyo3::Python<'py>,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::types::PyCapsule>> {
+                self.$builder($default)?.arrow_c_schema(py)
+            }
+
+            fn _repr_html_(&self) -> Option<String> {
+                self.$builder($html_default).ok().map(|t| t.render_html())
+            }
+        }
     };
 
     (@arrow_core $py_type:ident, $to_arrow_doc:expr_2021, $to_polars_doc:expr_2021, $to_pyarrow_doc:expr_2021) => {

@@ -192,33 +192,6 @@ impl PyMonteCarloResults {
             .map_err(statements_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.to_arrow")]
-    #[pyo3(text_signature = "($self, metric)")]
-    fn to_arrow(&self, metric: &str) -> PyResult<PyArrowTable> {
-        self.percentile_arrow_table(metric)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.to_pandas")]
-    #[pyo3(text_signature = "($self, metric)")]
-    fn to_pandas<'py>(&self, py: Python<'py>, metric: &str) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.percentile_arrow_table(metric)?)?;
-        PyArrowTable::to_pandas(&table, py)?.call_method1("set_index", ("period",))
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.to_polars")]
-    #[pyo3(text_signature = "($self, metric)")]
-    fn to_polars<'py>(&self, py: Python<'py>, metric: &str) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.percentile_arrow_table(metric)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.to_pyarrow")]
-    #[pyo3(text_signature = "($self, metric)")]
-    fn to_pyarrow<'py>(&self, py: Python<'py>, metric: &str) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.percentile_arrow_table(metric)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.to_paths_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_paths_table(&self) -> PyResult<PyArrowTable> {
@@ -233,6 +206,15 @@ impl PyMonteCarloResults {
         }
     }
 }
+
+crate::bindings::macros::tabular_methods!(
+    PyMonteCarloResults,
+    "MonteCarloResults",
+    module = "finstack_quant.statements._monte_carlo",
+    builder = percentile_arrow_table,
+    required_arg = (metric: &str),
+    index = "period"
+);
 
 crate::bindings::macros::serde_repr!(PyMonteCarloResults, "MonteCarloResults", field_order);
 

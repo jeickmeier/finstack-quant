@@ -11,7 +11,6 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::json_bridge::{deserialize_json_with_context, serialize_json_with_context};
 use crate::bindings::module_utils::opt_py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
@@ -684,15 +683,6 @@ pub struct PyCompositeHistoryResult {
 }
 
 impl PyCompositeHistoryResult {
-    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
-        deserialize_json_with_context(json, "invalid composite history JSON")
-            .map(|inner| Self { inner })
-    }
-
-    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
-        serialize_json_with_context(&self.inner, "failed to serialize composite history")
-    }
-
     /// The zero-based row `index`, or a Python `IndexError` when it is out of range.
     fn history_row(&self, index: usize) -> PyResult<&CompositeHistoryRow> {
         self.inner.get(index).ok_or_else(|| {
@@ -730,10 +720,9 @@ impl PyCompositeHistoryResult {
 
 crate::bindings::macros::wire_methods!(
     PyCompositeHistoryResult,
+    Vec<CompositeHistoryRow>,
     "CompositeHistoryResult",
-    module = "finstack_quant.valuations.composite",
-    encode = encode_json,
-    decode = decode_json
+    module = "finstack_quant.valuations.composite"
 );
 
 crate::bindings::macros::py_getters!(PyCompositeHistoryResult |s| {

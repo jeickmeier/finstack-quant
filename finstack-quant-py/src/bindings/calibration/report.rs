@@ -197,7 +197,7 @@ impl PyCalibrationReport {
     fn __repr__(&self) -> String {
         format!(
             "CalibrationReport(success={}, quotes={}, iterations={}, max_residual={:.3e}, rmse={:.3e})",
-            if self.inner.success { "True" } else { "False" },
+            crate::bindings::repr_support::py_bool(self.inner.success),
             self.inner.residuals.len(),
             self.inner.iterations,
             self.inner.max_residual,

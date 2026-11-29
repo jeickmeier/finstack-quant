@@ -246,11 +246,7 @@ impl PyYieldPanel {
             self.inner.num_dates(),
             self.inner.num_tenors(),
             self.inner.tenors,
-            if self.inner.dates.is_some() {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.dates.is_some())
         )
     }
 }
@@ -481,16 +477,8 @@ impl PyDieboldLi {
         format!(
             "DieboldLi(lambda_={:?}, factors_extracted={}, var_fitted={})",
             self.inner.lambda(),
-            if self.inner.factors().is_some() {
-                "True"
-            } else {
-                "False"
-            },
-            if self.inner.phi().is_some() {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.factors().is_some()),
+            crate::bindings::repr_support::py_bool(self.inner.phi().is_some())
         )
     }
 }

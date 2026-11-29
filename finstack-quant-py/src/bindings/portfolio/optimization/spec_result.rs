@@ -156,11 +156,7 @@ impl PyTradeUniverse {
         format!(
             "TradeUniverse(candidates={}, allow_short_candidates={})",
             self.inner.candidates.len(),
-            if self.inner.allow_short_candidates {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.allow_short_candidates),
         )
     }
 }

@@ -94,68 +94,6 @@ py_getters!(PyTailScenarioBreakdown |s| {
 
 #[pymethods]
 impl PyTailScenarioBreakdown {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_arrow")]
-    #[pyo3(signature = (position_ids = None))]
-    fn to_arrow(&self, position_ids: Option<Vec<String>>) -> PyResult<PyArrowTable> {
-        self.to_arrow_table_with_ids(position_ids)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_pandas")]
-    #[pyo3(signature = (position_ids = None))]
-    fn to_pandas<'py>(
-        &self,
-        py: Python<'py>,
-        position_ids: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table_with_ids(position_ids)?)?;
-        PyArrowTable::to_pandas(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_polars")]
-    #[pyo3(signature = (position_ids = None))]
-    fn to_polars<'py>(
-        &self,
-        py: Python<'py>,
-        position_ids: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table_with_ids(position_ids)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.to_pyarrow")]
-    #[pyo3(signature = (position_ids = None))]
-    fn to_pyarrow<'py>(
-        &self,
-        py: Python<'py>,
-        position_ids: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table_with_ids(position_ids)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
-    #[pyo3(signature = (requested_schema = None))]
-    fn __arrow_c_stream__<'py>(
-        &self,
-        py: Python<'py>,
-        requested_schema: Option<Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
-        let _ = requested_schema;
-        self.to_arrow_table_with_ids(None)?.arrow_c_stream(py)
-    }
-
-    fn __arrow_c_schema__<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
-        self.to_arrow_table_with_ids(None)?.arrow_c_schema(py)
-    }
-
-    fn _repr_html_(&self) -> Option<String> {
-        self.to_arrow_table_with_ids(None)
-            .ok()
-            .map(|t| t.render_html())
-    }
-
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.__repr__")]
     fn __repr__(&self) -> String {
         format!(
@@ -166,6 +104,14 @@ impl PyTailScenarioBreakdown {
         )
     }
 }
+
+tabular_methods!(
+    PyTailScenarioBreakdown,
+    "TailScenarioBreakdown",
+    module = "finstack_quant.models.factor.risk._stress",
+    builder = to_arrow_table_with_ids,
+    arg = (position_ids: Option<Vec<String>> = None)
+);
 
 impl PyTailScenarioBreakdown {
     fn to_arrow_table_with_ids(&self, position_ids: Option<Vec<String>>) -> PyResult<PyArrowTable> {

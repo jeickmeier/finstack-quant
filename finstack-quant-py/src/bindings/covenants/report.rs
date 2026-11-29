@@ -70,7 +70,7 @@ impl PyCovenantReport {
                 .as_deref()
                 .map_or("None".to_string(), |id| format!("{id:?}")),
             self.inner.covenant_type,
-            if self.inner.passed { "True" } else { "False" },
+            crate::bindings::repr_support::py_bool(self.inner.passed),
             opt(self.inner.actual_value),
             opt(self.inner.threshold),
             opt(self.inner.headroom),

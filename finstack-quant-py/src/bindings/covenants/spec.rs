@@ -428,11 +428,7 @@ impl PyCovenant {
                 .cure_period_days
                 .map_or("None".to_string(), |d| d.to_string()),
             label(&self.inner.scope)?,
-            if self.inner.is_active {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.is_active),
         ))
     }
 }

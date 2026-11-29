@@ -96,16 +96,6 @@ impl PyFactorCovarianceMatrix {
         Ok(flat)
     }
 
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.to_pandas")]
-    #[pyo3(text_signature = "($self)")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let bound = Bound::new(py, self.to_arrow_table()?)?;
-        let frame = PyArrowTable::to_pandas(&bound, py)?;
-        frame
-            .call_method1("set_index", ("factor_id",))?
-            .call_method1("rename_axis", (py.None(),))
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "FactorCovarianceMatrix(factor_ids={:?}, n_factors={})",
@@ -146,7 +136,7 @@ tabular_methods!(
     PyFactorCovarianceMatrix,
     "FactorCovarianceMatrix",
     module = "finstack_quant.models.factor._config",
-    custom_pandas
+    unnamed_index = "factor_id"
 );
 
 wire_methods!(

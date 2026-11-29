@@ -78,11 +78,7 @@ impl PyVmResult {
             self.inner.date,
             self.inner.post_amount.amount(),
             self.inner.collect_amount.amount(),
-            if self.inner.requires_call() {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.requires_call()),
             self.inner.settlement_date,
         )
     }
@@ -325,11 +321,7 @@ impl PyImResult {
             self.inner.methodology,
             self.inner.mpor_days,
             self.inner.as_of,
-            if self.inner.approximation {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.approximation)
         )
     }
 }

@@ -58,7 +58,7 @@ impl PyArbitrageReport {
     fn __repr__(&self) -> String {
         format!(
             "ArbitrageReport(passed={}, total_violations={}, vol_surface_id='{}')",
-            if self.inner.passed { "True" } else { "False" },
+            crate::bindings::repr_support::py_bool(self.inner.passed),
             self.inner.violations.len(),
             self.inner.vol_surface_id
         )

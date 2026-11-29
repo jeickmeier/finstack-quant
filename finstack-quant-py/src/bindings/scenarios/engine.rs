@@ -173,11 +173,7 @@ impl PyApplicationResult {
             self.inner.report.user_operations,
             self.inner.report.expanded_operations,
             self.inner.report.warnings.len(),
-            if self.inner.model.is_some() {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.model.is_some()),
         )
     }
 }

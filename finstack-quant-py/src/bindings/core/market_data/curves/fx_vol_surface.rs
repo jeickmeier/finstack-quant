@@ -120,11 +120,7 @@ impl PyFxDeltaVolSurface {
             self.inner.id().as_str(),
             self.inner.pair(),
             self.inner.expiries().len(),
-            if self.inner.rr_10d().is_some() {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.rr_10d().is_some())
         )
     }
 }

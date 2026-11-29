@@ -131,11 +131,7 @@ impl PyRiskBudgetResult {
             "RiskBudgetResult(positions={}, total_overbudget={}, has_breach={})",
             self.inner.positions.len(),
             self.inner.total_overbudget,
-            if self.inner.has_breach {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.has_breach),
         )
     }
 }

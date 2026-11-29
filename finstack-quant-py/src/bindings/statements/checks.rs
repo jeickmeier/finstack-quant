@@ -96,32 +96,12 @@ impl PyCheckConfig {
 
 crate::bindings::macros::serde_repr!(PyCheckConfig, "CheckConfig", field_order);
 
-impl PyCheckConfig {
-    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
-        let inner: CheckConfig = crate::bindings::json_bridge::deserialize_json_with_context(
-            json,
-            "invalid CheckConfig JSON",
-        )?;
-        inner.validate().map_err(statements_to_py)?;
-        Ok(Self { inner })
-    }
-
-    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
-        crate::bindings::json_bridge::serialize_json_with_context(
-            &self.inner,
-            "failed to serialize CheckConfig",
-        )
-    }
-}
-
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCheckConfig,
+    CheckConfig,
     "CheckConfig",
     module = "finstack_quant.statements._checks",
-    encode = encode_json,
-    decode = decode_json,
-    input = json,
-    from_signature = "(json, /)"
+    validate_with = statements_to_py
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec")]
@@ -334,30 +314,12 @@ impl PyCheckSuiteSpec {
     }
 }
 
-impl PyCheckSuiteSpec {
-    fn decode_json(_py: Python<'_>, json: &str) -> PyResult<Self> {
-        let inner: CheckSuiteSpec = crate::bindings::json_bridge::deserialize_json_with_context(
-            json,
-            "invalid CheckSuiteSpec JSON",
-        )?;
-        inner.config.validate().map_err(statements_to_py)?;
-        Ok(Self { inner })
-    }
-
-    fn encode_json(&self, _py: Python<'_>) -> PyResult<String> {
-        crate::bindings::json_bridge::serialize_json_with_context(
-            &self.inner,
-            "failed to serialize CheckSuiteSpec",
-        )
-    }
-}
-
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCheckSuiteSpec,
+    CheckSuiteSpec,
     "CheckSuiteSpec",
     module = "finstack_quant.statements._checks",
-    encode = encode_json,
-    decode = decode_json
+    validate_with = statements_to_py
 );
 
 /// Parse one ``builtin_checks`` entry: the ``{"type": ...}`` serde dict.

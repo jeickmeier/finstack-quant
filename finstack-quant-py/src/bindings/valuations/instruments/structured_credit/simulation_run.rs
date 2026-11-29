@@ -22,7 +22,8 @@ crate::bindings::macros::wire_methods!(
     PySimulationRun,
     SimulationRun,
     "SimulationRun",
-    module = "finstack_quant.valuations.instruments._structured_credit.simulation_run"
+    module = "finstack_quant.valuations.instruments._structured_credit.simulation_run",
+    to_dict
 );
 #[pymethods]
 impl PySimulationRun {
@@ -41,10 +42,6 @@ impl PySimulationRun {
                 )
             })
             .collect()
-    }
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.simulation_run", "SimulationRun.to_dict")]
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner)
     }
 }
 

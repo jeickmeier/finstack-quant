@@ -67,11 +67,7 @@ impl PyFxRateResult {
         format!(
             "FxRateResult(rate={}, triangulated={})",
             self.inner.rate,
-            if self.inner.triangulated {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.triangulated),
         )
     }
 }

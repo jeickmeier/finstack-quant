@@ -14,7 +14,6 @@ use finstack_quant_analytics::{
 use finstack_quant_core::dates::Date;
 use numpy::PyArray1;
 use pyo3::prelude::*;
-use pyo3::types::PyCapsule;
 
 fn usize_to_i64(value: usize, field: &str) -> PyResult<i64> {
     i64::try_from(value)
@@ -301,70 +300,21 @@ impl PyMultiFactorResult {
         PyArray1::from_slice(py, &self.inner.betas)
     }
 
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_arrow")]
-    #[pyo3(signature = (factor_names=None))]
-    fn to_arrow(&self, factor_names: Option<Vec<String>>) -> PyResult<PyArrowTable> {
-        self.build_arrow_table(factor_names)
-    }
-
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_pandas")]
-    #[pyo3(signature = (factor_names=None))]
-    fn to_pandas<'py>(
-        &self,
-        py: Python<'py>,
-        factor_names: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.build_arrow_table(factor_names)?)?;
-        PyArrowTable::to_pandas(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_polars")]
-    #[pyo3(signature = (factor_names=None))]
-    fn to_polars<'py>(
-        &self,
-        py: Python<'py>,
-        factor_names: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.build_arrow_table(factor_names)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.to_pyarrow")]
-    #[pyo3(signature = (factor_names=None))]
-    fn to_pyarrow<'py>(
-        &self,
-        py: Python<'py>,
-        factor_names: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.build_arrow_table(factor_names)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
-    #[pyo3(signature = (requested_schema=None))]
-    fn __arrow_c_stream__<'py>(
-        &self,
-        py: Python<'py>,
-        requested_schema: Option<Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyCapsule>> {
-        let _ = requested_schema;
-        self.build_arrow_table(None)?.arrow_c_stream(py)
-    }
-
-    fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
-        self.build_arrow_table(None)?.arrow_c_schema(py)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "MultiFactorResult(alpha={:.6}, r2={:.4}, adj_r2={:.4})",
             self.inner.alpha, self.inner.r_squared, self.inner.adjusted_r_squared
         )
     }
-
-    fn _repr_html_(&self) -> Option<String> {
-        self.build_arrow_table(None).ok().map(|t| t.render_html())
-    }
 }
+
+tabular_methods!(
+    PyMultiFactorResult,
+    "MultiFactorResult",
+    module = "finstack_quant.analytics._types",
+    builder = build_arrow_table,
+    arg = (factor_names: Option<Vec<String>> = None)
+);
 
 impl PyMultiFactorResult {
     fn build_arrow_table(&self, factor_names: Option<Vec<String>>) -> PyResult<PyArrowTable> {

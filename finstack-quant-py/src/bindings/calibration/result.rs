@@ -5,7 +5,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{contract_to_py, core_to_py, serde_json_to_py};
+use crate::errors::{contract_to_py, core_to_py};
 use finstack_quant_calibration::api::schema::CalibrationResultEnvelope;
 use finstack_quant_core::contract::LoadLimits;
 use pyo3::prelude::*;
@@ -25,13 +25,6 @@ pub struct PyCalibrationResult {
 impl PyCalibrationResult {
     pub(crate) fn from_inner(inner: CalibrationResultEnvelope) -> Self {
         Self { inner }
-    }
-
-    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| serde_json::to_string(&self.inner))
-            .map_err(|error| {
-                serde_json_to_py(error, "failed to serialize CalibrationResultEnvelope")
-            })
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
@@ -75,11 +68,7 @@ impl PyCalibrationResult {
         let n = self.inner.result.step_reports.len();
         format!(
             "CalibrationResultEnvelope(success={}, steps={n}, iterations={}, max_residual_ratio={:.2e})",
-            if self.inner.result.report.success {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.result.report.success),
             self.inner.result.report.iterations,
             self.inner
                 .result
@@ -144,6 +133,5 @@ wire_methods!(
     PyCalibrationResult,
     "CalibrationResultEnvelope",
     module = "finstack_quant.calibration._result",
-    encode = encode_json,
     decode = decode_json
 );

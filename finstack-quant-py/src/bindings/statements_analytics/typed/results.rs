@@ -135,62 +135,6 @@ impl PySensitivityResult {
             .collect()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_arrow")]
-    #[pyo3(signature = (metrics=None))]
-    fn to_arrow(&self, metrics: Option<Vec<String>>) -> PyResult<PyArrowTable> {
-        self.to_arrow_table(metrics)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_pandas")]
-    #[pyo3(signature = (metrics=None))]
-    fn to_pandas<'py>(
-        &self,
-        py: Python<'py>,
-        metrics: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table(metrics)?)?;
-        PyArrowTable::to_pandas(&table, py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_polars")]
-    #[pyo3(signature = (metrics=None))]
-    fn to_polars<'py>(
-        &self,
-        py: Python<'py>,
-        metrics: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table(metrics)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.to_pyarrow")]
-    #[pyo3(signature = (metrics=None))]
-    fn to_pyarrow<'py>(
-        &self,
-        py: Python<'py>,
-        metrics: Option<Vec<String>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table(metrics)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
-    #[pyo3(signature = (requested_schema = None))]
-    fn __arrow_c_stream__<'py>(
-        &self,
-        py: Python<'py>,
-        requested_schema: Option<Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
-        let _ = requested_schema;
-        self.to_arrow_table(None)?.arrow_c_stream(py)
-    }
-
-    fn __arrow_c_schema__<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
-        self.to_arrow_table(None)?.arrow_c_schema(py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.get_parameter_value")]
     fn get_parameter_value(&self, scenario_index: usize, parameter: &str) -> PyResult<Option<f64>> {
         self.inner
@@ -209,11 +153,15 @@ impl PySensitivityResult {
             .get_value(scenario_index, node_id, &parse_period_id(period)?)
             .map_err(statements_to_py)
     }
-
-    fn _repr_html_(&self) -> Option<String> {
-        self.to_arrow_table(None).ok().map(|t| t.render_html())
-    }
 }
+
+tabular_methods!(
+    PySensitivityResult,
+    "SensitivityResult",
+    module = "finstack_quant.statements_analytics._typed.results",
+    builder = to_arrow_table,
+    arg = (metrics: Option<Vec<String>> = None)
+);
 
 impl PySensitivityResult {
     fn to_arrow_table(&self, metrics: Option<Vec<String>>) -> PyResult<PyArrowTable> {
@@ -379,10 +327,10 @@ impl PyScenarioResults {
             .cloned()
             .map(|inner| PyStatementResult { inner })
     }
+}
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_arrow")]
-    #[pyo3(text_signature = "($self, metrics)")]
-    fn to_arrow(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
+impl PyScenarioResults {
+    fn to_arrow_table(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
         let refs: Vec<&str> = metrics.iter().map(String::as_str).collect();
         let table = self
             .inner
@@ -390,29 +338,15 @@ impl PyScenarioResults {
             .map_err(crate::errors::statements_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_pandas")]
-    fn to_pandas<'py>(&self, py: Python<'py>, metrics: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
-        let arrow = Bound::new(py, self.to_arrow(metrics)?)?;
-        PyArrowTable::to_pandas(&arrow, py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_polars")]
-    fn to_polars<'py>(&self, py: Python<'py>, metrics: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
-        let arrow = Bound::new(py, self.to_arrow(metrics)?)?;
-        PyArrowTable::to_polars(&arrow, py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.to_pyarrow")]
-    fn to_pyarrow<'py>(
-        &self,
-        py: Python<'py>,
-        metrics: Vec<String>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let arrow = Bound::new(py, self.to_arrow(metrics)?)?;
-        PyArrowTable::to_pyarrow(&arrow, py)
-    }
 }
+
+tabular_methods!(
+    PyScenarioResults,
+    "ScenarioResults",
+    module = "finstack_quant.statements_analytics._typed.results",
+    builder = to_arrow_table,
+    required_arg = (metrics: Vec<String>)
+);
 
 wire_methods!(
     PyScenarioResults,

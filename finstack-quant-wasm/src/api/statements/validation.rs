@@ -133,7 +133,7 @@ pub fn validate_check_suite_spec_json(
 ) -> Result<String, JsValue> {
     validated_json(
         &json,
-        |spec: &finstack_quant_statements::checks::CheckSuiteSpec| spec.config.validate(),
+        |spec: &finstack_quant_statements::checks::CheckSuiteSpec| spec.validate(),
     )
 }
 

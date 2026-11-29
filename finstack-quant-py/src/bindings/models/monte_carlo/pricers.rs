@@ -5,17 +5,13 @@ use super::results::{PyLrmGreeks, PyLsmcResult, PyMoneyEstimate};
 use crate::bindings::macros::py_getters;
 use crate::bindings::models::closed_form::option_market;
 use crate::bindings::pydoc::pydoc;
+use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_models::monte_carlo::convenience;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
 use finstack_quant_models::monte_carlo::pricer::lsmc::LsmcPricer;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricer;
 use pyo3::prelude::*;
-
-/// Render a bool the way Python's `repr` does.
-fn py_bool(value: bool) -> &'static str {
-    if value { "True" } else { "False" }
-}
 
 #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer")]
 #[pyclass(

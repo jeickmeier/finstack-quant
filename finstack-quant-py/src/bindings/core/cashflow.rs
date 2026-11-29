@@ -8,7 +8,7 @@ use crate::bindings::core::dates::daycount::{PyDayCount, PyDayCountContext};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
 use crate::bindings::macros::{label_enum, wire_methods};
-use crate::errors::{core_to_py, type_error};
+use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CFKind")]
 #[pyclass(
@@ -103,16 +103,12 @@ crate::bindings::macros::py_getters!(PyCFKind |s| {
     name -> String = s.inner.to_string();
 });
 
-/// Extract a [`CFKind`] from a `CFKind` wrapper or a snake_case string.
-pub(crate) fn extract_cf_kind(obj: &Bound<'_, PyAny>) -> PyResult<CFKind> {
-    if let Ok(kind) = obj.extract::<PyRef<'_, PyCFKind>>() {
-        return Ok(kind.inner);
-    }
-    if let Ok(name) = obj.extract::<String>() {
-        return name.parse::<CFKind>().map_err(core_to_py);
-    }
-    Err(type_error("expected CFKind or str"))
-}
+crate::bindings::macros::typed_or_label!(
+    pub(crate) fn extract_cf_kind -> CFKind,
+    PyCFKind,
+    "CFKind or str",
+    |name| name.parse::<CFKind>().map_err(core_to_py)
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual")]
 #[pyclass(

@@ -442,6 +442,16 @@ impl CheckSuiteSpec {
         self.formula_checks.len()
     }
 
+    /// Validate the specification's configuration thresholds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when configured tolerances or materiality thresholds
+    /// are negative or non-finite.
+    pub fn validate(&self) -> Result<()> {
+        self.config.validate()
+    }
+
     /// Resolve the spec into a runnable [`CheckSuite`].
     ///
     /// The resolved suite preserves this spec's name, description, and
@@ -453,7 +463,7 @@ impl CheckSuiteSpec {
     /// are negative or non-finite. Formula syntax and references are validated
     /// when the suite runs against a model.
     pub fn resolve(&self) -> Result<CheckSuite> {
-        self.config.validate()?;
+        self.validate()?;
         let mut checks: Vec<Box<dyn Check>> = self
             .builtin_checks
             .iter()

@@ -401,35 +401,14 @@ macro_rules! py_instrument_getters {
     ($ty:ident($name:literal, module = $module:literal) |$wrapper:ident| {
         $($field:ident -> $field_type:ty = $value:expr_2021;)+
     }) => {
-        $crate::bindings::macros::py_getters!($ty |$wrapper| {
-            $(
-                #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".", stringify!($field)))]
-                $field -> $field_type = $value;
-            )+
+        $crate::bindings::macros::py_getters!($ty($name, module = $module) |$wrapper| {
+            $($field -> $field_type = $value;)+
         });
     };
 }
 pub(crate) use py_instrument_getters;
 
-/// Declare getters that use the attached interpreter to render a Rust value.
-macro_rules! py_py_getters {
-    ($ty:ident($name:literal, module = $module:literal) |$wrapper:ident, $py:ident, $py_lifetime:lifetime| {
-        $($field:ident -> $field_type:ty = $value:expr_2021;)+
-    }) => {
-        #[::pyo3::pymethods]
-        impl $ty {
-            $(
-                #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".", stringify!($field)))]
-                #[getter]
-                fn $field<$py_lifetime>(&self, $py: Python<$py_lifetime>) -> $field_type {
-                    let $wrapper = self;
-                    $value
-                }
-            )+
-        }
-    };
-}
-pub(crate) use py_py_getters;
+pub(crate) use crate::bindings::macros::py_py_getters;
 
 /// Declare consuming builder setters. Conversion runs before taking the
 /// Rust builder from its wrapper, so rejected input leaves it available.

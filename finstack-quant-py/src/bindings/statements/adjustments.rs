@@ -117,11 +117,7 @@ impl PyAdjustment {
             self.inner.id,
             self.inner.name,
             self.value_type(),
-            if self.inner.cap.is_some() {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.cap.is_some())
         )
     }
 }
@@ -201,11 +197,7 @@ impl PyAppliedAdjustment {
             self.inner.adjustment_id,
             self.inner.raw_amount.value(),
             self.inner.capped_amount.value(),
-            if self.inner.is_capped {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.is_capped)
         )
     }
 }

@@ -501,7 +501,9 @@ def _schema_host_names() -> set[str]:
     # The public schema namespace is a deliberate host view over the
     # umbrella's artifact registry. Authoring sites name each scope literally.
     bindings = ROOT / "finstack-quant-py/src/bindings"
-    invocation = re.compile(r'schema_registry_functions!\(\s*"[^"]+",\s*"(finstack_quant\.[\w.]+\.schema)"\s*\)')
+    invocation = re.compile(
+        r'(?:domain_schema|schema_registry_functions)!\(\s*"[^"]+",\s*"(finstack_quant\.[\w.]+\.schema)"\s*,?\s*\)'
+    )
     scopes = {scope for file in bindings.rglob("schema.rs") for scope in invocation.findall(file.read_text())}
     schema_source = _code_only((RUST_SRC / "src/schema.rs").read_text())
     rust_names = set(re.findall(_FUNCTION, schema_source))

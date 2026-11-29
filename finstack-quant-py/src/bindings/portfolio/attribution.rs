@@ -55,11 +55,7 @@ impl PyReconciliationReport {
         format!(
             "ReconciliationReport(total_residual={}, is_reconciled={}, tolerance={})",
             self.inner.total_residual,
-            if self.inner.is_reconciled {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.is_reconciled),
             self.inner.tolerance,
         )
     }

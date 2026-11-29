@@ -74,11 +74,7 @@ impl PyMarginUtilization {
             self.inner.posted.amount(),
             self.inner.required.amount(),
             self.inner.ratio,
-            if self.inner.is_adequate() {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.is_adequate())
         )
     }
 }

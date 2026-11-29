@@ -9,7 +9,7 @@ use finstack_quant_core::cashflow::{CashFlow, CashFlowParams};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use pyo3::prelude::*;
-use pyo3::types::{PyCapsule, PyString};
+use pyo3::types::PyString;
 
 use super::specs::date_money_to_py;
 use crate::bindings::cashflows::aggregation::PyPeriodAggregation;
@@ -441,51 +441,6 @@ impl PyCashFlowSchedule {
             .build()
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_arrow")]
-    #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false))]
-    fn to_arrow(&self, outstanding: bool) -> PyResult<PyArrowTable> {
-        self.build_arrow_table(outstanding)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_pandas")]
-    #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false))]
-    fn to_pandas<'py>(&self, py: Python<'py>, outstanding: bool) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.build_arrow_table(outstanding)?)?;
-        PyArrowTable::to_pandas(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_polars")]
-    #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false))]
-    fn to_polars<'py>(&self, py: Python<'py>, outstanding: bool) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.build_arrow_table(outstanding)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.to_pyarrow")]
-    #[allow(clippy::wrong_self_convention)]
-    #[pyo3(signature = (outstanding=false))]
-    fn to_pyarrow<'py>(&self, py: Python<'py>, outstanding: bool) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.build_arrow_table(outstanding)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
-    #[pyo3(signature = (requested_schema = None))]
-    fn __arrow_c_stream__<'py>(
-        &self,
-        py: Python<'py>,
-        requested_schema: Option<Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyCapsule>> {
-        let _ = requested_schema;
-        self.build_arrow_table(false)?.arrow_c_stream(py)
-    }
-
-    fn __arrow_c_schema__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyCapsule>> {
-        self.build_arrow_table(false)?.arrow_c_schema(py)
-    }
-
     fn __repr__(&self) -> String {
         let notional = self.inner.get_notional();
         format!(
@@ -499,13 +454,15 @@ impl PyCashFlowSchedule {
                 .unwrap_or_default(),
         )
     }
-
-    fn _repr_html_(&self) -> Option<String> {
-        self.build_arrow_table(false)
-            .ok()
-            .map(|table| table.render_html())
-    }
 }
+
+crate::bindings::macros::tabular_methods!(
+    PyCashFlowSchedule,
+    "CashFlowSchedule",
+    module = "finstack_quant.cashflows.builder._schedule",
+    builder = build_arrow_table,
+    arg = (outstanding: bool = false)
+);
 
 impl PyCashFlowSchedule {
     fn build_arrow_table(&self, outstanding: bool) -> PyResult<PyArrowTable> {

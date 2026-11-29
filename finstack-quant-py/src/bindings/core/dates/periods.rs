@@ -34,26 +34,21 @@ impl PyPeriodKind {
     }
 }
 
-label_enum!(PyPeriodKind, PeriodKind, "PeriodKind", module = "finstack_quant.core.dates._periods", {
-    DAILY => Daily,
-    WEEKLY => Weekly,
-    MONTHLY => Monthly,
-    QUARTERLY => Quarterly,
-    SEMI_ANNUAL => SemiAnnual,
-    ANNUAL => Annual,
-});
-
-#[pymethods]
-impl PyPeriodKind {
-    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.from_name")]
-    #[classmethod]
-    #[pyo3(text_signature = "($cls, name)")]
-    fn from_name(_cls: &Bound<'_, PyType>, name: &str) -> PyResult<Self> {
-        name.parse::<PeriodKind>()
-            .map(Self::from_inner)
-            .map_err(core_to_py)
+label_enum!(
+    PyPeriodKind,
+    PeriodKind,
+    "PeriodKind",
+    module = "finstack_quant.core.dates._periods",
+    from_name,
+    {
+        DAILY => Daily,
+        WEEKLY => Weekly,
+        MONTHLY => Monthly,
+        QUARTERLY => Quarterly,
+        SEMI_ANNUAL => SemiAnnual,
+        ANNUAL => Annual,
     }
-}
+);
 
 crate::bindings::macros::py_getters!(PyPeriodKind |s| {
     #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.annualization_factor")]
@@ -231,11 +226,7 @@ impl PyPeriod {
             self.inner.id,
             self.inner.start,
             self.inner.end,
-            if self.inner.is_actual {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.is_actual),
         )
     }
 

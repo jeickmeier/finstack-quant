@@ -313,13 +313,6 @@ impl PyStatementResult {
         self.inner.meta.parallel
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_arrow")]
-    #[pyo3(signature = (orient = "long"))]
-    #[pyo3(text_signature = "($self, orient='long')")]
-    fn to_arrow(&self, orient: &str) -> PyResult<PyArrowTable> {
-        self.to_arrow_table(orient)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_pandas")]
     #[pyo3(signature = (orient = "long"))]
     #[pyo3(text_signature = "($self, orient='long')")]
@@ -333,43 +326,6 @@ impl PyStatementResult {
         }
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_polars")]
-    #[pyo3(signature = (orient = "long"))]
-    #[pyo3(text_signature = "($self, orient='long')")]
-    fn to_polars<'py>(&self, py: Python<'py>, orient: &str) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table(orient)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_pyarrow")]
-    #[pyo3(signature = (orient = "long"))]
-    #[pyo3(text_signature = "($self, orient='long')")]
-    fn to_pyarrow<'py>(&self, py: Python<'py>, orient: &str) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.to_arrow_table(orient)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
-    #[pyo3(signature = (requested_schema = None))]
-    fn __arrow_c_stream__<'py>(
-        &self,
-        py: Python<'py>,
-        requested_schema: Option<Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
-        let _ = requested_schema;
-        self.to_arrow_table("long")?.arrow_c_stream(py)
-    }
-
-    fn __arrow_c_schema__<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Bound<'py, pyo3::types::PyCapsule>> {
-        self.to_arrow_table("long")?.arrow_c_schema(py)
-    }
-
-    fn _repr_html_(&self) -> Option<String> {
-        self.to_arrow_table("wide").ok().map(|t| t.render_html())
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "StatementResult(nodes={}, periods={})",
@@ -378,6 +334,16 @@ impl PyStatementResult {
         )
     }
 }
+
+crate::bindings::macros::tabular_methods!(
+    PyStatementResult,
+    "StatementResult",
+    module = "finstack_quant.statements._evaluator",
+    builder = to_arrow_table,
+    arg = (orient: &str = "long"),
+    html_arg = "wide",
+    custom_pandas
+);
 
 impl PyStatementResult {
     fn to_arrow_table(&self, orient: &str) -> PyResult<PyArrowTable> {

@@ -22,15 +22,11 @@ crate::bindings::macros::wire_methods!(
     PyStandardDealParams,
     StandardDealParams,
     "StandardDealParams",
-    module = "finstack_quant.valuations.instruments._structured_credit.standard_deal_params"
+    module = "finstack_quant.valuations.instruments._structured_credit.standard_deal_params",
+    to_dict
 );
 #[pymethods]
 impl PyStandardDealParams {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.to_dict")]
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.__init__")]
     #[new]
     #[pyo3(

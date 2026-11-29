@@ -434,11 +434,7 @@ impl PySabrCalibrator {
             self.inner.tolerance(),
             self.inner.max_iterations(),
             shift,
-            if self.inner.atm_pinning() {
-                "True"
-            } else {
-                "False"
-            }
+            crate::bindings::repr_support::py_bool(self.inner.atm_pinning())
         )
     }
 }

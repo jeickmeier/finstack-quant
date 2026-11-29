@@ -14,7 +14,7 @@ use pyo3::types::{PyByteArray, PyBytes, PyDict, PyModule, PyString};
 use super::container::PyPortfolio;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
-use crate::errors::{diagnostics_to_py, display_to_py, materialization_to_py, type_error};
+use crate::errors::{diagnostics_to_py, materialization_to_py, type_error};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "InstrumentArtifactCache")]
 #[pyclass(
@@ -248,24 +248,10 @@ pub fn register(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-impl PyMaterializationReport {
-    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| serde_json::to_string(self.inner.as_ref()))
-            .map_err(display_to_py)
-    }
-
-    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
-        let inner = py
-            .detach(|| serde_json::from_str(json))
-            .map_err(display_to_py)?;
-        Ok(Self::from_inner(inner))
-    }
-}
-
 crate::bindings::macros::wire_methods!(
     PyMaterializationReport,
+    MaterializationReport,
     "MaterializationReport",
     module = "finstack_quant.portfolio._materialization",
-    encode = encode_json,
-    decode = decode_json
+    arc
 );

@@ -38,19 +38,12 @@ fn parse_comparison_op(op: &str) -> PyResult<ComparisonOp> {
     op.parse().map_err(portfolio_to_py)
 }
 
-/// Accept an ``Inequality`` object or one of its string spellings
-/// (``"le"``/``"<="``, ``"ge"``/``">="``, ``"eq"``/``"=="``).
-fn extract_inequality(op: &Bound<'_, PyAny>) -> PyResult<Inequality> {
-    if let Ok(typed) = op.cast::<PyInequality>() {
-        return Ok(typed.borrow().inner);
-    }
-    let text: String = op.extract().map_err(|_| {
-        crate::errors::type_error(
-            "expected an Inequality or one of 'le', '<=', 'ge', '>=', 'eq', '=='",
-        )
-    })?;
-    text.parse().map_err(portfolio_to_py)
-}
+crate::bindings::macros::typed_or_label!(
+    fn extract_inequality -> Inequality,
+    PyInequality,
+    "an Inequality or one of 'le', '<=', 'ge', '>=', 'eq', '=='",
+    |text| text.parse().map_err(portfolio_to_py)
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric")]
 #[pyclass(

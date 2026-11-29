@@ -73,11 +73,7 @@ impl PyPositionValue {
             self.inner.position_id.as_str(),
             self.inner.value_base.amount(),
             self.inner.value_base.currency(),
-            if self.inner.risk_metrics_complete {
-                "True"
-            } else {
-                "False"
-            },
+            crate::bindings::repr_support::py_bool(self.inner.risk_metrics_complete),
         )
     }
 }

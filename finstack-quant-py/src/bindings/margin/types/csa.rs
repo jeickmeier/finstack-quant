@@ -422,11 +422,7 @@ impl PyEligibleCollateralSchedule {
             self.inner
                 .default_haircut
                 .map_or("None".to_string(), |h| h.to_string()),
-            if self.inner.rehypothecation_allowed {
-                "True"
-            } else {
-                "False"
-            }
+            py_bool(self.inner.rehypothecation_allowed)
         )
     }
 }

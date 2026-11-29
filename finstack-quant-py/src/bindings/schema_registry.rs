@@ -116,23 +116,27 @@ fn pretty_json(value: &impl serde::Serialize, context: &str) -> PyResult<String>
 macro_rules! schema_registry_functions {
     ($domain:literal, $module:literal) => {
         #[doc = $crate::bindings::pydoc::pydoc!($module, "index")]
-        #[pyfunction]
+        #[::pyo3::pyfunction]
         #[pyo3(text_signature = "()")]
-        fn index(py: Python<'_>) -> PyResult<String> {
+        fn index(py: ::pyo3::Python<'_>) -> ::pyo3::PyResult<String> {
             $crate::bindings::schema_registry::index_json(py, Some($domain))
         }
 
         #[doc = $crate::bindings::pydoc::pydoc!($module, "get")]
-        #[pyfunction]
+        #[::pyo3::pyfunction]
         #[pyo3(signature = (selector, profile = "canonical"), text_signature = "(selector, profile='canonical')")]
-        fn get(py: Python<'_>, selector: &str, profile: &str) -> PyResult<String> {
+        fn get(py: ::pyo3::Python<'_>, selector: &str, profile: &str) -> ::pyo3::PyResult<String> {
             $crate::bindings::schema_registry::get_json(py, Some($domain), selector, profile)
         }
 
         #[doc = $crate::bindings::pydoc::pydoc!($module, "validate")]
-        #[pyfunction]
+        #[::pyo3::pyfunction]
         #[pyo3(text_signature = "(selector, payload)")]
-        fn validate(py: Python<'_>, selector: &str, payload: &str) -> PyResult<String> {
+        fn validate(
+            py: ::pyo3::Python<'_>,
+            selector: &str,
+            payload: &str,
+        ) -> ::pyo3::PyResult<String> {
             $crate::bindings::schema_registry::validate_json(py, Some($domain), selector, payload)
         }
 
@@ -141,13 +145,38 @@ macro_rules! schema_registry_functions {
         /// # Errors
         ///
         /// Returns a `PyErr` if any function cannot be registered.
-        fn add_registry_functions(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
-            m.add_function(wrap_pyfunction!(index, m)?)?;
-            m.add_function(wrap_pyfunction!(get, m)?)?;
-            m.add_function(wrap_pyfunction!(validate, m)?)?;
+        fn add_registry_functions(
+            m: &::pyo3::Bound<'_, ::pyo3::types::PyModule>,
+        ) -> ::pyo3::PyResult<()> {
+            use ::pyo3::types::PyModuleMethods as _;
+            m.add_function(::pyo3::wrap_pyfunction!(index, m)?)?;
+            m.add_function(::pyo3::wrap_pyfunction!(get, m)?)?;
+            m.add_function(::pyo3::wrap_pyfunction!(validate, m)?)?;
             Ok(())
         }
     };
 }
 
+/// Generate a complete standard `finstack_quant.<domain>.schema` binding module
+/// exposing `get`, `index`, and `validate`.
+macro_rules! domain_schema {
+    ($domain:literal, $module:literal) => {
+        $crate::bindings::schema_registry::schema_registry_functions!($domain, $module);
+
+        /// Register the scoped Python schema namespace.
+        pub fn register(
+            _py: ::pyo3::Python<'_>,
+            parent: &::pyo3::Bound<'_, ::pyo3::types::PyModule>,
+        ) -> ::pyo3::PyResult<()> {
+            $crate::bindings::schema_registry::register_schema_namespace(
+                parent,
+                $crate::bindings::pydoc::pydoc!($module, "__module__"),
+                &["get", "index", "validate"],
+                add_registry_functions,
+            )
+        }
+    };
+}
+
+pub(crate) use domain_schema;
 pub(crate) use schema_registry_functions;
