@@ -127,6 +127,7 @@ wire_methods!(
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_butterfly_grid")]
 #[pyfunction]
 #[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
+#[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
 fn check_butterfly_grid<'py>(
     py: Python<'py>,
     expiries: Vec<f64>,
@@ -149,6 +150,7 @@ fn check_butterfly_grid<'py>(
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_calendar_spread_grid")]
 #[pyfunction]
 #[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
+#[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
 fn check_calendar_spread_grid<'py>(
     py: Python<'py>,
     expiries: Vec<f64>,
@@ -187,6 +189,7 @@ fn check_local_vol_density_grid<'py>(
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "check_surface_grid")]
 #[pyfunction]
 #[pyo3(signature = (expiries, strikes, vols, forward_prices, tolerance = model_arbitrage::DEFAULT_ARBITRAGE_TOLERANCE))]
+#[pyo3(text_signature = "(expiries, strikes, vols, forward_prices, tolerance=1e-10)")]
 fn check_surface_grid(
     expiries: Vec<f64>,
     strikes: Vec<f64>,

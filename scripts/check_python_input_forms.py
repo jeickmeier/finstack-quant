@@ -1,12 +1,13 @@
-"""Keep JSON text out of the Python API except at its named loaders and ``to_json``.
+"""Keep the input forms of the Python API to one per value, and say what each dict holds.
 
 In the Python API a ``str`` argument is a value: a label, a code, a date, an id.
 It is never a JSON document. JSON text enters through a named loader
 (``T.from_json``) or ``json.loads``, and the text of a
-result comes from ``to_json()``.
+result comes from ``to_json()``. A ``dict`` argument is the serde form of a
+Rust type, and its annotation names that type.
 
 This check reads the ``.pyi`` stubs under ``finstack-quant-py/finstack_quant``
-and applies two rules.
+and applies four rules.
 
 Input. A parameter whose annotation holds ``str`` in the same union as a class
 the package defines offers two ways to pass one value, so it fails.
@@ -17,6 +18,16 @@ text itself.
 Output. A public function or member named ``*_json`` (other than ``to_json``
 and ``from_json``) is a text twin of a typed form, so it fails unless it is
 listed in ``JSON_NAMED``.
+
+Dict shape. A public parameter annotated only as a dict of unnamed shape
+(``dict[str, Any]``, ``dict[str, object]``, ``Mapping[str, Any]``, with or
+without ``None``) fails unless it is listed in ``UNTYPED_DICTS``. The types to
+name are generated from the Rust JSON schemas into
+``finstack_quant/_wire/<crate>.pyi`` (``scripts/generate_python_wire_types.py``).
+
+Hand-written shapes. A ``TypedDict`` written by hand in a stub fails unless it
+is listed in ``HAND_WRITTEN_TYPED_DICTS``: a dict a parameter takes has a
+generated type, so a hand-written one needs its reason.
 
 Every exempt entry carries its reason, and an entry that no longer matches
 anything is also an error, so the lists cannot go stale.
@@ -82,9 +93,6 @@ LABEL_CLASSES: dict[str, str] = {
 
 # Parameters whose subject is the JSON text: (stub path under the package, qualified name, parameter).
 TEXT_PARAMETERS: dict[tuple[str, str, str], str] = {
-    ("portfolio/_cashflows.pyi", "net_in_currency_by_date", "cashflows"): (
-        "also reads a by-date ladder that PortfolioCashflows.from_json does not load"
-    ),
     ("scenarios/_templates.pyi", "validate_scenario_spec", "scenario"): (
         "reports on a spec that ScenarioSpec.from_json rejects"
     ),
@@ -101,6 +109,9 @@ JSON_NAMED: dict[tuple[str, str], str] = {
     ("covenants/_operations.pyi", "validate_covenant_engine_json"): _VALIDATES,
     ("covenants/_operations.pyi", "validate_covenant_report_json"): _VALIDATES,
     ("covenants/_operations.pyi", "validate_covenant_spec_json"): _VALIDATES,
+    ("portfolio/_cashflows.pyi", "net_in_currency_by_date_json"): (
+        "reads a bare by-date ladder that PortfolioCashflows.from_json does not load"
+    ),
     ("portfolio/_cashflows.pyi", "PortfolioCashflows.collapse_to_base_by_date_kind_json"): (
         "exact decimal amounts; the typed form is a float64 table"
     ),
@@ -119,6 +130,141 @@ JSON_NAMED: dict[tuple[str, str], str] = {
 
 # The two names that carry JSON text for every type.
 _JSON_FORM_NAMES = frozenset({"to_json", "from_json"})
+
+_FEATURE_PARAMS = (
+    "the parameters of one feature operation: the Rust side reads the keys by hand from untyped JSON, "
+    "so no Rust type or schema has this shape"
+)
+_INSTRUMENTS = "valuations/instruments"
+_CALIBRATION_STEP_FIELDS = (
+    "the kind-specific authoring fields without the persisted step's tag, id, or quote-set requirement, "
+    "and with omitted output identifiers filled in by Rust; no generated type has this shape"
+)
+
+# Public parameters annotated as a dict of unnamed shape: (stub path under the package, qualified name, parameter).
+UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
+    **{
+        ("calibration/_envelope.pyi", f"CalibrationStep.{kind}", "params"): _CALIBRATION_STEP_FIELDS
+        for kind in (
+            "base_correlation",
+            "cap_floor_hull_white",
+            "discount",
+            "forward",
+            "hazard",
+            "hull_white",
+            "inflation",
+            "parametric",
+            "student_t",
+            "svi_surface",
+            "swaption_vol",
+            "vol_surface",
+            "xccy_basis",
+        )
+    },
+    ("calibration/_quotes/rates_vol.pyi", "CdsQuote.upfront", "params"): (
+        "the fields of the `cds_upfront` variant of `CdsQuote` without its `type` tag, which the binding adds; "
+        "no generated type has that shape"
+    ),
+    ("features/dataframe.pyi", "cross_sectional", "params"): _FEATURE_PARAMS,
+    ("features/dataframe.pyi", "grouped", "params"): _FEATURE_PARAMS,
+    ("features/dataframe.pyi", "neutralize", "params"): _FEATURE_PARAMS,
+    ("features/dataframe.pyi", "pairwise", "params"): _FEATURE_PARAMS,
+    ("features/dataframe.pyi", "rolling_regression_residual", "params"): _FEATURE_PARAMS,
+    ("features/dataframe.pyi", "timeseries", "params"): _FEATURE_PARAMS,
+    ("portfolio/_container.pyi", "Portfolio.from_spec", "spec"): (
+        "`PortfolioSpec` reaches every instrument and, through them, `CashFlowAccrual`, a class the host proof "
+        "has no instance of (scripts/prove_python_wire_host_types.py)"
+    ),
+    ("statements/_types/forecast.pyi", "ForecastSpec.__init__", "params"): (
+        "the parameters of the forecast method named by `method`: the keys differ by method, and the binding "
+        "rewrites `seed` before serde"
+    ),
+    ("statements/_types/model.pyi", "NodeSpec.__init__", "meta"): (
+        "free-form metadata: any JSON object is stored as given"
+    ),
+    (f"{_INSTRUMENTS}/_instruments/bond.pyi", "BondBuilder.custom_cashflows", "value"): (
+        "`CashFlowSchedule` reaches `CashFlowAccrual`, a class the host proof has no instance of "
+        "(scripts/prove_python_wire_host_types.py)"
+    ),
+    (f"{_INSTRUMENTS}/_json_validation.pyi", "instrument_envelope_from_spec", "spec"): (
+        "the bare spec of the instrument named by `type_tag`: its shape differs by instrument"
+    ),
+}
+
+_RETURNED = (
+    "the shape of a returned dict: a generated wire type is an input type (a key may hold a host object), "
+    "and a returned dict never holds one"
+)
+_RETURNED_TOO = (
+    "also the shape a getter returns: a returned dict never holds a host object, so the generated input type "
+    "does not describe it"
+)
+_READ_BY_HAND = "the binding reads these keys by hand; no Rust serde type has this shape"
+_STEP_PARAMS = "calibration/_step_params.pyi"
+_XVA = "margin/_xva.pyi"
+_EXPOSURE_KWARGS = (
+    "the keyword arguments of `ExposureProfile(...)`, spelt for `Unpack`, which takes a TypedDict class "
+    "and not the generated alias"
+)
+_EXPOSURE_FACTOR = (
+    "narrower than the generated `ExposureFactor`, as the runtime is: the exposure engine takes two of the "
+    "five `curve_kind` labels"
+)
+_DCF_SHOCKS = "statements_analytics/_valuation/sensitivity.pyi"
+
+# TypedDicts written by hand in a stub: (stub path under the package, class name).
+HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
+    ("calibration/_report.pyi", "_DependencyGraph"): _RETURNED,
+    ("calibration/_report.pyi", "_DependencyNode"): _RETURNED,
+    (_STEP_PARAMS, "_BaseCorrelationParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_CapFloorHullWhiteStepParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_DiscountCurveParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_ForwardCurveParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_HazardCurveParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_HullWhiteStepParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_InflationCurveParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_ParametricCurveParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_StudentTParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_SviSurfaceParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_SwaptionVolParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_VolSurfaceParamsFields"): _RETURNED,
+    (_STEP_PARAMS, "_XccyBasisParamsFields"): _RETURNED,
+    ("core/market_data/_curves/forward.pyi", "_ForwardCurveOptions"): _READ_BY_HAND,
+    ("core/market_data/_curves/price.pyi", "_PriceCurveOptions"): _READ_BY_HAND,
+    ("margin/_regulatory/frtb.pyi", "_DrcPositionFields"): _RETURNED,
+    (_XVA, "_ExposureDiagnosticsFields"): _EXPOSURE_KWARGS,
+    (_XVA, "_ExposureProfileFields"): _EXPOSURE_KWARGS,
+    (_XVA, "_ExternalExposureBasis"): _RETURNED_TOO,
+    (_XVA, "_SimulatedExposureBasis"): _RETURNED_TOO,
+    (_XVA, "_MvaInterval"): _RETURNED,
+    (_XVA, "_MvaPoint"): _RETURNED,
+    ("models/volatility/_volatility_arbitrage.pyi", "_ArbitrageViolation"): _RETURNED,
+    ("models/volatility/_volatility_arbitrage.pyi", "_ViolationLocation"): _RETURNED,
+    ("portfolio/_exposure.pyi", "_EquityExposureFactor"): _EXPOSURE_FACTOR,
+    ("portfolio/_exposure.pyi", "_FxExposureFactor"): _EXPOSURE_FACTOR,
+    ("portfolio/_exposure.pyi", "_RateExposureFactor"): _EXPOSURE_FACTOR,
+    ("portfolio/_margin.pyi", "_FrtbUnmappedPosition"): _RETURNED,
+    ("statements_analytics/_credit_context.pyi", "_ReferenceValue"): (
+        "narrower than the generated `CreditReferenceValue`, as the runtime is: the credit context takes two of "
+        "the six `measure` labels"
+    ),
+    ("statements_analytics/_ecl/impaired.pyi", "_ImpairedEclOutcome"): _RETURNED,
+    (_DCF_SHOCKS, "_DcfShockReport"): _RETURNED,
+    (_DCF_SHOCKS, "_MoneyWire"): _RETURNED,
+    (_DCF_SHOCKS, "_PricedEndpoint"): _RETURNED,
+    (_DCF_SHOCKS, "_ShockPair"): _RETURNED,
+    (_DCF_SHOCKS, "_UnavailableEndpoint"): _RETURNED,
+    (f"{_INSTRUMENTS}/_bond_breakeven.pyi", "BondBreakevenConfig"): (
+        "narrower than the generated `BreakevenConfig`, as the runtime is: the bond ladder takes three of the five "
+        "`target` labels; it is also the shape `config` returns"
+    ),
+    (f"{_INSTRUMENTS}/_typed_bond_future.pyi", "BondFutureSpecs"): _RETURNED_TOO,
+    (f"{_INSTRUMENTS}/_typed_bond_future.pyi", "DeliverableBond"): _RETURNED_TOO,
+    (f"{_INSTRUMENTS}/_typed_listed.pyi", "FutureOptionFields"): _RETURNED,
+}
+
+_MAPPING_NAMES = frozenset({"dict", "Dict", "Mapping", "MutableMapping"})
+_UNNAMED_VALUES = frozenset({"Any", "object"})
 
 
 @dataclass(frozen=True)
@@ -338,6 +484,89 @@ def find_json_named(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, str]
     return named
 
 
+def _is_public(owner: str) -> bool:
+    """Whether a qualified name is public: no private part, a dunder method aside."""
+    return not any(part.startswith("_") and not part.startswith("__") for part in owner.split("."))
+
+
+def _is_unnamed_dict(node: ast.expr) -> bool:
+    """Whether ``node`` is ``dict[str, Any]`` or one of its spellings."""
+    if not (isinstance(node, ast.Subscript) and _name(node.value) in _MAPPING_NAMES):
+        return False
+    if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
+        return False
+    key, value = node.slice.elts
+    return _name(key) == "str" and _name(value) in _UNNAMED_VALUES
+
+
+def find_untyped_dicts(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, str, str]]:
+    """List every public parameter annotated only as a dict of unnamed shape.
+
+    Parameters
+    ----------
+    trees : dict[Path, ast.Module]
+        Parsed stub modules keyed by their path.
+
+    Returns:
+    -------
+    list[tuple[Path, int, str, str]]
+        ``(path, line, qualified name, parameter)`` for each parameter whose
+        annotation, with module-level aliases expanded and ``None`` set aside,
+        is ``dict[str, Any]``, ``dict[str, object]`` or the ``Mapping``
+        spelling of either. A dict beside another type is not listed.
+    """
+    found: list[tuple[Path, int, str, str]] = []
+    for path, tree in trees.items():
+        aliases = type_aliases(tree)
+        for owner, function in _functions(tree.body, ()):
+            if not _is_public(owner):
+                continue
+            for parameter in _parameters(function):
+                if parameter.annotation is None:
+                    continue
+                members = [
+                    member
+                    for member in _flatten(parameter.annotation, aliases, frozenset())
+                    if not (isinstance(member, ast.Constant) and member.value is None)
+                ]
+                if len(members) == 1 and _is_unnamed_dict(members[0]):
+                    found.append((path, parameter.lineno, owner, parameter.arg))
+    return found
+
+
+def find_typed_dicts(trees: dict[Path, ast.Module]) -> list[tuple[Path, int, str]]:
+    """List every ``TypedDict`` a stub declares.
+
+    Parameters
+    ----------
+    trees : dict[Path, ast.Module]
+        Parsed stub modules keyed by their path.
+
+    Returns:
+    -------
+    list[tuple[Path, int, str]]
+        ``(path, line, class name)`` for each class with ``TypedDict`` among
+        its bases, each class that extends one declared earlier in the same
+        stub, and each ``Name = TypedDict("Name", ...)`` assignment.
+    """
+    found: list[tuple[Path, int, str]] = []
+    for path, tree in trees.items():
+        declared = {"TypedDict"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and any(_name(base) in declared for base in node.bases):
+                declared.add(node.name)
+                found.append((path, node.lineno, node.name))
+            elif (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Call)
+                and _name(node.value.func) == "TypedDict"
+            ):
+                found.append((path, node.lineno, node.targets[0].id))
+    return found
+
+
 def check(stub_root: Path) -> list[str]:
     """Check every stub under ``stub_root`` and return the diagnostics.
 
@@ -351,7 +580,13 @@ def check(stub_root: Path) -> list[str]:
     list[str]
         One line per violation or stale exemption; empty when the tree is clean.
     """
-    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in sorted(stub_root.rglob("*.pyi"))}
+    # The generated wire types (scripts/generate_python_wire_types.py) are type shapes with the
+    # names of Rust types, not parameters of the public API; they are not inputs to this check.
+    trees = {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted(stub_root.rglob("*.pyi"))
+        if "_wire" not in path.relative_to(stub_root).parts
+    }
     used_labels: set[str] = set()
     used_text: set[tuple[str, str, str]] = set()
     diagnostics: list[str] = []
@@ -382,6 +617,29 @@ def check(stub_root: Path) -> list[str]:
             f"{shown}:{line}: {owner} is named `*_json`; return the typed value and let callers take "
             "text from `to_json()`, or list it in JSON_NAMED with its reason"
         )
+    shown_root = stub_root.parent.parent
+    used_untyped: set[tuple[str, str, str]] = set()
+    for path, line, owner, parameter in find_untyped_dicts(trees):
+        key = (path.relative_to(stub_root).as_posix(), owner, parameter)
+        if key in UNTYPED_DICTS:
+            used_untyped.add(key)
+            continue
+        shown = path.relative_to(shown_root) if path.is_relative_to(shown_root) else path
+        diagnostics.append(
+            f"{shown}:{line}: {owner}({parameter}) is a dict of unnamed shape; annotate it with the wire type "
+            "of the Rust type it is read into (finstack_quant/_wire), or list it in UNTYPED_DICTS with its reason"
+        )
+    used_typed_dicts: set[tuple[str, str]] = set()
+    for path, line, name in find_typed_dicts(trees):
+        key = (path.relative_to(stub_root).as_posix(), name)
+        if key in HAND_WRITTEN_TYPED_DICTS:
+            used_typed_dicts.add(key)
+            continue
+        shown = path.relative_to(shown_root) if path.is_relative_to(shown_root) else path
+        diagnostics.append(
+            f"{shown}:{line}: {name} is a hand-written TypedDict; use the generated wire type of the Rust type "
+            "(finstack_quant/_wire), or list it in HAND_WRITTEN_TYPED_DICTS with its reason"
+        )
     diagnostics.extend(
         f"LABEL_CLASSES entry {name!r} matches no parameter; remove it"
         for name in sorted(set(LABEL_CLASSES) - used_labels)
@@ -392,6 +650,14 @@ def check(stub_root: Path) -> list[str]:
     )
     diagnostics.extend(
         f"JSON_NAMED entry {key!r} matches no function; remove it" for key in sorted(set(JSON_NAMED) - used_named)
+    )
+    diagnostics.extend(
+        f"UNTYPED_DICTS entry {key!r} matches no parameter; remove it"
+        for key in sorted(set(UNTYPED_DICTS) - used_untyped)
+    )
+    diagnostics.extend(
+        f"HAND_WRITTEN_TYPED_DICTS entry {key!r} matches no TypedDict; remove it"
+        for key in sorted(set(HAND_WRITTEN_TYPED_DICTS) - used_typed_dicts)
     )
     return diagnostics
 

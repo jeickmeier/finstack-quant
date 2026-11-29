@@ -8,7 +8,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, hw1f_delayed_coupon_adjustment,
+    HullWhiteCalibrationParams, hw_b, hw_ln_a, hw1f_delayed_coupon_adjustment,
 };
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::types::OptionType;
@@ -155,6 +155,76 @@ impl HwSwaptionCashflows {
         }
     }
 
+    /// Precompute path-independent Hull-White affine bond coefficients
+    /// `(ln A(t, T), B(t, T))` and delayed-coupon adjustments for one exercise
+    /// date so repeated LSMC path evaluations avoid recomputing curve lookups
+    /// and finite-difference forwards.
+    pub(crate) fn prepare_affine(
+        &self,
+        t: f64,
+        kappa: f64,
+        sigma: f64,
+        discount_curve_fn: impl Fn(f64) -> f64,
+    ) -> Result<PreparedHwExerciseCashflows> {
+        let mut unique_times: Vec<f64> = Vec::new();
+        let mut bond_coeffs: Vec<(f64, f64)> = Vec::new();
+        let mut intern = |maturity: f64| -> Result<usize> {
+            let bits = maturity.to_bits();
+            if let Some(pos) = unique_times.iter().position(|u| u.to_bits() == bits) {
+                return Ok(pos);
+            }
+            let b = hw_b(kappa, t, maturity);
+            let ln_a = hw_ln_a(kappa, sigma, t, maturity, &discount_curve_fn)?;
+            let idx = unique_times.len();
+            unique_times.push(maturity);
+            bond_coeffs.push((ln_a, b));
+            Ok(idx)
+        };
+
+        let mut fixed = Vec::with_capacity(self.fixed.len());
+        for &(pay, tau) in &self.fixed {
+            fixed.push((intern(pay)?, tau));
+        }
+
+        let mut float = Vec::with_capacity(self.float.len());
+        for &(start, end, pay, tau, reset) in &self.float {
+            let adjustment = hw1f_delayed_coupon_adjustment(
+                HullWhiteCalibrationParams { kappa, sigma },
+                t,
+                start,
+                end,
+                pay,
+                reset,
+                self.compounded,
+            );
+            float.push((
+                intern(start)?,
+                intern(end)?,
+                intern(pay)?,
+                self.spread * tau,
+                adjustment,
+            ));
+        }
+
+        let (payoff_bond_idx, total_fixed_tau) = match self.payoff {
+            PayoffAnnuity::ParYield { .. } => (Some(intern(self.cash_settlement_time)?), 0.0),
+            PayoffAnnuity::ZeroCoupon => (
+                Some(intern(self.horizon())?),
+                self.fixed.iter().map(|&(_, tau)| tau).sum(),
+            ),
+            PayoffAnnuity::FixedLeg => (None, 0.0),
+        };
+
+        Ok(PreparedHwExerciseCashflows {
+            bond_coeffs,
+            fixed,
+            float,
+            payoff: self.payoff,
+            payoff_bond_idx,
+            total_fixed_tau,
+        })
+    }
+
     /// Evaluate exercise cashflows, propagating failures from bond reconstruction.
     ///
     /// Returns the swap rate, the fixed-leg annuity and the exercise payoff
@@ -233,6 +303,88 @@ impl HwSwaptionCashflows {
             annuity,
             sign * (swap_rate - terms.strike),
             payoff_annuity,
+        ))
+    }
+}
+
+pub(crate) struct PreparedHwExerciseCashflows {
+    /// Distinct `(ln A(t, T), B(t, T))` pairs needed on this exercise date.
+    bond_coeffs: Vec<(f64, f64)>,
+    /// Fixed coupons as `(pay_bond_idx, tau)`.
+    fixed: Vec<(usize, f64)>,
+    /// Floating coupons as `(start_idx, end_idx, pay_idx, spread * tau, adjustment)`.
+    float: Vec<(usize, usize, usize, f64, f64)>,
+    payoff: PayoffAnnuity,
+    payoff_bond_idx: Option<usize>,
+    total_fixed_tau: f64,
+}
+
+impl PreparedHwExerciseCashflows {
+    /// Evaluate swap rate, fixed-leg annuity, and floored exercise payoff for a
+    /// simulated instantaneous short rate `r_t`.
+    #[inline]
+    pub(crate) fn evaluate_rate(
+        &self,
+        r_t: f64,
+        terms: HwExerciseTerms,
+    ) -> Result<(f64, f64, f64)> {
+        if !r_t.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Hull-White short rate must be finite".into(),
+            ));
+        }
+        let mut stack_bonds = [0.0_f64; 32];
+        let mut heap_bonds = Vec::new();
+        let bonds: &mut [f64] = if self.bond_coeffs.len() <= stack_bonds.len() {
+            &mut stack_bonds[..self.bond_coeffs.len()]
+        } else {
+            heap_bonds.resize(self.bond_coeffs.len(), 0.0);
+            heap_bonds.as_mut_slice()
+        };
+        for (dst, &(ln_a, b)) in bonds.iter_mut().zip(&self.bond_coeffs) {
+            let price = (ln_a - b * r_t).exp();
+            if !price.is_finite() || price <= 0.0 {
+                return Err(finstack_quant_core::Error::Internal(
+                    "Hull-White reconstructed bond price must be positive and finite".into(),
+                ));
+            }
+            *dst = price;
+        }
+
+        let mut annuity = 0.0;
+        for &(pay_idx, tau) in &self.fixed {
+            annuity += tau * bonds[pay_idx];
+        }
+        if annuity <= 0.0 {
+            return Ok((0.0, 0.0, 0.0));
+        }
+        let mut floating = 0.0;
+        for &(start_idx, end_idx, pay_idx, spread_tau, adjustment) in &self.float {
+            floating += (bonds[start_idx] / bonds[end_idx] * adjustment - 1.0 + spread_tau)
+                * bonds[pay_idx];
+        }
+        let swap_rate = floating / annuity;
+        let payoff_annuity = match self.payoff {
+            PayoffAnnuity::ParYield { payments_per_year } => {
+                let settle = self.payoff_bond_idx.map_or(1.0, |idx| bonds[idx]);
+                par_yield_annuity(self.fixed.len(), payments_per_year, swap_rate).unwrap_or(0.0)
+                    * settle
+            }
+            PayoffAnnuity::ZeroCoupon => {
+                let horizon_df = self.payoff_bond_idx.map_or(1.0, |idx| bonds[idx]);
+                self.total_fixed_tau * horizon_df
+            }
+            PayoffAnnuity::FixedLeg => annuity,
+        };
+        let sign = match terms.option_type {
+            OptionType::Call => 1.0,
+            OptionType::Put => -1.0,
+        };
+        let moneyness = sign * (swap_rate - terms.strike);
+        Ok((
+            swap_rate,
+            annuity,
+            moneyness.max(0.0) * payoff_annuity * terms.notional,
         ))
     }
 }
@@ -372,6 +524,62 @@ mod tests {
             .expect_err("curve failure");
         assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Validation);
         assert!(error.to_string().contains("broken exercise curve"));
+    }
+
+    #[test]
+    fn prepared_affine_matches_direct_evaluate_across_short_rates() {
+        let flows = HwSwaptionCashflows {
+            fixed: vec![(2.0, 1.0), (3.0, 1.0), (4.0, 1.0)],
+            payoff: PayoffAnnuity::FixedLeg,
+            float: vec![
+                (1.0, 2.0, 2.0, 1.0, 1.0),
+                (2.0, 3.0, 3.0, 1.0, 2.0),
+                (3.0, 4.0, 4.0, 1.0, 3.0),
+            ],
+            spread: 0.0025,
+            compounded: false,
+            cash_settlement_time: 1.0,
+        };
+        let (t, kappa, sigma) = (1.0, 0.03, 0.01);
+        let discount_fn = |u: f64| (-0.04 * u - 0.002 * u * u).exp();
+        let terms = HwExerciseTerms {
+            strike: 0.042,
+            notional: 10_000_000.0,
+            option_type: OptionType::Call,
+        };
+        let hw_params = finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams::new(
+            kappa, sigma, 0.04,
+        )
+        .expect("hw params");
+        let prepared = flows
+            .prepare_affine(t, kappa, sigma, discount_fn)
+            .expect("prepare affine");
+
+        for r_t in [-0.01, 0.02, 0.04, 0.075] {
+            let direct = flows
+                .evaluate(
+                    t,
+                    kappa,
+                    sigma,
+                    |maturity| {
+                        crate::swaption::pricing::swap_rate_utils::hw_bond_price(
+                            &hw_params,
+                            r_t,
+                            t,
+                            maturity,
+                            discount_fn,
+                        )
+                    },
+                    terms,
+                )
+                .expect("direct evaluate");
+            let cached = prepared
+                .evaluate_rate(r_t, terms)
+                .expect("prepared evaluate");
+            assert_eq!(cached.0.to_bits(), direct.0.to_bits());
+            assert_eq!(cached.1.to_bits(), direct.1.to_bits());
+            assert_eq!(cached.2.to_bits(), direct.2.to_bits());
+        }
     }
 
     #[test]

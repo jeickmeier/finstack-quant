@@ -6,10 +6,11 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
-class TrancheCashflows:
+class TrancheCashflows(_FactoryOnly):
     """
     Projected cashflows of one tranche from a deterministic simulation
     (:meth:`StructuredCredit.tranche_cashflows`'s return value): the total
@@ -43,7 +44,7 @@ class TrancheCashflows:
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .original_balance(Money(80_000_000.0, Currency("USD")))
-    ...     .coupon_fixed(0.05)
+    ...     .coupon({"fixed": {"rate": 0.05}})
     ...     .maturity(maturity)
     ...     .build()
     ... )
@@ -60,7 +61,7 @@ class TrancheCashflows:
     ...     ),
     ... )
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-SOFR-DISC", as_of, 0.03, "act_365f"))
-    >>> flows = deal.tranche_cashflows("A", market, as_of)
+    >>> flows = deal.run_simulation(market, as_of).tranches["A"]
     >>> flows.tranche_id, list(flows.to_pandas().columns)
     ('A', ['date', 'cashflow', 'interest', 'principal', 'pik', 'deferred', 'writedown'])
     """

@@ -20,6 +20,8 @@ pub(super) struct PyMarketMapping {
     inner: MarketMapping,
 }
 
+crate::bindings::macros::serde_repr!(PyMarketMapping, "MarketMapping");
+
 #[pymethods]
 impl PyMarketMapping {
     #[doc = pydoc!("finstack_quant.models.factor._definitions", "MarketMapping.curve_parallel")]
@@ -92,6 +94,8 @@ wire_methods!(
 pub(crate) struct PyFactorDefinition {
     pub(crate) inner: FactorDefinition,
 }
+
+crate::bindings::macros::serde_repr!(PyFactorDefinition, "FactorDefinition");
 
 #[pymethods]
 impl PyFactorDefinition {

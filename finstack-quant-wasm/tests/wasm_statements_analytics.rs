@@ -292,12 +292,16 @@ fn evaluated_results() -> (String, String) {
 }
 
 #[wasm_bindgen_test]
-fn credit_assessment_report_accepts_minimal_results() {
+fn credit_assessment_report_rejects_results_without_requested_period() {
     let results = StatementResult::default();
     let results_json = serde_json::to_string(&results).expect("serialize results");
-    let text = credit_assessment_report_text(JsValue::from(&results_json), JsValue::from("2024"))
-        .expect("report");
-    assert!(text.contains("Credit Assessment"));
+    let error = credit_assessment_report_text(JsValue::from(&results_json), JsValue::from("2024"))
+        .expect_err("the requested period is absent");
+    let message = js_sys::Reflect::get(&error, &JsValue::from_str("message"))
+        .expect("error message property")
+        .as_string()
+        .expect("error message");
+    assert!(message.contains("is not a period of the statement results"));
 }
 
 #[wasm_bindgen_test]

@@ -7,6 +7,7 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.enums import NettingSetId
 
@@ -1151,7 +1152,7 @@ class FrtbSbaEngine:
 
     def __repr__(self) -> str: ...
 
-class FrtbSbaResult:
+class FrtbSbaResult(_FactoryOnly):
     """
     FRTB SBA capital-charge result (BCBS d457).
 

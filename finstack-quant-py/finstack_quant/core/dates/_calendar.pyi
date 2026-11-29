@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import datetime
 from typing import Optional, Union
+from finstack_quant._factory_only import _FactoryOnly
 
 # Calendar & business-day adjustment
 
-class BusinessDayConvention:
+class BusinessDayConvention(_FactoryOnly):
     """
     Business-day adjustment convention.
 
@@ -72,7 +73,7 @@ class BusinessDayConvention:
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
 
-class CalendarMetadata:
+class CalendarMetadata(_FactoryOnly):
     """
     Metadata for a holiday calendar.
 

@@ -2,7 +2,7 @@
 
 Covers the B1b remediation of the valuations parity audit: every typed
 wrapper exposes its Rust fields, the Rust convenience constructors and
-``example()`` factories, ``price`` / ``metric`` on the instrument itself, the
+``example()`` factories, pricing through ``price_instrument``, the
 typed helper classes (``CdsIndexParams``, ``CdsIndexConstituent``,
 ``CdsTrancheParams``, ``ConversionSpec``, ``CallPutSchedule``) and the loose
 input forms (ISO date strings, ``float | Bps``, dict-or-JSON specs).
@@ -10,6 +10,7 @@ input forms (ISO date strings, ``float | Bps``, dict-or-JSON specs).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import datetime
 import json
 import math
@@ -194,7 +195,7 @@ class TestCreditDefaultSwap:
 
     def test_par_spread_is_close_to_flat_hazard_spread(self) -> None:
         cds = CreditDefaultSwap.example()
-        par_bp = cds.par_spread(_credit_market(), "2024-06-20")
+        par_bp = price_instrument(cds, _credit_market(), "2024-06-20", metrics=["par_spread"])["par_spread"]
         # 2% flat hazard, 40% recovery -> ~120bp credit-triangle par spread.
         assert 90.0 < par_bp < 150.0
 
@@ -268,10 +269,11 @@ class TestCdsIndex:
         assert isinstance(index.premium_leg, PremiumLegSpec)
 
         market = _credit_market()
-        result = price_instrument(index, market, "2024-06-20")
+        result = price_instrument(index, market, "2024-06-20", metrics=["risky_pv01", "par_spread", "cs01"])
         assert math.isfinite(result.price)
-        assert index.risky_pv01(market, "2024-06-20") > 0.0
-        assert 40.0 < index.par_spread(market, "2024-06-20") < 80.0
+        assert result["risky_pv01"] > 0.0
+        assert 40.0 < result["par_spread"] < 80.0
+        assert math.isfinite(result["cs01"])
 
     def test_example_prices(self) -> None:
         index = CdsIndex.example()
@@ -374,6 +376,15 @@ class TestCdsTranche:
                 coupon_bp=100.0,
                 realized_loss=2.0,
             )
+
+    @pytest.mark.parametrize("preset", [CdsTrancheParams.equity_tranche, CdsTrancheParams.mezzanine_tranche])
+    def test_tranche_presets_reject_invalid_terms(
+        self, preset: Callable[[str, int, Money, str, float], CdsTrancheParams]
+    ) -> None:
+        with pytest.raises(ValueError, match="notional"):
+            preset("CDX.NA.IG", 42, Money(-1.0, USD), "2029-12-20", 100.0)
+        with pytest.raises(ValueError, match="coupon_bp"):
+            preset("CDX.NA.IG", 42, Money(1.0, USD), "2029-12-20", float("nan"))
 
 
 class TestConvertibleBond:
@@ -554,7 +565,7 @@ class TestEquityOption:
 
     def test_price_instrument_and_greeks_share_extras(self) -> None:
         from finstack_quant.core.config import FinstackConfig
-        from finstack_quant.valuations.instruments import MetricPricingOverrides, PriceExtras
+        from finstack_quant.valuations.instruments import PriceExtras
 
         option = EquityOption.example()
         market = _equity_market()
@@ -562,7 +573,7 @@ class TestEquityOption:
         config.set_output_scale("USD", 0)
         extras = PriceExtras(
             config=config,
-            metric_pricing_overrides=MetricPricingOverrides(theta_period="1M"),
+            metric_pricing_overrides={"theta_period": {"count": 1, "unit": "months"}},
         )
         assert extras.config.output_scale("USD") == 0
 

@@ -46,12 +46,6 @@ impl PySensitivityMatrix {
 
 #[pymethods]
 impl PySensitivityMatrix {
-    /// Support `pickle` via the same serde round-trip as ``to_json``.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from the canonical wire JSON
     /// (``{base_currency, position_ids, factor_ids, data}``, ``data`` as one
     /// row per position), the shape WASM ``computeFactorSensitivities``
@@ -169,6 +163,8 @@ impl PySensitivityMatrix {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PySensitivityMatrix, "Support `pickle` via the same serde round-trip as ``to_json``.");
 
 impl PySensitivityMatrix {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

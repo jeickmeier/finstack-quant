@@ -324,22 +324,20 @@ test('validateInstrumentJson merges metric-pricing overrides before validation',
     () => valuations.instruments.validateInstrumentJson(json),
     (error) => error.name === 'FinstackError' && error.kind === 'validation'
   );
-  const prepared = valuations.instruments.validateInstrumentJson(
-    json,
-    '{"theta_period":{"count":1,"unit":"weeks"}}'
-  );
+  const prepared = valuations.instruments.validateInstrumentJson(json, {
+    theta_period: { count: 1, unit: 'weeks' },
+  });
   assert.deepEqual(JSON.parse(prepared).instrument.spec.metric_pricing_overrides.theta_period, {
     count: 1,
     unit: 'weeks',
   });
   assert.equal(valuations.instruments.validateInstrumentJson(prepared), prepared);
-  assert.throws(
-    () => valuations.instruments.validateInstrumentJson(json, '{'),
-    (error) =>
-      error.name === 'FinstackError' &&
-      error.kind === 'validation' &&
-      error.message.includes('invalid metric_pricing_overrides JSON')
-  );
+  for (const patch of ['{"theta_period":{"count":1,"unit":"weeks"}}', '{', [], 1]) {
+    assert.throws(
+      () => valuations.instruments.validateInstrumentJson(json, patch),
+      (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
+    );
+  }
 });
 
 // Python-binding audit PR 14: VaR, spec envelopes and the typed CdsOption.

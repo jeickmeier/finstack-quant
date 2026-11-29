@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
 import datetime
 from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule
 from finstack_quant.core.cashflow import CashFlow, CFKind
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
+from finstack_quant._wire.cashflows import CashflowScheduleBuildSpec
 
 class ScheduleBuildOpts:
     """
@@ -82,7 +82,7 @@ class ScheduleBuildOpts:
     def __repr__(self) -> str: ...
 
 def build_cashflow_schedule(
-    spec: dict[str, Any],
+    spec: CashflowScheduleBuildSpec,
     market: MarketContext | None = None,
     as_of: datetime.date | str | None = None,
 ) -> CashFlowSchedule:
@@ -95,7 +95,7 @@ def build_cashflow_schedule(
 
     Parameters
     ----------
-    spec : dict
+    spec : CashflowScheduleBuildSpec
         ``CashflowScheduleBuildSpec`` as a dict
         (``notional``, ``issue_date``, ``maturity``, ``coupon_program``,
         ``payment_program``, ``fees``, ``principal_events``,

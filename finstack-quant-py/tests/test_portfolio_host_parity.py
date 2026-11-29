@@ -30,6 +30,7 @@ from finstack_quant.portfolio import (
     FactorModel,
     Portfolio,
     PortfolioError,
+    Position,
     SensitivityMatrix,
     StressPnl,
     aggregate_metrics,
@@ -276,11 +277,13 @@ def _built_portfolio(inputs: dict[str, Any]) -> Portfolio:
     builder = Portfolio.builder(spec["id"], spec["base_currency"], spec["as_of"]).name("Desk book").entity("FUND")
     for position in spec["positions"]:
         builder = builder.position(
-            position["position_id"],
-            {"schema": "finstack_quant.instrument/1", "instrument": position["instrument_spec"]},
-            position["quantity"],
-            entity_id=position["entity_id"],
-            unit=position["unit"],
+            Position(
+                position["position_id"],
+                {"schema": "finstack_quant.instrument/1", "instrument": position["instrument_spec"]},
+                position["quantity"],
+                entity_id=position["entity_id"],
+                unit=position["unit"],
+            )
         )
     return builder.tag("desk", "rates").meta("owner", {"team": "rates"}).build()
 
@@ -385,7 +388,6 @@ def test_factor_model_handle_matches_the_shared_host_parity_fixture() -> None:
 def test_typed_position_authoring_copies_portfolio_and_preserves_units() -> None:
     import pytest
 
-    from finstack_quant.portfolio import Portfolio, PortfolioError, Position
     from finstack_quant.valuations.instruments import Deposit
 
     empty = Portfolio.builder("book", "USD", "2025-01-01").tag("desk", "rates").build()
@@ -400,6 +402,6 @@ def test_typed_position_authoring_copies_portfolio_and_preserves_units() -> None
     assert book.positions[0].to_json() == loaded.to_json()
     assert book.tags == empty.tags
     extra = Position("DEP-LOT-2", deposit, 1)
-    assert book.to_builder().add_position(extra).build().position_ids == ["DEP-LOT", "DEP-LOT-2"]
+    assert book.to_builder().position(extra).build().position_ids == ["DEP-LOT", "DEP-LOT-2"]
     with pytest.raises(PortfolioError, match="Duplicate position ID"):
         book.with_position(loaded)

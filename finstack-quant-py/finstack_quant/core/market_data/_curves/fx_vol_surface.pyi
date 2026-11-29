@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.currency import Currency
@@ -57,9 +57,9 @@ class FxDeltaVolSurface:
         rr_25d: Sequence[float],
         bf_25d: Sequence[float],
         *,
-        delta_convention: str,
-        atm_convention: str,
-        butterfly_convention: str,
+        delta_convention: Literal["forward_unadjusted"],
+        atm_convention: Literal["delta_neutral_straddle"],
+        butterfly_convention: Literal["smile"],
         rr_10d: Optional[Sequence[float]] = None,
         bf_10d: Optional[Sequence[float]] = None,
         expiry_clock: Optional[VolatilityClock] = None,

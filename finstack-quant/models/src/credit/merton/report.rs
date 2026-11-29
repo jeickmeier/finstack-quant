@@ -189,7 +189,7 @@ fn recorded<T>(
 ///
 /// let report = merton_report(&MertonReportRequest {
 ///     source: MertonReportSource::Model {
-///         model: MertonModel::new(100.0, 0.25, 60.0, 0.03)?,
+///         model: MertonModel::new(100.0, 0.25, 60.0, 0.03, None, None, None)?,
 ///     },
 ///     horizons: vec![1.0, 5.0],
 ///     maturity: 5.0,
@@ -301,7 +301,7 @@ mod tests {
     }
 
     fn firm() -> MertonModel {
-        MertonModel::new(100.0, 0.25, 60.0, 0.03).expect("valid model")
+        MertonModel::new(100.0, 0.25, 60.0, 0.03, None, None, None).expect("valid model")
     }
 
     fn equity() -> MertonReportSource {
@@ -365,16 +365,16 @@ mod tests {
 
     #[test]
     fn a_measure_rejected_for_the_model_keeps_its_error_beside_the_rest() {
-        let model = MertonModel::new_with_dynamics(
+        let model = MertonModel::new(
             100.0,
             0.25,
             60.0,
             0.03,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("model");
         let report = merton_report(&terms(MertonReportSource::Model { model })).expect("report");

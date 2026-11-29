@@ -16,6 +16,8 @@ pub struct PyStandardDealParams {
     /// Canonical Rust inputs.
     pub(crate) inner: StandardDealParams,
 }
+
+crate::bindings::macros::serde_repr!(PyStandardDealParams, "StandardDealParams");
 crate::bindings::macros::wire_methods!(
     PyStandardDealParams,
     StandardDealParams,

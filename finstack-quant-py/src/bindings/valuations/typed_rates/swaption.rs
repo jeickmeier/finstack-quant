@@ -1,6 +1,5 @@
 //! Swaption Python bindings.
 
-use super::swap::decimal_f64;
 use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
@@ -78,7 +77,7 @@ impl PySwaption {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_rates.swaption", "Swaption.get_strike")]
     #[pyo3(text_signature = "($self)")]
     fn get_strike(&self) -> f64 {
-        decimal_f64(self.inner.get_strike())
+        self.inner.get_strike().as_f64()
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_rates.swaption", "Swaption.get_underlying_start_date")]

@@ -24,6 +24,8 @@ pub struct PyLookbackOption {
     pub(crate) inner: LookbackOption,
 }
 
+crate::bindings::macros::serde_repr!(PyLookbackOption, "LookbackOption");
+
 instrument_envelope_methods!(
     PyLookbackOption(
         "LookbackOption",

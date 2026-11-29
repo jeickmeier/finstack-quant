@@ -1,4 +1,4 @@
-"""Behavioral tests for the structured credit_assessment binding."""
+"""Behavioral tests for the typed and text credit assessment bindings."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pytest
 
 from finstack_quant import statements
 from finstack_quant.statements import StatementResult
-from finstack_quant.statements_analytics import credit_assessment
+from finstack_quant.statements_analytics import credit_assessment, credit_assessment_report_text
 
 
 def _results() -> StatementResult:
@@ -51,7 +51,23 @@ def test_credit_assessment_accepts_loaded_results_and_series_ascending() -> None
     assert q1.leverage_ratio is None  # incomplete TTM window
 
 
+def test_credit_assessment_text_uses_the_same_point_and_omits_incomplete_ratios() -> None:
+    results = _results()
+    assessment = credit_assessment(results, "2025Q4")
+    report = credit_assessment_report_text(results, "2025Q4")
+
+    assert f"Total Debt / TTM EBITDA:    {assessment.leverage_ratio:.2f}x" in report
+    assert f"TTM EBITDA / TTM Interest:  {assessment.interest_coverage:.2f}x" in report
+    assert credit_assessment_report_text(results, "2025Q1") == "Credit Assessment as of 2025Q1\n\n"
+
+
 @pytest.mark.parametrize("period", ["2030Q1", "2025"])
-def test_credit_assessment_rejects_period_outside_results(period: str) -> None:
-    with pytest.raises(ValueError, match="not a period of the statement results"):
-        credit_assessment(_results(), period)
+def test_credit_assessments_reject_period_outside_results_without_credit_nodes(period: str) -> None:
+    builder = statements.ModelBuilder("revenue_only")
+    builder.periods("2025Q1..Q1", None)
+    builder.value("revenue", [("2025Q1", 100.0)])
+    results = statements.Evaluator().evaluate(builder.build())
+
+    for assessment in (credit_assessment, credit_assessment_report_text):
+        with pytest.raises(ValueError, match="not a period of the statement results"):
+            assessment(results, period)

@@ -111,7 +111,7 @@ print({'rates_stage_added': sorted(set(rates_inputs) - foundation_ids),
                       'fixed_rate_decimal': swap_terms['fixed_leg']['rate'],
                       'discount_curve': swap_terms['fixed_leg']['discount_curve_id'],
                       'projection_curve': swap_terms['float_leg']['forward_curve_id']}})
-priced = price_instrument(InterestRateSwap.from_json(json.dumps(swap)), market, AS_OF, metrics=['par_rate', 'dv01', 'pv01', 'bucketed_dv01'])
+priced = price_instrument(swap, market, AS_OF, metrics=['par_rate', 'dv01', 'pv01', 'bucketed_dv01'])
 par = copy.deepcopy(swap)
 par['instrument']['spec']['fixed_leg']['rate'] = str(priced.get_metric('par_rate'))
 par_price = price_instrument(par, market, AS_OF).price

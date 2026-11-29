@@ -1,7 +1,7 @@
 //! `CovenantEngine` and `CovenantBreach` wrappers plus `CovenantTemplate` and
 //! its expansion into typed specs.
 
-use super::report::PyCovenantReport;
+use super::report::{CovenantReportColumns, PyCovenantReport};
 use super::spec::{PyCovenantSpec, PyCovenantWaiver};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -77,40 +77,23 @@ pub(crate) fn dated_reports_table(series: Vec<DatedCovenantReports>) -> PyResult
     let cap: usize = series.iter().map(|d| d.reports.len()).sum();
     let mut as_ofs = Vec::with_capacity(cap);
     let mut covenants = Vec::with_capacity(cap);
-    let mut covenant_types = Vec::with_capacity(cap);
-    let mut passed = Vec::with_capacity(cap);
-    let mut actual_values = Vec::with_capacity(cap);
-    let mut thresholds = Vec::with_capacity(cap);
-    let mut headrooms = Vec::with_capacity(cap);
-    let mut headrooms_raw = Vec::with_capacity(cap);
-    let mut details = Vec::with_capacity(cap);
+    let mut columns = CovenantReportColumns::with_capacity(cap);
 
     for dated in series {
         let as_of = dated.as_of.to_string();
         for (key, report) in dated.reports {
             as_ofs.push(as_of.clone());
             covenants.push(key);
-            covenant_types.push(report.covenant_type);
-            passed.push(report.passed);
-            actual_values.push(report.actual_value);
-            thresholds.push(report.threshold);
-            headrooms.push(report.headroom);
-            headrooms_raw.push(report.headroom_raw);
-            details.push(report.details);
+            columns.push(&report);
         }
     }
 
-    TableBuilder::new()
-        .utf8("as_of", as_ofs)?
-        .utf8("covenant", covenants)?
-        .utf8("covenant_type", covenant_types)?
-        .bool("passed", passed)?
-        .nullable_f64("actual_value", actual_values)?
-        .nullable_f64("threshold", thresholds)?
-        .nullable_f64("headroom", headrooms)?
-        .nullable_f64("headroom_raw", headrooms_raw)?
-        .nullable_utf8("details", details)?
-        .build()
+    columns.build(
+        TableBuilder::new()
+            .utf8("as_of", as_ofs)?
+            .utf8("covenant", covenants)?,
+        None,
+    )
 }
 
 /// Read a dated metrics frame (pandas, Polars, or Arrow) into Rust `DatedMetrics` rows.
@@ -122,8 +105,8 @@ pub(crate) fn extract_metric_frame(
     date_col: Option<&str>,
 ) -> PyResult<Vec<DatedMetrics>> {
     use crate::bindings::dataframe_utils::{
-        arrow_to_pyarrow_table, extract_dataframe_panel, has_arrow_c_stream, is_dataframe_like,
-        is_polars_dataframe, require_polars_module, resolve_arrow_date_col,
+        extract_dataframe_panel, has_arrow_c_stream, is_dataframe_like, is_polars_dataframe,
+        materialize_arrow_input, require_polars_module, resolve_arrow_date_col,
         resolve_pandas_date_col_idx, resolve_polars_date_col, table_column_names,
     };
     if !is_dataframe_like(frame)? {
@@ -131,14 +114,14 @@ pub(crate) fn extract_metric_frame(
             "metrics must be a pandas DataFrame, Polars DataFrame, or Arrow table",
         ));
     }
+    let frame = &materialize_arrow_input(frame)?;
     let cols = table_column_names(frame)?;
     let resolved_date_name: Option<String> = if is_polars_dataframe(frame)? {
         let pl = require_polars_module(frame.py())?;
         Some(resolve_polars_date_col(&pl, frame, &cols, date_col)?)
     } else if has_arrow_c_stream(frame)? {
-        let tbl = arrow_to_pyarrow_table(frame.py(), frame)?;
         let pa_types = frame.py().import("pyarrow")?.getattr("types")?;
-        Some(resolve_arrow_date_col(&pa_types, &tbl, &cols, date_col)?)
+        Some(resolve_arrow_date_col(&pa_types, frame, &cols, date_col)?)
     } else {
         if let Some(name) = date_col {
             resolve_pandas_date_col_idx(&cols, name)?;
@@ -592,35 +575,14 @@ pub(crate) fn covenant_template(template: PyCovenantTemplate) -> PyResult<Vec<Py
 pub(crate) fn reports_table(reports: &Bound<'_, PyDict>) -> PyResult<PyArrowTable> {
     let n = reports.len();
     let mut covenants = Vec::with_capacity(n);
-    let mut covenant_types = Vec::with_capacity(n);
-    let mut passed = Vec::with_capacity(n);
-    let mut actual_values = Vec::with_capacity(n);
-    let mut thresholds = Vec::with_capacity(n);
-    let mut headrooms = Vec::with_capacity(n);
-    let mut headrooms_raw = Vec::with_capacity(n);
-    let mut details = Vec::with_capacity(n);
+    let mut columns = CovenantReportColumns::with_capacity(n);
 
     for (key, value) in reports.iter() {
         let key: String = key.extract()?;
         let report = value.extract::<PyRef<'_, PyCovenantReport>>()?;
         covenants.push(key);
-        covenant_types.push(report.inner.covenant_type.clone());
-        passed.push(report.inner.passed);
-        actual_values.push(report.inner.actual_value);
-        thresholds.push(report.inner.threshold);
-        headrooms.push(report.inner.headroom);
-        headrooms_raw.push(report.inner.headroom_raw);
-        details.push(report.inner.details.clone());
+        columns.push(&report.inner);
     }
 
-    TableBuilder::new()
-        .utf8("covenant", covenants)?
-        .utf8("covenant_type", covenant_types)?
-        .bool("passed", passed)?
-        .nullable_f64("actual_value", actual_values)?
-        .nullable_f64("threshold", thresholds)?
-        .nullable_f64("headroom", headrooms)?
-        .nullable_f64("headroom_raw", headrooms_raw)?
-        .nullable_utf8("details", details)?
-        .build()
+    columns.build(TableBuilder::new().utf8("covenant", covenants)?, None)
 }

@@ -5,20 +5,14 @@
 //! pins duplicate copies of the valuations schemas or validators.
 
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::schema_registry::schema_registry_functions;
+use crate::bindings::schema_registry::{register_schema_namespace, schema_registry_functions};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 use serde_json::Value;
 
 use finstack_quant::schema as canonical;
 
 use crate::errors::{core_to_py, serde_json_to_py};
-
-/// Render a canonical schema value as pretty-printed JSON text.
-fn schema_json(value: &Value) -> PyResult<String> {
-    serde_json::to_string_pretty(value)
-        .map_err(|err| serde_json_to_py(err, "failed to serialize schema"))
-}
 
 /// Decode a caller-supplied payload before handing it to canonical validation.
 fn parse_instance(instrument_json: &str) -> PyResult<Value> {
@@ -26,32 +20,11 @@ fn parse_instance(instrument_json: &str) -> PyResult<Value> {
         .map_err(|err| serde_json_to_py(err, "invalid instrument JSON"))
 }
 
-#[doc = pydoc!("finstack_quant.valuations.schema", "instrument_envelope_schema")]
-#[pyfunction]
-#[pyo3(text_signature = "()")]
-fn instrument_envelope_schema() -> PyResult<String> {
-    schema_json(canonical::instrument_envelope_schema().map_err(core_to_py)?)
-}
-
 #[doc = pydoc!("finstack_quant.valuations.schema", "instrument_types")]
 #[pyfunction]
 #[pyo3(text_signature = "()")]
 fn instrument_types() -> Vec<&'static str> {
     canonical::instrument_types().to_vec()
-}
-
-#[doc = pydoc!("finstack_quant.valuations.schema", "instrument_schema")]
-#[pyfunction]
-#[pyo3(text_signature = "(instrument_type)")]
-fn instrument_schema(instrument_type: &str) -> PyResult<String> {
-    schema_json(canonical::instrument_schema(instrument_type).map_err(core_to_py)?)
-}
-
-#[doc = pydoc!("finstack_quant.valuations.schema", "valuation_result_schema")]
-#[pyfunction]
-#[pyo3(text_signature = "()")]
-fn valuation_result_schema() -> PyResult<String> {
-    schema_json(canonical::valuation_result_schema().map_err(core_to_py)?)
 }
 
 #[doc = pydoc!("finstack_quant.valuations.schema", "validate_instrument_envelope_json")]
@@ -87,41 +60,24 @@ fn canonical_json(instance: &Value) -> PyResult<String> {
 schema_registry_functions!("valuations", "finstack_quant.valuations.schema");
 
 /// Register the `finstack_quant.valuations.schema` Python namespace.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "schema")?;
-    m.setattr(
-        "__doc__",
-        pydoc!("finstack_quant.valuations.schema", "__module__"),
-    )?;
-    add_registry_functions(&m)?;
-
-    m.add_function(wrap_pyfunction!(instrument_envelope_schema, &m)?)?;
-    m.add_function(wrap_pyfunction!(instrument_schema, &m)?)?;
-    m.add_function(wrap_pyfunction!(instrument_types, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_instrument_envelope_json, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_instrument_type_json, &m)?)?;
-    m.add_function(wrap_pyfunction!(valuation_result_schema, &m)?)?;
-
+pub fn register(_py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let exports = [
         "get",
         "index",
-        "instrument_envelope_schema",
-        "instrument_schema",
         "instrument_types",
         "validate",
         "validate_instrument_envelope_json",
         "validate_instrument_type_json",
-        "valuation_result_schema",
     ];
-
-    let all = PyList::new(py, exports)?;
-    m.setattr("__all__", all)?;
-    // No pure-Python shim: the compiled module owns `finstack_quant.valuations.schema`.
-    crate::bindings::module_utils::attach_submodule(
+    register_schema_namespace(
         parent,
-        &m,
-        crate::bindings::module_utils::Exposure::Compiled,
-    )?;
-
-    Ok(())
+        pydoc!("finstack_quant.valuations.schema", "__module__"),
+        &exports,
+        |module| {
+            add_registry_functions(module)?;
+            module.add_function(wrap_pyfunction!(instrument_types, module)?)?;
+            module.add_function(wrap_pyfunction!(validate_instrument_envelope_json, module)?)?;
+            module.add_function(wrap_pyfunction!(validate_instrument_type_json, module)?)
+        },
+    )
 }

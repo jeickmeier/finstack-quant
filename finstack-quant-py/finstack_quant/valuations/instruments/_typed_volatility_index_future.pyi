@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class VolatilityIndexFuture:
+class VolatilityIndexFuture(_FactoryOnly):
     """Market price-curve identifier for futures index levels expressed in index points..
 
     Examples
@@ -75,8 +77,8 @@ class VolatilityIndexFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> VolatilityIndexFuture:
+    @staticmethod
+    def from_json(json: str) -> VolatilityIndexFuture:
         """
         Deserialize a validated VolatilityIndexFuture from its canonical v1 envelope.
 
@@ -322,7 +324,7 @@ class VolatilityIndexFuture:
         """
         ...
 
-class VolatilityIndexFutureBuilder:
+class VolatilityIndexFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
     Examples
@@ -435,13 +437,13 @@ class VolatilityIndexFutureBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> VolatilityIndexFutureBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> VolatilityIndexFutureBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -482,13 +484,13 @@ class VolatilityIndexFutureBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> VolatilityIndexFutureBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> VolatilityIndexFutureBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

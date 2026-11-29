@@ -24,6 +24,8 @@ pub struct PyCommodityForward {
     pub(crate) inner: CommodityForward,
 }
 
+crate::bindings::macros::serde_repr!(PyCommodityForward, "CommodityForward");
+
 instrument_envelope_methods!(
     PyCommodityForward(
         "CommodityForward",

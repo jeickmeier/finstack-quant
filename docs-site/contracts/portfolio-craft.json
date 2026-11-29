@@ -371,7 +371,7 @@
       "finstack_quant.scenarios.build_from_template",
       "finstack_quant.scenarios.compose_scenarios",
       "finstack_quant.scenarios.compute_horizon_return",
-      "finstack_quant.scenarios.list_builtin_templates",
+      "finstack_quant.scenarios.list_builtin_template_metadata",
       "finstack_quant.scenarios.validate_scenario_spec"
     ],
     "models": [],

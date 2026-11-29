@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.scenarios._operation_spec.hierarchy import HierarchyTarget
 from finstack_quant.scenarios._operation_spec.kinds import CurveKind, TenorMatchMode, TimeRollMode
 from finstack_quant.scenarios._operation_spec.rate_binding import RateBindingSpec
 
-class OperationSpec:
+class OperationSpec(_FactoryOnly):
     """
     One shock, time roll, or binding inside a ``ScenarioSpec``.
 

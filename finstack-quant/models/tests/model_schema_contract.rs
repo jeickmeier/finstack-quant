@@ -86,7 +86,8 @@ fn yield_panel() -> YieldPanel {
 
 #[test]
 fn migration_contracts_validate_against_their_schemas() {
-    let scale = RatingScale::custom(vec!["IG".into(), "HY".into(), "D".into()]).expect("scale");
+    let scale =
+        RatingScale::custom(vec!["IG".into(), "HY".into(), "D".into()], None).expect("scale");
     assert_wire_matches_schema("RatingScale", &scale);
     let matrix = TransitionMatrix::new(
         scale,

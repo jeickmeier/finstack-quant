@@ -24,6 +24,8 @@ pub struct PyCommodityAsianOption {
     pub(crate) inner: CommodityAsianOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCommodityAsianOption, "CommodityAsianOption");
+
 instrument_envelope_methods!(
     PyCommodityAsianOption(
         "CommodityAsianOption",
@@ -77,23 +79,13 @@ impl PyCommodityAsianOption {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_commodity_asian_option", "CommodityAsianOption.fixing_dates")]
     #[getter]
     fn fixing_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.fixing_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.fixing_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_commodity_asian_option", "CommodityAsianOption.past_fixings")]
     #[getter]
     fn past_fixings<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .past_fixings
-            .iter()
-            .map(|(d, x)| crate::bindings::date_utils::date_to_py(py, *d).map(|d| (d, *x)))
-            .collect()
+        crate::bindings::date_utils::dated_values_to_py(py, &self.inner.past_fixings)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_commodity_asian_option", "CommodityAsianOption.expiry")]

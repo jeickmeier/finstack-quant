@@ -203,12 +203,6 @@ impl PyCompounding {
         }
     }
 
-    /// The Rust label, e.g. ``"semi_annual"`` (same as ``value``).
-    #[getter]
-    fn name(&self) -> String {
-        self.inner.to_string()
-    }
-
     /// Canonical label, e.g. ``"semi_annual"``.
     #[getter]
     fn value(&self) -> String {

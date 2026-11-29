@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from finstack_quant.margin import OtcMarginSpec
+from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.core.types import Attributes
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, SabrParameters, ScenarioPricingOverrides
 
-class Swaption:
+class Swaption(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``Swaption`` instrument.
 
@@ -77,8 +77,8 @@ class Swaption:
         'cash'
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> Swaption:
+    @staticmethod
+    def from_json(json: str) -> Swaption:
         """
         Deserialize a validated Swaption from its canonical v1 envelope.
 
@@ -508,7 +508,7 @@ class Swaption:
         """
         ...
 
-class SwaptionBuilder:
+class SwaptionBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`Swaption`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -765,13 +765,13 @@ class SwaptionBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def sabr_params(self, value: dict[str, object]) -> SwaptionBuilder:
+    def sabr_params(self, value: SabrParameters) -> SwaptionBuilder:
         """
         Set the SABR volatility model parameters.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : SabrParameters
             Rust ``SabrParameters`` in serde form (a ``dict``), e.g. ``{"alpha": 0.025, "beta": 0.5, "nu": 0.4, "rho": -0.3, "shift": None}``.
 
         Returns
@@ -785,13 +785,13 @@ class SwaptionBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``SabrParameters``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> SwaptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> SwaptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -828,13 +828,13 @@ class SwaptionBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> SwaptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> SwaptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

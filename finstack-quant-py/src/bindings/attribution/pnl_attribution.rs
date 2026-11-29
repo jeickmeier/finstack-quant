@@ -78,6 +78,17 @@ pub(crate) const WIDE_COLUMNS: [(&str, &str); 24] = [
     ("result_invalid", "bool"),
 ];
 
+pub(super) fn wide_attribution_table<'a>(
+    attributions: impl IntoIterator<Item = &'a finstack_quant_attribution::PnlAttribution>,
+) -> PyResult<PyArrowTable> {
+    let rows = attributions
+        .into_iter()
+        .map(pnl_attribution_wide_row)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(core_to_py)?;
+    serde_rows_to_arrow_table(&rows, &WIDE_COLUMNS)
+}
+
 /// P&L attribution result for a single instrument.
 ///
 /// Decomposes total P&L into constituent risk factors: carry, rates curves,
@@ -107,16 +118,6 @@ pub(crate) struct PyPnlAttribution {
 
 #[pymethods]
 impl PyPnlAttribution {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize from JSON produced by ``to_json``.
     ///
     /// Raises ``ValueError`` when the JSON does not match the wire schema.
@@ -561,12 +562,7 @@ impl PyPnlAttribution {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.compare")]
     #[staticmethod]
     fn compare(attributions: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
-        let rows = attributions
-            .iter()
-            .map(|attribution| pnl_attribution_wide_row(&attribution.inner))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(core_to_py)?;
-        serde_rows_to_arrow_table(&rows, &WIDE_COLUMNS)
+        wide_attribution_table(attributions.iter().map(|attribution| &attribution.inner))
     }
 
     /// Export every populated detail breakdown as a single long-format ``ArrowTable``.
@@ -690,6 +686,8 @@ impl PyPnlAttribution {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyPnlAttribution, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 impl PyPnlAttribution {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

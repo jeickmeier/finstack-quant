@@ -230,8 +230,9 @@ def test_malformed_bundle_raises_structured_contract_error() -> None:
 def test_materialization_max_input_size_raises_typed_limit_error() -> None:
     payload = b" " * (64 * 1024 * 1024 + 1)
 
-    with pytest.raises(ContractLimitExceededError, match="bytes"):
+    with pytest.raises(ContractLimitExceededError, match="bytes") as caught:
         Portfolio.from_materialization(payload)
+    assert caught.value.report is None
 
 
 def test_materialization_max_artifact_count_raises_typed_limit_error() -> None:

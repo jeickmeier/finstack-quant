@@ -43,6 +43,17 @@ def money(value: Money | None) -> dict[str, Any] | None:
     return None if value is None else {"amount": float(value.amount), "currency": str(value.currency)}
 
 
+def test_mixed_node_values_accepts_money() -> None:
+    builder = st.ModelBuilder("mixed-money")
+    builder.periods("2025Q1..Q2", Q1)
+    initial = Money(100.25, "USD")
+    model = builder.mixed("cash").values({Q1: initial}).build().build()
+    result = st.Evaluator().evaluate(model).get_money("cash", Q1)
+    assert result is not None
+    assert result.amount == initial.amount
+    assert str(result.currency) == "USD"
+
+
 def built_model() -> st.FinancialModelSpec:
     builder = st.ModelBuilder("built")
     builder.periods("2025Q1..Q2", "2025Q1")
@@ -554,7 +565,7 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     assert dist.quantiles_to_table().num_rows == 1
     assert sample["path_id"].to_list() == [0, 1, 2]
     assert sample["enterprise_value"].to_list() == pytest.approx([base] * 3)
-    replacement = MarketContext().insert_dividend_yield("NEW-QUOTE", 0.03)
+    replacement = MarketContext().insert_price("NEW-QUOTE", 0.03)
     other_paths = evaluation.evaluate_monte_carlo(model, config, replacement, day, day)
     with pytest.raises(ValueError, match="market snapshot"):
         sa.evaluate_dcf_monte_carlo(model, results, other_paths, request)

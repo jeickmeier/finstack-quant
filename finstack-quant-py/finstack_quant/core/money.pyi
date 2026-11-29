@@ -309,8 +309,8 @@ class Money:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Money:
+    @staticmethod
+    def from_json(json: str) -> Money:
         """
         Deserialize from a JSON string.
 

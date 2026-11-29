@@ -1,7 +1,7 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs``."""
 
 from __future__ import annotations
-from typing import Any
+from typing import Any, Literal
 from finstack_quant.models._closed_form import OptionMarketParams
 from finstack_quant.models.monte_carlo._results import LrmGreeks, LsmcResult, MoneyEstimate
 
@@ -532,7 +532,7 @@ class LsmcPricer:
         seed: int | None = None,
         use_parallel: bool | None = None,
         num_steps: int | None = None,
-        basis: str | None = None,
+        basis: Literal["laguerre", "polynomial", "normalized_polynomial"] | None = None,
         basis_degree: int | None = None,
         antithetic: bool | None = None,
     ) -> None:
@@ -682,7 +682,7 @@ class LsmcPricer:
         market: OptionMarketParams | dict[str, Any],
         currency: str | None = None,
         num_steps: int | None = None,
-        basis: str | None = None,
+        basis: Literal["laguerre", "polynomial", "normalized_polynomial"] | None = None,
         basis_degree: int | None = None,
     ) -> LsmcResult:
         """

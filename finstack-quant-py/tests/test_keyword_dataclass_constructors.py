@@ -123,7 +123,7 @@ def _tranches() -> TrancheStructure:
         .detach_pct(100.0)
         .seniority("senior")
         .original_balance(Money(72_000_000.0, USD))
-        .coupon_fixed(0.05)
+        .coupon({"fixed": {"rate": 0.05}})
         .maturity(dt.date(2031, 1, 15))
         .build()
     )

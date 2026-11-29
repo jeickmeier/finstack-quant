@@ -25,6 +25,8 @@ pub struct PyAgencyMbsPassthrough {
     pub(crate) inner: AgencyMbsPassthrough,
 }
 
+crate::bindings::macros::serde_repr!(PyAgencyMbsPassthrough, "AgencyMbsPassthrough");
+
 instrument_envelope_methods!(
     PyAgencyMbsPassthrough(
         "AgencyMbsPassthrough",

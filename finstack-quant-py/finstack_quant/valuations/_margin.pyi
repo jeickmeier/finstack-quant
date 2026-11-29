@@ -6,7 +6,7 @@ from datetime import date
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.margin import ImResult
-from finstack_quant.valuations.instruments._pricing import _InstrumentInput
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 
 def calculate_simm(
     instruments: Sequence[_InstrumentInput],

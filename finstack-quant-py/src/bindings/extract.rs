@@ -164,13 +164,8 @@ impl InstrumentArg {
 ///
 /// Every typed instrument class is wired in here by adding exactly **one**
 /// cast arm (its `inner` converts through `InstrumentJson::from`), ordered
-/// before the final envelope fallback. Update the fallback
-/// error message below to name each newly landed class.
-///
-/// Currently wired: `Bond`, `TermLoan`, `InterestRateSwap`, `Swaption`,
-/// `CapFloor`, `CreditDefaultSwap`, `CdsIndex`, `FxForward`, `FxOption`,
-/// `CdsTranche`, `CdsOption`, `ConvertibleBond`, `EquityOption`, `StructuredCredit`,
-/// `RevolvingCredit`, `AssetBackedFacility`, `CompositeInstrument`.
+/// before the final envelope fallback. Update the shared `_InstrumentInput`
+/// Python stub alias in the same change.
 pub fn extract_instrument(obj: &Bound<'_, PyAny>) -> PyResult<InstrumentArg> {
     macro_rules! typed {
         ($($py:ty),+ $(,)?) => {

@@ -91,7 +91,17 @@ pub(crate) fn validate_fx_rate(from: Currency, to: Currency, rate: f64) -> crate
 /// Identity conversion is exactly 1 without any lookup, so a stored
 /// same-currency quote is rejected even when it is 1 (record
 /// CORE-CONVENTIONS-013 #4).
-pub(crate) fn validate_stored_quote(from: Currency, to: Currency, rate: f64) -> crate::Result<f64> {
+///
+/// # Arguments
+///
+/// * `from` - Base currency of the stored pair.
+/// * `to` - Quote currency, which must differ from `from`.
+/// * `rate` - Finite, strictly positive units of `to` per unit of `from`.
+///
+/// # Errors
+///
+/// Returns a validation error for an identity pair or an invalid rate.
+pub fn validate_stored_quote(from: Currency, to: Currency, rate: f64) -> crate::Result<f64> {
     if from == to {
         return Err(crate::Error::Validation(format!(
             "stored FX quote {from}->{to} is an identity pair; same-currency conversion is \

@@ -1,6 +1,15 @@
 {
   "artifacts": [
     {
+      "$id": "https://finstack_quant.dev/schemas/config/1/finstack_config.schema.json",
+      "bytes": 6766,
+      "kind": "input",
+      "path": "schemas/config/1/finstack_config.schema.json",
+      "summary": "Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.",
+      "title": "FinstackConfig",
+      "type_name": "FinstackConfig"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/dates/1/period_plan.schema.json",
       "bytes": 3668,
       "kind": "output",

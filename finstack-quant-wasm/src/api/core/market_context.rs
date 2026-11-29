@@ -347,26 +347,6 @@ impl JsMarketContext {
         Ok(())
     }
 
-    /// Store a continuous dividend yield as an annualized decimal market scalar.
-    ///
-    /// @param id - Identifier configured on the instrument's dividend-yield input.
-    /// @param yieldRate - Finite annualized continuous decimal rate (0.02 is 2%).
-    /// @throws Error with kind `validation` if the yield is not finite.
-    /// @returns The same MarketContext with the input stored, for chaining in the public facade.
-    #[wasm_bindgen(js_name = insertDividendYield)]
-    pub fn insert_dividend_yield(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-        #[wasm_bindgen(js_name = "yieldRate", unchecked_param_type = "number")] yield_rate: JsValue,
-    ) -> Result<(), JsValue> {
-        let id = js_string(&id, "id")?;
-        let yield_rate = crate::utils::input::js_f64(&yield_rate, "yieldRate")?;
-        self.context_mut()
-            .insert_dividend_yield(&id, yield_rate)
-            .map_err(to_js_err)?;
-        Ok(())
-    }
-
     /// Store an inflation index under its own id (Rust
     /// `MarketContext::insert_inflation_index_mut`).
     ///

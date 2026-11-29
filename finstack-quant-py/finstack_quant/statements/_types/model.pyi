@@ -7,13 +7,14 @@ from datetime import date
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements._builder import ModelBuilder
 from finstack_quant.statements._types.forecast import ForecastSpec
 
-class NodeType:
+class NodeType(_FactoryOnly):
     """
     How a node combines explicit values, forecasts, and formulas.
 
@@ -201,7 +202,7 @@ class NodeId:
         """
         ...
 
-class NumericMode:
+class NumericMode(_FactoryOnly):
     """
     Numeric evaluation mode for statement evaluation.
 
@@ -569,7 +570,7 @@ class NodeSpec:
 
     def __repr__(self) -> str: ...
 
-class FinancialModelSpec:
+class FinancialModelSpec(_FactoryOnly):
     """
     Top-level financial model specification (wire format).
 

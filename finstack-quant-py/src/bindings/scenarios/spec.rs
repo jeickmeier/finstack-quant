@@ -183,17 +183,6 @@ impl PyScenarioSpec {
             .map_err(crate::errors::core_to_py)
     }
 
-    /// Validate the scenario using the canonical Rust rules.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If an identifier, operation, numeric field, or composition rule is
-    ///     invalid.
-    fn validate(&self) -> PyResult<()> {
-        self.inner.validate().map_err(scenarios_to_py)
-    }
-
     /// Whether applying this scenario needs instruments in the execution
     /// context (instrument-scoped shocks or a ``time_roll_forward``).
     fn requires_instruments(&self) -> bool {
@@ -207,12 +196,6 @@ impl PyScenarioSpec {
         self.inner.mutates_instruments()
     }
 
-    /// Support pickle through the canonical JSON representation.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "ScenarioSpec(id={:?}, operations={}, priority={})",
@@ -222,6 +205,8 @@ impl PyScenarioSpec {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyScenarioSpec, "Support pickle through the canonical JSON representation.");
 
 /// Discovery metadata for one built-in historical scenario template.
 ///
@@ -319,11 +304,6 @@ impl PyTemplateMetadata {
         serde_json::to_string(&self.inner).map_err(display_to_py)
     }
 
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "TemplateMetadata(id={:?}, name={:?})",
@@ -331,6 +311,8 @@ impl PyTemplateMetadata {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyTemplateMetadata);
 
 #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport")]
 #[pyclass(
@@ -341,6 +323,8 @@ impl PyTemplateMetadata {
 pub(crate) struct PyScenarioValidationReport {
     inner: finstack_quant_scenarios::ScenarioValidationReport,
 }
+
+crate::bindings::macros::serde_repr!(PyScenarioValidationReport, "ScenarioValidationReport");
 
 impl PyScenarioValidationReport {
     pub(super) fn from_inner(inner: finstack_quant_scenarios::ScenarioValidationReport) -> Self {
@@ -360,12 +344,6 @@ impl PyScenarioValidationReport {
     #[getter]
     fn errors(&self) -> Vec<String> {
         self.inner.errors.clone()
-    }
-
-    #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.warnings")]
-    #[getter]
-    fn warnings(&self) -> Vec<String> {
-        self.inner.warnings.clone()
     }
 
     #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.requires_instruments")]

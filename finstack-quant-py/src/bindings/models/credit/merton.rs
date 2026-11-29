@@ -150,16 +150,27 @@ pub(crate) struct PyMertonModel {
 impl PyMertonModel {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.__init__")]
     #[new]
-    #[pyo3(text_signature = "(asset_value, asset_vol, debt_barrier, risk_free_rate)")]
+    #[pyo3(signature = (asset_value, asset_vol, debt_barrier, risk_free_rate, payout_rate=None, barrier_type=None, dynamics=None))]
     fn new(
         asset_value: f64,
         asset_vol: f64,
         debt_barrier: f64,
         risk_free_rate: f64,
+        payout_rate: Option<f64>,
+        barrier_type: Option<PyRef<'_, PyBarrierType>>,
+        dynamics: Option<PyRef<'_, PyAssetDynamics>>,
     ) -> PyResult<Self> {
         Ok(Self {
-            inner: MertonModel::new(asset_value, asset_vol, debt_barrier, risk_free_rate)
-                .map_err(core_to_py)?,
+            inner: MertonModel::new(
+                asset_value,
+                asset_vol,
+                debt_barrier,
+                risk_free_rate,
+                payout_rate,
+                barrier_type.map(|value| value.inner),
+                dynamics.map(|value| value.inner),
+            )
+            .map_err(core_to_py)?,
         })
     }
 
@@ -238,31 +249,6 @@ impl PyMertonModel {
     #[staticmethod]
     fn kmv_default_point(short_term_debt: f64, long_term_debt: f64) -> PyResult<f64> {
         MertonModel::kmv_default_point(short_term_debt, long_term_debt).map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.new_with_dynamics")]
-    #[staticmethod]
-    fn new_with_dynamics(
-        asset_value: f64,
-        asset_vol: f64,
-        debt_barrier: f64,
-        risk_free_rate: f64,
-        payout_rate: f64,
-        barrier_type: PyRef<'_, PyBarrierType>,
-        dynamics: PyRef<'_, PyAssetDynamics>,
-    ) -> PyResult<Self> {
-        Ok(Self {
-            inner: MertonModel::new_with_dynamics(
-                asset_value,
-                asset_vol,
-                debt_barrier,
-                risk_free_rate,
-                payout_rate,
-                barrier_type.inner,
-                dynamics.inner,
-            )
-            .map_err(core_to_py)?,
-        })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.credit_grades")]

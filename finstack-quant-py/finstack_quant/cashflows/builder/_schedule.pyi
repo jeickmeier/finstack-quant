@@ -6,6 +6,7 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.aggregation import PeriodAggregation
 from finstack_quant.cashflows.fixings import ProjectedFixing
 from finstack_quant.core.cashflow import CashFlow
@@ -243,7 +244,7 @@ class CashFlowMeta:
         """
         ...
 
-class CashFlowSchedule:
+class CashFlowSchedule(_FactoryOnly):
     """
     Canonical, deterministically ordered cashflow schedule.
 

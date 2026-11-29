@@ -552,6 +552,8 @@ pub struct PyLookbackSample {
     pub(super) inner: LookbackSample,
 }
 
+crate::bindings::macros::serde_repr!(PyLookbackSample, "LookbackSample");
+
 py_getters!(PyLookbackSample |s| {
     #[doc = pydoc!("finstack_quant.analytics._types", "LookbackSample.n_obs")]
     n_obs -> usize = s.inner.n_obs;

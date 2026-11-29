@@ -414,24 +414,24 @@ const CASES = {
   'merton.credit_grades': () =>
     credit.MertonModel.creditGrades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5).defaultProbability(5.0),
   'merton.new_with_dynamics': () =>
-    credit.MertonModel.newWithDynamics(
+    new credit.MertonModel(
       100.0,
       0.25,
       80.0,
       0.05,
       0.01,
-      credit.MertonBarrierType.firstPassage(0.02),
-      credit.AssetDynamics.geometricBrownian()
+      JSON.parse(credit.MertonBarrierType.firstPassage(0.02).toJson()),
+      JSON.parse(credit.AssetDynamics.geometricBrownian().toJson())
     ).defaultProbability(1.0),
   'merton.jump_diffusion': () =>
-    credit.MertonModel.newWithDynamics(
+    new credit.MertonModel(
       100.0,
       0.25,
       80.0,
       0.05,
       0.0,
-      credit.MertonBarrierType.terminal(),
-      credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1)
+      JSON.parse(credit.MertonBarrierType.terminal().toJson()),
+      JSON.parse(credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1).toJson())
     ).defaultProbability(1.0),
   'dynamic_recovery.recovery_at_notional': () => [
     credit.DynamicRecoverySpec.constant(0.4).recoveryAtNotional(250.0),
@@ -453,7 +453,7 @@ const CASES = {
     credit.ToggleExerciseModel.optimal(100, 0.2, 0.03, 1.0).shouldPik(STATE, 0.5),
   ],
   rating_factors: () => [
-    credit.moodysWarfFactor('B2'),
+    credit.RatingFactorTable.fromRegistryId('moodys_standard').getFactor('B2'),
     credit.RatingFactorTable.defaultCalibration().getFactor('Baa3'),
     credit.RatingFactorTable.defaultCalibration().defaultFactor,
   ],
@@ -490,7 +490,7 @@ const CASES = {
       .build();
     return [
       workout.evaluate(1_000_000.0),
-      workout.netRecovery(1_000_000.0),
+      workout.evaluate(1_000_000.0).net_recovery,
       credit.lgd.WorkoutLgd.fromJson(WORKOUT).evaluate(1_000_000.0),
       credit.lgd.WorkoutCosts.standard().totalRate,
     ];

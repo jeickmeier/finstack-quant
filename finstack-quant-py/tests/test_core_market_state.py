@@ -90,6 +90,7 @@ def test_from_json_rejects_nesting_beyond_the_canonical_depth_limit() -> None:
         MarketContext.from_json(json.dumps(state))
     assert isinstance(excinfo.value, ContractValidationError)
     assert isinstance(excinfo.value, ValueError)
+    assert excinfo.value.report is None
 
 
 def test_from_json_requires_an_explicit_supported_schema_version() -> None:
@@ -101,6 +102,7 @@ def test_from_json_requires_an_explicit_supported_schema_version() -> None:
     ):
         with pytest.raises(ContractValidationError) as excinfo:
             MarketContext.from_json(json.dumps(state))
+        assert excinfo.value.report is not None
         assert [(item["code"], item["pointer"]) for item in excinfo.value.report] == [(code, "/schema_version")]
 
 
@@ -114,4 +116,5 @@ def test_from_json_requires_an_explicit_supported_schema_version() -> None:
 def test_from_json_reports_malformed_and_unknown_state_as_contract_errors(payload: str, code: str) -> None:
     with pytest.raises(ContractValidationError) as excinfo:
         MarketContext.from_json(payload)
+    assert excinfo.value.report is not None
     assert [item["code"] for item in excinfo.value.report] == [code]

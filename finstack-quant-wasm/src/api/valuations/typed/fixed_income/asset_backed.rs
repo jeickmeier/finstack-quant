@@ -307,9 +307,9 @@ setters!(JsAssetBackedFacilityBuilder, "AssetBackedFacilityBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
         /// Replace the whole collateral behavior model.
-        /// @param value - `CreditModelConfig` serde object; the per-field setters (`prepayment_spec` ...) then modify it.
+        /// @param value - `CreditModelConfig` serde object: every key is optional and an absent one takes its default, so `{}` is the default model. The per-field setters (`prepayment_spec` ...) then modify it.
         /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
         credit_model as creditModel: "CreditModelConfig" => from_js_json,
         /// Set the deterministic prepayment model of the collateral.
         /// @param value - Typed spec or its serde form.

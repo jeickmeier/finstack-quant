@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import Decimal
 from datetime import date
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from typing import Any, Literal, ClassVar, NotRequired, TypedDict
@@ -12,7 +13,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant.statements_analytics._ecl.model import Exposure, compute_ecl
 
-class Stage:
+class Stage(_FactoryOnly):
     """IFRS 9 impairment stage.
 
     ``Stage.Stage1`` measures a 12-month ECL; ``Stage.Stage2`` and
@@ -530,7 +531,7 @@ class StagingConfig:
         ValueError: ...
         """
 
-class StageResult:
+class StageResult(_FactoryOnly):
     """Outcome of IFRS 9 stage classification with its trigger audit trail.
 
     Examples

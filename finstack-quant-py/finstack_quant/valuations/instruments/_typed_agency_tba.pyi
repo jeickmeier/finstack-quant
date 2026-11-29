@@ -5,11 +5,14 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import AgencyMbsPassthrough, InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
-class AgencyTba:
+class AgencyTba(_FactoryOnly):
     """Forward trade on an agency mortgage-backed security with TBA delivery terms.
 
     Examples
@@ -75,8 +78,8 @@ class AgencyTba:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> AgencyTba:
+    @staticmethod
+    def from_json(json: str) -> AgencyTba:
         """
         Deserialize a validated AgencyTba from its canonical v1 envelope.
 
@@ -502,7 +505,7 @@ class AgencyTba:
         """
         ...
 
-class AgencyTbaBuilder:
+class AgencyTbaBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -771,12 +774,12 @@ class AgencyTbaBuilder:
         """
         ...
 
-    def assumed_pool(self, value: dict[str, object] | None) -> AgencyTbaBuilder:
+    def assumed_pool(self, value: AgencyMbsPassthrough | None) -> AgencyTbaBuilder:
         """Set the contract's assumed pool.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : AgencyMbsPassthrough | None
             Optional assumed pool for valuation. Its current and original faces are scaled together to the trade's purchased current face. If absent, generic pool characteristics apply.
 
         Returns
@@ -791,12 +794,12 @@ class AgencyTbaBuilder:
         """
         ...
 
-    def prepayment_spec(self, value: dict[str, object] | None) -> AgencyTbaBuilder:
+    def prepayment_spec(self, value: PrepaymentModelSpec | None) -> AgencyTbaBuilder:
         """Set the contract's prepayment spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : PrepaymentModelSpec | None
             Prepayment model of the generic assumed pool. Applies only when assumed_pool is absent (an explicit pool carries its own model); None uses the embedded generic PSA assumption. Setting it together with assumed_pool is rejected.
 
         Returns
@@ -853,13 +856,13 @@ class AgencyTbaBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AgencyTbaBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AgencyTbaBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -898,13 +901,13 @@ class AgencyTbaBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AgencyTbaBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AgencyTbaBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

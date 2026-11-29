@@ -5,11 +5,13 @@ from __future__ import annotations
 import datetime
 from collections.abc import Sequence
 from typing import Any, Literal, NotRequired, TypedDict
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._instruments.bond import Bond
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class BondFutureSpecs(TypedDict):
     """Conversion-factor and repo specifications for the futures contract.
@@ -38,7 +40,7 @@ class DeliverableBond(TypedDict):
     bond_id: str
     conversion_factor: float
 
-class BondFuture:
+class BondFuture(_FactoryOnly):
     """Listed Treasury future valued using a supplied eligible delivery candidate.
 
     Examples
@@ -104,8 +106,8 @@ class BondFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> BondFuture:
+    @staticmethod
+    def from_json(json: str) -> BondFuture:
         """
         Deserialize a validated BondFuture from its canonical v1 envelope.
 
@@ -441,7 +443,7 @@ class BondFuture:
         """
         ...
 
-class BondFutureBuilder:
+class BondFutureBuilder(_FactoryOnly):
     """Fluent builder for listed positions with an eligible delivery basket.
 
     Examples
@@ -688,13 +690,13 @@ class BondFutureBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> BondFutureBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> BondFutureBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -733,13 +735,13 @@ class BondFutureBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> BondFutureBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> BondFutureBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

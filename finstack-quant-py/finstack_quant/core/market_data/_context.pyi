@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any, Optional, Union
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -22,7 +23,7 @@ from finstack_quant.core.market_data._curves.vol_surface import VolSurface
 from finstack_quant.core.market_data._fx import FxConversionPolicy, FxMatrix, FxRateResult
 from finstack_quant.core.market_data._scalars import InflationIndex, ScalarTimeSeries
 
-class ConvertedMoney:
+class ConvertedMoney(_FactoryOnly):
     """
     Result of :meth:`MarketContext.convert_money`.
 
@@ -471,28 +472,6 @@ class MarketContext:
         ------
         ValueError
             If the index identifier is empty, untrimmed, or prefixed.
-        """
-        ...
-
-    def insert_dividend_yield(self, id: str, yield_rate: float) -> MarketContext:
-        """Store an annualized continuous dividend yield for pricing.
-
-        Parameters
-        ----------
-        id : str
-            Identifier selected by the instrument's dividend-yield input.
-        yield_rate : float
-            Finite continuously compounded decimal rate (0.02 is 2%).
-
-        Returns
-        -------
-        MarketContext
-            This market context, for fluent construction.
-
-        Raises
-        ------
-        ValueError
-            If the yield is not finite.
         """
         ...
 

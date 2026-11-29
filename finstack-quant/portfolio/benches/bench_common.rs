@@ -1060,7 +1060,8 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
             maturity_5y(),
             500.0,
-        );
+        )
+        .expect("valid tranche parameters");
         let schedule_params = ScheduleParams {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._wire.scenarios import TagFilter
 
 class HierarchyTarget:
     """
@@ -15,7 +16,7 @@ class HierarchyTarget:
     path : list[str]
         Hierarchy path from the root, e.g. ``["Credit", "US", "IG"]``; every
         curve in that subtree is targeted.
-    tag_filter : dict[str, Any] | None, default None
+    tag_filter : TagFilter | None, default None
         Canonical ``{"predicates": [...]}`` filter with equals, in and exists
         predicates combined with AND semantics. ``None`` matches the subtree.
 
@@ -39,7 +40,7 @@ class HierarchyTarget:
     True
     """
 
-    def __init__(self, path: list[str], tag_filter: dict[str, Any] | None = None) -> None: ...
+    def __init__(self, path: list[str], tag_filter: TagFilter | None = None) -> None: ...
     @property
     def path(self) -> list[str]:
         """

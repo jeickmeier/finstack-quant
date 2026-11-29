@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import ModelBuilder
 
@@ -516,7 +517,7 @@ class RenewalSpec:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class LeaseGrowthConvention:
+class LeaseGrowthConvention(_FactoryOnly):
     """
     Compounding convention for lease rent growth.
 
@@ -1205,7 +1206,7 @@ class RentRollOutputNodes:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class ManagementFeeBase:
+class ManagementFeeBase(_FactoryOnly):
     """
     Basis for management fee calculation.
 

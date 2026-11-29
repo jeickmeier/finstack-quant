@@ -178,6 +178,8 @@ pub struct PyCashFlowAccrual {
     pub(crate) inner: CashFlowAccrual,
 }
 
+crate::bindings::macros::serde_repr!(PyCashFlowAccrual, "CashFlowAccrual");
+
 impl PyCashFlowAccrual {
     /// Build from an existing Rust [`CashFlowAccrual`].
     pub(crate) const fn from_inner(inner: CashFlowAccrual) -> Self {
@@ -435,15 +437,6 @@ impl PyCashFlow {
     fn principal_delta(&self) -> Option<PyMoney> {
         self.inner.get_principal_delta().map(PyMoney::from_inner)
     }
-    /// Explicit economic principal date, or None for a row that moves no principal.
-    #[getter]
-    fn principal_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .get_balance_date()
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
-
     /// Return the explicit balance date, or None for a row that moves no principal.
     fn get_balance_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner

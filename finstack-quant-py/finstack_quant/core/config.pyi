@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Optional, Union
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 
 __all__ = [
@@ -25,7 +26,7 @@ __all__ = [
     "FinstackConfig",
 ]
 
-class RoundingMode:
+class RoundingMode(_FactoryOnly):
     """
     Rounding mode for monetary and rate calculations.
 
@@ -80,8 +81,8 @@ class RoundingMode:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> RoundingMode:
+    @staticmethod
+    def from_json(json: str) -> RoundingMode:
         """
         Deserialize from JSON (a quoted lowercase name such as ``"floor"``).
 
@@ -246,8 +247,8 @@ class ToleranceConfig:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> ToleranceConfig:
+    @staticmethod
+    def from_json(json: str) -> ToleranceConfig:
         """
         Deserialize from JSON; the epsilon is re-validated.
 
@@ -691,8 +692,8 @@ class FinstackConfig:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FinstackConfig:
+    @staticmethod
+    def from_json(json: str) -> FinstackConfig:
         """
         Deserialize a config from JSON.
 

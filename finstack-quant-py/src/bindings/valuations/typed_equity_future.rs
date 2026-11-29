@@ -25,6 +25,8 @@ pub struct PyEquityFuture {
     pub(crate) inner: EquityFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyEquityFuture, "EquityFuture");
+
 instrument_envelope_methods!(
     PyEquityFuture(
         "EquityFuture",

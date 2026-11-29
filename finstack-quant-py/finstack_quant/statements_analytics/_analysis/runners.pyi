@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import date
-from typing import Any, Literal, TypedDict
+from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -20,6 +20,7 @@ from finstack_quant.statements_analytics._typed.results import (
     VarianceReport,
 )
 from finstack_quant.statements_analytics._typed.config import ScenarioSet, SensitivityConfig, VarianceConfig
+from finstack_quant._wire.statements_analytics import GoalSeekCell, GoalSeekSearch
 
 def run_sensitivity(model: FinancialModelSpec, config: SensitivityConfig) -> SensitivityResult:
     """Run sensitivity analysis on a financial model.
@@ -204,15 +205,19 @@ def evaluate_scenario_set(model: FinancialModelSpec, scenario_set: ScenarioSet) 
     """
 
 def evaluate_scenario_set_with_market(
-    model: FinancialModelSpec, scenario_set: ScenarioSet, market: MarketContext, as_of: Any
+    model: FinancialModelSpec,
+    scenario_set: ScenarioSet,
+    market: MarketContext,
+    as_of: date | str,
+    observation_cutoff: date | str,
 ) -> ScenarioResults:
-    """Evaluate all scenarios in a scenario set against a market as of a date.
+    """Evaluate all scenarios with market pricing and an explicit observation cutoff.
 
     Each scenario is evaluated like ``Evaluator.evaluate_with_market``: the
     capital structure's instruments are priced from ``market`` as of
-    ``as_of`` (floating coupons, swaps, caps), so every result carries
-    ``cs_cashflows``, and explicit actuals not yet available at ``as_of`` are
-    hidden. The market is shared unchanged by every scenario.
+    ``as_of`` (floating coupons, swaps, caps), so models with a capital
+    structure each return ``cs_cashflows``. The market is shared unchanged
+    by every scenario. Observation visibility is set by ``observation_cutoff``.
 
     Parameters
     ----------
@@ -223,8 +228,12 @@ def evaluate_scenario_set_with_market(
     market : MarketContext
         Curves, fixings and FX the instruments are priced from.
     as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
-        Valuation date for the instruments' cashflows and the cutoff for
-        explicit-value visibility; ISO ``YYYY-MM-DD`` strings are accepted.
+        Valuation date for the instruments' cashflows. Accepts ISO ``YYYY-MM-DD`` strings.
+    observation_cutoff : str | datetime.date | datetime.datetime | pandas.Timestamp
+        ``"full_snapshot"`` reads every observation in the model. A date or
+        ISO date string reads observations published on or before that date.
+        A dated cutoff requires a source snapshot and availability dates for
+        actual observations. Undated forecast assumptions remain visible.
 
     Returns
     -------
@@ -234,9 +243,11 @@ def evaluate_scenario_set_with_market(
     Raises
     ------
     ValueError
-        If ``as_of`` is not date-like, the set is empty, a parent chain
-        cycles, an override is incompatible with its node, a forecast
-        override has invalid parameters, or evaluation fails.
+        If a string is malformed, a dated cutoff lacks provenance, the set is
+        empty, a parent chain cycles, an override is incompatible with its
+        node, a forecast override has invalid parameters, or evaluation fails.
+    TypeError
+        If either date argument has an unsupported type.
     KeyError
         If an override names a node missing from the model, or an instrument
         needs market data ``market`` lacks.
@@ -252,7 +263,11 @@ def evaluate_scenario_set_with_market(
     >>> _ = b.periods("2025Q1..Q2", None)
     >>> _ = b.value("revenue", [("2025Q1", 100.0), ("2025Q2", 110.0)])
     >>> results = evaluate_scenario_set_with_market(
-    ...     b.build(), ScenarioSet({"base": {}, "down": {"revenue": 90.0}}), MarketContext(), "2025-01-01"
+    ...     b.build(),
+    ...     ScenarioSet({"base": {}, "down": {"revenue": 90.0}}),
+    ...     MarketContext(),
+    ...     "2025-01-01",
+    ...     "full_snapshot",
     ... )
     >>> results.names
     ['base', 'down']
@@ -369,7 +384,7 @@ def variance_bridge(
     ([('revenue', 20.0)], -10.0)
     """
 
-class ForecastMetrics:
+class ForecastMetrics(_FactoryOnly):
     """Forecast accuracy metrics (MAE, MAPE, sMAPE, RMSE).
 
     Examples
@@ -559,23 +574,6 @@ def backtest_forecast(actual: list[float], forecast: list[float]) -> ForecastMet
     2
     """
 
-class _GoalCell(TypedDict):
-    node: str
-    period: str
-
-class _GoalBracket(TypedDict):
-    kind: Literal["bracket"]
-    lower: float
-    upper: float
-
-class _GoalExpansion(TypedDict):
-    kind: Literal["bounded"]
-    lower: float
-    upper: float
-    start: float
-    initial_half_width: float
-    max_expansions: int
-
 class GoalSeekSpec:
     """Elect a dated editable forecast cell, target, and allowed root search.
 
@@ -601,13 +599,13 @@ class GoalSeekSpec:
     def __init__(
         self,
         *,
-        driver: _GoalCell,
-        target: _GoalCell,
+        driver: GoalSeekCell,
+        target: GoalSeekCell,
         target_value: Money | float,
         target_tolerance: Money | float,
         driver_tolerance: float,
         max_iterations: int,
-        search: _GoalBracket | _GoalExpansion,
+        search: GoalSeekSearch,
         as_of: date | str,
         observed_through: date | str,
         update_model: bool,
@@ -616,9 +614,9 @@ class GoalSeekSpec:
 
         Parameters
         ----------
-        driver : mapping
+        driver : GoalSeekCell
             Exact node and period of an explicitly authored editable forecast observation.
-        target : mapping
+        target : GoalSeekCell
             Exact target node and period, on or after the driver period.
         target_value : Money or float
             Requested outcome in exactly the target cell's units.
@@ -628,7 +626,7 @@ class GoalSeekSpec:
             Positive numerical root tolerance in represented driver units.
         max_iterations : int
             Positive number of allowed root iterations after locating a bracket.
-        search : mapping
+        search : GoalSeekSearch
             Explicit finite increasing bracket, or bounded expansion with a starting
             driver, positive initial half-width and maximum number of expansions.
         as_of : date or str
@@ -645,7 +643,7 @@ class GoalSeekSpec:
         """
         ...
 
-class GoalSeekResult:
+class GoalSeekResult(_FactoryOnly):
     """Verified typed driver and fresh target evaluation on the elected cut.
 
     Examples

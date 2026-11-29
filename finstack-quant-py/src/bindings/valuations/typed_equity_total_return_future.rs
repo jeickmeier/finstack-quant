@@ -23,6 +23,8 @@ pub struct PyEquityTotalReturnFuture {
     pub(crate) inner: EquityTotalReturnFuture,
 }
 
+crate::bindings::macros::serde_repr!(PyEquityTotalReturnFuture, "EquityTotalReturnFuture");
+
 instrument_envelope_methods!(
     PyEquityTotalReturnFuture(
         "EquityTotalReturnFuture",

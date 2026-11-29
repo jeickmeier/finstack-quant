@@ -68,12 +68,6 @@ impl PyTrancheStructure {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure", "TrancheStructure.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure", "TrancheStructure.tranches")]
     #[getter]
     fn tranches(&self) -> Vec<PyTranche> {
@@ -93,6 +87,8 @@ impl PyTrancheStructure {
         ))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyTrancheStructure, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure", "TrancheStructure.__reduce__"));
 
 crate::bindings::macros::py_getters!(PyTrancheStructure |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche_structure", "TrancheStructure.total_size")]

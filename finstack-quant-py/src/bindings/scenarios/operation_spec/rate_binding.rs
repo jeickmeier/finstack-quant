@@ -127,12 +127,6 @@ impl PyRateBindingSpec {
         serde_json::to_string(&self.inner).map_err(display_to_py)
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize a `RateBindingSpec` from JSON.
     ///
     /// Raises
@@ -157,3 +151,5 @@ impl PyRateBindingSpec {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyRateBindingSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");

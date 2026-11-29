@@ -25,6 +25,8 @@ pub(super) struct PyPositionRiskSource {
     inner: PositionRiskSource,
 }
 
+crate::bindings::macros::serde_repr!(PyPositionRiskSource, "PositionRiskSource");
+
 #[pymethods]
 impl PyPositionRiskSource {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource.parametric")]
@@ -60,6 +62,8 @@ pub(super) struct PyPositionRiskBudget {
     inner: PositionRiskBudget,
 }
 
+crate::bindings::macros::serde_repr!(PyPositionRiskBudget, "PositionRiskBudget");
+
 #[pymethods]
 impl PyPositionRiskBudget {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskBudget.__init__")]
@@ -85,6 +89,8 @@ impl PyPositionRiskBudget {
 pub(super) struct PyPositionRiskRequest {
     inner: PositionRiskRequest,
 }
+
+crate::bindings::macros::serde_repr!(PyPositionRiskRequest, "PositionRiskRequest");
 
 #[pymethods]
 impl PyPositionRiskRequest {

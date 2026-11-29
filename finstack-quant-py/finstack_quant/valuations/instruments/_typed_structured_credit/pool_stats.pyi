@@ -6,10 +6,11 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool import AssetPool
 
-class PoolStats:
+class PoolStats(_FactoryOnly):
     """
     Collateral-pool statistics at one date (the return value of
     :func:`calculate_pool_stats`): weighted-average coupon, spread and

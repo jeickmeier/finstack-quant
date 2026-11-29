@@ -418,7 +418,7 @@ impl PeriodId {
     ///
     /// let q3 = PeriodId::quarter(2025, 3)?;
     /// assert_eq!(q3.shift(-6, PeriodCalendar::Gregorian)?, PeriodId::quarter(2024, 1)?);
-    /// let fiscal: PeriodId = "FY2025M11".parse()?;
+    /// let fiscal = "FY2025M11".parse::<PeriodId>()?;
     /// let october = PeriodCalendar::Fiscal(FiscalConfig::new(10, 1)?);
     /// assert_eq!(fiscal.shift(2, october)?.to_string(), "FY2026M01");
     /// # Ok::<(), finstack_quant_core::Error>(())

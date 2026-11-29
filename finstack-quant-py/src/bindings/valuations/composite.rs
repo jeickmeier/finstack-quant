@@ -502,12 +502,6 @@ impl PyCompositeInstrument {
         serialize_typed_instrument_json(InstrumentJson::from(self.inner.clone()), "composite")
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.rebalance")]
     #[pyo3(signature = (market, as_of, history=None))]
     fn rebalance(
@@ -595,6 +589,8 @@ impl PyCompositeInstrument {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyCompositeInstrument, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.__reduce__"));
 
 crate::bindings::macros::py_getters!(PyCompositeInstrument |s| {
     #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeInstrument.id")]
@@ -813,16 +809,12 @@ impl PyCompositeHistoryResult {
         serialize_json_with_context(&self.inner, "failed to serialize composite history")
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!("CompositeHistoryResult(rows={})", self.inner.len())
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyCompositeHistoryResult, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.__reduce__"));
 
 crate::bindings::macros::py_getters!(PyCompositeHistoryResult |s| {
     #[doc = pydoc!("finstack_quant.valuations.composite", "CompositeHistoryResult.dates")]

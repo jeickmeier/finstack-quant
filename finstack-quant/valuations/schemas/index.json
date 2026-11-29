@@ -28,6 +28,15 @@
       "type_name": "BondQuoteInput"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/common/1/bond_settlement_convention.schema.json",
+      "bytes": 1201,
+      "kind": "component",
+      "path": "schemas/common/1/bond_settlement_convention.schema.json",
+      "summary": "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.",
+      "title": "BondSettlementConvention",
+      "type_name": "BondSettlementConvention"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
       "bytes": 1989,
       "kind": "component",
@@ -91,6 +100,15 @@
       "type_name": "CmsSwapScheduleParams"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/common/1/commodity_underlying_params.schema.json",
+      "bytes": 1234,
+      "kind": "component",
+      "path": "schemas/common/1/commodity_underlying_params.schema.json",
+      "summary": "Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own.",
+      "title": "CommodityUnderlyingParams",
+      "type_name": "CommodityUnderlyingParams"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/common/1/convention_swap_params.schema.json",
       "bytes": 3200,
       "kind": "input",
@@ -98,6 +116,15 @@
       "summary": "Identifier, notional, side, fixed rate, dates, rate index and curves of a vanilla swap built from market conventions.",
       "title": "ConventionSwapParams",
       "type_name": "ConventionSwapParams"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/common/1/credit_model_config.schema.json",
+      "bytes": 36333,
+      "kind": "component",
+      "path": "schemas/common/1/credit_model_config.schema.json",
+      "summary": "Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.",
+      "title": "CreditModelConfig",
+      "type_name": "CreditModelConfig"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
@@ -200,7 +227,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
-      "bytes": 1053749,
+      "bytes": 1053735,
       "kind": "component",
       "path": "schemas/common/1/instrument_json.schema.json",
       "summary": "The instrument union embedded by portfolio positions and candidates; the same branches as the instrument envelope's `instrument` field.",
@@ -281,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
-      "bytes": 13363,
+      "bytes": 26117,
       "kind": "input",
       "path": "schemas/common/1/price_extras.schema.json",
       "summary": "Metric-pricing override patch, market history and step-trace flag of one price call.",
@@ -317,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/standard_deal_params.schema.json",
-      "bytes": 277913,
+      "bytes": 277899,
       "kind": "component",
       "path": "schemas/common/1/standard_deal_params.schema.json",
       "summary": "Inputs for the standard structured-credit registry constructor.",
@@ -434,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
-      "bytes": 1061668,
+      "bytes": 1061654,
       "kind": "input",
       "path": "schemas/instruments/1/composite/composite.schema.json",
       "summary": "Resolved cross-asset synthetic instrument with immutable leg quantities.",
@@ -551,7 +578,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
-      "bytes": 233489,
+      "bytes": 233475,
       "kind": "input",
       "path": "schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
       "summary": "Property equity net of its financing stack.",
@@ -632,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
-      "bytes": 1060672,
+      "bytes": 1060658,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/basket.schema.json",
       "summary": "Weighted basket of constituents priced as one position.",
@@ -713,7 +740,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
-      "bytes": 324963,
+      "bytes": 324949,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
       "summary": "Warehouse line against a collateral pool: advance rates, concentration limits, borrowing base.",
@@ -722,7 +749,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
-      "bytes": 136515,
+      "bytes": 136501,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/bond.schema.json",
       "summary": "Fixed- or floating-rate cash bond with a coupon schedule.",
@@ -731,7 +758,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
-      "bytes": 149937,
+      "bytes": 149923,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/bond_future.schema.json",
       "summary": "Exchange-traded bond future with a deliverable basket and CTD.",
@@ -776,7 +803,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
-      "bytes": 439071,
+      "bytes": 439057,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/structured_credit.schema.json",
       "summary": "ABS/CLO/RMBS/CMBS deal: collateral pool, tranches and waterfall.",
@@ -785,7 +812,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
-      "bytes": 440074,
+      "bytes": 440060,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
       "summary": "Individual note priced on its originating collateral waterfall.",
@@ -920,7 +947,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
-      "bytes": 1158473,
+      "bytes": 1158459,
       "kind": "input",
       "path": "schemas/instruments/1/instrument.schema.json",
       "summary": "The seventy-branch union of every instrument type. Prefer the per-type schema beside it: this document is too large to hand to a model.",
@@ -1127,7 +1154,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
-      "bytes": 1063276,
+      "bytes": 1063262,
       "kind": "output",
       "path": "schemas/results/1/composite_rebalance_result.schema.json",
       "summary": "Result of resolving a new composite holdings state.",

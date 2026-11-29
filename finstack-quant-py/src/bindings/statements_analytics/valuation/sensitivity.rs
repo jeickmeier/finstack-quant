@@ -39,6 +39,8 @@ pub(super) struct PyDcfSensitivityGridSpec {
     inner: DcfSensitivityGridSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyDcfSensitivityGridSpec, "DcfSensitivityGridSpec");
+
 #[pymethods]
 impl PyDcfSensitivityGridSpec {
     #[new]
@@ -64,6 +66,8 @@ impl PyDcfSensitivityGridSpec {
 pub(super) struct PyDcfSensitivityGridResult {
     inner: DcfSensitivityGridResult,
 }
+
+crate::bindings::macros::serde_repr!(PyDcfSensitivityGridResult, "DcfSensitivityGridResult");
 
 #[pymethods]
 impl PyDcfSensitivityGridResult {
@@ -184,6 +188,8 @@ pub(super) fn dcf_sensitivity_grid<'py>(
 pub(super) struct PyDcfDistributionResult {
     inner: DcfDistributionResult,
 }
+
+crate::bindings::macros::serde_repr!(PyDcfDistributionResult, "DcfDistributionResult");
 
 #[pymethods]
 impl PyDcfDistributionResult {

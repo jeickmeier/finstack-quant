@@ -127,7 +127,7 @@ print({'base_stage_added': sorted(set(base_inputs) - option_ids),
                      'coupon_bp': cds_terms['premium_leg']['coupon_bp'],
                      'discount_curve': cds_terms['premium_leg']['discount_curve_id'],
                      'credit_curve': cds_terms['protection_leg']['credit_curve_id']}})
-priced = price_instrument(CreditDefaultSwap.from_json(json.dumps(cds)), market, AS_OF,
+priced = price_instrument(cds, market, AS_OF,
     metrics=['par_spread', 'cs01', 'bucketed_cs01', 'protection_leg_pv', 'premium_leg_pv', 'risky_annuity'])
 par_spread_bp = priced.get_metric('par_spread')
 par = copy.deepcopy(cds)

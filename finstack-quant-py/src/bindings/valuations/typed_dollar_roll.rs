@@ -25,6 +25,8 @@ pub struct PyDollarRoll {
     pub(crate) inner: DollarRoll,
 }
 
+crate::bindings::macros::serde_repr!(PyDollarRoll, "DollarRoll");
+
 instrument_envelope_methods!(
     PyDollarRoll(
         "DollarRoll",

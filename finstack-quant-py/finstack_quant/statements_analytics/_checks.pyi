@@ -6,6 +6,13 @@ from typing import Any
 from finstack_quant.statements import CheckConfig, CheckReport
 from finstack_quant.statements import FinancialModelSpec
 from finstack_quant.statements import StatementResult
+from finstack_quant._wire.statements_analytics import (
+    CheckReport as CheckReportWire,
+    CheckSuiteSpec,
+    CreditMapping as CreditMappingWire,
+    DatedOpening,
+    ThreeStatementMapping as ThreeStatementMappingWire,
+)
 
 class CreditMapping:
     """
@@ -296,12 +303,12 @@ class ThreeStatementMapping:
         Current-asset nodes for the working-capital check. Default ``[]``.
     current_liabilities_nodes : list[str]
         Current-liability nodes for the working-capital check. Default ``[]``.
-    opening_cash : dict | None
+    opening_cash : DatedOpening | None
         Opening cash at the start of the first period, as
         ``{"date": "2025-01-01", "value": 80.0}`` (``value`` is a number, or
         ``{"amount", "currency"}`` for money). The cash roll-forward runs only
         when it and ``total_cf_node`` are both given.
-    opening_retained_earnings : dict | None
+    opening_retained_earnings : DatedOpening | None
         Opening retained earnings at the start of the first period, in the
         same form. The retained-earnings reconciliation runs only when given.
     config : CheckConfig | dict | None
@@ -350,8 +357,8 @@ class ThreeStatementMapping:
         wc_change_cf_node: str | None = None,
         current_assets_nodes: list[str] = ...,
         current_liabilities_nodes: list[str] = ...,
-        opening_cash: dict[str, Any] | None = None,
-        opening_retained_earnings: dict[str, Any] | None = None,
+        opening_cash: DatedOpening | None = None,
+        opening_retained_earnings: DatedOpening | None = None,
         config: CheckConfig | dict[str, Any] | None = None,
     ) -> None: ...
     @property
@@ -750,7 +757,7 @@ class ThreeStatementMapping:
         ValueError: ...
         """
 
-def render_check_report_html(report: Any) -> str:
+def render_check_report_html(report: CheckReport | CheckReportWire) -> str:
     """Render a check report as HTML with inline styles.
 
     Parameters
@@ -776,7 +783,7 @@ def render_check_report_html(report: Any) -> str:
     ValueError: ...
     """
 
-def render_check_report_text(report: Any) -> str:
+def render_check_report_text(report: CheckReport | CheckReportWire) -> str:
     """Render a check report as plain text.
 
     Parameters
@@ -802,7 +809,7 @@ def render_check_report_text(report: Any) -> str:
     ValueError: ...
     """
 
-def run_checks(model: FinancialModelSpec, spec: Any, results: StatementResult | None = None) -> CheckReport:
+def run_checks(model: FinancialModelSpec, spec: CheckSuiteSpec, results: StatementResult | None = None) -> CheckReport:
     """Run checks from a suite spec against a model.
 
     Resolves both built-in and formula checks from the spec, evaluates the
@@ -863,7 +870,7 @@ def run_checks(model: FinancialModelSpec, spec: Any, results: StatementResult | 
     """
 
 def run_credit_underwriting_checks(
-    model: FinancialModelSpec, mapping: Any, results: StatementResult | None = None
+    model: FinancialModelSpec, mapping: CreditMapping | CreditMappingWire, results: StatementResult | None = None
 ) -> CheckReport:
     """Run the built-in credit-underwriting check suite.
 
@@ -899,7 +906,9 @@ def run_credit_underwriting_checks(
     """
 
 def run_three_statement_checks(
-    model: FinancialModelSpec, mapping: Any, results: StatementResult | None = None
+    model: FinancialModelSpec,
+    mapping: ThreeStatementMapping | ThreeStatementMappingWire,
+    results: StatementResult | None = None,
 ) -> CheckReport:
     """Run the built-in three-statement check suite.
 

@@ -50,7 +50,6 @@ impl PyCdsTrancheParams {
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: CdsTrancheParams =
             crate::bindings::module_utils::fields_from_py(py, fields, "CdsTrancheParams")?;
-        inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
@@ -64,15 +63,15 @@ impl PyCdsTrancheParams {
         maturity: &Bound<'_, PyAny>,
         coupon_bp: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: CdsTrancheParams::equity_tranche(
-                index_name,
-                series,
-                money_from_py(notional, "notional")?,
-                py_to_date(maturity)?,
-                extract_basis_points(coupon_bp, "coupon_bp")?,
-            ),
-        })
+        CdsTrancheParams::equity_tranche(
+            index_name,
+            series,
+            money_from_py(notional, "notional")?,
+            py_to_date(maturity)?,
+            extract_basis_points(coupon_bp, "coupon_bp")?,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_credit.cds_tranche", "CdsTrancheParams.mezzanine_tranche")]
@@ -85,15 +84,15 @@ impl PyCdsTrancheParams {
         maturity: &Bound<'_, PyAny>,
         coupon_bp: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: CdsTrancheParams::mezzanine_tranche(
-                index_name,
-                series,
-                money_from_py(notional, "notional")?,
-                py_to_date(maturity)?,
-                extract_basis_points(coupon_bp, "coupon_bp")?,
-            ),
-        })
+        CdsTrancheParams::mezzanine_tranche(
+            index_name,
+            series,
+            money_from_py(notional, "notional")?,
+            py_to_date(maturity)?,
+            extract_basis_points(coupon_bp, "coupon_bp")?,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_credit.cds_tranche", "CdsTrancheParams.maturity")]
@@ -542,7 +541,7 @@ impl PyCdsTrancheBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let stub = stub_kind_from_py(Some(value), "stub")?;
+        let stub = stub_kind_from_py(value, "stub")?;
         builder_set!(slf, stub, format!("{stub:?}"), |b: CdsTrancheBuilder| b
             .stub(stub))
     }

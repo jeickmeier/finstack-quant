@@ -6,6 +6,7 @@
 //! dicts; all interpretation of the rows happens in Rust (the ``add_*`` adders
 //! and the sensitivity ``from_rows`` constructors).
 
+use crate::bindings::dataframe_utils::extract_real_f64;
 use finstack_quant_margin::table::SensitivityRow;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -60,7 +61,7 @@ pub(super) fn req_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<String> {
 /// Read a required float cell.
 pub(super) fn req_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
     match row.get_item(key)? {
-        Some(value) if !value.is_none() => value.extract::<f64>().map_err(|_| {
+        Some(value) if !value.is_none() => extract_real_f64(&value, key).map_err(|_| {
             crate::errors::value_error(format!(
                 "from_dataframe: column '{key}' must be numeric, got {}",
                 value
@@ -117,9 +118,13 @@ pub(super) fn opt_date(
 /// Read an optional float cell; ``None``/``NaN``/``pd.NA`` become ``None``.
 fn opt_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<f64>> {
     match row.get_item(key)? {
-        Some(value) if !is_missing(&value) => value.extract::<f64>().map(Some).map_err(|_| {
-            crate::errors::value_error(format!("from_dataframe: column '{key}' must be numeric"))
-        }),
+        Some(value) if !is_missing(&value) => {
+            extract_real_f64(&value, key).map(Some).map_err(|_| {
+                crate::errors::value_error(format!(
+                    "from_dataframe: column '{key}' must be numeric"
+                ))
+            })
+        }
         _ => Ok(None),
     }
 }
@@ -157,14 +162,17 @@ pub(super) fn dated_pairs_from_series_or_list(
     observations: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<(finstack_quant_core::dates::Date, f64)>> {
     use crate::bindings::dataframe_utils::{
-        extract_f64_vec, is_dataframe_like, is_polars_dataframe, table_column_names,
-        table_column_to_pylist,
+        extract_numeric_table_column, is_dataframe_like, is_pandas_series, materialize_arrow_input,
+        table_column_names, table_column_to_pylist,
     };
     let read_pair = |item: Bound<'_, PyAny>| {
-        let (date, spread): (Bound<'_, PyAny>, f64) = item.extract()?;
-        Ok((crate::bindings::date_utils::py_to_date(&date)?, spread))
+        let (date, value): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
+        Ok((
+            crate::bindings::date_utils::py_to_date(&date)?,
+            extract_real_f64(&value, "dated observation")?,
+        ))
     };
-    if observations.hasattr("items")? && observations.hasattr("index")? {
+    if is_pandas_series(observations)? {
         return observations
             .call_method0("items")?
             .try_iter()?
@@ -172,6 +180,7 @@ pub(super) fn dated_pairs_from_series_or_list(
             .collect();
     }
     if is_dataframe_like(observations)? {
+        let observations = &materialize_arrow_input(observations)?;
         let cols = table_column_names(observations)?;
         if cols.len() != 2 {
             return Err(crate::errors::value_error(format!(
@@ -180,15 +189,7 @@ pub(super) fn dated_pairs_from_series_or_list(
             )));
         }
         let dates_py = table_column_to_pylist(observations, &cols[0])?.unwrap_or_default();
-        let vals = if is_polars_dataframe(observations)? {
-            extract_f64_vec(&observations.get_item(&cols[1])?, &cols[1])?
-        } else {
-            let vals_py = table_column_to_pylist(observations, &cols[1])?.unwrap_or_default();
-            vals_py
-                .into_iter()
-                .map(|v| v.extract::<f64>())
-                .collect::<PyResult<Vec<_>>>()?
-        };
+        let vals = extract_numeric_table_column(observations, &cols[1])?;
         return dates_py
             .iter()
             .zip(vals)

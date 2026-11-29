@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._typed_structured_credit.coverage_rules import CoverageRules
 
-class Waterfall:
+class Waterfall(_FactoryOnly):
     """
     The deal's priority of payments: ordered tiers (fees, interest, coverage
     tests, principal, residual) with their recipients, allocation mode,
@@ -43,7 +44,7 @@ class Waterfall:
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .original_balance(Money(80_000_000.0, Currency("USD")))
-    ...     .coupon_fixed(0.05)
+    ...     .coupon({"fixed": {"rate": 0.05}})
     ...     .maturity(maturity)
     ...     .build()
     ... )

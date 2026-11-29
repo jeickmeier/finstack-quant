@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn simulate_paths_is_reproducible_per_seed() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         let a = m.simulate_paths(8, 12, 1.0, 7, true).unwrap();
         let b = m.simulate_paths(8, 12, 1.0, 7, true).unwrap();
         assert_eq!(a.asset_values, b.asset_values);
@@ -369,7 +369,7 @@ mod tests {
     /// asset levels at 1e-8 to accommodate platform transcendental rounding.
     #[test]
     fn merton_seeded_paths_match_pcg_reference() {
-        let gbm = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let gbm = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         for (paths, steps, horizon, seed, antithetic, expected) in [
             (8, 12, 1.0, 7, true, 0x26a12bf8b0fa08ca_u64),
             (5, 6, 2.0, 11, false, 0xc1d43aa6985792d5_u64),
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn simulate_paths_rejects_degenerate_grid() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         assert!(m.simulate_paths(10, 0, 5.0, 42, false).is_err());
         assert!(m.simulate_paths(10, 60, 0.0, 42, false).is_err());
     }
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn simulate_paths_rejects_sizes_that_overflow_or_cannot_be_allocated() {
         use finstack_quant_core::ErrorKind;
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         // The last pair fits in usize but not in memory (more than isize::MAX bytes).
         for (paths, steps) in [(1, usize::MAX), (usize::MAX, 4), (usize::MAX / 16, 1)] {
             let error = m
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn simulate_paths_deterministic_with_seed() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let paths1 = m.simulate_paths(10, 60, 5.0, 42, false).expect("paths");
         let paths2 = m.simulate_paths(10, 60, 5.0, 42, false).expect("paths");
         assert_eq!(
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn simulate_paths_gbm_mean_converges() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let paths = m.simulate_paths(50_000, 60, 5.0, 42, true).expect("paths");
         let mean_terminal: f64 = paths
             .iter_paths()
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn simulate_paths_correct_dimensions() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let paths = m.simulate_paths(100, 60, 5.0, 42, false).expect("paths");
         assert_eq!(paths.num_paths, 100);
         assert_eq!(paths.num_steps, 60);
@@ -464,19 +464,19 @@ mod tests {
 
     #[test]
     fn jump_diffusion_produces_different_paths() {
-        let m_gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
-        let m_jd = MertonModel::new_with_dynamics(
+        let m_gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
+        let m_jd = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::JumpDiffusion {
+            Some(0.0),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.5,
                 jump_mean: -0.05,
                 jump_vol: 0.10,
-            },
+            }),
         )
         .expect("valid");
         let paths_gbm = m_gbm
@@ -505,18 +505,18 @@ mod tests {
     /// E[V(T)] = V0 * e^{(r-q)T} holds exactly.
     #[test]
     fn simulate_paths_jump_diffusion_mean_converges() {
-        let m = MertonModel::new_with_dynamics(
+        let m = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::JumpDiffusion {
+            Some(0.0),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.5,
                 jump_mean: -0.05,
                 jump_vol: 0.10,
-            },
+            }),
         )
         .expect("valid");
         let paths = m.simulate_paths(50_000, 60, 5.0, 42, true).expect("paths");

@@ -28,6 +28,8 @@ pub struct PyForwardRateAgreement {
     pub(crate) inner: ForwardRateAgreement,
 }
 
+crate::bindings::macros::serde_repr!(PyForwardRateAgreement, "ForwardRateAgreement");
+
 instrument_envelope_methods!(
     PyForwardRateAgreement(
         "ForwardRateAgreement",

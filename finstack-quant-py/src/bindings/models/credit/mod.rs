@@ -19,7 +19,7 @@ use merton::{PyAssetDynamics, PyBarrierType, PyMertonReport, merton_report};
 use paths::PySimulatedPaths;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
-use rating::{PyRatingFactorTable, moodys_warf_factor};
+use rating::PyRatingFactorTable;
 pub(crate) use recovery_hazard::{PyDynamicRecoverySpec, PyEndogenousHazardSpec};
 use toggle::PyCreditState;
 pub(crate) use toggle::PyToggleExerciseModel;
@@ -41,7 +41,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     module.add_class::<PyToggleExerciseModel>()?;
     module.add_class::<PyRatingFactorTable>()?;
     module.add_function(wrap_pyfunction!(merton_report, &module)?)?;
-    module.add_function(wrap_pyfunction!(moodys_warf_factor, &module)?)?;
     scoring::register(py, &module)?;
     pd::register(py, &module)?;
     lgd::register(py, &module)?;
@@ -65,7 +64,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
             "liability_management",
             "migration",
             "merton_report",
-            "moodys_warf_factor",
             "pd",
             "recovery_waterfall",
             "scoring",

@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "ConfigExtensions": {
+      "additionalProperties": true,
+      "description": "Versioned, namespaced extension map carried alongside the core config.\n\nKeys must match the `{crate}.{domain}.v{N}` pattern (one or more\ndot-separated `snake_case` segments followed by a `v{N}` version segment,\ne.g. `calibration.config.v1` or\n`valuations.structured_credit.ytm.v1`). Deserialization rejects keys that\ndo not match, so obvious typos fail loudly instead of being silently\ncarried along.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+\\.v[0-9]+$"
+      },
+      "type": "object"
+    },
+    "CurrencyScalePolicy": {
+      "additionalProperties": false,
+      "description": "Policy mapping that determines decimal places for each currency at ingest/output.\n\nThe policy stores currency-specific overrides only.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{CurrencyScalePolicy, FinstackConfig};\nuse finstack_quant_core::currency::Currency;\nuse std::collections::BTreeMap;\n\nlet mut cfg = FinstackConfig::default();\ncfg.rounding.output_scale = CurrencyScalePolicy::new(\n    BTreeMap::from([(Currency::KWD, 3)]),\n).expect(\"supported decimal scale\");\n\nassert_eq!(cfg.output_scale(Currency::KWD), 3);\n```",
+      "properties": {
+        "overrides": {
+          "additionalProperties": {
+            "maximum": 28,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Explicit currency overrides, each within Decimal's supported 0..=28 scale.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "overrides"
+      ],
+      "type": "object"
+    },
+    "PositiveF64Wire": {
+      "description": "Finite JSON number that is strictly greater than zero.\n\nThis type is used by serde field adapters so runtime deserialization and\ngenerated schemas enforce the same positive-number contract.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "RoundingMode": {
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.rounding.mode, None);\ncfg.rounding.mode = Some(RoundingMode::TowardZero);\nassert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));\n```",
+      "oneOf": [
+        {
+          "const": "bankers",
+          "description": "Nearest; an exact midpoint goes to the even coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "midpoint_away_from_zero",
+          "description": "Nearest; an exact midpoint increases absolute magnitude. Other\nfractions round to nearest (`1.1` -> `1`), not away from zero.",
+          "type": "string"
+        },
+        {
+          "const": "toward_zero",
+          "description": "Round toward zero (truncate).",
+          "type": "string"
+        },
+        {
+          "const": "floor",
+          "description": "Round toward negative infinity.",
+          "type": "string"
+        },
+        {
+          "const": "ceil",
+          "description": "Round toward positive infinity.",
+          "type": "string"
+        }
+      ]
+    },
+    "RoundingPolicy": {
+      "additionalProperties": false,
+      "description": "Full rounding policy used at IO boundaries and normalization steps.",
+      "properties": {
+        "ingest_scale": {
+          "$ref": "#/$defs/CurrencyScalePolicy",
+          "description": "Decimal places applied when normalizing inbound values by currency.\nA currency without an override is not ingest-rounded."
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoundingMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicitly selected rounding mode; `None` (absent on the wire) means no\nmode was selected. A configured ingest scale without a mode is an\nincomplete policy and errors at use instead of inferring Bankers."
+        },
+        "output_scale": {
+          "$ref": "#/$defs/CurrencyScalePolicy",
+          "description": "Decimal places used at output/serialization for each currency."
+        }
+      },
+      "required": [
+        "ingest_scale",
+        "output_scale"
+      ],
+      "type": "object"
+    },
+    "ToleranceConfig": {
+      "additionalProperties": false,
+      "description": "Numerical tolerance configuration for floating-point comparisons.\n\nProvides the configurable epsilon for generic floating-point zero-checks.\nThe default is chosen to balance numerical stability with practical\nprecision requirements.\n\n# Examples\n```rust\nuse finstack_quant_core::config::ToleranceConfig;\n\nlet mut tol = ToleranceConfig::default();\nassert_eq!(tol.generic_epsilon, 1e-10);\n\n// Customize for stricter comparisons\ntol.generic_epsilon = 1e-12;\n```",
+      "properties": {
+        "generic_epsilon": {
+          "$ref": "#/$defs/PositiveF64Wire",
+          "default": 1e-10,
+          "description": "Epsilon for generic floating-point comparisons (default: 1e-10).\n\nUsed for general numerical comparisons where higher tolerance is acceptable."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/config/1/finstack_config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.",
+  "examples": [
+    {
+      "rounding": {
+        "ingest_scale": {
+          "overrides": {}
+        },
+        "mode": "bankers",
+        "output_scale": {
+          "overrides": {
+            "JPY": 0
+          }
+        }
+      },
+      "tolerances": {
+        "generic_epsilon": 1e-10
+      }
+    }
+  ],
+  "properties": {
+    "extensions": {
+      "$ref": "#/$defs/ConfigExtensions",
+      "description": "Optional module-specific configuration sections (versioned, namespaced keys).\n\nKeys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.\nValues are validated by the owning crate's strict serde schema."
+    },
+    "rounding": {
+      "$ref": "#/$defs/RoundingPolicy",
+      "description": "Detailed rounding policy (ingest/output scales by currency)."
+    },
+    "tolerances": {
+      "$ref": "#/$defs/ToleranceConfig",
+      "default": {
+        "generic_epsilon": 1e-10
+      },
+      "description": "Numerical tolerance settings for floating-point comparisons."
+    }
+  },
+  "required": [
+    "rounding"
+  ],
+  "title": "FinstackConfig",
+  "type": "object"
+}

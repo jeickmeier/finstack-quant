@@ -5,6 +5,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result, currency::Currency, dates::Date, money::Money};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::pricer::ParsedInstrument;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -97,27 +98,53 @@ impl AttributionSpec {
     /// before valuation. A contained panic is
     /// [`finstack_quant_core::Error::Internal`].
     pub fn execute(&self) -> Result<AttributionResult> {
-        contain_panic("execute", || {
-            crate::pnl_support::validate_attribution_period(
-                self.inputs.as_of_t0,
-                self.inputs.as_of_t1,
-            )?;
-            let market_t0 = MarketContext::try_from(self.inputs.market_t0.clone())?;
-            let market_t1 = MarketContext::try_from(self.inputs.market_t1.clone())?;
-            self.inputs
-                .execute_instrument(&self.instrument, &market_t0, &market_t1)
+        self.inputs.execute_one(|| {
+            ParsedInstrument::from_instrument_json(self.instrument.clone(), None, None)
         })
     }
 }
 
 impl AttributionInputs {
+    /// Attribute one instrument whose pricing state has already been validated.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Prepared instrument, with its pricing defaults and
+    ///   controls validated before attribution.
+    ///
+    /// # Errors
+    ///
+    /// Returns market reconstruction, invalid date order, pricing, currency,
+    /// configuration or method errors, or an internal error for a contained panic.
+    pub fn attribute_pnl(&self, instrument: ParsedInstrument) -> Result<AttributionResult> {
+        self.execute_one(|| Ok(instrument))
+    }
+
+    fn execute_one(
+        &self,
+        prepare: impl FnOnce() -> Result<ParsedInstrument>,
+    ) -> Result<AttributionResult> {
+        contain_panic("execute", || {
+            let (market_t0, market_t1) = self.evaluation_markets()?;
+            self.execute_instrument(prepare()?, &market_t0, &market_t1)
+        })
+    }
+
+    pub(crate) fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
+        crate::pnl_support::validate_attribution_period(self.as_of_t0, self.as_of_t1)?;
+        Ok((
+            MarketContext::try_from(self.market_t0.clone())?,
+            MarketContext::try_from(self.market_t1.clone())?,
+        ))
+    }
+
     pub(crate) fn execute_instrument(
         &self,
-        instrument: &finstack_quant_valuations::instruments::json_loader::InstrumentJson,
+        instrument: ParsedInstrument,
         market_t0: &MarketContext,
         market_t1: &MarketContext,
     ) -> Result<AttributionResult> {
-        let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.clone().into_boxed()?);
+        let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.into_boxed());
         let rounding_scale = self
             .config
             .as_ref()

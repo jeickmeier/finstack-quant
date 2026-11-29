@@ -459,7 +459,7 @@ irs_position=next(p for p in book_input["positions"] if p["instrument_id"]=="USD
 irs_notional=float(irs_position["instrument_spec"]["spec"]["notional"]["amount"])*irs_position["quantity"]
 irs_end=date.fromisoformat(irs_position["instrument_spec"]["spec"]["fixed_leg"]["end"])
 irs_remaining_years=(irs_end-AS_OF).days/365
-im_schedule=ScheduleImCalculator.bcbs_standard()
+im_schedule=ScheduleImCalculator.from_registry_id("bcbs_iosco")
 schedule_im=im_schedule.calculate_for_notional(irs_notional,"USD","interest_rate",irs_remaining_years,AS_OF)
 vm_calculator=VmCalculator(CsaSpec.usd_regulatory())
 margin_rows=[]
@@ -1080,7 +1080,7 @@ irs_position=next(p for p in book_input["positions"] if p["instrument_id"]=="USD
 irs_notional=float(irs_position["instrument_spec"]["spec"]["notional"]["amount"])*irs_position["quantity"]
 irs_end=date.fromisoformat(irs_position["instrument_spec"]["spec"]["fixed_leg"]["end"])
 irs_remaining_years=(irs_end-AS_OF).days/365
-im_schedule=ScheduleImCalculator.bcbs_standard()
+im_schedule=ScheduleImCalculator.from_registry_id("bcbs_iosco")
 schedule_im=im_schedule.calculate_for_notional(irs_notional,"USD","interest_rate",irs_remaining_years,AS_OF)
 vm_calculator=VmCalculator(CsaSpec.usd_regulatory())
 margin_rows=[]

@@ -1,7 +1,6 @@
 //! InterestRateSwap Python bindings.
 
 use pyo3::prelude::*;
-use rust_decimal::prelude::ToPrimitive;
 
 use crate::bindings::core::money::PyMoney;
 use crate::errors::core_to_py;
@@ -16,11 +15,6 @@ use crate::bindings::valuations::typed_macros::{
 };
 
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwapBuilder;
-
-/// Render a `Decimal` as a Python float literal for reprs.
-pub(super) fn decimal_f64(value: rust_decimal::Decimal) -> f64 {
-    value.to_f64().unwrap_or(f64::NAN)
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_rates.swap", "InterestRateSwap")]
 #[pyclass(

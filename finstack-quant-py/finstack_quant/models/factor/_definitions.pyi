@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 
-class MarketMapping:
+class MarketMapping(_FactoryOnly):
     """Describe the market data moved by one factor coordinate.
 
     Examples

@@ -81,18 +81,9 @@ impl PyRatingScale {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.custom")]
     #[staticmethod]
-    #[pyo3(text_signature = "(labels)")]
-    fn custom(labels: Vec<String>) -> PyResult<Self> {
-        RatingScale::custom(labels)
-            .map(Self::from_inner)
-            .map_err(kinded_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.custom_with_default")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(labels, default_label)")]
-    fn custom_with_default(labels: Vec<String>, default_label: String) -> PyResult<Self> {
-        RatingScale::custom_with_default(labels, default_label)
+    #[pyo3(signature = (labels, default_label=None), text_signature = "(labels, default_label=None)")]
+    fn custom(labels: Vec<String>, default_label: Option<&str>) -> PyResult<Self> {
+        RatingScale::custom(labels, default_label)
             .map(Self::from_inner)
             .map_err(kinded_to_py)
     }
@@ -224,57 +215,51 @@ impl PyTransitionMatrix {
         scale: Option<&PyRatingScale>,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            extract_2d_f64, extract_f64_vec, has_arrow_c_stream, is_polars_dataframe,
-            table_column_names, table_column_to_pylist,
+            extract_2d_f64, extract_numeric_table_column, has_arrow_c_stream, is_polars_dataframe,
+            materialize_arrow_input, table_column_names, table_column_to_pylist,
+            transpose_cols_to_row_major,
         };
         if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
+            let df = &materialize_arrow_input(df)?;
             let cols = table_column_names(df)?;
-            if let Ok(Some((flat, nrows, ncols))) = extract_2d_f64(df, "data")
-                && nrows == ncols
-            {
-                return TransitionMatrix::from_labeled(
-                    &cols,
-                    &cols,
-                    &flat,
-                    horizon,
-                    scale.map(|s| s.inner.clone()),
-                )
-                .map(Self::from_inner)
-                .map_err(kinded_to_py);
-            }
+            let nrows: usize = if is_polars_dataframe(df)? {
+                df.getattr("height")?.extract()?
+            } else {
+                df.getattr("num_rows")?.extract()?
+            };
             if cols.is_empty() {
-                return Err(crate::errors::value_error(
+                return Err(value_error(
                     "TransitionMatrix DataFrame cannot have zero columns",
                 ));
             }
-            let row_labels: Vec<String> = table_column_to_pylist(df, &cols[0])?
-                .unwrap_or_default()
-                .into_iter()
-                .map(|item| item.str()?.extract::<String>())
-                .collect::<PyResult<_>>()?;
-            let col_labels = cols[1..].to_vec();
-            let mut col_data = Vec::with_capacity(col_labels.len());
-            if is_polars_dataframe(df)? {
-                for col in &col_labels {
-                    col_data.push(extract_f64_vec(&df.get_item(col)?, col)?);
-                }
+            let (row_labels, col_labels, flat) = if cols.len() == nrows {
+                let (flat, _, _) = extract_2d_f64(df, "data")?
+                    .ok_or_else(|| value_error("expected a Polars DataFrame or Arrow table"))?;
+                (cols.clone(), cols, flat)
+            } else if cols.len().checked_sub(1) == Some(nrows) {
+                let (id_col, names) = cols.split_first().ok_or_else(|| {
+                    value_error("TransitionMatrix DataFrame cannot have zero columns")
+                })?;
+                let row_labels = table_column_to_pylist(df, id_col)?
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|value| value.str()?.extract::<String>())
+                    .collect::<PyResult<_>>()?;
+                let columns = names
+                    .iter()
+                    .map(|name| extract_numeric_table_column(df, name))
+                    .collect::<PyResult<Vec<_>>>()?;
+                (
+                    row_labels,
+                    names.to_vec(),
+                    transpose_cols_to_row_major(&columns).0,
+                )
             } else {
-                let tbl = crate::bindings::dataframe_utils::arrow_to_pyarrow_table(df.py(), df)?;
-                for col in &col_labels {
-                    let py_col: Vec<f64> = tbl
-                        .call_method1("column", (col,))?
-                        .call_method0("to_pylist")?
-                        .extract()?;
-                    col_data.push(py_col);
-                }
-            }
-            let nrows = row_labels.len();
-            let mut flat = Vec::with_capacity(nrows * col_labels.len());
-            for r in 0..nrows {
-                for col in &col_data {
-                    flat.push(col[r]);
-                }
-            }
+                return Err(value_error(format!(
+                    "expected square (n x n) or labeled (n x (n + 1)) DataFrame, got ({nrows} x {})",
+                    cols.len()
+                )));
+            };
             return TransitionMatrix::from_labeled(
                 &row_labels,
                 &col_labels,
@@ -287,7 +272,7 @@ impl PyTransitionMatrix {
         }
         let index: Vec<String> = df.getattr("index")?.call_method0("tolist")?.extract()?;
         let columns: Vec<String> = df.getattr("columns")?.call_method0("tolist")?.extract()?;
-        Self::from_labeled(index, columns, &df.getattr("values")?, horizon, scale)
+        Self::from_labeled(index, columns, df, horizon, scale)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.from_labeled")]

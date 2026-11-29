@@ -93,14 +93,20 @@ pub fn generate(package_root: &Path, out_dir: &Path) {
     sync_dir(&out_root, &files);
 }
 
-/// Recursively collect `.pyi` files, skipping caches.
+/// Recursively collect `.pyi` files, skipping caches and the generated wire
+/// types (`_wire/`, written by `scripts/generate_python_wire_types.py`). Those
+/// are type shapes with no runtime module, so no `pydoc!` key names them, and
+/// their text is Rustdoc copied from the JSON schemas.
 fn collect_stubs(dir: &Path, out: &mut Vec<PathBuf>) {
     let entries =
         fs::read_dir(dir).unwrap_or_else(|err| panic!("cannot list {}: {err}", dir.display()));
     for entry in entries {
         let path = entry.expect("readable directory entry").path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "__pycache__") {
+            if path
+                .file_name()
+                .is_some_and(|name| name != "__pycache__" && name != "_wire")
+            {
                 collect_stubs(&path, out);
             }
         } else if path.extension().is_some_and(|ext| ext == "pyi") {

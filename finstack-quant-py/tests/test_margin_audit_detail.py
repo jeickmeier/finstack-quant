@@ -118,7 +118,7 @@ def test_simm_detail_rebuilds_the_breakdown() -> None:
 
 
 def test_simm_detail_is_absent_for_schedule_im() -> None:
-    schedule = ScheduleImCalculator.bcbs_standard().calculate_for_notional(
+    schedule = ScheduleImCalculator.from_registry_id("bcbs_iosco").calculate_for_notional(
         1_000_000, "USD", "interest_rate", 5.0, "2025-01-15"
     )
     assert schedule.simm_detail is None

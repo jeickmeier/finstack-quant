@@ -18,9 +18,8 @@ fn parse_iso_date_or_datetime(
             let candidate: std::borrow::Cow<'_, str> =
                 if s.len() > 10 && s.as_bytes().get(10) == Some(&b' ') {
                     let mut owned = s.to_owned();
-                    if owned.is_char_boundary(10) && owned.is_char_boundary(11) {
-                        owned.replace_range(10..11, "T");
-                    }
+                    // The ASCII space itself establishes both UTF-8 boundaries.
+                    owned.replace_range(10..11, "T");
                     std::borrow::Cow::Owned(owned)
                 } else {
                     std::borrow::Cow::Borrowed(s)
@@ -126,4 +125,15 @@ pub(crate) fn dates_to_pylist<'py>(
     dates: &[finstack_quant_core::dates::Date],
 ) -> PyResult<Vec<Bound<'py, PyAny>>> {
     dates.iter().map(|&d| date_to_py(py, d)).collect()
+}
+
+/// Convert dated numeric observations into Python date-value pairs.
+pub(crate) fn dated_values_to_py<'py>(
+    py: Python<'py>,
+    fixings: &[(finstack_quant_core::dates::Date, f64)],
+) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
+    fixings
+        .iter()
+        .map(|&(date, value)| Ok((date_to_py(py, date)?, value)))
+        .collect()
 }

@@ -3,8 +3,8 @@
 use super::super::results::valuation_result_value;
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::{
-    js_opt_string, js_opt_string_seq, js_string, js_string_seq, json_text, opt_from_js_json,
-    opt_json_text,
+    invalid_type, js_json_value, js_opt_string, js_opt_string_seq, js_string, js_string_seq,
+    json_text, opt_from_js_json,
 };
 use crate::utils::{contract_to_js_err, to_js_err, to_js_value};
 use finstack_quant_core::contract::LoadLimits;
@@ -61,7 +61,7 @@ pub(crate) fn price_result_with_context(
 /// # Arguments
 ///
 /// * `json` - Required `finstack_quant.instrument/1` envelope.
-/// * `metric_pricing_overrides` - Serialized JSON object patch applied before native
+/// * `metric_pricing_overrides` - Plain object patch applied before native
 ///   validation. Only supplied fields replace stored overrides; `{}` preserves them.
 ///   Supplied `bump_config` fields merge into the stored object. Explicit `null`
 ///   clears nullable fields to their Rust fallback. Omitting the argument or
@@ -69,25 +69,37 @@ pub(crate) fn price_result_with_context(
 ///
 /// # Errors
 ///
-/// Throws a JavaScript exception if the instrument or override JSON is
-/// malformed, the merged payload is not a canonical v1 instrument envelope,
-/// instrument validation fails, or the envelope cannot be canonically
-/// serialized.
+/// Throws `TypeError` if a present patch is not a plain object. Throws a
+/// validation error if the instrument is malformed, the merged payload is not
+/// a canonical v1 instrument envelope, or instrument validation fails.
 /// @param json - Required `finstack_quant.instrument/1` envelope.
-/// @param metricPricingOverrides - Serialized JSON object patch applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
+/// @param metricPricingOverrides - Plain `MetricPricingOverridesPatch` object applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
 /// @returns Canonical instrument envelope JSON after schema validation.
+/// @throws TypeError if a supplied metric patch is not a plain object, or a validation error if the merged envelope is invalid.
 #[wasm_bindgen(js_name = validateInstrumentJson)]
 pub fn validate_instrument_json(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
     #[wasm_bindgen(
         js_name = "metricPricingOverrides",
-        unchecked_optional_param_type = "JsonInput | null"
+        unchecked_optional_param_type = "generated.valuations.MetricPricingOverridesPatch | null"
     )]
     metric_pricing_overrides: Option<JsValue>,
 ) -> Result<String, JsValue> {
     let json: &str = &json_text(&json, "json")?;
-    let metric_pricing_overrides =
-        opt_json_text(metric_pricing_overrides.as_ref(), "metricPricingOverrides")?;
+    let metric_pricing_overrides = metric_pricing_overrides
+        .filter(|value| !value.is_null() && !value.is_undefined())
+        .map(|value| {
+            let patch = js_json_value(&value, "metricPricingOverrides")?;
+            if patch.is_object() {
+                Ok(patch.to_string())
+            } else {
+                Err(invalid_type(
+                    "metricPricingOverrides",
+                    "expected a plain object",
+                ))
+            }
+        })
+        .transpose()?;
     finstack_quant_valuations::pricer::validate_instrument_json(
         json,
         metric_pricing_overrides.as_deref(),
@@ -126,7 +138,7 @@ pub fn validate_instrument_json(
 /// or the discount curve when omitted; implied financing is an ACT/360 decimal.
 /// @param extras - Optional `PriceExtras` (plain object or JSON text); omit,
 /// `null`, or `undefined` for none. Keys, each optional:
-/// `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch
+/// `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object
 /// applied before validation; only supplied fields replace stored overrides
 /// (`{}` preserves them), supplied `bump_config` fields merge into the stored
 /// object, and an explicit `null` clears a nullable field to its Rust fallback.
@@ -164,7 +176,7 @@ pub fn price_instrument(
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
     #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] metrics: Option<JsValue>,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.valuations.PriceExtras | JsonInput | null"
+        unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null"
     )]
     extras: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -218,7 +230,10 @@ impl PriceRequest {
     ) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
         finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
             instrument_json,
-            self.extras.metric_pricing_overrides_json().as_deref(),
+            self.extras
+                .metric_pricing_overrides_json()
+                .map_err(to_js_err)?
+                .as_deref(),
             self.extras.instrument_pricing_overrides.as_ref(),
         )
         .map_err(to_js_err)
@@ -231,7 +246,10 @@ impl PriceRequest {
     ) -> Result<finstack_quant_valuations::pricer::ParsedInstrument, JsValue> {
         finstack_quant_valuations::pricer::ParsedInstrument::from_instrument(
             instrument,
-            self.extras.metric_pricing_overrides_json().as_deref(),
+            self.extras
+                .metric_pricing_overrides_json()
+                .map_err(to_js_err)?
+                .as_deref(),
             self.extras.instrument_pricing_overrides.as_ref(),
         )
         .map_err(to_js_err)
@@ -603,7 +621,7 @@ pub fn list_models_grouped() -> Result<JsValue, JsValue> {
 /// valuation-only result.
 /// @param extras - Optional `PriceExtras` (plain object or JSON text); omit,
 /// `null`, or `undefined` for none. Keys, each optional:
-/// `metric_pricing_overrides` - a `MetricPricingOverrides` JSON object patch
+/// `metric_pricing_overrides` - a `MetricPricingOverridesPatch` object
 /// applied before validation; only supplied fields replace stored overrides
 /// (`{}` preserves them), supplied `bump_config` fields merge into the stored
 /// object, and an explicit `null` clears a nullable field to its Rust fallback.
@@ -640,7 +658,7 @@ pub fn price_instrument_with_market(
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
     #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] metrics: Option<JsValue>,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.valuations.PriceExtras | JsonInput | null"
+        unchecked_optional_param_type = "generated.valuations.PriceExtras | string | null"
     )]
     extras: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {

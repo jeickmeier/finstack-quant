@@ -6,11 +6,13 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Literal, NotRequired, TypedDict
 
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.margin import CsaSpec, ExposureProfile, NettingSetId
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant._wire.portfolio import PathSimulationSpec
 
 class _RateExposureFactor(TypedDict):
     kind: Literal["rate"]
@@ -91,7 +93,7 @@ class ExposureSimulationConfig:
         position_ids: Sequence[str],
         dates: Sequence[date | str],
         factors: Sequence[_RateExposureFactor | _FxExposureFactor | _EquityExposureFactor],
-        simulation: dict[str, object],
+        simulation: PathSimulationSpec,
         cash_vm: ExposureCashVm | None = None,
     ) -> None:
         """Bind the market risk and the contractual scope of a simulation.
@@ -110,7 +112,7 @@ class ExposureSimulationConfig:
             Exact market targets keyed by the process state index. Rates are
             successive moves in annual decimal rates. Equity and FX use
             positive market spot levels. FX units are quote per base currency.
-        simulation : dict
+        simulation : PathSimulationSpec
             Canonical PathSimulationSpec with an explicit ACT/365 Fixed grid,
             opening state, process, stream count and exact seed.
         cash_vm : ExposureCashVm or None
@@ -169,11 +171,11 @@ def portfolio_exposure_profile(
     >>> from finstack_quant.core.config import FinstackConfig
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.margin import NettingSetId
-    >>> from finstack_quant.portfolio import ExposureSimulationConfig, Portfolio, portfolio_exposure_profile
+    >>> from finstack_quant.portfolio import ExposureSimulationConfig, Portfolio, Position, portfolio_exposure_profile
     >>> from finstack_quant.valuations.instruments import Equity
     >>> market = MarketContext()
     >>> _ = market.insert_price("AAPL-SPOT", 100.0, "USD")
-    >>> book = Portfolio.builder("short", "USD", "2025-01-02").position("short", Equity.example(), -1).build()
+    >>> book = Portfolio.builder("short", "USD", "2025-01-02").position(Position("short", Equity.example(), -1)).build()
     >>> spec = ExposureSimulationConfig(
     ...     netting_set=NettingSetId.bilateral("DEALER", "AGREEMENT"),
     ...     netting_source_id="approval",
@@ -193,7 +195,7 @@ def portfolio_exposure_profile(
     """
 
 def instrument_exposure_profile(
-    instrument: object,
+    instrument: _InstrumentInput,
     currency: str,
     market: MarketContext,
     pricing: FinstackConfig,
@@ -203,7 +205,7 @@ def instrument_exposure_profile(
 
     Parameters
     ----------
-    instrument : object
+    instrument : _InstrumentInput
         Typed Finstack instrument or validated envelope to reprice as one position.
     currency : str
         ISO 4217 code of the selected reporting currency.

@@ -55,7 +55,9 @@ function direct(request) {
       value: native.priceInstrument(
         native.validateInstrumentJson(
           request.instrumentJson,
-          request.metricPricingOverrides,
+          request.metricPricingOverrides == null
+            ? undefined
+            : JSON.parse(request.metricPricingOverrides),
         ),
         request.marketJson,
         request.asOf,

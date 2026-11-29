@@ -128,7 +128,6 @@ chain(wasm.MarketContext, [
   'insertCreditIndex',
   'insertSeries',
   'insertFixing',
-  'insertDividendYield',
   'insertInflationIndex',
 ]);
 chain(wasm.ScheduleBuilder, [

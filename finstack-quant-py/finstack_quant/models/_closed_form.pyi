@@ -7,7 +7,9 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from finstack_quant._wire.models import HestonFourierSettings, OptionCalculation
 
 class OptionMarketParams:
     """Immutable market inputs for a vanilla option or option model.
@@ -352,7 +354,7 @@ class OptionContractParams:
         """
         ...
 
-class BsGreeks:
+class BsGreeks(_FactoryOnly):
     """
     Black-Scholes / Garman-Kohlhagen Greeks for one European option (per unit).
 
@@ -641,7 +643,7 @@ class BsGreeks:
         """
         ...
 
-class ForwardGreeks:
+class ForwardGreeks(_FactoryOnly):
     """
     Undiscounted forward Greeks of a European option on a forward.
 
@@ -858,7 +860,7 @@ class ForwardGreeks:
         """
         ...
 
-class OptionCalculationResult:
+class OptionCalculationResult(_FactoryOnly):
     """
     Price, volatility and Greeks of one :func:`option_calculation`.
 
@@ -990,7 +992,7 @@ class OptionCalculationResult:
         """
         ...
 
-def option_calculation(request: dict[str, Any]) -> OptionCalculationResult:
+def option_calculation(request: OptionCalculation) -> OptionCalculationResult:
     """
     Price a closed-form option or invert its price, with Greeks at the resulting volatility.
 
@@ -1000,7 +1002,7 @@ def option_calculation(request: dict[str, Any]) -> OptionCalculationResult:
 
     Parameters
     ----------
-    request : dict[str, Any]
+    request : OptionCalculation
         ``OptionCalculation`` as a dict with ``model`` and
         ``solve``. ``model`` is tagged by ``kind``: ``"black_scholes"``
         (``spot``, ``strike``, ``rate``, ``div_yield`` as continuously
@@ -1872,7 +1874,7 @@ class HestonParams:
 def heston_price(
     contract: OptionContractParams | dict[str, Any],
     heston: HestonParams | dict[str, Any],
-    settings: dict[str, Any] | None = None,
+    settings: HestonFourierSettings | None = None,
 ) -> float:
     """Price a European option by Heston Fourier inversion.
 
@@ -1884,7 +1886,7 @@ def heston_price(
         equals the intrinsic payoff.
     heston : HestonParams or dict
         Validated variance parameters or their canonical structured form.
-    settings : dict, optional
+    settings : HestonFourierSettings | None, optional
         Fourier quadrature with positive upper frequency u_max, positive
         composite panel count panels, and Gauss-Legendre order gl_order in
         {2, 4, 8, 16}. Omission selects a grid from maturity and variance.
@@ -1918,8 +1920,8 @@ def heston_price(
 def barrier_option_price(
     market: OptionMarketParams | dict[str, Any],
     barrier: float,
-    direction: str,
-    knock: str,
+    direction: Literal["up", "down"],
+    knock: Literal["in", "out"],
 ) -> float:
     """
     Reiner-Rubinstein continuous-monitoring barrier option price.
@@ -2039,7 +2041,7 @@ def asian_option_price(
 def lookback_option_price(
     market: OptionMarketParams | dict[str, Any],
     extremum: float,
-    strike_type: str = "fixed",
+    strike_type: Literal["fixed", "floating"] = "fixed",
 ) -> float:
     """
     Conze-Viswanathan lookback option price.

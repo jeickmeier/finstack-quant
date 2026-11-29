@@ -39,6 +39,8 @@ pub(crate) struct PyReplayConfig {
     inner: ReplayConfig,
 }
 
+crate::bindings::macros::serde_repr!(PyReplayConfig, "ReplayConfig");
+
 #[pymethods]
 impl PyReplayConfig {
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayConfig.__init__")]
@@ -103,6 +105,8 @@ pub(crate) struct PyReplayStep {
     inner: ReplayStep,
 }
 
+crate::bindings::macros::serde_repr!(PyReplayStep, "ReplayStep");
+
 #[pymethods]
 impl PyReplayStep {
     #[doc = pydoc!("finstack_quant.portfolio._replay", "ReplayStep.date")]
@@ -144,6 +148,8 @@ impl PyReplayStep {
 pub(crate) struct PyReplaySummary {
     inner: ReplaySummary,
 }
+
+crate::bindings::macros::serde_repr!(PyReplaySummary, "ReplaySummary");
 
 #[pymethods]
 impl PyReplaySummary {

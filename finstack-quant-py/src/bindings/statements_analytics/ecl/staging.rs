@@ -376,16 +376,12 @@ impl PyStagingConfig {
         Ok(Self { inner })
     }
 
-    /// Support ``pickle`` through the canonical JSON representation.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         crate::bindings::repr_support::repr_from_serde("StagingConfig", &self.inner)
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyStagingConfig, "Support ``pickle`` through the canonical JSON representation.");
 
 /// Outcome of IFRS 9 stage classification with its trigger audit trail.
 ///

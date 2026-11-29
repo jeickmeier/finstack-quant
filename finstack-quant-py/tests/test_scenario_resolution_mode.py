@@ -8,6 +8,7 @@ from finstack_quant.scenarios import (
     ScenarioSpec,
     TemplateMetadata,
     build_from_template,
+    build_template_component,
     compose_scenarios,
     list_builtin_template_metadata,
 )
@@ -78,13 +79,17 @@ def test_scenario_spec_json_roundtrip_is_typed_and_equal() -> None:
 
 def test_template_helpers_return_typed_values() -> None:
     metadata = list_builtin_template_metadata()
-    built = build_from_template(metadata[0].id)
 
     assert metadata
-    assert isinstance(metadata[0], TemplateMetadata)
-    assert metadata[0] == TemplateMetadata.from_json(metadata[0].to_json())
-    assert isinstance(built, ScenarioSpec)
-    assert built.id == metadata[0].id
+    for template in metadata:
+        assert isinstance(template, TemplateMetadata)
+        assert template == TemplateMetadata.from_json(template.to_json())
+        built = build_from_template(template.id)
+        assert isinstance(built, ScenarioSpec)
+        assert built.id == template.id
+        assert len(template.components) == 5
+        for component_id in template.components:
+            assert build_template_component(template.id, component_id).id == component_id
 
 
 def test_compose_scenarios_rejects_duplicate_time_rolls() -> None:

@@ -55,6 +55,11 @@ impl PyRiskMeasure {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
+
+    /// Return ``repr(self)``.
+    fn __repr__(&self) -> String {
+        crate::bindings::repr_support::enum_repr_from_serde("RiskMeasure", &self.inner)
+    }
 }
 
 pub(in crate::bindings::models::factor) fn extract_risk_measure(
@@ -66,13 +71,6 @@ pub(in crate::bindings::models::factor) fn extract_risk_measure(
     };
     match value.cast::<PyRiskMeasure>() {
         Ok(typed) => Ok(typed.borrow().inner),
-        Err(_)
-            if value
-                .extract::<&str>()
-                .is_ok_and(|text| !matches!(text, "variance" | "volatility")) =>
-        {
-            crate::bindings::module_utils::py_to_serde(py, value, "risk_measure")
-        }
         Err(_) => py_to_serde(py, value, "risk_measure"),
     }
 }
@@ -90,8 +88,11 @@ pub(super) fn extract_pnl_input(
     position_ids: Option<Vec<String>>,
     position_pnls: &Bound<'_, PyAny>,
 ) -> PyResult<(Vec<String>, PositionPnlMatrix)> {
-    use crate::bindings::dataframe_utils::{extract_2d_f64, is_dataframe_like, table_column_names};
+    use crate::bindings::dataframe_utils::{
+        extract_2d_f64, is_dataframe_like, materialize_arrow_input, table_column_names,
+    };
     if is_dataframe_like(position_pnls)? {
+        let position_pnls = &materialize_arrow_input(position_pnls)?;
         let columns = table_column_names(position_pnls)?;
         let ids = position_ids.unwrap_or(columns);
         let (data, n_scenarios, ncols) = extract_2d_f64(position_pnls, "position_pnls")?

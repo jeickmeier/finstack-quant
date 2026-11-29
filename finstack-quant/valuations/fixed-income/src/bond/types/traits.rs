@@ -490,14 +490,14 @@ mod metrics_equivalent_tests {
 
         let mut bond = Bond::example().expect("bond example");
         bond.cashflow_spec = pik_step_up_spec();
-        let merton = MertonModel::new_with_dynamics(
+        let merton = MertonModel::new(
             200.0,
             0.25,
             100.0,
             0.04,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
+            Some(0.0),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("Merton model");
         bond = bond.with_merton_mc_config(MertonMcConfig::new(merton, 0.4).expect("Merton config"));

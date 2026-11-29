@@ -25,6 +25,8 @@ pub struct PyFiIndexTotalReturnSwap {
     pub(crate) inner: FiIndexTotalReturnSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyFiIndexTotalReturnSwap, "FiIndexTotalReturnSwap");
+
 instrument_envelope_methods!(
     PyFiIndexTotalReturnSwap(
         "FiIndexTotalReturnSwap",

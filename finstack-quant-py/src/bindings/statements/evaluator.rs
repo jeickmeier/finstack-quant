@@ -11,10 +11,21 @@ use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::wire_methods;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::statements_to_py;
-use finstack_quant_statements::evaluator::PeriodDateConvention;
+use finstack_quant_statements::evaluator::{ObservationCutoff, PeriodDateConvention};
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+pub(crate) fn extract_observation_cutoff(value: &Bound<'_, PyAny>) -> PyResult<ObservationCutoff> {
+    if value
+        .extract::<&str>()
+        .is_ok_and(|mode| mode == "full_snapshot")
+    {
+        Ok(ObservationCutoff::FullSnapshot)
+    } else {
+        py_to_date(value).map(ObservationCutoff::Through)
+    }
+}
 
 /// Results from evaluating a financial model.
 #[pyclass(
@@ -623,13 +634,8 @@ impl PyEvaluator {
         as_of: &Bound<'_, PyAny>,
         observation_cutoff: &Bound<'_, PyAny>,
     ) -> PyResult<PyStatementResult> {
-        use finstack_quant_statements::evaluator::ObservationCutoff;
-
         let as_of = py_to_date(as_of)?;
-        let cutoff = match observation_cutoff.extract::<String>() {
-            Ok(mode) if mode == "full_snapshot" => ObservationCutoff::FullSnapshot,
-            _ => ObservationCutoff::Through(py_to_date(observation_cutoff)?),
-        };
+        let cutoff = extract_observation_cutoff(observation_cutoff)?;
         let model = &model.inner;
         let market = &market.inner;
         let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
@@ -687,20 +693,17 @@ impl PyEvaluator {
         as_of: Option<&Bound<'_, PyAny>>,
         observation_cutoff: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMonteCarloResults> {
-        use finstack_quant_statements::evaluator::{MonteCarloContext, ObservationCutoff};
+        use finstack_quant_statements::evaluator::MonteCarloContext;
 
         let model = &model.inner;
         let config = config.inner.clone();
         let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
         let run = match (market.as_ref(), as_of) {
             (Some(market), Some(as_of)) => {
-                let cutoff = match observation_cutoff {
-                    None => ObservationCutoff::FullSnapshot,
-                    Some(cutoff) => match cutoff.extract::<String>() {
-                        Ok(mode) if mode == "full_snapshot" => ObservationCutoff::FullSnapshot,
-                        _ => ObservationCutoff::Through(py_to_date(cutoff)?),
-                    },
-                };
+                let cutoff = observation_cutoff
+                    .map(extract_observation_cutoff)
+                    .transpose()?
+                    .unwrap_or(ObservationCutoff::FullSnapshot);
                 Some((&market.inner, py_to_date(as_of)?, cutoff))
             }
             (None, None) if observation_cutoff.is_none() => None,

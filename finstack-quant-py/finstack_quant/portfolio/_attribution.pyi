@@ -6,13 +6,15 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.core import FinstackConfig
 from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 
-class ReconciliationReport:
+class ReconciliationReport(_FactoryOnly):
     """
     Reconciliation of an attribution's effect buckets against its total.
 
@@ -193,7 +195,7 @@ class ReconciliationReport:
         """
         ...
 
-class PortfolioAttribution:
+class PortfolioAttribution(_FactoryOnly):
     """
     Rust-computed portfolio P&L attribution in portfolio base currency.
 
@@ -684,7 +686,7 @@ def attribute_portfolio_pnl(
     as_of_t0: datetime.date | str,
     as_of_t1: datetime.date | str,
     method: str | dict[str, Any],
-    config: dict[str, Any] | None = None,
+    config: FinstackConfig | None = None,
 ) -> PortfolioAttribution:
     """
     Attribute portfolio P&L with Rust-owned aggregation and FX translation.
@@ -705,8 +707,10 @@ def attribute_portfolio_pnl(
         Attribution-method label (``"parallel"`` or ``"metrics_based"``) or a
         method configuration dict understood by Rust. A string is a label; it
         is not read as JSON text.
-    config : dict[str, Any] or None
-        Optional attribution configuration mapping.
+    config : FinstackConfig or None
+        Numeric configuration: a ``finstack_quant.core.config.FinstackConfig`` object or its serde
+        ``dict`` (``rounding`` with its two scale policies is required; ``tolerances`` and
+        ``extensions`` are optional). ``None`` uses the default configuration.
 
     Returns
     -------

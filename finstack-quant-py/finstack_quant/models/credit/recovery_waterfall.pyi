@@ -20,6 +20,7 @@ from typing import Any
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -332,7 +333,7 @@ class RecoveryClaim:
         """
         ...
 
-class RecoveryAllocation:
+class RecoveryAllocation(_FactoryOnly):
     """
     Recovery allocated to one claim under absolute priority.
 
@@ -649,7 +650,7 @@ class RecoveryAllocation:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class RecoveryWaterfallResult:
+class RecoveryWaterfallResult(_FactoryOnly):
     """
     Result of allocating a distributable estate across claims.
 

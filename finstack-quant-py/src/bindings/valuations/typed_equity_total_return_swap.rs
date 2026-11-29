@@ -25,6 +25,8 @@ pub struct PyEquityTotalReturnSwap {
     pub(crate) inner: EquityTotalReturnSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyEquityTotalReturnSwap, "EquityTotalReturnSwap");
+
 instrument_envelope_methods!(
     PyEquityTotalReturnSwap(
         "EquityTotalReturnSwap",
@@ -102,11 +104,7 @@ impl PyEquityTotalReturnSwap {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_equity_total_return_swap", "EquityTotalReturnSwap.past_fixings")]
     #[getter]
     fn past_fixings<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .past_fixings
-            .iter()
-            .map(|(d, x)| crate::bindings::date_utils::date_to_py(py, *d).map(|d| (d, *x)))
-            .collect()
+        crate::bindings::date_utils::dated_values_to_py(py, &self.inner.past_fixings)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_equity_total_return_swap", "EquityTotalReturnSwap.margin_spec")]
@@ -130,11 +128,7 @@ impl PyEquityTotalReturnSwap {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_equity_total_return_swap", "EquityTotalReturnSwap.discrete_dividends")]
     #[getter]
     fn discrete_dividends<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .discrete_dividends
-            .iter()
-            .map(|(d, x)| crate::bindings::date_utils::date_to_py(py, *d).map(|d| (d, *x)))
-            .collect()
+        crate::bindings::date_utils::dated_values_to_py(py, &self.inner.discrete_dividends)
     }
 }
 

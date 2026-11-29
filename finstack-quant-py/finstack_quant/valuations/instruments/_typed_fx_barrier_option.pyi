@@ -4,14 +4,24 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    BarrierType,
+    InstrumentPricingOverrides,
+    Monitoring,
+    OptionType,
+    PayoutTiming,
+    ScenarioPricingOverrides,
+    PriceExtras as PriceExtrasWire,
+)
 
-class FxBarrierOption:
+class FxBarrierOption(_FactoryOnly):
     """Currency option with a specified exchange-rate barrier and monitoring convention.
 
     Examples
@@ -77,8 +87,8 @@ class FxBarrierOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxBarrierOption:
+    @staticmethod
+    def from_json(json: str) -> FxBarrierOption:
         """
         Deserialize a validated FxBarrierOption from its canonical v1 envelope.
 
@@ -148,7 +158,7 @@ class FxBarrierOption:
         market: MarketContext,
         as_of: date | str,
         model: str = "default",
-        extras: PriceExtras | dict[str, Any] | None = None,
+        extras: PriceExtras | PriceExtrasWire | None = None,
     ) -> dict[str, float]:
         """Compute the first- and second-order price sensitivities supported by the selected model.
 
@@ -160,9 +170,9 @@ class FxBarrierOption:
             Valuation date used to determine the remaining option life and observed state.
         model : str
             Registered engine name. The default uses the instrument's standard model.
-        extras : PriceExtras or dict, optional
+        extras : PriceExtras or PriceExtrasWire, optional
             Request configuration and overrides accepted by ``price_instrument``.
-            Omit to use the stored instrument controls.
+            The metric patch is a dictionary. Omit extras to use the stored controls.
 
         Returns
         -------
@@ -171,6 +181,8 @@ class FxBarrierOption:
 
         Raises
         ------
+        TypeError
+            If extras or its metric patch has the wrong type.
         ValueError
             If the date or engine is invalid.
         KeyError
@@ -586,7 +598,7 @@ class FxBarrierOption:
         """
         ...
 
-class FxBarrierOptionBuilder:
+class FxBarrierOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -695,12 +707,12 @@ class FxBarrierOptionBuilder:
         """
         ...
 
-    def rebate_timing(self, value: object | None) -> FxBarrierOptionBuilder:
+    def rebate_timing(self, value: PayoutTiming | None) -> FxBarrierOptionBuilder:
         """Set the contract's rebate timing.
 
         Parameters
         ----------
-        value : object | None
+        value : PayoutTiming | None
             Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
 
         Returns
@@ -715,12 +727,12 @@ class FxBarrierOptionBuilder:
         """
         ...
 
-    def option_type(self, value: object) -> FxBarrierOptionBuilder:
+    def option_type(self, value: OptionType) -> FxBarrierOptionBuilder:
         """Set the contract's option type.
 
         Parameters
         ----------
-        value : object
+        value : OptionType
             Option type (call or put on foreign currency)
 
         Returns
@@ -735,12 +747,12 @@ class FxBarrierOptionBuilder:
         """
         ...
 
-    def barrier_type(self, value: object) -> FxBarrierOptionBuilder:
+    def barrier_type(self, value: BarrierType) -> FxBarrierOptionBuilder:
         """Set the contract's barrier type.
 
         Parameters
         ----------
-        value : object
+        value : BarrierType
             Barrier type (up/down, in/out)
 
         Returns
@@ -895,12 +907,12 @@ class FxBarrierOptionBuilder:
         """
         ...
 
-    def monitoring(self, value: object) -> FxBarrierOptionBuilder:
+    def monitoring(self, value: Monitoring) -> FxBarrierOptionBuilder:
         """Set the contract's monitoring.
 
         Parameters
         ----------
-        value : object
+        value : Monitoring
             Contractual barrier-monitoring convention. Continuous monitoring uses the analytical Reiner-Rubinstein pricer by default. Discrete monitoring requires explicit observation dates and uses Monte Carlo without interpolating barrier hits between those dates.
 
         Returns
@@ -1017,13 +1029,13 @@ class FxBarrierOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> FxBarrierOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FxBarrierOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1062,13 +1074,13 @@ class FxBarrierOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> FxBarrierOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> FxBarrierOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -30,7 +30,7 @@ from finstack_quant.core.market_data import (
     ScalarTimeSeries,
     VolSurface,
 )
-from finstack_quant.portfolio import Portfolio
+from finstack_quant.portfolio import Portfolio, Position
 
 from .instrument_fixtures import cds, fixed_bond, instrument_envelope, irs, term_loan
 from .market import usd_sofr_curve, usd_sofr_fixings
@@ -210,7 +210,7 @@ def build_book(stage: str = "base") -> Portfolio:
     """
     builder = Portfolio.builder(f"ANALYST-{stage.upper()}", "USD", AS_OF).entity("FUND")
     for iid, instrument in instruments(stage).items():
-        builder.position(iid, instrument, 1.0, entity_id="FUND")
+        builder.position(Position(iid, instrument, 1.0, entity_id="FUND"))
     return builder.build()
 
 
@@ -307,7 +307,7 @@ def build_market(stage: str = "base", as_of: date = AS_OF) -> MarketContext:
             extrapolation="extend",
         )
     )
-    fx = FxMatrix.direct()
+    fx = FxMatrix(None)
     fx.set_quotes([("EUR", "USD", 1.08)])
     market.insert_fx(fx)
     # Overnight observations enter with the first compounding lesson, before

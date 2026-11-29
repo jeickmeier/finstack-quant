@@ -6,12 +6,14 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._attribution import PortfolioAttribution
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._valuation import PortfolioValuation
+from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
 class ReplayConfig:
     """Configure replay mode, per-snapshot valuation, and failure policy.
@@ -27,8 +29,8 @@ class ReplayConfig:
         self,
         mode: Literal["pv_only", "pv_and_pnl", "full_attribution"],
         *,
-        attribution_method: str = "parallel",
-        valuation_options: dict[str, Any] | None = None,
+        attribution_method: Literal["parallel", "waterfall", "metrics_based", "taylor"] = "parallel",
+        valuation_options: PortfolioValuationOptions | None = None,
         on_error: Literal["strict", "best_effort"] = "strict",
     ) -> None:
         """Build replay settings for one timeline.
@@ -40,7 +42,7 @@ class ReplayConfig:
             for mark changes with the configured attribution method.
         attribution_method : str
             Canonical attribution method label. Used in full_attribution only.
-        valuation_options : dict or None
+        valuation_options : PortfolioValuationOptions | None
             Valuation option mapping for each replay date.
             Omit to use the standard valuation profile.
         on_error : str
@@ -117,7 +119,7 @@ class ReplayConfig:
         """
         ...
 
-class ReplayStep:
+class ReplayStep(_FactoryOnly):
     """Single dated valuation with its associated mark-to-market change.
 
     Examples
@@ -206,7 +208,7 @@ class ReplayStep:
         """
         ...
 
-class ReplaySummary:
+class ReplaySummary(_FactoryOnly):
     """Aggregate mark-to-market and drawdown diagnostics across the replay.
 
     Examples
@@ -405,7 +407,7 @@ class ReplaySummary:
         """
         ...
 
-class ReplayResult:
+class ReplayResult(_FactoryOnly):
     """
     Full output of a historical portfolio replay run.
 

@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import FxDeltaVolSurface, VolCube, VolCubeExpirySlice, VolSurface
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.volatility._volatility_arbitrage import (
@@ -935,7 +936,7 @@ class SabrSmile:
         """
         ...
 
-class SabrCalibrationOutcome:
+class SabrCalibrationOutcome(_FactoryOnly):
     """Calibrated SABR parameters and deterministic solver diagnostics.
 
     Produced by :meth:`SabrCalibrator.calibrate`; it has no public constructor.

@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import VolSurface
 from finstack_quant.core.table import ArrowTable
+from finstack_quant._wire.models import ArbitrageCheckConfig
 
 _ArbitrageTypeName = Literal[
     "butterfly",
@@ -32,7 +34,7 @@ class _ArbitrageViolation(TypedDict):
     description: str
     suggested_fix: float | None
 
-class ArbitrageReport:
+class ArbitrageReport(_FactoryOnly):
     """
     Aggregated model-free arbitrage report for a volatility grid.
 
@@ -422,7 +424,7 @@ def check_local_vol_density_grid(
     """
     ...
 
-def check_surface(surface: VolSurface, config: dict[str, Any]) -> ArbitrageReport:
+def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> ArbitrageReport:
     """
     Run the configured butterfly, calendar-spread and local-vol density checks on a surface.
 
@@ -437,7 +439,7 @@ def check_surface(surface: VolSurface, config: dict[str, Any]) -> ArbitrageRepor
         Expiry by strike surface of unshifted Black lognormal volatilities
         (``secondary_axis="strike"``, ``quote_type="black_lognormal"``), expiries
         in years and strikes in the underlying's price units.
-    config : dict
+    config : ArbitrageCheckConfig
         Serde form of the Rust ``ArbitrageCheckConfig``, as a dict.
         Every field is optional and an omitted one takes its default:
         ``check_butterfly``, ``check_calendar_spread`` and

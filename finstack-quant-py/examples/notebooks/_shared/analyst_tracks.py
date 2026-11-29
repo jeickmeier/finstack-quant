@@ -35,7 +35,7 @@ from finstack_quant.core.market_data import (
     VolSurface,
 )
 from finstack_quant.core.money import Money
-from finstack_quant.portfolio import Portfolio
+from finstack_quant.portfolio import Portfolio, Position
 from finstack_quant.valuations.instruments import (
     AssetPool,
     ConvertibleBond,
@@ -425,7 +425,7 @@ def clo_deal(*, one_period: bool = False, oc_trigger: float | None = None) -> di
             .id(iid)
             .seniority(seniority)
             .original_balance(Money(amount, "USD"))
-            .coupon_fixed(coupon)
+            .coupon({"fixed": {"rate": coupon}})
             .maturity(maturity)
             .day_count(DayCount.ACT_360)
             .frequency(Tenor.quarterly())
@@ -877,7 +877,7 @@ def build_book(stage: str, *, core_stage: str | None = None) -> Portfolio:
     builder = Portfolio.builder(f"ANALYST-{stage.upper()}", "USD", AS_OF).entity("FUND").tag("stage", stage)
     for instruments in (common.instruments(resolved_core_stage), extension):
         for iid, instrument in instruments.items():
-            builder.position(iid, instrument, 1.0, entity_id="FUND")
+            builder.position(Position(iid, instrument, 1.0, entity_id="FUND"))
     return builder.build()
 
 

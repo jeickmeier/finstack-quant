@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
@@ -27,7 +28,7 @@ class BondBreakevenConfig(TypedDict):
     target: Literal["z_spread", "ytm", "oas"]
     mode: Literal["linear", "iterative"]
 
-class BondBreakevenRow:
+class BondBreakevenRow(_FactoryOnly):
     """Carry and signed breakeven for one requested calendar tenor.
 
     Examples
@@ -187,7 +188,7 @@ class BondBreakevenRow:
         """
         ...
 
-class BondBreakevenLadder:
+class BondBreakevenLadder(_FactoryOnly):
     """Ordered bond carry and breakeven rows for one market snapshot.
 
     Examples

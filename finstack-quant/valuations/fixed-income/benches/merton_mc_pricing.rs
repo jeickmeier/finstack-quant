@@ -55,21 +55,21 @@ fn assert_merton_result(result: &MertonMcResult, run: &MertonMcRun) {
 
 /// Reference Merton model: asset=200, vol=25%, barrier=100, r=4%.
 fn reference_merton() -> MertonModel {
-    MertonModel::new(200.0, 0.25, 100.0, 0.04).unwrap()
+    MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).unwrap()
 }
 
 /// Reference Merton model with first-passage barrier.
 fn first_passage_merton() -> MertonModel {
-    MertonModel::new_with_dynamics(
+    MertonModel::new(
         200.0,
         0.25,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.02,
-        },
-        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+        }),
+        Some(finstack_quant_models::credit::AssetDynamics::GeometricBrownian),
     )
     .unwrap()
 }

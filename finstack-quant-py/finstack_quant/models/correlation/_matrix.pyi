@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.correlation._copula import Copula, CopulaSpec
 from finstack_quant.models.correlation._recovery import RecoverySpec
@@ -368,7 +369,7 @@ class PortfolioLossConfig:
         """
         ...
 
-class PortfolioLossResult:
+class PortfolioLossResult(_FactoryOnly):
     """
     Loss distribution and loss-positive VaR/expected shortfall.
 
@@ -722,7 +723,7 @@ class PortfolioLossResult:
         """
         ...
 
-class TrancheLossStatistics:
+class TrancheLossStatistics(_FactoryOnly):
     """
     Expected loss, tail statistics, and breach probabilities for one tranche.
 

@@ -230,8 +230,8 @@
       "calibrationEnvelopeFromSteps",
       "calibrationEnvelopeWithStep",
       "calibrationEnvelopeWithoutQuote",
+      "calibrationReportQuoteRows",
       "calibrationResultContentHash",
-      "calibrationResultResiduals",
       "calibrationResultStepReport",
       "calibrationStep",
       "calibrationStepBaseCorrelation",
@@ -304,7 +304,7 @@
   "calibration.calibrationResultStepReport": {
     "kind": "function"
   },
-  "calibration.calibrationResultResiduals": {
+  "calibration.calibrationReportQuoteRows": {
     "kind": "function"
   },
   "calibration.rateQuoteDeposit": {
@@ -687,7 +687,7 @@
   },
   "cashflows.schema": {
     "kind": "namespace",
-    "keys": ["get", "index", "resources", "validate"]
+    "keys": ["get", "index", "validate"]
   },
   "cashflows.schema.index": {
     "kind": "function"
@@ -696,9 +696,6 @@
     "kind": "function"
   },
   "cashflows.schema.validate": {
-    "kind": "function"
-  },
-  "cashflows.schema.resources": {
     "kind": "function"
   },
   "core": {
@@ -1635,7 +1632,6 @@
       "getVolIndexCurve",
       "insert",
       "insertCreditIndex",
-      "insertDividendYield",
       "insertFixing",
       "insertFx",
       "insertInflationIndex",
@@ -1673,7 +1669,7 @@
   "core.FxMatrix": {
     "kind": "class",
     "constructor": true,
-    "statics": ["direct", "fromDict"],
+    "statics": ["fromDict"],
     "methods": ["free", "rate", "setQuoteOn", "setQuotes"],
     "getters": []
   },
@@ -2104,7 +2100,7 @@
   "margin.HaircutImCalculator": {
     "kind": "class",
     "constructor": false,
-    "statics": ["bcbsStandard", "fromSchedule", "usTreasuries"],
+    "statics": ["fromSchedule"],
     "methods": ["calculateForCollateral", "free", "haircutFor", "withCollateralTerms"],
     "getters": ["eligibleCollateral", "mporDays"]
   },
@@ -2118,7 +2114,7 @@
   "margin.ScheduleImCalculator": {
     "kind": "class",
     "constructor": false,
-    "statics": ["bcbsStandard", "fromFinstackConfig", "fromRegistryId"],
+    "statics": ["fromFinstackConfig", "fromRegistryId"],
     "methods": ["calculateForNotional", "calculateNettingSetWithNgr", "free", "rate"],
     "getters": ["mporDays"]
   },
@@ -2532,7 +2528,6 @@
       "liabilityManagement",
       "mertonReport",
       "migration",
-      "moodysWarfFactor",
       "pd",
       "recoveryWaterfall",
       "scoring"
@@ -2547,8 +2542,7 @@
       "fromEquity",
       "fromJson",
       "fromTargetPd",
-      "kmvDefaultPoint",
-      "newWithDynamics"
+      "kmvDefaultPoint"
     ],
     "methods": [
       "cdsParSpread",
@@ -2634,9 +2628,6 @@
   "models.credit.mertonReport": {
     "kind": "function"
   },
-  "models.credit.moodysWarfFactor": {
-    "kind": "function"
-  },
   "models.credit.lgd": {
     "kind": "namespace",
     "keys": [
@@ -2669,7 +2660,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "fromJson"],
-    "methods": ["evaluate", "free", "netRecovery", "toJson"],
+    "methods": ["evaluate", "free", "toJson"],
     "getters": ["collateral", "costs", "discountRate", "workoutYears"]
   },
   "models.credit.lgd.WorkoutLgdBuilder": {
@@ -2738,7 +2729,7 @@
   "models.credit.migration.RatingScale": {
     "kind": "class",
     "constructor": false,
-    "statics": ["custom", "customWithDefault", "fromJson", "notched", "standard", "standardWithNr"],
+    "statics": ["custom", "fromJson", "notched", "standard", "standardWithNr"],
     "methods": [
       "defaultState",
       "free",
@@ -3545,6 +3536,7 @@
       "instrumentExposureProfile",
       "mwrXirr",
       "netInCurrencyByDate",
+      "netInCurrencyByDateJson",
       "optimizePortfolio",
       "parsePortfolioSpecJson",
       "portfolioAttributionExplainText",
@@ -3712,6 +3704,9 @@
   "portfolio.netInCurrencyByDate": {
     "kind": "function"
   },
+  "portfolio.netInCurrencyByDateJson": {
+    "kind": "function"
+  },
   "portfolio.collapseToBaseByDateKind": {
     "kind": "function"
   },
@@ -3743,7 +3738,7 @@
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["addPosition", "build", "entity", "free", "meta", "name", "position", "tag"],
+    "methods": ["build", "entity", "free", "meta", "name", "position", "tag"],
     "getters": []
   },
   "portfolio.allocateWeights": {
@@ -3837,8 +3832,6 @@
       "horizonResultExplainText",
       "horizonResultFactorContribution",
       "listBuiltinTemplateMetadata",
-      "listBuiltinTemplates",
-      "listTemplateComponents",
       "operationSpecMutatesInstruments",
       "operationSpecRequiresInstruments",
       "operationSpecTimeRollForward",
@@ -3861,16 +3854,10 @@
   "scenarios.validateScenarioSpec": {
     "kind": "function"
   },
-  "scenarios.listBuiltinTemplates": {
-    "kind": "function"
-  },
   "scenarios.listBuiltinTemplateMetadata": {
     "kind": "function"
   },
   "scenarios.buildFromTemplate": {
-    "kind": "function"
-  },
-  "scenarios.listTemplateComponents": {
     "kind": "function"
   },
   "scenarios.buildTemplateComponent": {
@@ -4059,7 +4046,7 @@
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["build", "forecast", "formula", "free", "name", "rollup", "values", "valuesMoney"],
+    "methods": ["build", "forecast", "formula", "free", "name", "rollup", "values"],
     "getters": []
   },
   "statements.validateFinancialModelJson": {
@@ -4809,6 +4796,7 @@
       "cdsIndexParamsCdxNaHy",
       "cdsIndexParamsCdxNaIg",
       "cdsIndexParamsItraxxEurope",
+      "cdsTrancheParams",
       "cdsTrancheParamsEquityTranche",
       "cdsTrancheParamsMezzanineTranche",
       "computeQuotes",
@@ -5773,7 +5761,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "marketDependencies", "parSpread", "price", "toDict", "toJson"],
+    "methods": ["free", "marketDependencies", "price", "toDict", "toJson"],
     "getters": [
       "attributes",
       "convention",
@@ -5801,16 +5789,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson", "fromPreset"],
-    "methods": [
-      "cs01",
-      "free",
-      "marketDependencies",
-      "parSpread",
-      "price",
-      "riskyPv01",
-      "toDict",
-      "toJson"
-    ],
+    "methods": ["free", "marketDependencies", "price", "toDict", "toJson"],
     "getters": [
       "attributes",
       "constituents",
@@ -7028,7 +7007,7 @@
   "valuations.instruments.CmsSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "fromSchedule"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "accrualFractions",
@@ -8151,7 +8130,7 @@
   "valuations.instruments.Repo": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "open", "overnight", "term"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -8398,7 +8377,6 @@
       "runSimulation",
       "toDict",
       "toJson",
-      "trancheCashflows",
       "withStandardFees"
     ],
     "getters": [
@@ -8521,7 +8499,7 @@
   "valuations.instruments.FxSwap": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "fromTradeDate"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -8547,7 +8525,7 @@
   "valuations.instruments.Ndf": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson"],
+    "statics": ["builder", "example", "fromJson", "fromTradeDate"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -9286,8 +9264,7 @@
       "attachPct",
       "attributes",
       "build",
-      "couponFixed",
-      "couponFloating",
+      "coupon",
       "currentBalance",
       "dayCount",
       "deferredInterest",
@@ -9458,6 +9435,9 @@
   "valuations.instruments.cdsIndexParamsItraxxEurope": {
     "kind": "function"
   },
+  "valuations.instruments.cdsTrancheParams": {
+    "kind": "function"
+  },
   "valuations.instruments.cdsTrancheParamsEquityTranche": {
     "kind": "function"
   },
@@ -9501,13 +9481,10 @@
     "keys": [
       "get",
       "index",
-      "instrumentEnvelopeSchema",
-      "instrumentSchema",
       "instrumentTypes",
       "validate",
       "validateInstrumentEnvelopeJson",
-      "validateInstrumentTypeJson",
-      "valuationResultSchema"
+      "validateInstrumentTypeJson"
     ]
   },
   "valuations.schema.index": {
@@ -9519,16 +9496,7 @@
   "valuations.schema.validate": {
     "kind": "function"
   },
-  "valuations.schema.instrumentEnvelopeSchema": {
-    "kind": "function"
-  },
   "valuations.schema.instrumentTypes": {
-    "kind": "function"
-  },
-  "valuations.schema.instrumentSchema": {
-    "kind": "function"
-  },
-  "valuations.schema.valuationResultSchema": {
     "kind": "function"
   },
   "valuations.schema.validateInstrumentEnvelopeJson": {

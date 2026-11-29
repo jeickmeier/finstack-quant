@@ -23,6 +23,8 @@ pub struct PyProjectedFixing {
     pub(crate) inner: ProjectedFixing,
 }
 
+crate::bindings::macros::serde_repr!(PyProjectedFixing, "ProjectedFixing");
+
 #[pymethods]
 impl PyProjectedFixing {
     #[doc = pydoc!("finstack_quant.cashflows.fixings", "ProjectedFixing.__init__")]

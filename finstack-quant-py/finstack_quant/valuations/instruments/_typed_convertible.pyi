@@ -5,12 +5,20 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal
 import pandas as pd
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    CashflowSpec,
+    ConvertibleSettlement,
+    InstrumentPricingOverrides,
+    PriceTrigger,
+    ScenarioPricingOverrides,
+)
 
-class ConvertibleBond:
+class ConvertibleBond(_FactoryOnly):
     """
     Convertible bond (typed wrapper for the canonical Rust
     ``ConvertibleBond``): debt with an embedded equity conversion option,
@@ -58,8 +66,8 @@ class ConvertibleBond:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> ConvertibleBond:
+    @staticmethod
+    def from_json(json: str) -> ConvertibleBond:
         """
         Deserialize a validated ConvertibleBond from its canonical v1 envelope.
 
@@ -702,7 +710,7 @@ class ConvertibleBond:
         """
         ...
 
-class ConvertibleBondBuilder:
+class ConvertibleBondBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`ConvertibleBond`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
@@ -961,13 +969,13 @@ class ConvertibleBondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not match the ``CallPutSchedule`` shape.
         """
         ...
-    def soft_call_trigger(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def soft_call_trigger(self, value: PriceTrigger) -> ConvertibleBondBuilder:
         """
         Set the soft-call trigger condition.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : PriceTrigger
             ``PriceTrigger`` as a dict object string with ``threshold_pct`` (percent of conversion price, e.g. ``130.0``), ``observation_days`` and ``required_days_above``.
 
         Returns
@@ -1021,12 +1029,12 @@ class ConvertibleBondBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def resolved_settlement(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def resolved_settlement(self, value: ConvertibleSettlement) -> ConvertibleBondBuilder:
         """Record the claim remaining after exercise extinguishes the debt.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ConvertibleSettlement
             Canonical ConvertibleSettlement dict: ISO ``exercise_date``
             and ``delivery_date``, nonnegative ``shares``, currency-tagged
             ``cash`` and ``recovery_basis``. Cash includes retained coupons;
@@ -1044,13 +1052,13 @@ class ConvertibleBondBuilder:
             If the builder was consumed or the record cannot be deserialized.
         """
         ...
-    def cashflow_spec(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def cashflow_spec(self, value: CashflowSpec) -> ConvertibleBondBuilder:
         """
         Set the coupon/cashflow specification.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CashflowSpec
             Rust ``CashflowSpec`` as a dict object string (the same
             shape as ``Bond.cashflow_spec``, e.g. ``{"fixed": {"coupon_type":
             "cash", "rate": "0.05", ...schedule}}``); a zero-coupon convertible
@@ -1067,13 +1075,13 @@ class ConvertibleBondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CashflowSpec``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> ConvertibleBondBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1110,13 +1118,13 @@ class ConvertibleBondBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> ConvertibleBondBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> ConvertibleBondBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns
@@ -1265,8 +1273,8 @@ class ConversionSpec:
         'adjust_ratio'
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> ConversionSpec:
+    @staticmethod
+    def from_json(json: str) -> ConversionSpec:
         """
         Deserialize from the canonical JSON shape.
 
@@ -1477,8 +1485,8 @@ class CallPutSchedule:
         []
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CallPutSchedule:
+    @staticmethod
+    def from_json(json: str) -> CallPutSchedule:
         """
         Deserialize from the canonical JSON shape (``{"calls": [...], "puts": [...]}``).
 

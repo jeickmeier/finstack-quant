@@ -6,12 +6,13 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 
-class PortfolioCashflowPositionSummary:
+class PortfolioCashflowPositionSummary(_FactoryOnly):
     """Describe the schedule contributed by one position to a cashflow ladder.
 
     Examples
@@ -102,7 +103,7 @@ class PortfolioCashflowPositionSummary:
         """
         ...
 
-class PortfolioCashflows:
+class PortfolioCashflows(_FactoryOnly):
     """
     Typed wrapper around a ``PortfolioCashflows`` ladder.
 
@@ -534,8 +535,8 @@ def aggregate_full_cashflows(
     """
     ...
 
-def net_in_currency_by_date(
-    cashflows: PortfolioCashflows | str,
+def net_in_currency_by_date_json(
+    cashflows_json: str,
     currency: Currency | str,
 ) -> list[tuple[str, float]]:
     """
@@ -543,10 +544,9 @@ def net_in_currency_by_date(
 
     Parameters
     ----------
-    cashflows : PortfolioCashflows | str
-        A :class:`PortfolioCashflows` ladder (no parse), full cashflow-ladder
-        JSON, or a ``{date: {ccy: {kind: money}}}`` object (optionally wrapped
-        as ``{"by_date": ...}``). Kind keys are opaque strings. Money objects
+    cashflows_json : str
+        JSON text containing a full cashflow report or a bare
+        ``{date: {ccy: {kind: money}}}`` ladder. Kind keys are opaque strings. Money objects
         require a finite decimal-string ``amount`` and a ``currency`` matching
         their enclosing bucket. Numeric JSON amounts are rejected by the
         canonical Money wire contract. All ISO payment dates and currency
@@ -563,7 +563,7 @@ def net_in_currency_by_date(
     Raises
     ------
     TypeError
-        If ``cashflows`` is neither a ``PortfolioCashflows`` nor a string.
+        If ``cashflows_json`` is not a string.
     ValueError
         If the requested ``currency`` is unknown.
     PortfolioError
@@ -573,8 +573,8 @@ def net_in_currency_by_date(
 
     Examples
     --------
-    >>> from finstack_quant.portfolio import net_in_currency_by_date
-    >>> net_in_currency_by_date(
+    >>> from finstack_quant.portfolio import net_in_currency_by_date_json
+    >>> net_in_currency_by_date_json(
     ...     '{"by_date":{"2025-01-15":{"USD":{"notional":{"amount":"-100","currency":"USD"}}}}}',
     ...     "USD",
     ... )

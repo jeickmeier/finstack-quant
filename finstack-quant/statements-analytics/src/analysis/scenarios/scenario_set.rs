@@ -43,7 +43,7 @@ use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
-use finstack_quant_statements::evaluator::{Evaluator, StatementResult};
+use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff, StatementResult};
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialModelSpec, ForecastSpec, NodeType,
 };
@@ -225,24 +225,23 @@ impl ScenarioSet {
         self.evaluate_each(base_model, |evaluator, model| evaluator.evaluate(model))
     }
 
-    /// Evaluate all scenarios against a base model, a market and an as-of date.
+    /// Evaluate all scenarios with market pricing and an explicit observation cutoff.
     ///
     /// Each scenario is evaluated like [`Evaluator::evaluate_with_market`]:
     /// capital-structure instruments generate their cashflows from `market`
-    /// as of `as_of`, so floating debt and hedges are priced and every result
-    /// carries `cs_cashflows`, and explicit actuals not yet available at
-    /// `as_of` are hidden. [`ScenarioSet::evaluate_all`] also evaluates the
-    /// capital structure, but from an empty market, which serves fixed-rate
-    /// instruments only.
+    /// as of `as_of`. The cutoff selects which published actuals each scenario
+    /// may read. A dated cutoff requires source snapshot and observation
+    /// availability metadata. [`ScenarioSet::evaluate_all`] uses an empty
+    /// market for fixed-rate instruments.
     ///
     /// # Arguments
     ///
     /// * `base_model` - Baseline model that each scenario overrides.
     /// * `market` - Curves, fixings and FX the capital-structure instruments
     ///   are priced from; shared unchanged by every scenario.
-    /// * `as_of` - Valuation date for the instruments' cashflows and the
-    ///   explicit-value visibility cutoff, as in
-    ///   [`Evaluator::evaluate_with_market`].
+    /// * `as_of` - Valuation date for pricing capital-structure instruments.
+    /// * `observation_cutoff` - Read the full snapshot or only observations
+    ///   published on or before the given date, inclusive.
     ///
     /// # Returns
     ///
@@ -253,7 +252,8 @@ impl ScenarioSet {
     /// Returns an error if the scenario set is empty, a parent chain is
     /// invalid, an override references a missing node or is incompatible with
     /// it, a forecast override has invalid parameters, an instrument needs
-    /// market data `market` lacks, or evaluation fails for any scenario.
+    /// market data `market` lacks, a dated cutoff lacks required provenance,
+    /// or evaluation fails for any scenario.
     ///
     /// # Examples
     ///
@@ -261,6 +261,7 @@ impl ScenarioSet {
     /// use finstack_quant_core::dates::PeriodId;
     /// use finstack_quant_core::market_data::context::MarketContext;
     /// use finstack_quant_statements::builder::ModelBuilder;
+    /// use finstack_quant_statements::evaluator::ObservationCutoff;
     /// use finstack_quant_statements::types::AmountOrScalar;
     /// use finstack_quant_statements_analytics::analysis::{ScenarioDefinition, ScenarioSet};
     /// use indexmap::IndexMap;
@@ -278,8 +279,12 @@ impl ScenarioSet {
     ///     scenarios: IndexMap::from([("base".to_string(), ScenarioDefinition::default())]),
     /// };
     ///
-    /// let results =
-    ///     set.evaluate_all_with_market(&model, &MarketContext::new(), date!(2025 - 01 - 01))?;
+    /// let results = set.evaluate_all_with_market(
+    ///     &model,
+    ///     &MarketContext::new(),
+    ///     date!(2025 - 01 - 01),
+    ///     ObservationCutoff::FullSnapshot,
+    /// )?;
     /// assert_eq!(results.len(), 1);
     /// # Ok(())
     /// # }
@@ -291,14 +296,10 @@ impl ScenarioSet {
         base_model: &FinancialModelSpec,
         market: &MarketContext,
         as_of: Date,
+        observation_cutoff: ObservationCutoff,
     ) -> Result<ScenarioResults> {
         self.evaluate_each(base_model, |evaluator, model| {
-            evaluator.evaluate_with_market(
-                model,
-                market,
-                as_of,
-                finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
-            )
+            evaluator.evaluate_with_market(model, market, as_of, observation_cutoff)
         })
     }
 

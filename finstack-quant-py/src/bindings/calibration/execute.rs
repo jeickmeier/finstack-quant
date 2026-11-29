@@ -12,6 +12,7 @@ use finstack_quant_calibration::api::validate as validate_api;
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 create_exception!(
     finstack_quant.calibration,
@@ -95,12 +96,12 @@ pub(crate) fn extract_envelope(
     if let Ok(envelope) = obj.cast::<PyCalibrationEnvelope>() {
         return Ok(envelope.borrow().inner.clone());
     }
-    if obj.is_instance_of::<pyo3::types::PyString>() {
-        return Err(pyo3::exceptions::PyTypeError::new_err(
-            "expected a CalibrationEnvelope or an envelope dict, not a string; load JSON text with CalibrationEnvelope.from_json",
-        ));
-    }
-    let json = py_to_json_string(py, obj, "calibration envelope")?;
+    let dict = obj.cast::<PyDict>().map_err(|_| {
+        pyo3::exceptions::PyTypeError::new_err(
+            "expected a CalibrationEnvelope or an envelope dict; load JSON text with CalibrationEnvelope.from_json",
+        )
+    })?;
+    let json = py_to_json_string(py, dict.as_any(), "calibration envelope")?;
     parse_envelope(py, &json)
 }
 
@@ -119,6 +120,8 @@ pub(crate) fn extract_envelope(
 ///
 /// Raises
 /// ------
+/// TypeError
+///     If the input is neither a typed envelope nor a dict.
 /// CalibrationEnvelopeError
 ///     If strict loading or static validation rejects the envelope
 ///     (fail-fast: first error; ``dry_run`` lists every static error).
@@ -150,6 +153,8 @@ pub(super) fn validate_calibration(
 ///
 /// Raises
 /// ------
+/// TypeError
+///     If the input is neither a typed envelope nor a dict.
 /// CalibrationEnvelopeError
 ///     Only if the input cannot be strictly loaded as an envelope (malformed
 ///     JSON, wrong schema marker, unknown fields, resource limits). Those
@@ -180,6 +185,8 @@ pub(super) fn dry_run(
 ///
 /// Raises
 /// ------
+/// TypeError
+///     If the input is neither a typed envelope nor a dict.
 /// CalibrationEnvelopeError
 ///     If ingestion, validation, context construction, target construction,
 ///     solving, or final fit acceptance fails. Static validation is fail-fast

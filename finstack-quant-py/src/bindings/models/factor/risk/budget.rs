@@ -156,6 +156,9 @@ tabular_methods!(
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "evaluate_risk_budget")]
 #[pyfunction]
 #[pyo3(signature = (position_ids, actual_var, target_var_pct, portfolio_var, utilization_threshold = finstack_quant_factor::risk::DEFAULT_UTILIZATION_THRESHOLD))]
+#[pyo3(
+    text_signature = "(position_ids, actual_var, target_var_pct, portfolio_var, utilization_threshold=1.2)"
+)]
 pub(super) fn evaluate_risk_budget(
     py: Python<'_>,
     position_ids: Vec<String>,

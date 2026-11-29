@@ -9,8 +9,7 @@
       "mutates_instruments": false,
       "operation_count": 1,
       "requires_instruments": false,
-      "valid": true,
-      "warnings": []
+      "valid": true
     }
   ],
   "properties": {
@@ -38,19 +37,11 @@
     "valid": {
       "description": "Whether the specification passed all structural checks.",
       "type": "boolean"
-    },
-    "warnings": {
-      "description": "Advisory diagnostics associated with the specification.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
     }
   },
   "required": [
     "valid",
     "errors",
-    "warnings",
     "requires_instruments",
     "mutates_instruments",
     "operation_count"

@@ -45,6 +45,8 @@ def _exempt_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_MODULE, "LABEL_CLASSES", {})
     monkeypatch.setattr(_MODULE, "TEXT_PARAMETERS", {})
     monkeypatch.setattr(_MODULE, "JSON_NAMED", {})
+    monkeypatch.setattr(_MODULE, "UNTYPED_DICTS", {})
+    monkeypatch.setattr(_MODULE, "HAND_WRITTEN_TYPED_DICTS", {})
 
 
 def _reported(diagnostics: list[str]) -> list[str]:
@@ -145,7 +147,7 @@ def mixed(value: Kind | Spec | str) -> None: ...
 def validate(book: Book | str) -> None: ...
 """,
     )
-    monkeypatch.setattr(_MODULE, "JSON_NAMED", {})
+    _exempt_nothing(monkeypatch)
     monkeypatch.setattr(_MODULE, "LABEL_CLASSES", {"Kind": "a variant name"})
     monkeypatch.setattr(_MODULE, "TEXT_PARAMETERS", {("api.pyi", "validate", "book"): "the text is the subject"})
     diagnostics = _MODULE.check(root)
@@ -233,6 +235,118 @@ class Report:
     assert len(diagnostics) == 2
     assert "Report.rows_json is named `*_json`" in diagnostics[0]
     assert diagnostics[1] == "JSON_NAMED entry ('types.pyi', 'Report.rows_json') matches no function; remove it"
+
+
+def test_a_dict_of_unnamed_shape_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every spelling is read; a named shape, a dict beside another type and a private owner are not."""
+    _exempt_nothing(monkeypatch)
+    root = _stubs(
+        tmp_path,
+        """from collections.abc import Mapping
+from typing import Any
+
+_Payload = dict[str, Any]
+
+def plain(spec: dict[str, Any]) -> None: ...
+def optional(config: dict[str, object] | None = None) -> None: ...
+def mapping(options: Mapping[str, Any]) -> None: ...
+def aliased(payload: _Payload) -> None: ...
+def named(weights: dict[str, float], rows: list[dict[str, Any]]) -> dict[str, Any]: ...
+def beside(spec: Spec | dict[str, Any]) -> None: ...
+def _private(spec: dict[str, Any]) -> None: ...
+
+class Runner:
+    def __init__(self, settings: dict[str, Any]) -> None: ...
+    def run(self, *, grid: Mapping[str, object] | None = None) -> None: ...
+    def _helper(self, spec: dict[str, Any]) -> None: ...
+
+class _Hidden:
+    def run(self, spec: dict[str, Any]) -> None: ...
+""",
+    )
+
+    diagnostics = _MODULE.check(root)
+
+    assert [line.split(": ", 1)[1].split(" is a dict ")[0] for line in diagnostics] == [
+        "plain(spec)",
+        "optional(config)",
+        "mapping(options)",
+        "aliased(payload)",
+        "Runner.__init__(settings)",
+        "Runner.run(grid)",
+    ]
+    assert diagnostics[0].endswith("or list it in UNTYPED_DICTS with its reason")
+
+
+def test_listed_dicts_pass_and_stale_ones_are_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A listed parameter is exempt in its own stub only; an entry that matches nothing is reported."""
+    _exempt_nothing(monkeypatch)
+    root = _stubs(
+        tmp_path,
+        """from typing import Any
+
+def tag(meta: dict[str, Any]) -> None: ...
+def price(spec: dict[str, Any]) -> None: ...
+""",
+    )
+    monkeypatch.setattr(_MODULE, "UNTYPED_DICTS", {("api.pyi", "tag", "meta"): "free-form user data"})
+    diagnostics = _MODULE.check(root)
+    assert len(diagnostics) == 1
+    assert "price(spec) is a dict of unnamed shape" in diagnostics[0]
+
+    monkeypatch.setattr(
+        _MODULE,
+        "UNTYPED_DICTS",
+        {
+            ("api.pyi", "tag", "meta"): "free-form user data",
+            ("api.pyi", "price", "spec"): "listed for the test",
+            ("types.pyi", "tag", "meta"): "listed under the wrong stub",
+        },
+    )
+    assert _MODULE.check(root) == ["UNTYPED_DICTS entry ('types.pyi', 'tag', 'meta') matches no parameter; remove it"]
+
+
+def test_a_hand_written_typed_dict_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both declaration forms are read, private names included; a listed one passes and a stale entry fails."""
+    _exempt_nothing(monkeypatch)
+    root = _stubs(
+        tmp_path,
+        """from typing import TypedDict
+
+class Row(TypedDict):
+    value: float
+
+class _Options(TypedDict, total=False):
+    rate: float
+
+class Wide(Row):
+    label: str
+
+Pair = TypedDict("Pair", {"left": float, "right": float})
+
+class Plain:
+    value: float
+""",
+    )
+
+    diagnostics = _MODULE.check(root)
+
+    names = [line.split(": ", 1)[1].split(" is a hand-written ")[0] for line in diagnostics]
+    assert names == ["Row", "_Options", "Wide", "Pair"]
+    assert diagnostics[0].endswith("or list it in HAND_WRITTEN_TYPED_DICTS with its reason")
+
+    monkeypatch.setattr(
+        _MODULE,
+        "HAND_WRITTEN_TYPED_DICTS",
+        {
+            ("api.pyi", "Row"): "the shape of a returned row",
+            ("api.pyi", "_Options"): "the shape of a returned row",
+            ("api.pyi", "Wide"): "the shape of a returned row",
+            ("api.pyi", "Pair"): "the shape of a returned row",
+            ("api.pyi", "Gone"): "unused",
+        },
+    )
+    assert _MODULE.check(root) == ["HAND_WRITTEN_TYPED_DICTS entry ('api.pyi', 'Gone') matches no TypedDict; remove it"]
 
 
 def test_main_reports_and_sets_the_exit_code(

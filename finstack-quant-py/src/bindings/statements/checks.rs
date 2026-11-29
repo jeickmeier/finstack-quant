@@ -156,12 +156,6 @@ impl PyCheckConfig {
         Ok(Self { inner })
     }
 
-    /// Support `pickle` via the canonical JSON round-trip.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize a configuration from canonical JSON (unknown fields are
     /// rejected; omitted fields take their defaults). Negative or non-finite
     /// tolerances and materiality thresholds raise ``ValueError``.
@@ -221,6 +215,8 @@ impl PyCheckConfig {
         crate::bindings::repr_support::repr_from_serde("CheckConfig", &self.inner)
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyCheckConfig, "Support `pickle` via the canonical JSON round-trip.");
 
 /// User-defined formula check: a DSL predicate or residual evaluated per period.
 ///
@@ -408,16 +404,6 @@ impl PyCheckSuiteSpec {
         BuiltinCheckSpec::names().to_vec()
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize a suite spec from a JSON string.
     ///
     /// Unknown fields are rejected, so a team-wide check policy that drifts
@@ -426,7 +412,7 @@ impl PyCheckSuiteSpec {
     /// and materiality thresholds raise ``ValueError``. Formula syntax and
     /// node references are validated later, when the suite runs against a model.
     #[staticmethod]
-    #[pyo3(text_signature = "(json, /)")]
+    #[pyo3(text_signature = "(json)")]
     fn from_json(json: &str) -> PyResult<Self> {
         let inner: finstack_quant_statements::checks::CheckSuiteSpec =
             serde_json::from_str(json)
@@ -510,6 +496,8 @@ impl PyCheckSuiteSpec {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyCheckSuiteSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Parse one ``builtin_checks`` entry: the ``{"type": ...}`` serde dict.
 fn parse_builtin_check(py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<BuiltinCheckSpec> {

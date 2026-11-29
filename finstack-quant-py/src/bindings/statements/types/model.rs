@@ -440,16 +440,6 @@ impl PyFinancialModelSpec {
             .map_err(statements_to_py)
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Deserialize from a JSON string and run semantic validation.
     ///
     /// Raises
@@ -459,7 +449,7 @@ impl PyFinancialModelSpec {
     ///     invariant (empty timeline, reserved node id, invalid formula,
     ///     mixed currencies, invalid waterfall).
     #[staticmethod]
-    #[pyo3(text_signature = "(json, /)")]
+    #[pyo3(text_signature = "(json)")]
     fn from_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         let inner = finstack_quant_statements::types::FinancialModelSpec::from_json(json)
             .map_err(|error| crate::errors::contract_to_py(py, error))?;
@@ -633,6 +623,8 @@ impl PyFinancialModelSpec {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyFinancialModelSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 impl PyFinancialModelSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

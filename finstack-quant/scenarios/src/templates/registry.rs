@@ -119,8 +119,8 @@ impl TemplateRegistry {
     /// # Arguments
     ///
     /// - `template_id`: Identifier returned by [`Self::list`].
-    /// - `component_id`: Component identifier returned by
-    ///   [`Self::component_ids`].
+    /// - `component_id`: Component identifier in the template's metadata
+    ///   from [`Self::list`].
     ///
     /// # Returns
     ///
@@ -140,28 +140,6 @@ impl TemplateRegistry {
                     "Unknown component '{component_id}' in template '{template_id}'"
                 ))
             })
-    }
-
-    /// List component identifiers for a registered template.
-    ///
-    /// # Arguments
-    ///
-    /// - `template_id`: Identifier returned by [`Self::list`].
-    ///
-    /// # Returns
-    ///
-    /// Component identifiers in deterministic template order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] when `template_id` is unknown.
-    pub fn component_ids(&self, template_id: &str) -> Result<Vec<&str>> {
-        Ok(self
-            .entry(template_id)?
-            .components
-            .keys()
-            .map(String::as_str)
-            .collect())
     }
 
     /// List all registered template metadata in deterministic insertion order.
@@ -425,13 +403,6 @@ mod tests {
     fn registry_builds_templates_and_components_by_id() {
         let registry = registry_with_templates();
 
-        assert_eq!(
-            registry
-                .component_ids("hybrid_shock")
-                .expect("template should exist"),
-            vec!["rates_shock", "equity_shock"]
-        );
-
         let composite = registry
             .build("hybrid_shock")
             .expect("template should build");
@@ -452,7 +423,6 @@ mod tests {
         let registry = registry_with_templates();
 
         assert!(registry.build("missing").is_err());
-        assert!(registry.component_ids("missing").is_err());
         assert!(registry.build_component("hybrid_shock", "missing").is_err());
     }
 
@@ -509,9 +479,7 @@ mod tests {
             .expect("json template should exist");
 
         assert_eq!(
-            registry
-                .component_ids("json_template")
-                .expect("json template should exist"),
+            entry.metadata.components,
             vec!["component_b", "component_a"]
         );
         assert_eq!(entry.metadata.description, "Template registered from JSON");

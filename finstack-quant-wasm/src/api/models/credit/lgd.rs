@@ -272,23 +272,6 @@ impl JsWorkoutLgd {
             .map_err(to_js_err)?;
         to_js_value(&result)
     }
-
-    /// Discounted net recovery after costs, in monetary units.
-    /// @param ead - Exposure at default in monetary units; positive.
-    /// @returns The net recovery amount.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if `ead` is not positive and finite.
-    #[wasm_bindgen(js_name = netRecovery)]
-    pub fn net_recovery(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] ead: JsValue,
-    ) -> Result<f64, JsValue> {
-        self.inner
-            .net_recovery(js_f64(&ead, "ead")?)
-            .map_err(to_js_err)
-    }
 }
 
 /// Fluent builder for `WorkoutLgd`. Each setter consumes the builder and

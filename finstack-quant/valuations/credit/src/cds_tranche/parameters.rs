@@ -53,7 +53,22 @@ impl<'de> serde::Deserialize<'de> for CdsTrancheParams {
 }
 
 impl CdsTrancheParams {
-    /// Create new CDS tranche parameters
+    /// Create validated CDS tranche parameters with zero realized loss.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_name` - Underlying credit index label, such as `CDX.NA.IG`.
+    /// * `series` - Published series number of the underlying index.
+    /// * `attach_pct` - First portfolio loss borne by the tranche, in percent points.
+    /// * `detach_pct` - Portfolio loss that fully exhausts the tranche, in percent points.
+    /// * `notional` - Positive face amount in the tranche currency.
+    /// * `maturity` - Scheduled maturity date of the tranche.
+    /// * `coupon_bp` - Finite running coupon in basis points.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for nonpositive notional, non-finite coupon,
+    /// or attachment and detachment outside `0 <= attach_pct < detach_pct <= 100`.
     pub fn new(
         index_name: impl Into<String>,
         series: u16,
@@ -62,8 +77,8 @@ impl CdsTrancheParams {
         notional: Money,
         maturity: Date,
         coupon_bp: f64,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        let params = Self {
             index_name: index_name.into(),
             series,
             attach_pct,
@@ -72,7 +87,9 @@ impl CdsTrancheParams {
             maturity,
             coupon_bp,
             realized_loss: 0.0,
-        }
+        };
+        params.validate()?;
+        Ok(params)
     }
 
     /// Set the realized loss with validation.
@@ -129,25 +146,49 @@ impl CdsTrancheParams {
         Ok(())
     }
 
-    /// Create equity tranche parameters (0-3% typically)
+    /// Create validated equity tranche parameters with 0% attachment and 3% detachment.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_name` - Underlying credit index label, such as `CDX.NA.IG`.
+    /// * `series` - Published series number of the underlying index.
+    /// * `notional` - Positive face amount in the tranche currency.
+    /// * `maturity` - Scheduled maturity date of the tranche.
+    /// * `coupon_bp` - Finite running coupon in basis points.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for nonpositive notional or a non-finite coupon.
     pub fn equity_tranche(
         index_name: impl Into<String>,
         series: u16,
         notional: Money,
         maturity: Date,
         coupon_bp: f64,
-    ) -> Self {
+    ) -> Result<Self> {
         Self::new(index_name, series, 0.0, 3.0, notional, maturity, coupon_bp)
     }
 
-    /// Create mezzanine tranche parameters (3-7% typically)
+    /// Create validated mezzanine tranche parameters with 3% attachment and 7% detachment.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_name` - Underlying credit index label, such as `CDX.NA.IG`.
+    /// * `series` - Published series number of the underlying index.
+    /// * `notional` - Positive face amount in the tranche currency.
+    /// * `maturity` - Scheduled maturity date of the tranche.
+    /// * `coupon_bp` - Finite running coupon in basis points.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for nonpositive notional or a non-finite coupon.
     pub fn mezzanine_tranche(
         index_name: impl Into<String>,
         series: u16,
         notional: Money,
         maturity: Date,
         coupon_bp: f64,
-    ) -> Self {
+    ) -> Result<Self> {
         Self::new(index_name, series, 3.0, 7.0, notional, maturity, coupon_bp)
     }
 }
@@ -167,6 +208,7 @@ mod tests {
             date!(2029 - 12 - 20),
             100.0,
         )
+        .expect("valid parameters")
         .with_realized_loss(0.01)
         .expect("valid loss");
         let json = serde_json::to_string(&params).expect("serialize");
@@ -185,7 +227,8 @@ mod tests {
             Money::from((1_000_000_i64, Currency::USD)),
             date!(2029 - 12 - 20),
             100.0,
-        );
+        )
+        .expect("valid equity parameters");
         assert!((params.attach_pct - 0.0).abs() < 1e-12);
         assert!((params.detach_pct - 3.0).abs() < 1e-12);
 
@@ -195,8 +238,25 @@ mod tests {
             Money::from((1_000_000_i64, Currency::USD)),
             date!(2029 - 12 - 20),
             100.0,
-        );
+        )
+        .expect("valid mezzanine parameters");
         assert!((mezz.attach_pct - 3.0).abs() < 1e-12);
         assert!((mezz.detach_pct - 7.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn constructor_rejects_nonincreasing_attachment_points() {
+        for (attach_pct, detach_pct) in [(5.0, 5.0), (7.0, 3.0)] {
+            let params = CdsTrancheParams::new(
+                "CDX.NA.IG",
+                42,
+                attach_pct,
+                detach_pct,
+                Money::from((1_000_000_i64, Currency::USD)),
+                date!(2029 - 12 - 20),
+                100.0,
+            );
+            assert!(matches!(params, Err(Error::Validation(_))));
+        }
     }
 }

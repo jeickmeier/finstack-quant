@@ -127,43 +127,12 @@ pub(super) fn validate_scenario_spec(
     ))
 }
 
-/// List the identifiers of every built-in scenario template.
-///
-/// Templates are the quickest way into the scenarios domain: pick an id here,
-/// pass it to :func:`build_from_template`, and apply the resulting spec — no
-/// hand-written operation JSON required.
-///
-/// Returns
-/// -------
-/// list[str]
-///     Template identifiers, e.g. ``"gfc_2008"``.
-///
-/// See Also
-/// --------
-/// list_builtin_template_metadata : Names and descriptions for these ids.
-/// build_from_template : Turn an id into a runnable spec.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.scenarios import list_builtin_templates
-/// >>> isinstance(list_builtin_templates(), list)
-/// True
-#[pyfunction]
-pub(super) fn list_builtin_templates() -> PyResult<Vec<String>> {
-    let registry = builtin_registry()?;
-    Ok(registry.list().iter().map(|m| m.id.clone()).collect())
-}
-
 /// Describe every built-in scenario template.
 ///
 /// Returns
 /// -------
 /// list[TemplateMetadata]
 ///     Typed metadata objects in deterministic registry order.
-///
-/// See Also
-/// --------
-/// list_builtin_templates : Just the identifiers.
 #[pyfunction]
 pub(super) fn list_builtin_template_metadata() -> PyResult<Vec<PyTemplateMetadata>> {
     let registry = builtin_registry()?;
@@ -182,7 +151,7 @@ pub(super) fn list_builtin_template_metadata() -> PyResult<Vec<PyTemplateMetadat
 /// Parameters
 /// ----------
 /// template_id : str
-///     Identifier from :func:`list_builtin_templates`.
+///     Identifier from :func:`list_builtin_template_metadata`.
 ///
 /// Returns
 /// -------
@@ -198,7 +167,7 @@ pub(super) fn list_builtin_template_metadata() -> PyResult<Vec<PyTemplateMetadat
 ///
 /// See Also
 /// --------
-/// list_template_components : Build only part of a template.
+/// build_template_component : Build one component of a template.
 #[pyfunction]
 pub(super) fn build_from_template(template_id: &str) -> PyResult<PyScenarioSpec> {
     let spec = builtin_registry()?
@@ -207,41 +176,14 @@ pub(super) fn build_from_template(template_id: &str) -> PyResult<PyScenarioSpec>
     Ok(PyScenarioSpec::from_inner(spec))
 }
 
-/// List the component identifiers within a built-in template.
-///
-/// Multi-part templates (e.g. a stress that shocks rates, credit and vol) are
-/// decomposable, so a single leg can be applied on its own.
-///
-/// Parameters
-/// ----------
-/// template_id : str
-///     Identifier from :func:`list_builtin_templates`.
-///
-/// Returns
-/// -------
-/// list[str]
-///     Component identifiers accepted by :func:`build_template_component`.
-///
-/// Raises
-/// ------
-/// ValueError
-///     If ``template_id`` is not a built-in template.
-#[pyfunction]
-pub(super) fn list_template_components(template_id: &str) -> PyResult<Vec<String>> {
-    builtin_registry()?
-        .component_ids(template_id)
-        .map(|ids| ids.into_iter().map(str::to_string).collect())
-        .map_err(crate::errors::scenarios_to_py)
-}
-
 /// Build a scenario specification from one component of a built-in template.
 ///
 /// Parameters
 /// ----------
 /// template_id : str
-///     Identifier from :func:`list_builtin_templates`.
+///     Identifier from :func:`list_builtin_template_metadata`.
 /// component_id : str
-///     Identifier from :func:`list_template_components`.
+///     Identifier from the template metadata's ``components`` list.
 ///
 /// Returns
 /// -------

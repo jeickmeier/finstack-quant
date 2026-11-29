@@ -111,7 +111,7 @@ impl PyBond {
             rate_from_py(coupon_rate, "coupon_rate")?,
             py_to_date(issue_date)?,
             py_to_date(maturity)?,
-            stub_kind_from_py(Some(stub), "stub")?,
+            stub_kind_from_py(stub, "stub")?,
             discount_curve_id,
         )
         .map_err(core_to_py)?;
@@ -125,7 +125,7 @@ impl PyBond {
             inner: self
                 .inner
                 .clone()
-                .with_stub(stub_kind_from_py(Some(stub), "stub")?),
+                .with_stub(stub_kind_from_py(stub, "stub")?),
         })
     }
 

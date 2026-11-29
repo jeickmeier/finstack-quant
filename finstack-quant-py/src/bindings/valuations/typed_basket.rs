@@ -23,6 +23,8 @@ pub struct PyBasket {
     pub(crate) inner: Basket,
 }
 
+crate::bindings::macros::serde_repr!(PyBasket, "Basket");
+
 instrument_envelope_methods!(
     PyBasket(
         "Basket",

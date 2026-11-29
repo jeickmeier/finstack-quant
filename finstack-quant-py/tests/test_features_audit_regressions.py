@@ -52,8 +52,11 @@ def test_panel_nonfinite_input_and_output_policies_match_direct_calls() -> None:
     )
     assert json.loads(typed.to_json())["values"] == [1.0, None, None, None, 3.0]
     frame = pd.DataFrame({"v": values, "t": ["d"] * 5})
+    panel_output = fd.panel(frame, "v", operations, time_key="t")["rank"]
+    assert panel_output.dtype == pd.Float64Dtype()
+    assert panel_output.iloc[1] is pd.NA
     pd.testing.assert_series_equal(
-        fd.panel(frame, "v", operations, time_key="t")["rank"],
+        panel_output,
         fd.cross_sectional(frame, "v", "t", op="rank"),
         check_names=False,
     )

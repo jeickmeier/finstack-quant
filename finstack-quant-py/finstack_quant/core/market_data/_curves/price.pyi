@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, NotRequired, Optional, Sequence, TypedDict, Union
+from typing import Any, Literal, NotRequired, Optional, Sequence, TypedDict, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount
@@ -157,10 +157,10 @@ class PriceCurve:
         id: str,
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
-        kind: str,
+        kind: Literal["price", "vol_index"],
         day_count: DayCount | str,
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
     ) -> PriceCurve:
         """Construct a curve directly from dated forward prices or index levels.
 

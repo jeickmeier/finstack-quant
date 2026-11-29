@@ -5,13 +5,14 @@ from __future__ import annotations
 from typing import Any, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DateLike
 from finstack_quant.core.table import ArrowTable
 
 # FX
 
-class FxConversionPolicy:
+class FxConversionPolicy(_FactoryOnly):
     """
     FX conversion policy controlling when rates are sampled.
 
@@ -61,7 +62,7 @@ class FxConversionPolicy:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
 
-class FxRateResult:
+class FxRateResult(_FactoryOnly):
     """
     Result of an FX rate query.
 
@@ -437,29 +438,6 @@ class FxMatrix:
         >>> FxMatrix(None)
         FxMatrix(quotes=0, pinned_quotes=0)
 
-        """
-        ...
-
-    @staticmethod
-    def direct() -> FxMatrix:
-        """
-        Create an empty matrix for direct and reciprocal FX quotes.
-
-        Returns
-        -------
-        FxMatrix
-            Empty in-memory matrix with no cross-routing pivot. Insert quotes
-            with :meth:`set_quotes` or date-specific :meth:`set_quote_on`.
-
-        Notes
-        -----
-        This constructor does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.core.market_data import FxMatrix
-        >>> FxMatrix.direct()
-        FxMatrix(quotes=0, pinned_quotes=0)
         """
         ...
 

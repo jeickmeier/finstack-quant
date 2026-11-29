@@ -23,6 +23,8 @@ pub(super) struct PyCreditContextSpec {
     pub(super) inner: native::CreditContextSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyCreditContextSpec, "CreditContextSpec");
+
 #[pyclass(
     name = "CreditContextReport",
     module = "finstack_quant.statements_analytics",
@@ -34,6 +36,8 @@ pub(super) struct PyCreditContextSpec {
 pub(super) struct PyCreditContextReport {
     pub(super) inner: native::CreditContextReport,
 }
+
+crate::bindings::macros::serde_repr!(PyCreditContextReport, "CreditContextReport");
 
 #[pyclass(
     name = "CreditContextMetrics",
@@ -47,6 +51,8 @@ pub(super) struct PyCreditContextMetrics {
     pub(super) inner: native::CreditContextMetrics,
 }
 
+crate::bindings::macros::serde_repr!(PyCreditContextMetrics, "CreditContextMetrics");
+
 #[pyclass(
     name = "CreditMeasureRow",
     module = "finstack_quant.statements_analytics",
@@ -58,6 +64,8 @@ pub(super) struct PyCreditContextMetrics {
 pub(super) struct PyCreditMeasureRow {
     pub(super) inner: native::CreditMeasureRow,
 }
+
+crate::bindings::macros::serde_repr!(PyCreditMeasureRow, "CreditMeasureRow");
 
 #[pymethods]
 impl PyCreditContextSpec {

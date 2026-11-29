@@ -2,7 +2,7 @@
 
 use crate::api::core::dates::JsTenor;
 use crate::api::valuations::pricing::parse_market;
-use crate::utils::input::{from_js_json, js_string};
+use crate::utils::input::from_js_json;
 use crate::utils::wire::{js_date, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_valuations::instruments::Instrument;
@@ -25,7 +25,7 @@ instrument_class!(
     ///   .detachPct(100)
     ///   .seniority("senior")
     ///   .originalBalance(new core.Money(100, new core.Currency("USD")))
-    ///   .couponFixed(0.05)
+    ///   .coupon({ fixed: { rate: 0.05 } })
     ///   .maturity("2029-01-01")
     ///   .build();
     /// const zero = { amount: "0", currency: "USD" as const };
@@ -282,9 +282,9 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         fees as fees: "NonNullable<generated.valuations.StructuredCredit['fees']>" => from_js_json,
         /// Replace the whole credit model (prepayment, default, recovery, stochastic and correlation specs, delinquency and card models).
-        /// @param value - `CreditModelConfig` serde object. Later per-field setters (`prepayment_spec` ...) modify this model.
+        /// @param value - `CreditModelConfig` serde object: every key is optional and an absent one takes its default, so `{}` is the default model. Later per-field setters (`prepayment_spec` ...) modify this model.
         /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
         credit_model as creditModel: "CreditModelConfig" => from_js_json,
         /// Set the deterministic prepayment model.
         /// @param value - Typed spec (`PrepaymentModelSpec.constant_cpr` / `psa` / `abs` / `vector` / `cmbs_with_lockout`) or its serde form.
@@ -503,33 +503,6 @@ impl JsStructuredCredit {
     #[wasm_bindgen(js_name = createWaterfall, unchecked_return_type = "generated.valuations.Waterfall")]
     pub fn create_waterfall(&self) -> Result<JsValue, JsValue> {
         to_js_value(&self.inner.create_waterfall().map_err(to_js_err)?)
-    }
-
-    /// Projected cashflows of one tranche from the deterministic simulation.
-    ///
-    /// Mirrors Rust `StructuredCredit::tranche_cashflows`.
-    /// @param trancheId - Identifier of a tranche of this deal.
-    /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.
-    /// @param asOf - ISO-8601 valuation date.
-    /// @returns `TrancheCashflows` plain object with total, interest, principal, PIK, deferred and writedown flows.
-    /// @throws Error - Throws with kind `not_found` if `trancheId` is not a class of the deal or a curve is missing, kind `validation` if an input is malformed, and kind `computation` if the simulation fails.
-    #[wasm_bindgen(js_name = trancheCashflows, unchecked_return_type = "generated.valuations.TrancheCashflows")]
-    pub fn tranche_cashflows(
-        &self,
-        #[wasm_bindgen(js_name = "trancheId", unchecked_param_type = "string")] tranche_id: JsValue,
-        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
-        market_json: JsValue,
-        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let tranche_id = js_string(&tranche_id, "trancheId")?;
-        let market = parse_market(&market_json)?;
-        let as_of = js_date(&as_of, "asOf")?;
-        to_js_value(
-            &self
-                .inner
-                .tranche_cashflows(&tranche_id, &market, as_of)
-                .map_err(to_js_err)?,
-        )
     }
 
     /// Equity-tranche return metrics (mirrors Rust `calculate_equity_metrics`).

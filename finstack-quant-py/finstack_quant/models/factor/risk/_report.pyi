@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.models.factor.risk._budget import RiskBudgetResult
 from finstack_quant.models.factor.risk._contributions import PositionRiskDecomposition
 from finstack_quant.models.factor.risk._stress import StressAttribution
 
-class PositionRiskSource:
+class PositionRiskSource(_FactoryOnly):
     """Prepare the inputs to a normal or empirical loss distribution.
 
     Examples
@@ -145,7 +146,7 @@ class PositionRiskRequest:
         """
         ...
 
-class PositionRiskReport:
+class PositionRiskReport(_FactoryOnly):
     """
     Position VaR/ES decomposition with its optional risk budget and tail stress
     attribution, as returned by :func:`position_risk_report`.

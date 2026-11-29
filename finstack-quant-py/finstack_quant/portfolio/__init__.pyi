@@ -38,7 +38,7 @@ from finstack_quant.portfolio._cashflows import (
     PortfolioCashflowPositionSummary as PortfolioCashflowPositionSummary,
     PortfolioCashflows as PortfolioCashflows,
     aggregate_full_cashflows as aggregate_full_cashflows,
-    net_in_currency_by_date as net_in_currency_by_date,
+    net_in_currency_by_date_json as net_in_currency_by_date_json,
 )
 from finstack_quant.portfolio._exposure import (
     ExposureCashVm as ExposureCashVm,
@@ -299,7 +299,7 @@ __all__ = [
     "grid_attribution",
     "grid_carino_link",
     "mwr_xirr",
-    "net_in_currency_by_date",
+    "net_in_currency_by_date_json",
     "optimize_portfolio",
     "parse_portfolio_spec_json",
     "portfolio_margin",
@@ -333,8 +333,8 @@ class ContractValidationError(FinstackError):
     """
     Persisted contract validation failure with structured diagnostics.
 
-    ``report`` is a list of dictionaries with stable ``code`` and optional
-    RFC 6901 ``pointer`` entries suitable for form and ingestion error UIs.
+    ``report`` is a list of diagnostics with stable ``code`` and optional
+    RFC 6901 ``pointer`` entries. It is ``None`` for failures without diagnostics.
 
     Examples
     --------
@@ -343,7 +343,7 @@ class ContractValidationError(FinstackError):
     True
     """
 
-    report: list[dict[str, Any]]
+    report: list[dict[str, Any]] | None
 
 class UnsupportedContractVersionError(ContractValidationError):
     """

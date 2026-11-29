@@ -215,6 +215,19 @@ test('typed builders set and read the three pricing-override bags', () => {
   quoted.free();
 });
 
+test('creditModel takes any subset of its keys and refuses a key the model does not have', () => {
+  for (const cls of [instruments.StructuredCredit, instruments.AssetBackedFacility]) {
+    const builder = cls.builder();
+    builder.creditModel({});
+    builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } });
+    assert.throws(
+      () => builder.creditModel({ prepayment_spce: { curve: 'constant', cpr: 0.05 } }),
+      (error) =>
+        error.kind === 'validation' && /unknown field `prepayment_spce`/.test(error.message)
+    );
+  }
+});
+
 test('builder setters check their argument types and report missing fields', () => {
   const builder = instruments.InterestRateSwap.builder();
   assert.throws(
@@ -271,10 +284,13 @@ test('interest-rate swap pricing and ValuationResult functions match Python', ()
 
 test('credit instruments match Python', () => {
   const credit = golden.credit;
+  const asOf = '2024-06-20';
   const cds = instruments.CreditDefaultSwap.example();
-  const result = cds.price(credit.market, '2024-06-20', 'hazard_rate');
+  const result = instruments.priceInstrument(cds.toJson(), credit.market, asOf, 'hazard_rate', [
+    'par_spread',
+  ]);
   close(Number(result.value.amount), credit.cds_price, LOOSE, 'cds price');
-  close(cds.parSpread(credit.market, '2024-06-20'), credit.cds_par_spread, LOOSE, 'par spread');
+  close(result.measures.par_spread, credit.cds_par_spread, LOOSE, 'par spread');
 
   const index = instruments.CdsIndex.fromPreset(instruments.cdsIndexParamsCdxNaIg(42, 1, 100), {
     include_valuation_date_cashflows: false,
@@ -288,9 +304,14 @@ test('credit instruments match Python', () => {
     credit_curve_id: 'CDX.NA.IG.HAZARD',
   });
   assert.equal(index.toJson(), credit.index);
-  close(index.parSpread(credit.market, '2024-06-20'), credit.index_par_spread, LOOSE, 'index par');
-  close(index.riskyPv01(credit.market, '2024-06-20'), credit.index_risky_pv01, LOOSE, 'rpv01');
-  close(index.cs01(credit.market, '2024-06-20'), credit.index_cs01, 1e-4, 'cs01');
+  const { measures } = instruments.priceInstrument(index.toJson(), credit.market, asOf, null, [
+    'par_spread',
+    'risky_pv01',
+    'cs01',
+  ]);
+  close(measures.par_spread, credit.index_par_spread, LOOSE, 'index par');
+  close(measures.risky_pv01, credit.index_risky_pv01, LOOSE, 'rpv01');
+  close(measures.cs01, credit.index_cs01, 1e-4, 'cs01');
 
   const params = instruments.cdsTrancheParamsMezzanineTranche(
     'CDX.NA.IG',
@@ -335,6 +356,39 @@ test('credit instruments match Python', () => {
   assert.throws(
     () => metricOf(example, golden.equity.market, '2024-06-20', 'jump_to_default'),
     (e) => e.kind === 'not_found'
+  );
+});
+
+test('CDS tranche parameter presets reject invalid terms', () => {
+  for (const preset of [
+    instruments.cdsTrancheParamsEquityTranche,
+    instruments.cdsTrancheParamsMezzanineTranche,
+  ]) {
+    assert.throws(
+      () => preset('CDX.NA.IG', 42, { amount: '-1', currency: 'USD' }, '2029-12-20', 100),
+      (error) => error.kind === 'validation' && /notional/i.test(error.message)
+    );
+    assert.throws(
+      () => preset('CDX.NA.IG', 42, { amount: '1', currency: 'USD' }, '2029-12-20', NaN),
+      (error) => error.kind === 'validation' && /coupon_bp/.test(error.message)
+    );
+  }
+});
+
+test('CDS tranche parameter constructor validates its wire fields', () => {
+  const fields = {
+    index_name: 'CDX.NA.IG',
+    series: 42,
+    attach_pct: 3,
+    detach_pct: 7,
+    notional: { amount: '10000000', currency: 'USD' },
+    maturity: '2029-12-20',
+    coupon_bp: 100,
+  };
+  assert.equal(instruments.cdsTrancheParams(fields).realized_loss, 0);
+  assert.throws(
+    () => instruments.cdsTrancheParams({ ...fields, attach_pct: 7 }),
+    (error) => error.kind === 'validation' && /attach_pct/.test(error.message)
   );
 });
 
@@ -420,12 +474,6 @@ test('structured-credit deal analytics match Python', () => {
   const deal = instruments.StructuredCredit.fromJson(sc.deal);
   assert.equal(deal.toJson(), sc.deal);
   same(plain(deal.toDict()), sc.to_dict, 'toDict');
-  same(
-    plain(deal.trancheCashflows('A', sc.market, sc.as_of)),
-    sc.tranche_cashflows,
-    'flows',
-    LOOSE
-  );
   same(plain(deal.equityMetrics(sc.market, sc.as_of)), sc.equity_metrics, 'equity', LOOSE);
   const simulation = deal.runSimulation(sc.market, sc.as_of);
   same(plain(simulation.tranches.A), sc.tranche_cashflows, 'simulation flows', LOOSE);
@@ -450,10 +498,7 @@ test('structured-credit deal analytics match Python', () => {
   );
   assert.equal(priced.num_paths, sc.stochastic_paths);
   close(Number(priced.npv.amount), sc.stochastic_npv, 1e-4, 'stochastic npv');
-  assert.throws(
-    () => deal.trancheCashflows('Z', sc.market, sc.as_of),
-    (error) => error.kind === 'not_found'
-  );
+  assert.equal(Object.hasOwn(simulation.tranches, 'Z'), false);
 
   const result = deal.price(sc.market, sc.as_of, null, ['wal']);
   close(Number(result.value.amount), sc.price, LOOSE, 'price');
@@ -517,6 +562,25 @@ test('structured-credit deal analytics match Python', () => {
       ['Z', 20, 1],
       [null, 10, 1],
     ]
+  );
+});
+
+test('structured-credit wire loading rejects invalid tranche terms', () => {
+  const deal = JSON.parse(golden.structured.deal);
+  const tranche = deal.instrument.spec.tranches.tranches[0];
+  const original = tranche.original_balance;
+  for (const amount of ['0', '-100']) {
+    tranche.original_balance = { ...original, amount };
+    assert.throws(
+      () => instruments.StructuredCredit.fromJson(JSON.stringify(deal)),
+      /original_balance must be positive/
+    );
+  }
+  tranche.original_balance = original;
+  delete tranche.detach_pct;
+  assert.throws(
+    () => instruments.StructuredCredit.fromJson(JSON.stringify(deal)),
+    /must be set together/
   );
 });
 
@@ -589,7 +653,7 @@ test('instrument data-type constructors match Python', () => {
       .id(id)
       .seniority(seniority)
       .originalBalance(new core.Money(balance, new core.Currency('USD')))
-      .couponFixed(coupon)
+      .coupon({ fixed: { rate: coupon } })
       .maturity('2031-01-15')
       .build();
   const tranches = [
@@ -767,11 +831,11 @@ test('schema accessors return the Python schema documents', () => {
   });
   const expected = golden.schema;
   assert.deepEqual(schema.instrumentTypes(), expected.instrument_types);
-  assert.deepEqual(summary(schema.instrumentEnvelopeSchema()), expected.instrument_envelope);
-  assert.deepEqual(summary(schema.instrumentSchema('bond')), expected.bond);
-  assert.deepEqual(summary(schema.valuationResultSchema()), expected.valuation_result);
+  assert.deepEqual(summary(schema.get('instrument.schema.json')), expected.instrument_envelope);
+  assert.deepEqual(summary(schema.get('bond.schema.json')), expected.bond);
+  assert.deepEqual(summary(schema.get('valuation_result.schema.json')), expected.valuation_result);
   assert.throws(
-    () => schema.instrumentSchema('not_a_type'),
+    () => schema.get('not_a_type.schema.json'),
     (error) => error.kind === 'not_found'
   );
 });

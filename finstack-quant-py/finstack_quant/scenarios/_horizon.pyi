@@ -7,6 +7,8 @@ import pandas as pd
 import polars as pl
 from collections.abc import Mapping
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
@@ -14,7 +16,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.scenarios._engine import ApplicationReport
 from finstack_quant.scenarios._spec import ScenarioSpec
 
-class HorizonResult:
+class HorizonResult(_FactoryOnly):
     """
     Horizon total return result with full P&L attribution.
 
@@ -370,7 +372,7 @@ class HorizonResult:
         ...
 
 def compute_horizon_return(
-    instrument: Any,
+    instrument: _InstrumentInput,
     market: MarketContext,
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
     scenario: ScenarioSpec,
@@ -383,7 +385,7 @@ def compute_horizon_return(
 
     Parameters
     ----------
-    instrument : Instrument | dict
+    instrument : _InstrumentInput
         Typed instrument (``Bond``, ``CreditDefaultSwap``,
         ``InterestRateSwap``, ...) or a canonical v1 instrument envelope
         dict.

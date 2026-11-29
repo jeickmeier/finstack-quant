@@ -26,6 +26,8 @@ pub(super) struct PyStatementScoringMapping {
     inner: StatementScoringMapping,
 }
 
+crate::bindings::macros::serde_repr!(PyStatementScoringMapping, "StatementScoringMapping");
+
 #[pymethods]
 impl PyStatementScoringMapping {
     #[new]
@@ -52,6 +54,8 @@ impl PyStatementScoringMapping {
 pub(super) struct PyCreditScoringModel {
     inner: CreditScoringModel,
 }
+
+crate::bindings::macros::serde_repr!(PyCreditScoringModel, "CreditScoringModel");
 
 #[pymethods]
 impl PyCreditScoringModel {

@@ -5,11 +5,20 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    EquityUnderlyingParams,
+    FinancingLegSpec,
+    InstrumentPricingOverrides,
+    OtcMarginSpec,
+    ScenarioPricingOverrides,
+    TrsScheduleSpec,
+)
 
-class EquityTotalReturnSwap:
+class EquityTotalReturnSwap(_FactoryOnly):
     """Swap exchanging equity price and net dividend return for floating-rate financing and a spread.
 
     Examples
@@ -75,8 +84,8 @@ class EquityTotalReturnSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> EquityTotalReturnSwap:
+    @staticmethod
+    def from_json(json: str) -> EquityTotalReturnSwap:
         """
         Deserialize a validated EquityTotalReturnSwap from its canonical v1 envelope.
 
@@ -457,7 +466,7 @@ class EquityTotalReturnSwap:
         """
         ...
 
-class EquityTotalReturnSwapBuilder:
+class EquityTotalReturnSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -526,12 +535,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def underlying(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def underlying(self, value: EquityUnderlyingParams) -> EquityTotalReturnSwapBuilder:
         """Set the contract's underlying.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : EquityUnderlyingParams
             Underlying equity parameters (spot ID, dividend yield, contract size).
 
         Returns
@@ -546,12 +555,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def financing_leg(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def financing_leg(self, value: FinancingLegSpec) -> EquityTotalReturnSwapBuilder:
         """Set the contract's financing leg.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FinancingLegSpec
             Financing leg specification (curves, spread, day count).
 
         Returns
@@ -566,12 +575,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def schedule(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def schedule(self, value: TrsScheduleSpec) -> EquityTotalReturnSwapBuilder:
         """Set the contract's schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : TrsScheduleSpec
             Schedule specification (payment dates and frequency).
 
         Returns
@@ -646,12 +655,12 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def margin_spec(self, value: dict[str, object] | None) -> EquityTotalReturnSwapBuilder:
+    def margin_spec(self, value: OtcMarginSpec | None) -> EquityTotalReturnSwapBuilder:
         """Set the contract's margin spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : OtcMarginSpec | None
             Optional OTC margin specification for VM/IM. Equity TRS use SIMM equity bucket for margin calculation.
 
         Returns
@@ -748,13 +757,13 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> EquityTotalReturnSwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -795,13 +804,13 @@ class EquityTotalReturnSwapBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> EquityTotalReturnSwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> EquityTotalReturnSwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

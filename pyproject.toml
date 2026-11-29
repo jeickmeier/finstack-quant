@@ -192,6 +192,12 @@ notebooks = [
     "ipython>=9.8.0",
     "jupyter>=1.1.1",
 ]
+# Turns the Rust JSON schemas into the Python wire types
+# (scripts/generate_python_wire_types.py). Pinned exactly: `gen-check` compares
+# the generated stubs byte for byte.
+codegen = [
+    "datamodel-code-generator==0.104.0",
+]
 dev = [
     { include-group = "build" },
     { include-group = "test" },
@@ -199,6 +205,7 @@ dev = [
     { include-group = "goldens" },
     { include-group = "arrow" },
     { include-group = "notebooks" },
+    { include-group = "codegen" },
     "matplotlib>=3.11.1",
 ]
 

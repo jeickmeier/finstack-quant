@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class CovenantReport:
+class CovenantReport(_FactoryOnly):
     """
     Result of a single covenant evaluation.
 

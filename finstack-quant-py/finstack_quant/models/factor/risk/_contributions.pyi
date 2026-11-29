@@ -6,9 +6,10 @@ from typing import Any
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class FactorContribution:
+class FactorContribution(_FactoryOnly):
     """
     Aggregate contribution of a single factor to portfolio risk.
 
@@ -229,7 +230,7 @@ class FactorContribution:
         """
         ...
 
-class PositionFactorContribution:
+class PositionFactorContribution(_FactoryOnly):
     """
     Per-position contribution to a specific factor bucket.
 
@@ -432,7 +433,7 @@ class PositionFactorContribution:
         """
         ...
 
-class PositionResidualContribution:
+class PositionResidualContribution(_FactoryOnly):
     """
     Annualized residual variance contributed by a single position.
 
@@ -652,7 +653,7 @@ class PositionResidualContribution:
         """
         ...
 
-class RiskDecomposition:
+class RiskDecomposition(_FactoryOnly):
     """
     Portfolio-level risk decomposition across factors and residuals.
 
@@ -971,7 +972,7 @@ class RiskDecomposition:
         """
         ...
 
-class PositionVarContribution:
+class PositionVarContribution(_FactoryOnly):
     """
     Per-position component / marginal VaR.
 
@@ -1219,7 +1220,7 @@ class PositionVarContribution:
         """
         ...
 
-class PositionEsContribution:
+class PositionEsContribution(_FactoryOnly):
     """
     Per-position component / marginal ES.
 
@@ -1439,7 +1440,7 @@ class PositionEsContribution:
         """
         ...
 
-class PositionRiskDecomposition:
+class PositionRiskDecomposition(_FactoryOnly):
     """
     Complete position-level risk decomposition.
 

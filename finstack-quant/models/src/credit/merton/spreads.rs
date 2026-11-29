@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn implied_spread_positive_for_risky_firm() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         let spread = m.implied_spread(5.0, 0.40).expect("spread");
         assert!(spread > 0.0, "Spread should be positive");
         assert!(spread < 0.20, "Spread should be reasonable, got {spread}");
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn implied_spread_rejects_invalid_inputs() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         assert!(m.implied_spread(0.0, 0.40).is_err(), "horizon = 0");
         assert!(m.implied_spread(-1.0, 0.40).is_err(), "horizon < 0");
         assert!(m.implied_spread(5.0, -0.1).is_err(), "recovery < 0");
@@ -312,9 +312,9 @@ mod tests {
 
     #[test]
     fn implied_spread_monotonic_in_leverage() {
-        let low_lev = MertonModel::new(100.0, 0.25, 40.0, 0.04).expect("valid");
-        let mid_lev = MertonModel::new(100.0, 0.25, 70.0, 0.04).expect("valid");
-        let high_lev = MertonModel::new(100.0, 0.25, 95.0, 0.04).expect("valid");
+        let low_lev = MertonModel::new(100.0, 0.25, 40.0, 0.04, None, None, None).expect("valid");
+        let mid_lev = MertonModel::new(100.0, 0.25, 70.0, 0.04, None, None, None).expect("valid");
+        let high_lev = MertonModel::new(100.0, 0.25, 95.0, 0.04, None, None, None).expect("valid");
 
         let s_low = low_lev.implied_spread(5.0, 0.40).expect("spread");
         let s_mid = mid_lev.implied_spread(5.0, 0.40).expect("spread");
@@ -332,7 +332,7 @@ mod tests {
         // default, and discounting of the protection payment. For a name
         // with a material cumulative PD the true par spread is visibly
         // higher, which is why calibration must not use implied_spread.
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let zero_coupon = m.implied_spread(5.0, 0.40).expect("zc");
         let par = m.cds_par_spread(5.0, 0.40).expect("par");
         assert!(
@@ -347,8 +347,8 @@ mod tests {
 
     #[test]
     fn cds_par_spread_increases_with_leverage() {
-        let low = MertonModel::new(100.0, 0.25, 60.0, 0.04).expect("valid");
-        let high = MertonModel::new(100.0, 0.25, 90.0, 0.04).expect("valid");
+        let low = MertonModel::new(100.0, 0.25, 60.0, 0.04, None, None, None).expect("valid");
+        let high = MertonModel::new(100.0, 0.25, 90.0, 0.04, None, None, None).expect("valid");
         assert!(
             high.cds_par_spread(5.0, 0.40).expect("high")
                 > low.cds_par_spread(5.0, 0.40).expect("low")
@@ -359,7 +359,7 @@ mod tests {
     fn cds_par_spread_scales_with_loss_given_default() {
         // Halving LGD roughly halves the par spread: the protection leg is
         // linear in LGD and the annuity does not depend on it.
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let lgd_60 = m.cds_par_spread(5.0, 0.40).expect("R=40%");
         let lgd_30 = m.cds_par_spread(5.0, 0.70).expect("R=70%");
         let ratio = lgd_30 / lgd_60;
@@ -376,7 +376,7 @@ mod tests {
         // D = B e^{-rT} - Put(V, B), so the endogenous spread must agree with
         // an independently computed Black-Scholes put.
         let (v, sigma, b, r, t) = (100.0_f64, 0.25_f64, 80.0_f64, 0.04_f64, 5.0_f64);
-        let m = MertonModel::new(v, sigma, b, r).expect("valid");
+        let m = MertonModel::new(v, sigma, b, r, None, None, None).expect("valid");
 
         let sqrt_t = t.sqrt();
         let d1 = ((v / b).ln() + (r + 0.5 * sigma * sigma) * t) / (sigma * sqrt_t);
@@ -393,22 +393,22 @@ mod tests {
     fn debt_spread_below_exogenous_forty_percent_recovery_spread() {
         // Endogenous recovery in the Merton model is the firm's own terminal
         // asset value, which for a moderately levered firm is far above 40%.
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         assert!(m.debt_spread(5.0).expect("endogenous") < m.implied_spread(5.0, 0.40).expect("zc"));
     }
 
     #[test]
     fn debt_spread_rejects_first_passage_barrier() {
-        let m = MertonModel::new_with_dynamics(
+        let m = MertonModel::new(
             100.0,
             0.25,
             80.0,
             0.04,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
         assert!(m.debt_spread(5.0).is_err());

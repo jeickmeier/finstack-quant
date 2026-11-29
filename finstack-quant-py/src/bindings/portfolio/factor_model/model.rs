@@ -24,7 +24,7 @@ use crate::bindings::portfolio::container::PyPortfolio;
 fn to_stresses(stresses: &Bound<'_, PyAny>) -> PyResult<Vec<(FactorId, f64)>> {
     use crate::bindings::dataframe_utils::{
         extract_f64_vec, is_dataframe_like, is_pandas_series, is_polars_dataframe,
-        table_column_names, table_column_to_pylist,
+        materialize_arrow_input, table_column_names, table_column_to_pylist,
     };
     if let Ok(dict) = stresses.cast::<pyo3::types::PyDict>() {
         return dict
@@ -41,6 +41,7 @@ fn to_stresses(stresses: &Bound<'_, PyAny>) -> PyResult<Vec<(FactorId, f64)>> {
         return Ok(out);
     }
     if is_dataframe_like(stresses)? {
+        let stresses = &materialize_arrow_input(stresses)?;
         let cols = table_column_names(stresses)?;
         if cols.len() != 2 {
             return Err(crate::errors::value_error(format!(

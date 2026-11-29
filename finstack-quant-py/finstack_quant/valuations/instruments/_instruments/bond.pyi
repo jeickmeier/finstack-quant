@@ -2,17 +2,27 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.core.dates import DayCount, StubKind, Tenor
+from finstack_quant.core.dates import StubKind
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
+from finstack_quant.core.types import Attributes, Rate
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    BondSettlementConvention,
+    CallPutSchedule,
+    CashflowSpec,
+    FloatingBondParamsInput,
+    InstrumentPricingOverrides,
+    ReturnFloorSpec,
+    ScenarioPricingOverrides,
+)
 
-class Bond:
+class Bond(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``Bond`` instrument.
 
@@ -277,7 +287,7 @@ class Bond:
         """
         ...
     @staticmethod
-    def floating(params: dict[str, Any]) -> Bond:
+    def floating(params: FloatingBondParamsInput) -> Bond:
         """
         Create a floating-rate bond (FRN) linked to a forward index.
 
@@ -289,7 +299,7 @@ class Bond:
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : FloatingBondParamsInput
             ``FloatingBondParams`` as a dict. Every key is
             required:
 
@@ -347,7 +357,7 @@ class Bond:
         ...
     @staticmethod
     def floating_with_convention(
-        params: dict[str, Any],
+        params: FloatingBondParamsInput,
         convention: Literal[
             "us_treasury", "us_agency", "german_bund", "uk_gilt", "french_oat", "jgb", "us_corporate", "eur_corporate"
         ],
@@ -360,7 +370,7 @@ class Bond:
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : FloatingBondParamsInput
             ``FloatingBondParams`` as a dict. Every key is
             required:
 
@@ -560,8 +570,8 @@ class Bond:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> Bond:
+    @staticmethod
+    def from_json(json: str) -> Bond:
         """
         Deserialize a validated Bond from its canonical v1 envelope.
 
@@ -1133,7 +1143,7 @@ class Bond:
         """
         ...
 
-class BondBuilder:
+class BondBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`Bond`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -1252,13 +1262,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
         """
         ...
-    def cashflow_spec(self, value: dict[str, object]) -> BondBuilder:
+    def cashflow_spec(self, value: CashflowSpec) -> BondBuilder:
         """
         Set the coupon/cashflow specification.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CashflowSpec
             Rust ``CashflowSpec`` in serde form (a ``dict``), e.g. ``{"fixed": {"coupon_type": "cash", "rate": "0.05", "schedule": {...}}}`` (copy ``Bond.example().cashflow_spec``).
 
         Returns
@@ -1354,13 +1364,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def call_put(self, value: dict[str, object]) -> BondBuilder:
+    def call_put(self, value: CallPutSchedule) -> BondBuilder:
         """
         Set the call/put schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CallPutSchedule
             Rust ``CallPutSchedule`` in serde form (a ``dict``), e.g. ``{"calls": [{"start": "2027-01-15", "end": "2029-01-15", "price_pct_of_par": 100.0}], "puts": []}``.
 
         Returns
@@ -1374,13 +1384,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CallPutSchedule``.
         """
         ...
-    def return_floor(self, value: dict[str, object]) -> BondBuilder:
+    def return_floor(self, value: ReturnFloorSpec) -> BondBuilder:
         """
         Set the return-floor specification (minimum MOIC / XIRR on early redemption).
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ReturnFloorSpec
             Rust ``ReturnFloorSpec`` in serde form (a ``dict``), e.g. ``Bond.example().min_moic(1.25).return_floor``.
 
         Returns
@@ -1434,14 +1444,14 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
-    def settlement_convention(self, value: dict[str, object]) -> BondBuilder:
+    def settlement_convention(self, value: BondSettlementConvention) -> BondBuilder:
         """
         Set the settlement convention (settlement lag and ex-coupon period).
 
         Parameters
         ----------
-        value : dict[str, object]
-            Rust ``BondSettlementConvention`` in serde form (a ``dict``), e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``.
+        value : BondSettlementConvention
+            Rust ``BondSettlementConvention`` in serde form (a ``dict``); every key is optional, e.g. ``{"settlement_days": 2, "ex_coupon_days": 0, "ex_coupon_calendar_id": None}``.
 
         Returns
         -------
@@ -1454,13 +1464,13 @@ class BondBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``BondSettlementConvention``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> BondBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> BondBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1497,13 +1507,13 @@ class BondBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> BondBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> BondBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

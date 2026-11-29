@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 
-class CreditAssessment:
+class CreditAssessment(_FactoryOnly):
     """Structured credit assessment: leverage, coverage and free cash flow at a
     period plus the ascending per-period series.
 
@@ -204,7 +205,7 @@ class CreditAssessment:
         ValueError: ...
         """
 
-class CreditAssessmentPoint:
+class CreditAssessmentPoint(_FactoryOnly):
     """
     One period's structured credit metrics.
 
@@ -263,7 +264,7 @@ class CreditAssessmentPoint:
             Free cash flow at the period in model units, or ``None``.
         """
 
-class PLSummaryReport:
+class PLSummaryReport(_FactoryOnly):
     """P&L summary of selected line items across periods.
 
     Built by ``pl_summary_report``; renders to text, an ``ArrowTable``, or a
@@ -419,9 +420,8 @@ def credit_assessment(results: StatementResult, period: str) -> CreditAssessment
     Raises
     ------
     ValueError
-        If ``period`` is not a valid period identifier, is not one of
-        ``results.periods``, or the results'
-        period plan is weekly (a weekly plan has no twelve-month window).
+        If ``period`` is invalid or absent from ``results.periods``,
+        or a ratio requires a twelve-month window on a weekly plan.
 
     Examples
     --------
@@ -441,9 +441,9 @@ def credit_assessment_report_text(results: StatementResult, period: str) -> str:
     Parameters
     ----------
     results : StatementResult
-        A ``StatementResult``.
+        A ``StatementResult`` with a reporting period plan.
     period : str
-        Period identifier for the assessment (a ``PeriodId``, not a date).
+        Period identifier from the results' plan, in the model's frequency.
 
     Returns
     -------
@@ -455,10 +455,8 @@ def credit_assessment_report_text(results: StatementResult, period: str) -> str:
     Raises
     ------
     ValueError
-        If ``period`` is not a valid period identifier,
-        ``results`` hold ``ebitda`` or ``interest_expense``
-        without a period plan, ``period`` is not in that plan, or the plan
-        is weekly.
+        If ``period`` is invalid or absent from the results' period plan,
+        or a ratio requires a twelve-month window on a weekly plan.
 
     Examples
     --------

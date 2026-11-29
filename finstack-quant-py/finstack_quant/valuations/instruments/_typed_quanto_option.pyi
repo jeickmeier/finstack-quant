@@ -4,14 +4,21 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    OptionType,
+    PriceExtras as PriceExtrasWire,
+    ScenarioPricingOverrides,
+)
 
-class QuantoOption:
+class QuantoOption(_FactoryOnly):
     """Option on a foreign underlier with a contractual payout conversion into the settlement currency.
 
     Examples
@@ -77,8 +84,8 @@ class QuantoOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> QuantoOption:
+    @staticmethod
+    def from_json(json: str) -> QuantoOption:
         """
         Deserialize a validated QuantoOption from its canonical v1 envelope.
 
@@ -148,7 +155,7 @@ class QuantoOption:
         market: MarketContext,
         as_of: date | str,
         model: str = "default",
-        extras: PriceExtras | dict[str, Any] | None = None,
+        extras: PriceExtras | PriceExtrasWire | None = None,
     ) -> dict[str, float]:
         """Compute the first- and second-order price sensitivities supported by the selected model.
 
@@ -160,9 +167,9 @@ class QuantoOption:
             Valuation date used to determine the remaining option life and observed state.
         model : str
             Registered engine name. The default uses the instrument's standard model.
-        extras : PriceExtras or dict, optional
+        extras : PriceExtras or PriceExtrasWire, optional
             Request configuration and overrides accepted by ``price_instrument``.
-            Omit to use the stored instrument controls.
+            The metric patch is a dictionary. Omit extras to use the stored controls.
 
         Returns
         -------
@@ -171,6 +178,8 @@ class QuantoOption:
 
         Raises
         ------
+        TypeError
+            If extras or its metric patch has the wrong type.
         ValueError
             If the date or engine is invalid.
         KeyError
@@ -586,7 +595,7 @@ class QuantoOption:
         """
         ...
 
-class QuantoOptionBuilder:
+class QuantoOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -675,12 +684,12 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def option_type(self, value: object) -> QuantoOptionBuilder:
+    def option_type(self, value: OptionType) -> QuantoOptionBuilder:
         """Set the contract's option type.
 
         Parameters
         ----------
-        value : object
+        value : OptionType
             Option type (call or put)
 
         Returns
@@ -815,12 +824,12 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def correlation(self, value: object) -> QuantoOptionBuilder:
+    def correlation(self, value: float) -> QuantoOptionBuilder:
         """Set the contract's correlation.
 
         Parameters
         ----------
-        value : object
+        value : float
             Correlation between equity price and FX rate
 
         Returns
@@ -1017,13 +1026,13 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> QuantoOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> QuantoOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1062,13 +1071,13 @@ class QuantoOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> QuantoOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> QuantoOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

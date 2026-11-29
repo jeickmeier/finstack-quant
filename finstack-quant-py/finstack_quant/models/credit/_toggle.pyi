@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import CreditRating
 import datetime
 import numpy as np
@@ -11,7 +12,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
-from typing import Any
+from typing import Any, Literal
 
 class CreditState:
     """
@@ -292,7 +293,7 @@ class CreditState:
         """
         ...
 
-class ToggleExerciseModel:
+class ToggleExerciseModel(_FactoryOnly):
     """
     Exercise model for PIK/cash toggle and similar embedded options.
 
@@ -310,7 +311,7 @@ class ToggleExerciseModel:
     def threshold(
         variable: str,
         threshold: float,
-        direction: str,
+        direction: Literal["above", "below"],
     ) -> ToggleExerciseModel:
         """
         Create a threshold exercise rule on a credit-state variable.

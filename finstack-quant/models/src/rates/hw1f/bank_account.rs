@@ -33,6 +33,31 @@ pub(crate) fn bank_step_factor(r_start: f64, r_end: f64, dt: f64) -> f64 {
     (0.5 * (r_start + r_end) * dt).exp()
 }
 
+/// Write the pathwise money-market numeraire `B(t)` into `out` without allocating.
+///
+/// `out` must have length `rate_path.len()` (`time_grid.num_steps() + 1`).
+///
+/// # Arguments
+///
+/// * `rate_path` - Simulated short rates in grid-point order; consecutive
+///   pairs define trapezoidal bank-account growth steps.
+/// * `time_grid` - Time grid whose interval lengths are aligned with
+///   `rate_path`.
+/// * `out` - Caller-owned slice receiving `B(t_0) = 1` followed by each step's
+///   accumulated numeraire factor.
+#[inline]
+pub fn accumulate_bank_factors_into(rate_path: &[f64], time_grid: &TimeGrid, out: &mut [f64]) {
+    if out.is_empty() {
+        return;
+    }
+    out[0] = 1.0;
+    let mut acc = 1.0;
+    for (step, pair) in rate_path.windows(2).enumerate() {
+        acc *= bank_step_factor(pair[0], pair[1], time_grid.dt(step));
+        out[step + 1] = acc;
+    }
+}
+
 /// Accumulate the pathwise money-market numeraire `B(t)` along a simulated
 /// short-rate path, one entry per grid point (`num_steps + 1`, `B(t_0) = 1`).
 ///
@@ -47,14 +72,8 @@ pub(crate) fn bank_step_factor(r_start: f64, r_end: f64, dt: f64) -> f64 {
 /// * `time_grid` - Time grid whose interval lengths are aligned with
 ///   `rate_path`; callers should provide `num_steps + 1` rates.
 pub fn accumulate_bank_factors(rate_path: &[f64], time_grid: &TimeGrid) -> Vec<f64> {
-    let num_steps = time_grid.num_steps();
-    let mut bank = Vec::with_capacity(num_steps + 1);
-    bank.push(1.0); // B(t_0) = 1
-    let mut acc = 1.0;
-    for (step, pair) in rate_path.windows(2).enumerate() {
-        acc *= bank_step_factor(pair[0], pair[1], time_grid.dt(step));
-        bank.push(acc);
-    }
+    let mut bank = vec![0.0; rate_path.len().max(1)];
+    accumulate_bank_factors_into(rate_path, time_grid, &mut bank);
     bank
 }
 

@@ -2,7 +2,7 @@
 
 Pure formatter — reads the already-priced ``result`` (scalar metrics incl.
 ``bucketed_*::curve::tenor`` composite keys, covenants), parses ``result.to_json()``
-read-only for meta/details, and renders the optional ``cashflows`` DataFrame and
+read-only for metadata, and renders the optional ``cashflows`` DataFrame and
 ``definition`` dict. It never prices.
 
 Examples:
@@ -19,12 +19,12 @@ from __future__ import annotations
 import datetime as dt
 import html
 import json
-import math
 from typing import Any
 
 from finstack_quant.cashflows.aggregation import calendar_year_ladder
 from finstack_quant.core.dates import Tenor
 from finstack_quant.models import vanilla_expiry_payoff
+from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
 
 from . import charts, format as fmt, tables
 from .document import KPI, Section, TearSheet, _resolve_sections
@@ -37,15 +37,13 @@ __all__ = [
 
 
 def _parse_result(result: Any) -> dict[str, Any]:
-    """Read-only parse of ``result.to_json()`` for provenance/details/covenants."""
+    """Read provenance and covenants from ``result.to_json()``."""
     doc = json.loads(result.to_json())
     meta = doc.get("meta") or {}
     return {
         "as_of": doc.get("as_of"),
         "numeric_mode": meta.get("numeric_mode"),
         "fx_policy": meta.get("fx_policy_applied"),
-        "version": meta.get("version"),
-        "details": doc.get("details"),
         "covenants": doc.get("covenants"),
     }
 
@@ -276,47 +274,58 @@ def _definition_terms(definition: dict[str, Any]) -> list[list[tuple[str, str]]]
     return cols
 
 
-def _is_nan(x: Any) -> bool:
-    return isinstance(x, float) and math.isnan(x)
-
-
 def _cashflow_blocks(
-    cashflows: Any,
+    df: Any,
+    envelope: InstrumentCashflowEnvelope | None = None,
 ) -> tuple[dict[str, list[tuple[str, float, float, float]]], list[dict[str, Any]]]:
     """Render currency-partitioned Rust annual totals and every labelled cashflow."""
-    df = cashflows[1] if isinstance(cashflows, tuple) else cashflows
+    from pandas import isna
+
     schedule: list[dict[str, Any]] = []
     grouped: dict[str, tuple[list[Any], list[str], list[float], list[float]]] = {}
     for _, r in df.iterrows():
         currency = r.get("currency")
         if not isinstance(currency, str) or not currency:
             raise ValueError("cashflow rows require an explicit currency")
-        dates, kinds, amounts, pvs = grouped.setdefault(currency, ([], [], [], []))
         d = r["date"]
         kind = str(r.get("kind", ""))
-        amt = float(r.get("amount") or 0.0)
-        pv = float(r.get("pv") or 0.0)
-        dates.append(d)
-        kinds.append(kind)
-        amounts.append(amt)
-        pvs.append(pv)
+        amount = r.get("amount")
+        native_pv = r.get("native_pv", r.get("pv"))
+        amt = 0.0 if isna(amount) else float(amount)
+        pv = 0.0 if isna(native_pv) else float(native_pv)
+        if envelope is None:
+            dates, kinds, amounts, pvs = grouped.setdefault(currency, ([], [], [], []))
+            dates.append(d)
+            kinds.append(kind)
+            amounts.append(amt)
+            pvs.append(pv)
         rate = r.get("rate")
+        discount_factor = r.get("discount_factor")
         schedule.append({
             "Date": fmt.fmt_date(d),
             "Currency": currency,
             "Kind": kind,
             "Amount": fmt.money(amt, currency, dp=0),
-            "Rate": fmt.pct(float(rate) * 100, dp=3) if rate is not None and not _is_nan(rate) else "—",
-            "DF": fmt.ratio(float(r["discount_factor"]), dp=4) if "discount_factor" in r else "—",
+            "Rate": "—" if isna(rate) else fmt.pct(float(rate) * 100, dp=3),
+            "DF": "—" if isna(discount_factor) else fmt.ratio(float(discount_factor), dp=4),
             "PV": fmt.money(pv, currency, dp=0),
         })
-    ladders = {
-        currency: [
-            (str(year), coupon / 1e6, principal / 1e6, pv / 1e6)
-            for year, coupon, principal, pv in calendar_year_ladder(*columns)
-        ]
-        for currency, columns in grouped.items()
-    }
+    if envelope is None:
+        ladders = {
+            currency: [
+                (str(year), coupon / 1e6, principal / 1e6, pv / 1e6)
+                for year, coupon, principal, pv in calendar_year_ladder(*columns)
+            ]
+            for currency, columns in grouped.items()
+        }
+    else:
+        ladders = {
+            ladder["currency"]: [
+                (str(row["year"]), row["non_principal"] / 1e6, row["principal"] / 1e6, row["pv"] / 1e6)
+                for row in ladder["rows"]
+            ]
+            for ladder in envelope.calendar_year_ladder_by_currency()
+        }
     return ladders, schedule
 
 
@@ -418,10 +427,10 @@ def _keyrate_section(result: Any, itype: str, theme: Theme) -> Section | None:
     return Section(title, sub + chart)
 
 
-def _cashflow_sections(cashflows: Any, theme: Theme) -> list[Section]:
-    if cashflows is None:
+def _cashflow_sections(frame: Any, envelope: InstrumentCashflowEnvelope | None, theme: Theme) -> list[Section]:
+    if frame is None:
         return []
-    ladders, schedule = _cashflow_blocks(cashflows)
+    ladders, schedule = _cashflow_blocks(frame, envelope)
     out: list[Section] = []
     for currency, ladder in ladders.items():
         periods = [p for p, _, _, _ in ladder]
@@ -441,11 +450,7 @@ def _cashflow_sections(cashflows: Any, theme: Theme) -> list[Section]:
     return out
 
 
-def _payoff_section(
-    definition: Any,
-    _result: Any,
-    theme: Theme,
-) -> Section | None:
+def _payoff_section(definition: Any, theme: Theme) -> Section | None:
     if definition is None:
         return None
     if definition.get("type") != "equity_option":
@@ -475,24 +480,27 @@ def _payoff_section(
     )
 
 
-def _survival_section(_result: Any, cashflows: Any, theme: Theme) -> Section | None:
-    if cashflows is None:
+def _survival_section(df: Any, theme: Theme) -> Section | None:
+    if df is None or "survival_probability" not in getattr(df, "columns", []):
         return None
-    df = cashflows[1] if isinstance(cashflows, tuple) else cashflows
-    if "survival_probability" not in getattr(df, "columns", []):
+    from pandas import isna
+
+    points = [
+        (date, float(value) * 100)
+        for date, value in zip(df["date"], df["survival_probability"], strict=True)
+        if not isna(value)
+    ]
+    if not points:
         return None
-    sp = [float(v) for v in df["survival_probability"].tolist() if v is not None and not _is_nan(v)]
-    if not sp:
-        return None
-    dates = list(df["date"])[: len(sp)]
+    dates, probabilities = zip(*points, strict=True)
     return Section(
         "Survival Probability",
         charts.line_chart(
-            dates,
-            [v * 100 for v in sp],
+            list(dates),
+            list(probabilities),
             theme=theme,
             y_pct=True,
-            ymin=min(sp) * 100 - 2,
+            ymin=min(probabilities) - 2,
             ymax=100,
             color=theme.ink,
             area=True,
@@ -520,7 +528,8 @@ def _covenants_section(parsed: dict[str, Any]) -> Section | None:
 
 def _build_sections(
     result: Any,
-    cashflows: Any,
+    cashflow_frame: Any,
+    cashflow_envelope: InstrumentCashflowEnvelope | None,
     definition: Any,
     parsed: dict[str, Any],
     itype: str,
@@ -533,16 +542,16 @@ def _build_sections(
         secs.append(s)
     if "valuation" in wanted:
         secs.append(_analytics_section(result, itype))
-    if "survival" in wanted and (s := _survival_section(result, cashflows, theme)):
+    if "survival" in wanted and (s := _survival_section(cashflow_frame, theme)):
         secs.append(s)
     if "keyrate" in wanted and (s := _keyrate_section(result, itype, theme)):
         secs.append(s)
-    if "payoff" in wanted and (s := _payoff_section(definition, result, theme)):
+    if "payoff" in wanted and (s := _payoff_section(definition, theme)):
         secs.append(s)
     if "cashflows" in wanted or "schedule" in wanted:
         secs.extend(
             s
-            for s in _cashflow_sections(cashflows, theme)
+            for s in _cashflow_sections(cashflow_frame, cashflow_envelope, theme)
             if (s.title.startswith("Cashflow Ladder") and "cashflows" in wanted)
             or (s.title == "Cashflow Schedule" and "schedule" in wanted)
         )
@@ -574,7 +583,9 @@ def instrument_tearsheet(
         Precomputed valuation result to render.
     cashflows : Any
         Optional InstrumentCashflowEnvelope, cashflow DataFrame, or ladder and
-        frame pair. Each row must give its currency.
+        frame pair. Each row must give its currency. The ladder and schedule
+        show PV in the row currency, using ``native_pv`` when supplied. A frame
+        with only ``pv`` must provide that value in the row currency.
     definition : dict or None
         Optional instrument definition (the ``instrument`` object of an
         envelope: ``{"type": ..., "spec": {...}}``) used to enrich the
@@ -643,17 +654,14 @@ def instrument_tearsheet(
     parsed = _parse_result(result)
     itype = definition.get("type", "") if isinstance(definition, dict) else ""
 
-    if hasattr(cashflows, "calendar_year_ladder_by_currency"):
-        cashflows = cashflows.to_pandas()
     frame = cashflows[1] if isinstance(cashflows, tuple) and len(cashflows) == 2 else cashflows
+    envelope = frame if isinstance(frame, InstrumentCashflowEnvelope) else None
     if frame is not None and not hasattr(frame, "iterrows") and hasattr(frame, "to_pandas"):
-        converted = frame.to_pandas()
-        cashflows = (cashflows[0], converted) if isinstance(cashflows, tuple) and len(cashflows) == 2 else converted
-        frame = converted
+        frame = frame.to_pandas()
     if frame is not None and not hasattr(frame, "iterrows"):
         raise TypeError("cashflows must supply a DataFrame")
 
-    secs = _build_sections(result, cashflows, definition, parsed, itype, wanted, theme)
+    secs = _build_sections(result, frame, envelope, definition, parsed, itype, wanted, theme)
 
     as_of = parsed.get("as_of") or ""
     type_label = itype.replace("_", " ").title() if itype else "Instrument"

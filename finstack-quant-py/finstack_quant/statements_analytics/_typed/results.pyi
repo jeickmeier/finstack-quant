@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
 from finstack_quant.statements_analytics._typed.config import ParameterSpec, ScenarioSet, SensitivityConfig
 
-class TornadoEntry:
+class TornadoEntry(_FactoryOnly):
     """One parameter's downside and upside impact in a tornado chart.
 
     Examples
@@ -108,7 +109,7 @@ class TornadoEntry:
             Total swing magnitude, calculated as `upside - downside`.
         """
 
-class SensitivityResult:
+class SensitivityResult(_FactoryOnly):
     """
     Typed root result for statement sensitivity analysis.
 
@@ -356,7 +357,7 @@ class SensitivityResult:
             ``period`` is not a parsable period id.
         """
 
-class VarianceRow:
+class VarianceRow(_FactoryOnly):
     """
     One typed variance-report row.
 
@@ -443,7 +444,7 @@ class VarianceRow:
                     Percentage variance ``abs_var / baseline`` as a decimal fraction (``0.1`` = +10%). ``None`` when the baseline is effectively zero, where a ratio would be undefined rather than zero; fall back to ``abs_var`` in that case.
         """
 
-class VarianceReport:
+class VarianceReport(_FactoryOnly):
     """
     Typed root variance report.
 
@@ -610,7 +611,7 @@ class VarianceReport:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class ScenarioResults:
+class ScenarioResults(_FactoryOnly):
     """
     Typed evaluated results for a set of named scenarios.
 
@@ -699,6 +700,11 @@ class ScenarioResults:
     def to_comparison_table(self, metrics: list[str]) -> ArrowTable:
         """Build a side-by-side comparison table across every evaluated scenario.
 
+        Columns: ``period``, ``metric``, one value column per scenario and one
+        ``{scenario}_vs_{baseline}_frac`` column per non-baseline scenario. The
+        relative change is a decimal fraction (``0.1`` means +10%), with
+        ``NaN`` for a near-zero baseline.
+
         Parameters
         ----------
         metrics : list[str]
@@ -716,39 +722,11 @@ class ScenarioResults:
         KeyError
             If a metric in ``metrics`` is not a node of the baseline scenario.
         """
-    def to_arrow(self, metrics: list[str]) -> ArrowTable:
-        """
-        Export the scenario comparison as an ``ArrowTable``.
-
-        Columns: ``period``, ``metric``, one column per scenario name holding
-        that scenario's metric value, and one ``{scenario}_vs_{baseline}_frac``
-        column per non-baseline scenario holding the relative change as a
-        decimal fraction (``0.1`` = +10%, ``NaN`` on a near-zero baseline). The
-        ``_frac`` suffix states the unit: multiply by 100 for percent.
-        One row per (metric, period) pair.
-
-        Parameters
-        ----------
-        metrics : list[str]
-            Node identifiers to include as rows.
-
-        Returns
-        -------
-        ArrowTable
-            Scenario comparison table with one row per (metric, period) pair.
-
-        Raises
-        ------
-        ValueError
-            If the result set or ``metrics`` is empty.
-        KeyError
-            If a metric in ``metrics`` is not a node of the baseline scenario.
-        """
     def to_pandas(self, metrics: list[str]) -> pd.DataFrame:
         """
         Export the scenario comparison as a pandas ``DataFrame``.
 
-        Columns match :meth:`to_arrow`.
+        Columns match :meth:`to_comparison_table`.
 
         Parameters
         ----------
@@ -816,7 +794,7 @@ class ScenarioResults:
             If a metric in ``metrics`` is not a node of the baseline scenario.
         """
 
-class ScenarioDiff:
+class ScenarioDiff(_FactoryOnly):
     """
     Variance between two named scenarios in an evaluated scenario set.
 
@@ -977,7 +955,7 @@ class ScenarioDiff:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class BridgeStep:
+class BridgeStep(_FactoryOnly):
     """
     One driver step in a bridge decomposition.
 
@@ -1017,7 +995,7 @@ class BridgeStep:
                     This driver's raw delta between the two scenarios, in the *driver's* own units. Contributions are not sensitivities of the target metric, so they generally do not sum to the target variance — see ``BridgeChart.unexplained``.
         """
 
-class BridgeChart:
+class BridgeChart(_FactoryOnly):
     """
     Bridge decomposition of a metric's variance across named drivers.
 

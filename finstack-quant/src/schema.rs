@@ -33,7 +33,6 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 const INSTRUMENT_ENVELOPE_PATH: &str = "schemas/instruments/1/instrument.schema.json";
-const VALUATION_RESULT_PATH: &str = "schemas/results/1/valuation_result.schema.json";
 const INSTRUMENT_SCHEMA_PREFIX: &str = "schemas/instruments/1/";
 
 /// Every domain registry, labelled with its Python/WASM namespace name.
@@ -420,47 +419,6 @@ pub fn instrument_types() -> &'static [&'static str] {
     finstack_quant_valuations::schema::instrument_types()
 }
 
-/// Return the cached JSON Schema for the canonical instrument envelope.
-///
-/// Backed by the workspace-wide [`ValidatorCache`] so callers sharing this
-/// process never render or pin a second copy of the valuations schemas.
-///
-/// # Errors
-///
-/// Returns [`Error::Internal`] if the envelope schema cannot be rendered.
-pub fn instrument_envelope_schema() -> Result<&'static Value> {
-    cached_document(valuations_artifact_by_path(INSTRUMENT_ENVELOPE_PATH)?)
-}
-
-/// Return the cached JSON Schema for a single registered instrument type.
-///
-/// Backed by the workspace-wide [`ValidatorCache`].
-///
-/// # Arguments
-///
-/// * `instrument_type` - Canonical registered tagged-instrument discriminator
-///   from [`instrument_types`] (for example `"bond"` or `"interest_rate_swap"`).
-///
-/// # Errors
-///
-/// Returns [`Error::Input`] ([`InputError::NotFound`](finstack_quant_core::InputError::NotFound))
-/// when `instrument_type` is not registered, or [`Error::Internal`] if the
-/// schema cannot be rendered.
-pub fn instrument_schema(instrument_type: &str) -> Result<&'static Value> {
-    cached_document(instrument_artifact(instrument_type)?)
-}
-
-/// Return the cached JSON Schema for `ValuationResult`.
-///
-/// Backed by the workspace-wide [`ValidatorCache`].
-///
-/// # Errors
-///
-/// Returns [`Error::Internal`] if the valuation-result schema cannot be rendered.
-pub fn valuation_result_schema() -> Result<&'static Value> {
-    cached_document(valuations_artifact_by_path(VALUATION_RESULT_PATH)?)
-}
-
 /// Validate a parsed instrument envelope against the canonical envelope and
 /// selected per-type instrument schemas using the workspace-wide validator cache.
 ///
@@ -778,25 +736,22 @@ mod tests {
     }
 
     #[test]
-    fn valuations_schema_helpers_share_workspace_cache_and_preserve_errors() {
+    fn valuation_schema_registry_matches_cached_documents_and_validates() {
         let bond_artifact = bond();
         let cached_doc = validator_cache()
             .document(bond_artifact.id)
             .expect("bond doc")
             .expect("registered");
-        let helper_doc = instrument_schema("bond").expect("instrument_schema");
-        assert!(
-            std::ptr::eq(cached_doc, helper_doc),
-            "instrument_schema must borrow from the workspace ValidatorCache"
-        );
-        assert_eq!(
-            instrument_envelope_schema().expect("envelope")["title"],
-            "Finstack Quant Instrument"
-        );
-        assert_eq!(
-            valuation_result_schema().expect("result")["title"],
-            "Valuation Result"
-        );
+        let rendered = render_profile(bond_artifact, "canonical").expect("render bond");
+        assert_eq!(&rendered, cached_doc);
+        for (selector, title) in [
+            ("instrument.schema.json", "Finstack Quant Instrument"),
+            ("valuation_result.schema.json", "Valuation Result"),
+        ] {
+            let artifact = find(selector).expect("lookup valuations schema");
+            let rendered = render_profile(artifact, "canonical").expect("render schema");
+            assert_eq!(rendered["title"], title);
+        }
 
         let valid = bond_example();
         validate_instrument_envelope_json(&valid).expect("valid envelope");
@@ -817,19 +772,13 @@ mod tests {
             .to_string();
         assert_eq!(envelope_err, typed_err);
 
-        let unknown_schema = instrument_schema("not_a_type").expect_err("unknown type");
-        assert_eq!(
-            unknown_schema.kind(),
-            finstack_quant_core::ErrorKind::NotFound
-        );
-        assert!(unknown_schema.to_string().contains("instrument_types()"));
-
         let unknown_validate =
             validate_instrument_type_json("not_a_type", &json!({})).expect_err("unknown type");
         assert_eq!(
             unknown_validate.kind(),
             finstack_quant_core::ErrorKind::NotFound
         );
+        assert!(unknown_validate.to_string().contains("instrument_types()"));
     }
 
     #[test]

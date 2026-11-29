@@ -1,6 +1,5 @@
 //! CapFloor Python bindings.
 
-use super::swap::decimal_f64;
 use pyo3::prelude::*;
 
 use crate::bindings::core::dates::daycount::PyDayCount;
@@ -128,10 +127,10 @@ crate::bindings::macros::py_getters!(PyCapFloor |s| {
     notional -> PyMoney = money_to_py(s.inner.notional);
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_rates.cap_floor", "CapFloor.strike")]
-    strike -> f64 = decimal_f64(s.inner.strike);
+    strike -> f64 = s.inner.strike.as_f64();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_rates.cap_floor", "CapFloor.spread_bp")]
-    spread_bp -> f64 = decimal_f64(s.inner.spread_bp);
+    spread_bp -> f64 = s.inner.spread_bp.as_f64();
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_rates.cap_floor", "CapFloor.frequency")]
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
@@ -321,7 +320,7 @@ impl PyCapFloorBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let stub = stub_kind_from_py(Some(value), "stub")?;
+        let stub = stub_kind_from_py(value, "stub")?;
         builder_set!(
             slf,
             stub,

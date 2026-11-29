@@ -223,15 +223,20 @@ fn survey(cases: &[Case], (label, period): (&str, &str)) -> (Vec<String>, Vec<St
     let mut report = Vec::new();
     let mut unexpected = Vec::new();
     for case in cases {
-        if let Err(error) = price(case, &[], None) {
-            report.push(format!("{}\t-\tbase-error\t{error}", case.name));
-            continue;
-        }
         let outcome = match price(case, &theta, Some(&overrides)) {
             Ok(Some(value)) if value.is_finite() => Ok(value),
             Ok(Some(value)) => Err(format!("non-finite theta {value}")),
             Ok(None) => Err("theta missing from result".to_string()),
-            Err(error) => Err(error),
+            Err(error) => {
+                // Only price base separately on failure to separate base-valuation
+                // errors from theta errors without paying a redundant valuation on
+                // every passing fixture.
+                if let Err(base_error) = price(case, &[], None) {
+                    report.push(format!("{}\t-\tbase-error\t{base_error}", case.name));
+                    continue;
+                }
+                Err(error)
+            }
         };
         let expected = EXPECTED_FAILURES
             .iter()

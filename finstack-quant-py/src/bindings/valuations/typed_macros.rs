@@ -345,6 +345,8 @@ macro_rules! py_future_option {
             pub(crate) inner: $rust_ty,
         }
 
+        $crate::bindings::macros::serde_repr!($ty, $name);
+
         $crate::bindings::valuations::typed_macros::instrument_envelope_methods!(
             $ty($name, module = $module),
             $rust_ty,

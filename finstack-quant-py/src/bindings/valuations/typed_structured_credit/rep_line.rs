@@ -53,12 +53,6 @@ impl PyRepLine {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.rep_line", "RepLine.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.rep_line", "RepLine.asset_type")]
     #[getter]
     fn asset_type<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -84,6 +78,8 @@ impl PyRepLine {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyRepLine, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.rep_line", "RepLine.__reduce__"));
 
 crate::bindings::macros::py_getters!(PyRepLine |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.rep_line", "RepLine.id")]

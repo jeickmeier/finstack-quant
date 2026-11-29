@@ -249,7 +249,7 @@ impl PyExposureProfile {
         time_col: Option<&str>,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            is_dataframe_like, is_pandas_dataframe, table_column_to_pylist,
+            is_dataframe_like, is_pandas_dataframe, materialize_arrow_input, table_column_to_pylist,
         };
         let py = frame.py();
         if !is_dataframe_like(frame)? && !frame.hasattr("attrs")? {
@@ -287,6 +287,7 @@ impl PyExposureProfile {
                 "exposure DataFrame has no finstack_exposure metadata; pass as_of=... and currency=...",
             ));
         }
+        let frame = &materialize_arrow_input(frame)?;
         let date_items = table_column_to_pylist(frame, "dates")?.ok_or_else(|| {
             crate::errors::value_error("exposure DataFrame has no 'dates' column")
         })?;
@@ -620,6 +621,8 @@ struct PyImProjectionSpec {
     inner: mva::ImProjectionSpec,
 }
 
+crate::bindings::macros::serde_repr!(PyImProjectionSpec, "ImProjectionSpec");
+
 #[pymethods]
 impl PyImProjectionSpec {
     #[new]
@@ -657,6 +660,8 @@ impl PyImProjectionSpec {
 struct PyMarginFundingSpread {
     inner: mva::MarginFundingSpread,
 }
+
+crate::bindings::macros::serde_repr!(PyMarginFundingSpread, "MarginFundingSpread");
 
 #[pymethods]
 impl PyMarginFundingSpread {
@@ -815,11 +820,6 @@ impl PyMvaResult {
         serde_to_py(py, &self.inner.intervals)
     }
 
-    /// Export the observation profile with dates and IM as a pandas ``DataFrame`` indexed by time in years.
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.im_profile().to_pandas(py)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "MvaResult(mva={:.4}, average_im={:.2})",
@@ -827,14 +827,6 @@ impl PyMvaResult {
         )
     }
 }
-
-impl PyMvaResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        self.im_profile().to_arrow_table()
-    }
-}
-
-tabular_methods!(PyMvaResult, custom_pandas);
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "im_profile_from_simm")]

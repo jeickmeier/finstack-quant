@@ -295,7 +295,7 @@ test('market context copies preserve fixing keys and isolate scalar inputs', () 
   try {
     assert.equal(market.insertFixing('USD-SOFR', series), market);
     copy = market.copy();
-    assert.equal(copy.insertDividendYield('SPX-DIV', 0.016), copy);
+    assert.equal(copy.insertPrice('SPX-DIV', 0.016), copy);
     copy.insertPrice('SPX', '100', 'USD');
     stored = market.getSeries('FIXING:USD-SOFR');
     assert.equal(stored.id, 'FIXING:USD-SOFR');

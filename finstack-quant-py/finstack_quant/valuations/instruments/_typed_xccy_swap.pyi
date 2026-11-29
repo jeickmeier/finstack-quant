@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides, XccySwapLeg
 
-class XccySwap:
+class XccySwap(_FactoryOnly):
     """Floating-for-floating swap whose legs are denominated in different currencies.
 
     Examples
@@ -75,8 +76,8 @@ class XccySwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> XccySwap:
+    @staticmethod
+    def from_json(json: str) -> XccySwap:
         """
         Deserialize a validated XccySwap from its canonical v1 envelope.
 
@@ -367,7 +368,7 @@ class XccySwap:
         """
         ...
 
-class XccySwapBuilder:
+class XccySwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -416,12 +417,12 @@ class XccySwapBuilder:
         """
         ...
 
-    def leg1(self, value: dict[str, object]) -> XccySwapBuilder:
+    def leg1(self, value: XccySwapLeg) -> XccySwapBuilder:
         """Set the contract's leg1.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : XccySwapLeg
             First leg.
 
         Returns
@@ -436,12 +437,12 @@ class XccySwapBuilder:
         """
         ...
 
-    def leg2(self, value: dict[str, object]) -> XccySwapBuilder:
+    def leg2(self, value: XccySwapLeg) -> XccySwapBuilder:
         """Set the contract's leg2.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : XccySwapLeg
             Second leg.
 
         Returns
@@ -538,13 +539,13 @@ class XccySwapBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> XccySwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> XccySwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -583,13 +584,13 @@ class XccySwapBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> XccySwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> XccySwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

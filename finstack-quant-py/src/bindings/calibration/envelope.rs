@@ -10,7 +10,6 @@ use super::step_params;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::wire_methods;
 use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
-use crate::bindings::pickle_support::reduce_via_json;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, serde_json_to_py};
 use finstack_quant_calibration::api::market_datum::MarketDatum;
@@ -21,7 +20,7 @@ use finstack_quant_calibration::api::schema::{
 use indexmap::IndexMap;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyByteArray, PyBytes, PyDict, PyList, PySequence, PyString};
 use serde_json::{Map, Value};
 
 /// Deserialize a JSON object into `T` with a labelled error.
@@ -36,9 +35,6 @@ fn extract_market_data(
     let Some(obj) = obj else {
         return Ok(Vec::new());
     };
-    if obj.is_none() {
-        return Ok(Vec::new());
-    }
     obj.try_iter()?
         .map(|item| extract_market_datum(py, &item?))
         .collect()
@@ -51,9 +47,6 @@ fn extract_prior_market(
     let Some(obj) = obj else {
         return Ok(Vec::new());
     };
-    if obj.is_none() {
-        return Ok(Vec::new());
-    }
     obj.try_iter()?
         .map(|item| {
             let value = py_to_json_value(py, &item?, "prior market object")?;
@@ -64,10 +57,9 @@ fn extract_prior_market(
 
 /// One calibration step: the object to build, its quote set, and kind-specific parameters.
 ///
-/// Every constructor takes the step ``id``, a ``params`` dict
-/// holding the kind's wire fields named exactly as in the Rust ``StepParams``
-/// schema (see ``schema.get("calibration.schema.json")``), and an optional
-/// ``quote_set``. Quote payloads live in ``CalibrationEnvelope.market_data``.
+/// Use ``CalibrationStep(id, params)`` with native parameter objects. The
+/// named factories take dicts of wire fields and apply authoring defaults.
+/// Quote payloads live in ``CalibrationEnvelope.market_data``.
 /// The plan names their IDs in ``quote_sets``; a step references the set by name.
 ///
 /// Examples
@@ -98,27 +90,14 @@ impl PyCalibrationStep {
     /// defaults (quote set and produced-object identifiers fall back to `id`)
     /// and the strict deserialization.
     ///
-    /// A native params object must be the params class of `kind`; it builds
-    /// the step the way the constructor does.
     fn build(
         kind: &str,
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
-        if let Some(typed) = step_params::typed(params) {
-            if typed.kind_str() != kind {
-                return Err(PyTypeError::new_err(format!(
-                    "CalibrationStep.{kind} takes a dict or the {kind} step's params class, not {}",
-                    params.get_type().name()?
-                )));
-            }
-            return CalibrationStep::new(id, typed, quote_set.as_deref())
-                .map(Self::from_inner)
-                .map_err(core_to_py);
-        }
         let fields: Map<String, Value> =
-            py_to_serde(params.py(), params, &format!("{kind} step params"))?;
+            py_to_serde(params.py(), params.as_any(), &format!("{kind} step params"))?;
         let step = CalibrationStep::from_wire_fields(kind, id, quote_set.as_deref(), fields)
             .map_err(core_to_py)?;
         Ok(Self::from_inner(step))
@@ -140,7 +119,7 @@ impl PyCalibrationStep {
     #[staticmethod]
     #[pyo3(signature = (id, params, quote_set = None))]
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
-    fn discount(id: &str, params: &Bound<'_, PyAny>, quote_set: Option<String>) -> PyResult<Self> {
+    fn discount(id: &str, params: &Bound<'_, PyDict>, quote_set: Option<String>) -> PyResult<Self> {
         Self::build("discount", id, params, quote_set)
     }
 
@@ -148,7 +127,7 @@ impl PyCalibrationStep {
     #[staticmethod]
     #[pyo3(signature = (id, params, quote_set = None))]
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
-    fn forward(id: &str, params: &Bound<'_, PyAny>, quote_set: Option<String>) -> PyResult<Self> {
+    fn forward(id: &str, params: &Bound<'_, PyDict>, quote_set: Option<String>) -> PyResult<Self> {
         Self::build("forward", id, params, quote_set)
     }
 
@@ -156,7 +135,7 @@ impl PyCalibrationStep {
     #[staticmethod]
     #[pyo3(signature = (id, params, quote_set = None))]
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
-    fn hazard(id: &str, params: &Bound<'_, PyAny>, quote_set: Option<String>) -> PyResult<Self> {
+    fn hazard(id: &str, params: &Bound<'_, PyDict>, quote_set: Option<String>) -> PyResult<Self> {
         Self::build("hazard", id, params, quote_set)
     }
 
@@ -164,7 +143,11 @@ impl PyCalibrationStep {
     #[staticmethod]
     #[pyo3(signature = (id, params, quote_set = None))]
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
-    fn inflation(id: &str, params: &Bound<'_, PyAny>, quote_set: Option<String>) -> PyResult<Self> {
+    fn inflation(
+        id: &str,
+        params: &Bound<'_, PyDict>,
+        quote_set: Option<String>,
+    ) -> PyResult<Self> {
         Self::build("inflation", id, params, quote_set)
     }
 
@@ -174,7 +157,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn vol_surface(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("vol_surface", id, params, quote_set)
@@ -186,7 +169,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn swaption_vol(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("swaption_vol", id, params, quote_set)
@@ -198,7 +181,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn base_correlation(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("base_correlation", id, params, quote_set)
@@ -208,7 +191,11 @@ impl PyCalibrationStep {
     #[staticmethod]
     #[pyo3(signature = (id, params, quote_set = None))]
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
-    fn student_t(id: &str, params: &Bound<'_, PyAny>, quote_set: Option<String>) -> PyResult<Self> {
+    fn student_t(
+        id: &str,
+        params: &Bound<'_, PyDict>,
+        quote_set: Option<String>,
+    ) -> PyResult<Self> {
         Self::build("student_t", id, params, quote_set)
     }
 
@@ -218,7 +205,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn hull_white(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("hull_white", id, params, quote_set)
@@ -230,7 +217,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn cap_floor_hull_white(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("cap_floor_hull_white", id, params, quote_set)
@@ -242,7 +229,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn svi_surface(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("svi_surface", id, params, quote_set)
@@ -254,7 +241,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn xccy_basis(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("xccy_basis", id, params, quote_set)
@@ -266,7 +253,7 @@ impl PyCalibrationStep {
     #[pyo3(text_signature = "(id, params, quote_set=None)")]
     fn parametric(
         id: &str,
-        params: &Bound<'_, PyAny>,
+        params: &Bound<'_, PyDict>,
         quote_set: Option<String>,
     ) -> PyResult<Self> {
         Self::build("parametric", id, params, quote_set)
@@ -497,15 +484,25 @@ pub struct PyStepWithQuotes {
     inner: StepWithQuotes,
 }
 
+crate::bindings::macros::serde_repr!(PyStepWithQuotes, "StepWithQuotes");
+
 #[pymethods]
 impl PyStepWithQuotes {
     #[doc = pydoc!("finstack_quant.calibration._envelope", "StepWithQuotes.__init__")]
     #[new]
-    fn new(step: PyRef<'_, PyCalibrationStep>, quotes: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn new(step: PyRef<'_, PyCalibrationStep>, quotes: &Bound<'_, PySequence>) -> PyResult<Self> {
+        if quotes.is_instance_of::<PyString>()
+            || quotes.is_instance_of::<PyBytes>()
+            || quotes.is_instance_of::<PyByteArray>()
+        {
+            return Err(PyTypeError::new_err(
+                "quotes must be a sequence of market data",
+            ));
+        }
         Ok(Self {
             inner: StepWithQuotes {
                 step: step.inner.clone(),
-                quotes: extract_market_data(quotes.py(), Some(quotes))?,
+                quotes: extract_market_data(quotes.py(), Some(quotes.as_any()))?,
             },
         })
     }
@@ -642,12 +639,6 @@ impl PyCalibrationEnvelope {
         super::parse_envelope(py, json).map(Self::from_inner)
     }
 
-    /// Pickle support through the JSON wire format.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "CalibrationEnvelope(plan={:?}, steps={}, market_data={}, prior_market={})",
@@ -658,3 +649,5 @@ impl PyCalibrationEnvelope {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyCalibrationEnvelope, "Pickle support through the JSON wire format.");

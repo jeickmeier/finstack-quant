@@ -422,6 +422,12 @@ macro_rules! define_instrument_json {
         /// through [`crate::schema::instrument_types`].
         pub(crate) const INSTRUMENT_TYPES: &[&str] = &[$($tag,)*];
 
+        /// Return the tags accepted in the canonical `instrument.type` field, in registry order.
+        #[must_use]
+        pub fn instrument_types() -> &'static [&'static str] {
+            INSTRUMENT_TYPES
+        }
+
         /// Return the canonical instrument registry used by serde, schemas, fixtures,
         /// runtime schema lookup, and binding tag exposure.
         ///

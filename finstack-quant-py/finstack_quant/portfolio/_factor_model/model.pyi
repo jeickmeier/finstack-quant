@@ -7,6 +7,7 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.models.factor import FactorModelConfig
 from finstack_quant.models.factor.risk import RiskDecomposition
@@ -15,7 +16,7 @@ from finstack_quant.portfolio._factor_model.assignment import FactorAssignmentRe
 from finstack_quant.portfolio._factor_model.whatif import StressPnl, StressResult, WhatIfResult
 from finstack_quant.portfolio._sensitivity import SensitivityMatrix
 
-class FactorModel:
+class FactorModel(_FactoryOnly):
     """
     Portfolio factor-risk model built once from a ``FactorModelConfig``.
 

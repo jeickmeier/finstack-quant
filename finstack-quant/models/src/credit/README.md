@@ -127,8 +127,7 @@ construction:
 
 | Constructor | Arguments |
 |-------------|-----------|
-| `new` | `(asset_value, asset_vol, debt_barrier, risk_free_rate)` |
-| `new_with_dynamics` | adds `(payout_rate, MertonBarrierType, AssetDynamics)` |
+| `new` | `(asset_value, asset_vol, debt_barrier, risk_free_rate, payout_rate, barrier_type, dynamics)` with zero payout, terminal barrier, and GBM defaults |
 | `from_equity` | `(equity_value, equity_vol, total_debt, risk_free_rate, payout_rate, maturity)` — KMV fixed-point |
 | `from_cds_spread` | `(cds_spread_bp, recovery, total_debt, risk_free_rate, maturity, asset_value, payout_rate)` — scan-then-Brent solve on σ |
 | `from_target_pd` | `(asset_value, asset_vol, risk_free_rate, payout_rate, target_pd, maturity)` — Brent solve on the barrier |
@@ -136,7 +135,7 @@ construction:
 
 All return `Result<Self>` and reject non-positive `asset_value`, `asset_vol`,
 or `debt_barrier` with `InputError::NonPositiveValue`. Deserialization is
-routed through `new_with_dynamics` via `RawMertonModel`, so a model loaded from
+routed through `new` via `RawMertonModel`, so a model loaded from
 JSON satisfies exactly the same invariants.
 
 `asset_value <= debt_barrier` is **intentionally accepted** — it represents a
@@ -329,13 +328,13 @@ schedule on the config takes precedence.
 
 ```rust
 use finstack_quant_models::credit::{
-    market_anchored::conditional_average_hazard, AssetDynamics,
+    market_anchored::conditional_average_hazard,
     CreditStateVariable, DynamicRecoverySpec, EndogenousHazardSpec,
     MertonBarrierType, MertonModel, ThresholdDirection, ToggleExerciseModel,
 };
 
 // Direct construction.
-let model = MertonModel::new(100.0, 0.20, 80.0, 0.05)?;
+let model = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None)?;
 let dd = model.distance_to_default(1.0);
 let pd = model.default_probability(1.0)?;
 let spread = model.implied_spread(5.0, 0.40)?;
@@ -347,7 +346,7 @@ assert!(model.cds_par_spread(5.0, 0.40)? > spread);
 // Real-world default rate: swap the risk-free rate for the physical asset
 // return and put the barrier at the KMV default point.
 let default_point = MertonModel::kmv_default_point(40.0, 80.0)?;
-let kmv = MertonModel::new(100.0, 0.20, default_point, 0.05)?;
+let kmv = MertonModel::new(100.0, 0.20, default_point, 0.05, None, None, None)?;
 let edf = kmv.default_probability_with_drift(0.12, 1.0)?;
 assert!(edf < kmv.default_probability(1.0)?);
 
@@ -357,14 +356,14 @@ let calibrated = MertonModel::from_target_pd(200.0, 0.25, 0.045, 0.0, five_year_
 assert!((calibrated.default_probability(5.0)? - five_year_pd).abs() < 1e-6);
 
 // Black-Cox first passage with a growing barrier, same parameters as `model`.
-let black_cox = MertonModel::new_with_dynamics(
+let black_cox = MertonModel::new(
     100.0,
     0.20,
     80.0,
     0.05,
-    0.0,
-    MertonBarrierType::FirstPassage { barrier_growth_rate: 0.02 },
-    AssetDynamics::GeometricBrownian,
+    None,
+    Some(MertonBarrierType::FirstPassage { barrier_growth_rate: 0.02 }),
+    None,
 )?;
 // Continuous monitoring can only default at least as often as terminal-only.
 assert!(black_cox.default_probability(5.0)? >= model.default_probability(5.0)?);

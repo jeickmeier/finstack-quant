@@ -737,8 +737,8 @@ impl CalibrationStep {
     ///
     /// # Errors
     ///
-    /// Returns a validation error for an unknown `kind` or a missing, unknown
-    /// or mistyped field.
+    /// Returns a validation error for a blank identifier, unknown `kind`, or
+    /// a missing, unknown, or mistyped field.
     pub fn from_wire_fields(
         kind: &str,
         id: &str,
@@ -765,12 +765,10 @@ impl CalibrationStep {
             _ => {}
         }
         fields.insert("kind".to_string(), Value::String(kind.to_string()));
-        fields.insert("id".to_string(), Value::String(id.to_string()));
-        fields.insert(
-            "quote_set".to_string(),
-            Value::String(quote_set.unwrap_or(id).to_string()),
-        );
-        from_wire(Value::Object(fields), &format!("{kind} step"))
+        fields.remove("id");
+        fields.remove("quote_set");
+        let params = from_wire(Value::Object(fields), &format!("{kind} step"))?;
+        Self::new(id, params, quote_set)
     }
 }
 
@@ -1062,5 +1060,32 @@ mod tests {
         )
         .expect_err("unknown field");
         assert!(error.to_string().contains("invalid discount step"));
+    }
+
+    #[test]
+    fn step_identifiers_must_be_nonempty_in_authoring_and_serde() {
+        let fields = json!({
+            "currency": "USD", "base_date": "2026-05-08", "curve_id": "USD-OIS"
+        });
+        let step =
+            CalibrationStep::from_wire_fields("discount", "USD-OIS", None, map(fields.clone()))
+                .expect("valid authoring fields");
+        let wire = serde_json::to_value(step).expect("serialize step");
+        for (id, quote_set, field) in [(" ", "quotes", "id"), ("USD-OIS", " ", "quote_set")] {
+            let error = CalibrationStep::from_wire_fields(
+                "discount",
+                id,
+                Some(quote_set),
+                map(fields.clone()),
+            )
+            .expect_err("blank identifier must be rejected");
+            assert!(error.to_string().contains("IDs must be nonempty"));
+
+            let mut invalid_wire = wire.clone();
+            invalid_wire[field] = json!(" ");
+            let error = serde_json::from_value::<CalibrationStep>(invalid_wire)
+                .expect_err("serde must reject the same identifier");
+            assert!(error.to_string().contains("IDs must be nonempty"));
+        }
     }
 }

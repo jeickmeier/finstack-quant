@@ -26,6 +26,8 @@ pub struct PyScenarioRevalueView {
     inner: finstack_quant_portfolio::scenarios::ScenarioRevalueView,
 }
 
+crate::bindings::macros::serde_repr!(PyScenarioRevalueView, "ScenarioRevalueView");
+
 #[pymethods]
 impl PyScenarioRevalueView {
     #[getter]
@@ -86,6 +88,8 @@ fn apply_scenario_and_revalue(
 pub struct PyScenarioAttributionView {
     inner: finstack_quant_portfolio::scenarios::ScenarioAttributionView,
 }
+
+crate::bindings::macros::serde_repr!(PyScenarioAttributionView, "ScenarioAttributionView");
 
 #[pymethods]
 impl PyScenarioAttributionView {

@@ -6,10 +6,17 @@ import datetime
 from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    AgencyMbsPassthrough,
+    CmoWaterfall,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
-class AgencyCmo:
+class AgencyCmo(_FactoryOnly):
     """Agency collateralized mortgage obligation backed by mortgage cashflows.
 
     Examples
@@ -75,8 +82,8 @@ class AgencyCmo:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> AgencyCmo:
+    @staticmethod
+    def from_json(json: str) -> AgencyCmo:
         """
         Deserialize a validated AgencyCmo from its canonical v1 envelope.
 
@@ -427,7 +434,7 @@ class AgencyCmo:
         """
         ...
 
-class AgencyCmoBuilder:
+class AgencyCmoBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -536,12 +543,12 @@ class AgencyCmoBuilder:
         """
         ...
 
-    def waterfall(self, value: dict[str, object]) -> AgencyCmoBuilder:
+    def waterfall(self, value: CmoWaterfall) -> AgencyCmoBuilder:
         """Set the contract's waterfall.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CmoWaterfall
             Waterfall configuration with tranches
 
         Returns
@@ -576,12 +583,12 @@ class AgencyCmoBuilder:
         """
         ...
 
-    def collateral(self, value: dict[str, object] | None) -> AgencyCmoBuilder:
+    def collateral(self, value: AgencyMbsPassthrough | None) -> AgencyCmoBuilder:
         """Set the contract's collateral.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : AgencyMbsPassthrough | None
             Collateral pool (optional - for detailed cashflow projection)
 
         Returns
@@ -678,13 +685,13 @@ class AgencyCmoBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AgencyCmoBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AgencyCmoBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -723,13 +730,13 @@ class AgencyCmoBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AgencyCmoBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AgencyCmoBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

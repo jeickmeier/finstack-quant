@@ -1,15 +1,17 @@
 //! Comparable company metrics, peer filters, and peer-set Python bindings.
 
+use crate::bindings::dataframe_utils::is_missing_cell;
 use crate::bindings::macros::wire_methods;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_statements_analytics::analysis::{
     CompanyMetrics, MetricExtractor, PeerFilter, PeerSet, PeriodBasis,
 };
+use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict};
+use pyo3::types::{PyAny, PyBool, PyDict};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::errors::display_to_py;
+use crate::errors::{display_to_py, value_error};
 
 /// Parse a period basis: ``"ltm"``, ``"ntm"`` or any other label as ``custom``.
 pub(super) fn parse_period_basis(label: &str) -> PeriodBasis {
@@ -182,6 +184,33 @@ pub(crate) fn extract_company_metrics(
     crate::bindings::module_utils::py_to_serde(py, obj, "company_metrics")
 }
 
+fn company_from_cells<'py>(
+    id: String,
+    cells: impl Iterator<Item = PyResult<(String, Bound<'py, PyAny>)>>,
+) -> PyResult<CompanyMetrics> {
+    let mut values = Vec::with_capacity(cells.size_hint().0);
+    let mut meta = BTreeMap::new();
+    for entry in cells {
+        let (column, cell) = entry?;
+        if is_missing_cell(&cell)? {
+            values.push((column, None));
+        } else if !cell.is_instance_of::<PyBool>()
+            && let Ok(value) = cell.extract::<f64>()
+        {
+            values.push((column, (!value.is_nan()).then_some(value)));
+        } else if let Ok(label) = cell.extract::<String>() {
+            meta.insert(column, label);
+        } else {
+            return Err(value_error(format!(
+                "column '{column}' for company '{id}' must be numeric, string or missing"
+            )));
+        }
+    }
+    let mut metrics = CompanyMetrics::from_flat_metrics(id, values);
+    metrics.attributes.meta = meta;
+    Ok(metrics)
+}
+
 /// Screening criteria for building a peer set from a universe.
 ///
 /// All non-empty criteria are AND-ed; list criteria are OR-ed within. Every
@@ -333,6 +362,31 @@ pub struct PyPeerSet {
     pub(crate) inner: PeerSet,
 }
 
+impl PyPeerSet {
+    fn from_company_rows(
+        companies: impl Iterator<Item = PyResult<CompanyMetrics>>,
+        subject_id: &str,
+        period_basis: &str,
+    ) -> PyResult<Self> {
+        let mut subject = None;
+        let mut peers = Vec::with_capacity(companies.size_hint().0);
+        for company in companies {
+            let company = company?;
+            if company.id.as_str() == subject_id {
+                subject = Some(company);
+            } else {
+                peers.push(company);
+            }
+        }
+        let subject = subject.ok_or_else(|| {
+            PyKeyError::new_err(format!("subject_id '{subject_id}' not found in DataFrame"))
+        })?;
+        Ok(Self {
+            inner: PeerSet::new(subject, peers, parse_period_basis(period_basis)),
+        })
+    }
+}
+
 #[pymethods]
 impl PyPeerSet {
     #[new]
@@ -427,19 +481,24 @@ impl PyPeerSet {
         id_column: Option<&str>,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            has_arrow_c_stream, is_missing_cell, is_polars_dataframe, table_column_names,
+            has_arrow_c_stream, is_polars_dataframe, materialize_arrow_input, table_column_names,
             table_to_py_records,
         };
         let py = df.py();
         if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
+            let df = &if df.is_instance_of::<crate::bindings::core::table::PyArrowTable>() {
+                df.clone()
+            } else {
+                materialize_arrow_input(df)?
+            };
             let cols = table_column_names(df)?;
             if cols.is_empty() {
-                return Err(crate::errors::value_error("DataFrame has no columns"));
+                return Err(value_error("DataFrame has no columns"));
             }
             let id_col = match id_column {
                 Some(c) => {
                     if !cols.iter().any(|name| name == c) {
-                        return Err(pyo3::exceptions::PyKeyError::new_err(format!(
+                        return Err(PyKeyError::new_err(format!(
                             "id_column {c:?} not found in DataFrame"
                         )));
                     }
@@ -452,48 +511,14 @@ impl PyPeerSet {
                     .unwrap_or_else(|| cols[0].clone()),
             };
             let rows_py = table_to_py_records(py, df)?
-                .ok_or_else(|| crate::errors::value_error("expected table records"))?;
+                .ok_or_else(|| value_error("expected table records"))?;
             let rows: Vec<Bound<'_, PyDict>> = rows_py.extract()?;
-            let mut subject = None;
-            let mut peers = Vec::with_capacity(rows.len());
-            for row in rows {
-                let copy = row.copy()?;
-                let id_val = copy.call_method1("pop", (&id_col,))?;
-                let id: String = id_val.str()?.extract()?;
-                let mut values = Vec::with_capacity(copy.len());
-                let mut meta = BTreeMap::new();
-                for (col_key, cell) in copy.iter() {
-                    let column: String = col_key.extract()?;
-                    if is_missing_cell(&cell)? {
-                        values.push((column, None));
-                    } else if let Ok(v) = cell.extract::<f64>()
-                        && !cell.is_instance_of::<pyo3::types::PyBool>()
-                    {
-                        values.push((column, (!v.is_nan()).then_some(v)));
-                    } else if let Ok(s) = cell.extract::<String>() {
-                        meta.insert(column, s);
-                    } else {
-                        return Err(crate::errors::value_error(format!(
-                            "column '{column}' for company '{id}' must be numeric, string or missing"
-                        )));
-                    }
-                }
-                let mut metrics = CompanyMetrics::from_flat_metrics(id.clone(), values);
-                metrics.attributes.meta = meta;
-                if id == subject_id {
-                    subject = Some(metrics);
-                } else {
-                    peers.push(metrics);
-                }
-            }
-            let subject = subject.ok_or_else(|| {
-                pyo3::exceptions::PyKeyError::new_err(format!(
-                    "subject_id '{subject_id}' not found in DataFrame"
-                ))
-            })?;
-            return Ok(Self {
-                inner: PeerSet::new(subject, peers, parse_period_basis(period_basis)),
+            let companies = rows.into_iter().map(|row| {
+                let row = row.copy()?;
+                let id = row.call_method1("pop", (&id_col,))?.str()?.extract()?;
+                company_from_cells(id, row.iter().map(|(key, cell)| Ok((key.extract()?, cell))))
             });
+            return Self::from_company_rows(companies, subject_id, period_basis);
         }
 
         let records = match id_column {
@@ -510,49 +535,13 @@ impl PyPeerSet {
             .call_method0("tolist")?
             .extract()?;
 
-        let mut subject = None;
-        let mut peers = Vec::with_capacity(rows.len());
-        for (id, row) in index.iter().zip(rows.iter()) {
-            let id: String = id.str()?.extract()?;
-            let mut values = Vec::with_capacity(row.len());
-            let mut meta = BTreeMap::new();
-            for (column, cell) in columns.iter().zip(row.iter()) {
-                if is_missing_cell(cell)? {
-                    values.push((column.clone(), None));
-                } else {
-                    match cell.extract::<f64>() {
-                        Ok(v) if !cell.is_instance_of::<pyo3::types::PyBool>() => {
-                            values.push((column.clone(), (!v.is_nan()).then_some(v)));
-                        }
-                        _ => match cell.extract::<String>() {
-                            Ok(s) => {
-                                meta.insert(column.clone(), s);
-                            }
-                            _ => {
-                                return Err(crate::errors::value_error(format!(
-                                    "column '{column}' for company '{id}' must be numeric, string or missing"
-                                )));
-                            }
-                        },
-                    }
-                }
-            }
-            let mut metrics = CompanyMetrics::from_flat_metrics(id.clone(), values);
-            metrics.attributes.meta = meta;
-            if id == subject_id {
-                subject = Some(metrics);
-            } else {
-                peers.push(metrics);
-            }
-        }
-        let subject = subject.ok_or_else(|| {
-            pyo3::exceptions::PyKeyError::new_err(format!(
-                "subject_id '{subject_id}' not found in DataFrame"
-            ))
-        })?;
-        Ok(Self {
-            inner: PeerSet::new(subject, peers, parse_period_basis(period_basis)),
-        })
+        let companies = index.into_iter().zip(rows).map(|(id, row)| {
+            company_from_cells(
+                id.str()?.extract()?,
+                columns.iter().cloned().zip(row).map(Ok),
+            )
+        });
+        Self::from_company_rows(companies, subject_id, period_basis)
     }
 
     /// The subject company.

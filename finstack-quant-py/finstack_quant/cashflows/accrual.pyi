@@ -35,6 +35,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Tenor
@@ -48,7 +49,7 @@ __all__ = [
     "accrued_interest_amount",
 ]
 
-class AccrualMethod:
+class AccrualMethod(_FactoryOnly):
     """
     Generic accrual method usable across instruments.
 
@@ -498,7 +499,7 @@ class AccrualConfig:
         """
         ...
 
-class AccrualIndex:
+class AccrualIndex(_FactoryOnly):
     """
     Precomputed accrual state for repeated ``accrued_at`` queries.
 

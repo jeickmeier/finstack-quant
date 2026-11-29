@@ -6,13 +6,14 @@ import datetime
 from typing import Any, Iterator, Union
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates._calendar import BusinessDayConvention, HolidayCalendar
 from finstack_quant.core.dates._tenor import Tenor
 from finstack_quant.core.table import ArrowTable
 
 # Schedule
 
-class StubKind:
+class StubKind(_FactoryOnly):
     """
     Stub positioning rule for schedule generation.
 
@@ -74,7 +75,7 @@ class StubKind:
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
 
-class GridMode:
+class GridMode(_FactoryOnly):
     """
     Regular-grid selection for schedule generation.
 
@@ -135,7 +136,7 @@ class GridMode:
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
 
-class Schedule:
+class Schedule(_FactoryOnly):
     """
     A generated date schedule.
 
@@ -474,7 +475,7 @@ class Schedule:
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
 
-class ScheduleBuilder:
+class ScheduleBuilder(_FactoryOnly):
     """
     Builder for constructing date schedules.
 

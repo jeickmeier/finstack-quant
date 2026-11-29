@@ -36,7 +36,9 @@ repos:
         stages: [pre-commit, pre-push]
         args: [--maxkb=500]
         # Independent numerical pins remain large even with compact formatting.
-        exclude: ^(scripts|docs)/|^finstack-quant/valuations/credit/tests/fixtures/valuation_b4_tranche_reference\.json$
+        # The generated Python wire types are large by construction, like their
+        # TypeScript twins; `gen-check` verifies them byte for byte.
+        exclude: ^(scripts|docs)/|^finstack-quant/valuations/credit/tests/fixtures/valuation_b4_tranche_reference\.json$|^finstack-quant-py/finstack_quant/_wire/
       - id: mixed-line-ending
         args: [--fix=lf]
         stages: [manual]

@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    BermudanCallProvision,
+    InstrumentPricingOverrides,
+    RangeAccrualTerms,
+    ScenarioPricingOverrides,
+)
 
-class CallableRangeAccrual:
+class CallableRangeAccrual(_FactoryOnly):
     """Range accrual with contractual coupon observations and call dates.
 
     Examples
@@ -75,8 +81,8 @@ class CallableRangeAccrual:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CallableRangeAccrual:
+    @staticmethod
+    def from_json(json: str) -> CallableRangeAccrual:
         """
         Deserialize a validated CallableRangeAccrual from its canonical v1 envelope.
 
@@ -322,7 +328,7 @@ class CallableRangeAccrual:
         """
         ...
 
-class CallableRangeAccrualBuilder:
+class CallableRangeAccrualBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -371,12 +377,12 @@ class CallableRangeAccrualBuilder:
         """
         ...
 
-    def range_accrual(self, value: dict[str, object]) -> CallableRangeAccrualBuilder:
+    def range_accrual(self, value: RangeAccrualTerms) -> CallableRangeAccrualBuilder:
         """Set the contract's range accrual.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : RangeAccrualTerms
             Range accrual contract terms (no identity, attributes or overrides of their own).
 
         Returns
@@ -391,12 +397,12 @@ class CallableRangeAccrualBuilder:
         """
         ...
 
-    def call_provision(self, value: dict[str, object]) -> CallableRangeAccrualBuilder:
+    def call_provision(self, value: BermudanCallProvision) -> CallableRangeAccrualBuilder:
         """Set the contract's call provision.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : BermudanCallProvision
             Bermudan call provision.
 
         Returns
@@ -433,13 +439,13 @@ class CallableRangeAccrualBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CallableRangeAccrualBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CallableRangeAccrualBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -480,13 +486,13 @@ class CallableRangeAccrualBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CallableRangeAccrualBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CallableRangeAccrualBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

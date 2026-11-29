@@ -189,7 +189,7 @@ impl RatingPath {
 /// ```
 /// use finstack_quant_models::credit::migration::{RatingScale, GeneratorMatrix, MigrationSimulator};
 ///
-/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()])
+/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], None)
 ///     .expect("valid scale");
 /// let generator = GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0])
 ///     .expect("valid generator");

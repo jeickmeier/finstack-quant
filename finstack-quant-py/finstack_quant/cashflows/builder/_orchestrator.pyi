@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.cashflow import CFKind
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -18,7 +19,7 @@ from finstack_quant.cashflows.builder._specs.coupon import (
 from finstack_quant.cashflows.builder._specs.fees import FeeSpec
 from finstack_quant.cashflows.builder._specs.schedule import PrincipalExchange
 
-class CashFlowBuilder:
+class CashFlowBuilder(_FactoryOnly):
     """
     Fluent builder assembling a principal, coupon legs, fees, and principal
     events into a :class:`CashFlowSchedule`.

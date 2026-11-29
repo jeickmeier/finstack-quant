@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant.scenarios import ApplicationReport, ScenarioSpec
@@ -13,8 +14,9 @@ from finstack_quant.portfolio._valuation import PortfolioValuation
 
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio._attribution import PortfolioAttribution
+from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
-class ScenarioAttributionView:
+class ScenarioAttributionView(_FactoryOnly):
     """Market, carry, and contract attribution for one applied scenario.
 
     Examples
@@ -146,7 +148,7 @@ def attribute_scenario_pnl(
     """
     ...
 
-class ScenarioPnl:
+class ScenarioPnl(_FactoryOnly):
     """
     Scenario-attributable profit and loss, in the portfolio base currency.
 
@@ -353,7 +355,7 @@ class ScenarioPnl:
         """
         ...
 
-class ScenarioPnlBatchItem:
+class ScenarioPnlBatchItem(_FactoryOnly):
     """
     One ordered result from :func:`scenario_pnl`.
 
@@ -559,7 +561,7 @@ class ScenarioPnlBatchItem:
         """
         ...
 
-class ScenarioRevalueView:
+class ScenarioRevalueView(_FactoryOnly):
     """Valuation of a shocked portfolio with its scenario application report.
 
     Examples
@@ -608,7 +610,7 @@ def apply_scenario_and_revalue(
     scenario: ScenarioSpec,
     market: MarketContext,
     *,
-    options: dict[str, object] | None = None,
+    options: PortfolioValuationOptions | None = None,
 ) -> ScenarioRevalueView:
     """
     Apply a scenario and revalue the portfolio.
@@ -622,7 +624,7 @@ def apply_scenario_and_revalue(
         shocks. Load JSON text with ``ScenarioSpec.from_json``.
     market : MarketContext
         Base market context to shock before revaluation.
-    options : dict[str, object] | None
+    options : PortfolioValuationOptions | None
         Portfolio valuation options as a mapping. Omit for
         standard metrics and strict risk. Use ``{"metrics": {"mode": "only", "metrics": []}}`` for PV
         only, or ``{"strict_risk": False}`` to permit PV-only fallback on error.

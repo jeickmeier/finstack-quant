@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._optimization.enums import MissingMetricPolicy, WeightingScheme
@@ -234,7 +235,7 @@ class CandidatePosition:
         """
         ...
 
-class TradeUniverse:
+class TradeUniverse(_FactoryOnly):
     """
     Universe of tradeable existing positions and candidate additions.
 
@@ -454,7 +455,7 @@ class TradeUniverse:
         """
         ...
 
-class PortfolioOptimizationSpec:
+class PortfolioOptimizationSpec(_FactoryOnly):
     """
     JSON-serializable portfolio optimization specification.
 
@@ -661,8 +662,8 @@ class PortfolioOptimizationSpec:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> PortfolioOptimizationSpec:
+    @staticmethod
+    def from_json(json_str: str) -> PortfolioOptimizationSpec:
         """
         Deserialize an optimization specification from canonical JSON.
 
@@ -813,7 +814,7 @@ class PortfolioOptimizationSpec:
         """
         ...
 
-class PortfolioOptimizationResult:
+class PortfolioOptimizationResult(_FactoryOnly):
     """
     Result of an optimization run.
 

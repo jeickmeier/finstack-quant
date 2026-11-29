@@ -227,12 +227,6 @@ impl PyApplicationReport {
         crate::bindings::date_utils::date_to_py(py, self.inner.effective_as_of(as_of))
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "ApplicationReport(operations_applied={}, user_operations={}, expanded_operations={}, warnings={})",
@@ -243,6 +237,8 @@ impl PyApplicationReport {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyApplicationReport, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
 
 tabular_methods!(PyApplicationReport);
 
@@ -355,12 +351,6 @@ impl PyApplicationResult {
         })
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "ApplicationResult(operations_applied={}, user_operations={}, expanded_operations={}, warnings={}, model={})",
@@ -376,6 +366,8 @@ impl PyApplicationResult {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyApplicationResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
 
 impl PyApplicationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

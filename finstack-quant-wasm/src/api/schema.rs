@@ -16,7 +16,6 @@
 use crate::utils::input::{from_js_json, js_opt_string, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::schema::SchemaArtifact;
-use indexmap::IndexMap;
 use wasm_bindgen::prelude::*;
 
 /// Profile rendered when `get` is called without one.
@@ -164,24 +163,4 @@ pub fn schema_domains() -> Vec<String> {
         .into_iter()
         .map(str::to_string)
         .collect()
-}
-
-// ---------------------------------------------------------------------------
-// Named accessors of single crates
-// ---------------------------------------------------------------------------
-
-/// The embedded cashflow schemas, keyed by `$id`.
-///
-/// These are the documents a JSON Schema resolver needs to follow the
-/// cross-document `$ref`s of the cashflow contracts.
-/// @returns Object mapping each schema `$id` to its JSON Schema document, in registry order.
-/// @throws Error - Throws with kind `validation` if an embedded schema is malformed (does not occur for a released build).
-#[wasm_bindgen(js_name = cashflowsSchemaResources, unchecked_return_type = "Record<string, Record<string, unknown>>")]
-pub fn cashflows_schema_resources() -> Result<JsValue, JsValue> {
-    let resources = finstack_quant_cashflows::schema::resources().map_err(to_js_err)?;
-    let documents: IndexMap<&str, &serde_json::Value> = resources
-        .iter()
-        .map(|(uri, resource)| (uri.as_str(), resource.contents()))
-        .collect();
-    to_js_value(&documents)
 }

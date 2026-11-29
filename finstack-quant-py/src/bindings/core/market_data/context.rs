@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_core::market_data::context::{ConvertedMoney, MarketContext};
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use pyo3::IntoPyObjectExt;
+use finstack_quant_core::market_data::scalars::MarketScalarKind;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::money::{PyMoney, decimal_to_py, money_from_amount};
+use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
@@ -23,7 +22,9 @@ use super::curves::{
     PyFxDeltaVolSurface, PyHazardCurve, PyInflationCurve, PyPriceCurve, PyVolCube, PyVolSurface,
 };
 use super::fx::{PyFxMatrix, PyFxRateResult, extract_fx_policy};
-use super::scalars::{PyInflationIndex, PyScalarTimeSeries, extract_f64};
+use super::scalars::{
+    PyInflationIndex, PyScalarTimeSeries, extract_market_scalar, market_scalar_to_py,
+};
 
 /// Unified market data container for curves, surfaces, scalars and FX.
 ///
@@ -209,24 +210,7 @@ impl PyMarketContext {
         value: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let currency = currency.map(extract_currency).transpose()?;
-        let scalar = if let Ok(money) = value.extract::<PyRef<'_, PyMoney>>() {
-            if let Some(ccy) = currency
-                && ccy != money.inner.currency()
-            {
-                return Err(crate::errors::value_error(format!(
-                    "currency argument ({ccy}) does not match Money currency ({})",
-                    money.inner.currency()
-                )));
-            }
-            MarketScalar::price(money.inner)
-        } else {
-            match currency {
-                Some(ccy) => MarketScalar::price(money_from_amount(value, ccy)?),
-                None => MarketScalar::unitless(extract_f64(value, "price value")?)
-                    .map_err(core_to_py)?,
-            }
-        };
+        let scalar = extract_market_scalar(value, currency)?;
         slf.inner.insert_price_mut(id, scalar);
         Ok(slf)
     }
@@ -296,18 +280,6 @@ impl PyMarketContext {
     ) -> PyResult<PyRefMut<'py, Self>> {
         slf.inner
             .insert_fixing(index_id, series.inner.clone())
-            .map_err(core_to_py)?;
-        Ok(slf)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_dividend_yield")]
-    fn insert_dividend_yield<'py>(
-        mut slf: PyRefMut<'py, Self>,
-        id: &str,
-        yield_rate: f64,
-    ) -> PyResult<PyRefMut<'py, Self>> {
-        slf.inner
-            .insert_dividend_yield(id, yield_rate)
             .map_err(core_to_py)?;
         Ok(slf)
     }
@@ -405,10 +377,11 @@ impl PyMarketContext {
     fn prices<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
         let prices = pyo3::types::PyDict::new(py);
         for (id, scalar) in self.inner.prices_iter() {
-            if let Some(money) = scalar.get_price() {
-                prices.set_item(id.as_str(), PyMoney::from_inner(money))?;
-            } else if let Some(value) = scalar.get_unitless() {
-                prices.set_item(id.as_str(), value)?;
+            match scalar.get_kind() {
+                MarketScalarKind::Price(money) => {
+                    prices.set_item(id.as_str(), PyMoney::from_inner(money))?;
+                }
+                MarketScalarKind::Unitless(value) => prices.set_item(id.as_str(), value)?,
             }
         }
         Ok(prices)
@@ -423,18 +396,7 @@ impl PyMarketContext {
     #[pyo3(text_signature = "(self, id)")]
     fn get_price(&self, py: Python<'_>, id: &str) -> PyResult<(Py<PyAny>, Option<String>)> {
         let scalar = self.inner.get_price(id).map_err(core_to_py)?;
-        if let Some(money) = scalar.get_price() {
-            Ok((
-                decimal_to_py(py, money.amount_decimal())?.unbind(),
-                Some(money.currency().to_string()),
-            ))
-        } else if let Some(value) = scalar.get_unitless() {
-            Ok((value.into_py_any(py)?, None))
-        } else {
-            Err(crate::errors::value_error(
-                "MarketScalar must be unitless or monetary",
-            ))
-        }
+        market_scalar_to_py(py, scalar)
     }
 
     /// Retrieve a scalar time series by identifier.
@@ -675,16 +637,6 @@ impl PyMarketContext {
         !self.inner.is_empty()
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Strictly load a persisted market context from its canonical state JSON.
     ///
     /// Uses the Rust ``MarketContext::from_state_slice`` contract loader with
@@ -713,7 +665,7 @@ impl PyMarketContext {
     /// ContractLimitExceededError
     ///     If the JSON exceeds the canonical input-size or nesting-depth limit.
     #[staticmethod]
-    #[pyo3(text_signature = "(json, /)")]
+    #[pyo3(text_signature = "(json)")]
     fn from_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         load_market_json(py, json).map(Self::from_inner)
     }
@@ -801,6 +753,8 @@ impl PyMarketContext {
         format!("MarketContext({})", parts.join(", "))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyMarketContext, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Result of ``MarketContext.convert_money``: the converted amount and the FX
 /// rate lookup it used.

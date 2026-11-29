@@ -112,26 +112,26 @@ test('equity calibration and the CreditGrades and explicit-dynamics factories bu
   assert.ok(Math.abs(calibrated.assetValue - 100.0) < 1e-6);
   const grades = credit.MertonModel.creditGrades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5);
   assert.equal(JSON.parse(grades.dynamics.toJson()).credit_grades.mean_recovery, 0.5);
-  const firstPassage = credit.MertonModel.newWithDynamics(
+  const firstPassage = new credit.MertonModel(
     100.0,
     0.25,
     80.0,
     0.05,
     0.01,
-    credit.MertonBarrierType.firstPassage(0.02),
-    credit.AssetDynamics.geometricBrownian()
+    JSON.parse(credit.MertonBarrierType.firstPassage(0.02).toJson()),
+    JSON.parse(credit.AssetDynamics.geometricBrownian().toJson())
   );
   assert.ok(firstPassage.defaultProbability(1.0) > model.defaultProbability(1.0));
   assert.throws(
     () =>
-      credit.MertonModel.newWithDynamics(
+      new credit.MertonModel(
         100.0,
         0.25,
         80.0,
         0.05,
         0.0,
-        credit.MertonBarrierType.firstPassage(0.0),
-        credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1)
+        JSON.parse(credit.MertonBarrierType.firstPassage(0.0).toJson()),
+        JSON.parse(credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1).toJson())
       ),
     (e) => e.kind === 'validation'
   );
@@ -316,7 +316,10 @@ test('rating-factor tables come from the Rust registry', () => {
   const table = credit.RatingFactorTable.defaultCalibration();
   assert.equal(typeof table.agency, 'string');
   assert.equal(typeof table.methodology, 'string');
-  assert.equal(table.getFactor('B2'), credit.moodysWarfFactor('B2'));
+  assert.equal(
+    table.getFactor('B2'),
+    credit.RatingFactorTable.fromRegistryId('moodys_standard').getFactor('B2')
+  );
   assert.ok(table.defaultFactor > 0);
   assert.equal(
     credit.RatingFactorTable.fromJson(table.toJson()).getFactor('B2'),
@@ -327,11 +330,11 @@ test('rating-factor tables come from the Rust registry', () => {
     (e) => e.kind === 'not_found'
   );
   assert.throws(
-    () => credit.moodysWarfFactor('not-a-rating'),
+    () => table.getFactor('not-a-rating'),
     (e) => e.kind === 'validation'
   );
   assert.throws(
-    () => credit.moodysWarfFactor(7),
+    () => table.getFactor(7),
     (e) => e instanceof TypeError
   );
 });

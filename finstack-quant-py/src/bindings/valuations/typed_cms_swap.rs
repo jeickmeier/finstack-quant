@@ -5,7 +5,9 @@ use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations::instruments::rates::cms_swap::{CmsSwap, CmsSwapBuilder};
+use finstack_quant_valuations::instruments::rates::cms_swap::{
+    CmsSwap, CmsSwapBuilder, CmsSwapScheduleParams,
+};
 use pyo3::prelude::*;
 
 use super::convert::{attributes_from_py, instrument_expiry};
@@ -22,6 +24,8 @@ use super::typed_macros::{builder_set, instrument_envelope_methods, instrument_t
 pub struct PyCmsSwap {
     pub(crate) inner: CmsSwap,
 }
+
+crate::bindings::macros::serde_repr!(PyCmsSwap, "CmsSwap");
 
 instrument_envelope_methods!(
     PyCmsSwap(
@@ -55,6 +59,17 @@ impl PyCmsSwap {
             .map_err(core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.from_schedule")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(params)")]
+    fn from_schedule(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params: CmsSwapScheduleParams =
+            py_to_serde(params.py(), params, "CmsSwapScheduleParams")?;
+        CmsSwap::from_schedule(params)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.expiry")]
     #[getter]
     fn expiry<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
@@ -76,25 +91,13 @@ impl PyCmsSwap {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.fixing_dates")]
     #[getter]
     fn fixing_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.fixing_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.fixing_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.payment_dates")]
     #[getter]
     fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.payment_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.payment_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cms_swap", "CmsSwap.accrual_fractions")]

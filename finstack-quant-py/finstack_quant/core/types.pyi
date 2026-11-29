@@ -146,8 +146,8 @@ class Rate:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Rate:
+    @staticmethod
+    def from_json(json: str) -> Rate:
         """
         Deserialize from JSON (a bare decimal number such as ``0.05``).
 
@@ -381,8 +381,8 @@ class Bps:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Bps:
+    @staticmethod
+    def from_json(json: str) -> Bps:
         """
         Deserialize from JSON (a bare integer such as ``250``).
 
@@ -696,8 +696,8 @@ class CreditRating:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CreditRating:
+    @staticmethod
+    def from_json(json: str) -> CreditRating:
         """
         Deserialize from JSON (a quoted S&P/Fitch label such as ``"BBB+"``).
 
@@ -869,8 +869,8 @@ class Attributes:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Attributes:
+    @staticmethod
+    def from_json(json: str) -> Attributes:
         """
         Deserialize from JSON ``{"tags": [...], "meta": {...}}``.
 

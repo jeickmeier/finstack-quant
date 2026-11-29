@@ -139,9 +139,12 @@ impl std::str::FromStr for SeriesInterpolation {
 #[cfg_attr(feature = "json-schema", schemars(try_from = "MarketScalarWire"))]
 pub struct MarketScalar(MarketScalarKind);
 
-#[derive(Clone, Debug, PartialEq)]
-enum MarketScalarKind {
+/// The validated value stored in a [MarketScalar].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MarketScalarKind {
+    /// A finite observation without a currency.
     Unitless(f64),
+    /// An exact monetary value with a currency.
     Price(crate::money::Money),
 }
 
@@ -154,6 +157,12 @@ enum MarketScalarWire {
 }
 
 impl MarketScalar {
+    /// Read the stored value without converting its amount or dropping its currency.
+    #[must_use]
+    pub fn get_kind(&self) -> MarketScalarKind {
+        self.0
+    }
+
     /// Build a unitless scalar, rejecting non-finite values and normalizing `-0.0` to `0.0`.
     ///
     /// This is the validating constructor behind host `insert_price` calls

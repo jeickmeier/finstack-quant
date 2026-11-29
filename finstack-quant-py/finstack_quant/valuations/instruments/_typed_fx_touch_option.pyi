@@ -4,14 +4,23 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import PriceExtras, MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    BarrierDirection,
+    InstrumentPricingOverrides,
+    PayoutTiming,
+    ScenarioPricingOverrides,
+    TouchType,
+    PriceExtras as PriceExtrasWire,
+)
 
-class FxTouchOption:
+class FxTouchOption(_FactoryOnly):
     """Currency option whose payout depends on whether a monitored exchange-rate barrier was reached.
 
     Examples
@@ -77,8 +86,8 @@ class FxTouchOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FxTouchOption:
+    @staticmethod
+    def from_json(json: str) -> FxTouchOption:
         """
         Deserialize a validated FxTouchOption from its canonical v1 envelope.
 
@@ -148,7 +157,7 @@ class FxTouchOption:
         market: MarketContext,
         as_of: date | str,
         model: str = "default",
-        extras: PriceExtras | dict[str, Any] | None = None,
+        extras: PriceExtras | PriceExtrasWire | None = None,
     ) -> dict[str, float]:
         """Compute the first- and second-order price sensitivities supported by the selected model.
 
@@ -160,9 +169,9 @@ class FxTouchOption:
             Valuation date used to determine the remaining option life and observed state.
         model : str
             Registered engine name. The default uses the instrument's standard model.
-        extras : PriceExtras or dict, optional
+        extras : PriceExtras or PriceExtrasWire, optional
             Request configuration and overrides accepted by ``price_instrument``.
-            Omit to use the stored instrument controls.
+            The metric patch is a dictionary. Omit extras to use the stored controls.
 
         Returns
         -------
@@ -171,6 +180,8 @@ class FxTouchOption:
 
         Raises
         ------
+        TypeError
+            If extras or its metric patch has the wrong type.
         ValueError
             If the date or engine is invalid.
         KeyError
@@ -526,7 +537,7 @@ class FxTouchOption:
         """
         ...
 
-class FxTouchOptionBuilder:
+class FxTouchOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -635,12 +646,12 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def touch_type(self, value: object) -> FxTouchOptionBuilder:
+    def touch_type(self, value: TouchType) -> FxTouchOptionBuilder:
         """Set the contract's touch type.
 
         Parameters
         ----------
-        value : object
+        value : TouchType
             Touch type (one-touch or no-touch)
 
         Returns
@@ -655,12 +666,12 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def barrier_direction(self, value: object) -> FxTouchOptionBuilder:
+    def barrier_direction(self, value: BarrierDirection) -> FxTouchOptionBuilder:
         """Set the contract's barrier direction.
 
         Parameters
         ----------
-        value : object
+        value : BarrierDirection
             Barrier direction (up or down)
 
         Returns
@@ -695,12 +706,12 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def payout_timing(self, value: object) -> FxTouchOptionBuilder:
+    def payout_timing(self, value: PayoutTiming) -> FxTouchOptionBuilder:
         """Set the contract's payout timing.
 
         Parameters
         ----------
-        value : object
+        value : PayoutTiming
             Payout timing (at hit or at expiry)
 
         Returns
@@ -877,13 +888,13 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> FxTouchOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FxTouchOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -922,13 +933,13 @@ class FxTouchOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> FxTouchOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> FxTouchOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

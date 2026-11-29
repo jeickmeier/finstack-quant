@@ -7,17 +7,15 @@ import { schema } from './scenarios/schema.js';
  * ```typescript
  * import init, { scenarios } from "finstack-quant-wasm";
  * await init();
- * console.log(scenarios.listBuiltinTemplates());
+ * console.log(scenarios.listBuiltinTemplateMetadata().map((template) => template.id));
  * ```
  */
 export const scenarios = {
   parseScenarioSpec: wasm.parseScenarioSpec,
   composeScenarios: wasm.composeScenarios,
   validateScenarioSpec: wasm.validateScenarioSpec,
-  listBuiltinTemplates: wasm.listBuiltinTemplates,
   listBuiltinTemplateMetadata: wasm.listBuiltinTemplateMetadata,
   buildFromTemplate: wasm.buildFromTemplate,
-  listTemplateComponents: wasm.listTemplateComponents,
   buildTemplateComponent: wasm.buildTemplateComponent,
   applyScenario: wasm.applyScenario,
   computeHorizonReturn: wasm.computeHorizonReturn,

@@ -618,6 +618,21 @@ pub trait ProcessMetadata: Send + Sync {
 /// New impls must be reviewed against the proportional-diffusion contract.
 pub trait ProportionalDiffusion: StochasticProcess {}
 
+/// Indexed simulation interval passed to [`Discretization::step_at`].
+///
+/// Bundles the zero-based grid interval index with its left endpoint `t` and
+/// width `dt` (both in model years) so prepared schemes can index their
+/// precomputed tables in O(1) while verifying `(t, dt)` against the grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StepInterval {
+    /// Zero-based interval index on the simulation time grid.
+    pub index: usize,
+    /// Left endpoint of the interval in years on the process clock.
+    pub t: f64,
+    /// Length of the interval in model years.
+    pub dt: f64,
+}
+
 /// Time discretization scheme for SDEs.
 ///
 /// A discretization scheme advances the state from time t to t + Δt
@@ -658,6 +673,34 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()>;
+
+    /// Advance one indexed simulation interval on a prepared time grid.
+    ///
+    /// The engine calls this from its path loops so schemes that precompute
+    /// per-step tables in [`Self::prepare`] (such as time-varying drift or
+    /// non-uniform step constants) can index directly in O(1) without searching
+    /// by `t`. Implementations must verify that the cached entry matches
+    /// `(interval.t, interval.dt)` and fall back to [`Self::step`] otherwise.
+    ///
+    /// # Arguments
+    ///
+    /// * `interval` - Zero-based grid step index together with left endpoint
+    ///   `t` and interval length `dt` in model years.
+    /// * `process` - Stochastic dynamics whose coefficients drive the step.
+    /// * `x` - Current state, overwritten with the next state on success.
+    /// * `z` - Innovations in the scheme's documented factor order.
+    /// * `work` - Per-path scratch and history of size [`Self::work_size`].
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &P,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
 
     /// Precompute per-run constants that depend on the process and the time
     /// grid but not on the simulated path.

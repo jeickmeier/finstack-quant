@@ -3,8 +3,7 @@
 use super::super::envelope::from_value;
 use super::rates_vol::{PyCdsQuote, PyRateQuote, PyVolQuote, extract_pillar};
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::market_data::scalars::extract_f64;
-use crate::bindings::core::money::{decimal_to_py, money_from_amount};
+use crate::bindings::core::market_data::scalars::{extract_market_scalar, market_scalar_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::extract_basis_points;
 use crate::bindings::json_bridge::serde_to_py;
@@ -17,8 +16,6 @@ use finstack_quant_calibration::api::market_datum::{FxSpotDatum, MarketDatum, Pr
 use finstack_quant_calibration::quotes::CdsTrancheQuote;
 use finstack_quant_calibration::quotes::InflationQuote;
 use finstack_quant_calibration::quotes::XccyQuote;
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
 /// Inflation-swap quote (zero-coupon or year-on-year) for inflation-curve calibration.
@@ -421,17 +418,23 @@ impl PyFxSpotDatum {
     /// Raises
     /// ------
     /// ValueError
-    ///     If a currency code is unknown.
+    ///     If a code is unknown, the pair is identical, or the rate is nonpositive
+    ///     or non-finite.
+    /// TypeError
+    ///     If the rate is not a real number.
     #[new]
     #[pyo3(text_signature = "(id, from_, to, rate)")]
-    fn new(id: &str, from_: &Bound<'_, PyAny>, to: &Bound<'_, PyAny>, rate: f64) -> PyResult<Self> {
+    fn new(
+        id: &str,
+        from_: &Bound<'_, PyAny>,
+        to: &Bound<'_, PyAny>,
+        rate: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let from = extract_currency(from_)?;
+        let to = extract_currency(to)?;
+        let rate = crate::bindings::core::market_data::scalars::extract_f64(rate, "rate")?;
         Ok(Self {
-            inner: FxSpotDatum {
-                id: id.to_string(),
-                from: extract_currency(from_)?,
-                to: extract_currency(to)?,
-                rate,
-            },
+            inner: FxSpotDatum::new(id, from, to, rate).map_err(core_to_py)?,
         })
     }
 
@@ -493,17 +496,19 @@ impl PyPriceDatum {
     /// ----------
     /// id : str
     ///     Stable datum identifier (e.g. the asset ticker).
-    /// value : float | int | decimal.Decimal
-    ///     Spot value. Without ``currency`` it is a unitless scalar; with one
-    ///     it is a monetary price.
+    /// value : float | int | str | decimal.Decimal | Money
+    ///     Spot value. Money supplies its exact amount and currency. A decimal
+    ///     string requires a currency. Other values without a currency are unitless.
     /// currency : str | Currency | None, default None
-    ///     Currency of a monetary price; ``None`` stores a unitless scalar.
+    ///     ISO currency for a monetary price. Must match the currency of Money.
     ///
     /// Raises
     /// ------
     /// ValueError
-    ///     If ``value`` is non-finite or the currency is unknown. A unitless
-    ///     ``Decimal`` converts to ``float``.
+    ///     If the value is non-finite, the currency is unknown, or the supplied
+    ///     currency conflicts with the currency of Money.
+    /// TypeError
+    ///     If the value is a Boolean or an unsupported type.
     #[new]
     #[pyo3(signature = (id, value, currency = None))]
     #[pyo3(text_signature = "(id, value, currency=None)")]
@@ -512,12 +517,7 @@ impl PyPriceDatum {
         value: &Bound<'_, PyAny>,
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let scalar = match currency {
-            Some(currency) => {
-                MarketScalar::price(money_from_amount(value, extract_currency(currency)?)?)
-            }
-            None => MarketScalar::unitless(extract_f64(value, "value")?).map_err(core_to_py)?,
-        };
+        let scalar = extract_market_scalar(value, currency)?;
         Ok(Self {
             inner: PriceDatum {
                 id: id.to_string(),
@@ -535,15 +535,7 @@ impl PyPriceDatum {
     /// Spot value: ``float`` when unitless, lossless ``Decimal`` for a monetary price.
     #[getter]
     fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        if let Some(money) = self.inner.scalar.get_price() {
-            Ok(decimal_to_py(py, money.amount_decimal())?.unbind())
-        } else if let Some(value) = self.inner.scalar.get_unitless() {
-            value.into_py_any(py)
-        } else {
-            Err(crate::errors::value_error(
-                "PriceDatum scalar must be unitless or monetary",
-            ))
-        }
+        market_scalar_to_py(py, &self.inner.scalar).map(|(value, _)| value)
     }
 
     /// Currency code of a monetary price; ``None`` when unitless.

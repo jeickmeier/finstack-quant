@@ -25,6 +25,8 @@ pub struct PyInflationCapFloor {
     pub(crate) inner: InflationCapFloor,
 }
 
+crate::bindings::macros::serde_repr!(PyInflationCapFloor, "InflationCapFloor");
+
 instrument_envelope_methods!(
     PyInflationCapFloor(
         "InflationCapFloor",

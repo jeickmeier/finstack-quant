@@ -22,6 +22,8 @@ pub struct PyAgencyCmo {
     pub(crate) inner: AgencyCmo,
 }
 
+crate::bindings::macros::serde_repr!(PyAgencyCmo, "AgencyCmo");
+
 instrument_envelope_methods!(
     PyAgencyCmo(
         "AgencyCmo",

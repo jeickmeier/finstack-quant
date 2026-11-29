@@ -2,13 +2,15 @@
 
 Verifies ``ArrowTable`` and ``LabeledSeries``: Arrow PyCapsule stream and
 schema exports (``__arrow_c_stream__``, ``__arrow_c_schema__``), zero-copy
-``pyarrow`` / ``polars`` interoperability, pure-Rust ``pandas`` fallback when
+``pyarrow`` / ``polars`` interoperability, native pandas conversion when
 ``pyarrow`` is unavailable, IPC/pickle persistence, dict-like indexing on
 ``LabeledSeries``, and HTML notebook rendering.
 """
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal, localcontext
 import math
 import pickle
 import sys
@@ -121,8 +123,8 @@ def test_arrow_table_html_truncates_over_25_rows() -> None:
     assert "30 rows &times; 2 columns" in html
 
 
-def test_arrow_table_to_pandas_fallback_without_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``to_pandas`` falls back cleanly when ``pyarrow`` is not importable."""
+def test_arrow_table_to_pandas_without_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pandas conversion is identical when ``pyarrow`` is not importable."""
     series_pop = LabeledSeries(["FUND", "BENCH"], [1.25, 0.75], name="sharpe", index_name="ticker")
     series_null = LabeledSeries(["FUND", "BENCH"], [1.25, None], name="sharpe", index_name="ticker")
     series_empty = LabeledSeries([], [], name="sharpe", index_name="ticker")
@@ -130,10 +132,100 @@ def test_arrow_table_to_pandas_fallback_without_pyarrow(monkeypatch: pytest.Monk
     for src in (series_pop, series_null, series_empty):
         at = src.to_arrow()
         expected = at.to_pandas()
-        monkeypatch.setitem(sys.modules, "pyarrow", None)
-        fallback = at.to_pandas()
-        monkeypatch.delitem(sys.modules, "pyarrow")
-        pd.testing.assert_frame_equal(fallback, expected, check_dtype=True)
+        with monkeypatch.context() as patch:
+            patch.setitem(sys.modules, "pyarrow", None)
+            pd.testing.assert_frame_equal(at.to_pandas(), expected, check_dtype=True)
+
+
+def _native_arrow_table(table: pa.Table) -> ArrowTable:
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as stream:
+        stream.write_table(table)
+    return ArrowTable.from_ipc(sink.getvalue().to_pybytes())
+
+
+def test_arrow_table_native_exports_preserve_scalars(monkeypatch: pytest.MonkeyPatch) -> None:
+    """All three native exports preserve scale, precision, dates, and nulls."""
+    large_signed = 2**53 + 1
+    large_unsigned = 2**64 - 1
+    decimal128 = Decimal("-123456789012345678901234567890.2300")
+    decimal256 = Decimal("12345678901234567890123456789012345678901234567890.0200")
+    negative_scale = Decimal("-7.12E+4")
+    first_day = date(1969, 12, 8)
+    second_day = date(2025, 4, 2)
+    arrow = pa.table({
+        "signed": pa.array([large_signed, None], type=pa.int64()),
+        "unsigned": pa.array([None, large_unsigned], type=pa.uint64()),
+        "text": pa.array(["São Paulo", None], type=pa.large_string()),
+        "flag": pa.array([True, None], type=pa.bool_()),
+        "date32": pa.array([first_day, None], type=pa.date32()),
+        "date64": pa.array([None, second_day], type=pa.date64()),
+        "decimal128": pa.array([decimal128, None], type=pa.decimal128(38, 4)),
+        "decimal256": pa.array([None, decimal256], type=pa.decimal256(76, 4)),
+        "negative_scale": pa.array([None, negative_scale], type=pa.decimal128(3, -2)),
+        "Float32": pa.array([float("nan"), None], type=pa.float32()),
+        "Float64": pa.array([None, 2.5], type=pa.float64()),
+        "null": pa.nulls(2),
+    })
+    table = _native_arrow_table(arrow)
+
+    expected = arrow.to_pydict()
+    expected.pop("Float32")
+    frame_with_pyarrow = table.to_pandas()
+    monkeypatch.setitem(sys.modules, "pyarrow", None)
+    with localcontext() as context:
+        context.prec = 3
+        frame = table.to_pandas()
+        cols = table.to_dict()
+        rows = table.to_records()
+
+    pd.testing.assert_frame_equal(frame, frame_with_pyarrow, check_dtype=True)
+    assert {name: cols[name] for name in expected} == expected
+    assert [{name: row[name] for name in expected} for row in rows] == [
+        dict(zip(expected, values, strict=True)) for values in zip(*expected.values(), strict=True)
+    ]
+    assert frame["signed"].iloc[0] == large_signed
+    assert frame["signed"].iloc[1] is pd.NA
+    assert frame["unsigned"].iloc[0] is pd.NA
+    assert frame["unsigned"].iloc[1] == large_unsigned
+    assert frame["text"].tolist() == ["São Paulo", pd.NA]
+    assert frame["flag"].tolist() == [True, pd.NA]
+    assert frame["decimal128"].iloc[0].as_tuple() == decimal128.as_tuple()
+    assert frame["decimal256"].iloc[1].as_tuple() == decimal256.as_tuple()
+    assert cols["decimal128"][0].as_tuple() == decimal128.as_tuple()
+    assert rows[1]["decimal256"].as_tuple() == decimal256.as_tuple()
+    assert rows[1]["negative_scale"].as_tuple() == negative_scale.as_tuple()
+    assert frame["date32"].tolist() == [first_day, None]
+    assert frame["date64"].tolist() == [None, second_day]
+    assert frame["Float32"].dtype == pd.Float32Dtype()
+    assert math.isnan(frame["Float32"].iloc[0])
+    assert frame["Float32"].iloc[1] is pd.NA
+    assert math.isnan(cols["Float32"][0])
+    assert rows[1]["Float32"] is None
+    assert frame["Float64"].iloc[0] is pd.NA
+    assert frame["Float64"].iloc[1] == 2.5
+
+
+@pytest.mark.parametrize("method", ["to_pandas", "to_dict", "to_records"])
+def test_arrow_table_native_exports_reject_unsupported_types(method: str) -> None:
+    """Native exports fail clearly instead of producing a placeholder or another dtype."""
+    arrow = pa.table({"nested": pa.array([], type=pa.list_(pa.int64()))})
+    table = _native_arrow_table(arrow)
+    with pytest.raises(TypeError, match="native Arrow export does not support List"):
+        getattr(table, method)()
+    assert table.to_pyarrow().equals(arrow)
+
+
+def test_arrow_table_native_exports_preserve_duplicate_names_where_representable() -> None:
+    """Pandas keeps both columns when a repeated name would overwrite a dictionary entry."""
+    table = _native_arrow_table(pa.table([[1], [2]], names=["value", "value"]))
+    frame = table.to_pandas()
+    assert frame.columns.tolist() == ["value", "value"]
+    assert frame.iloc[0].tolist() == [1, 2]
+    with pytest.raises(ValueError, match="requires unique column names"):
+        table.to_dict()
+    with pytest.raises(ValueError, match="requires unique column names"):
+        table.to_records()
 
 
 def test_labeled_series_dtypes_and_empty() -> None:
@@ -206,7 +298,7 @@ def test_labeled_series_mapping_protocol_and_exports() -> None:
     assert s.get("MISSING", -1.0) == -1.0
 
     assert s.keys() == ["FUND", "BENCH"]
-    assert s.values() == [1.5, None]
+    assert s.to_list() == [1.5, None]
     assert s.to_list() == [1.5, None]
     assert s.items() == [("FUND", 1.5), ("BENCH", None)]
     assert list(s) == ["FUND", "BENCH"]

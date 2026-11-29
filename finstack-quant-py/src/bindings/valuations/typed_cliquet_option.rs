@@ -25,6 +25,8 @@ pub struct PyCliquetOption {
     pub(crate) inner: CliquetOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCliquetOption, "CliquetOption");
+
 instrument_envelope_methods!(
     PyCliquetOption(
         "CliquetOption",
@@ -60,13 +62,7 @@ impl PyCliquetOption {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cliquet_option", "CliquetOption.reset_dates")]
     #[getter]
     fn reset_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.reset_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.reset_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cliquet_option", "CliquetOption.expiry")]
@@ -84,11 +80,7 @@ impl PyCliquetOption {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cliquet_option", "CliquetOption.past_fixings")]
     #[getter]
     fn past_fixings<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .past_fixings
-            .iter()
-            .map(|(d, x)| crate::bindings::date_utils::date_to_py(py, *d).map(|d| (d, *x)))
-            .collect()
+        crate::bindings::date_utils::dated_values_to_py(py, &self.inner.past_fixings)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_cliquet_option", "CliquetOption.payoff_type")]

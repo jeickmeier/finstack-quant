@@ -18,8 +18,7 @@ use pyo3::types::PyList;
 use spec::{PyScenarioSpec, PyScenarioValidationReport, PyTemplateMetadata};
 use templates::{
     build_from_template, build_template_component, compose_scenarios,
-    list_builtin_template_metadata, list_builtin_templates, list_template_components,
-    parallel_bp_many, validate_scenario_spec,
+    list_builtin_template_metadata, parallel_bp_many, validate_scenario_spec,
 };
 
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -35,10 +34,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compose_scenarios, &m)?)?;
     m.add_function(wrap_pyfunction!(parallel_bp_many, &m)?)?;
     m.add_function(wrap_pyfunction!(validate_scenario_spec, &m)?)?;
-    m.add_function(wrap_pyfunction!(list_builtin_templates, &m)?)?;
     m.add_function(wrap_pyfunction!(list_builtin_template_metadata, &m)?)?;
     m.add_function(wrap_pyfunction!(build_from_template, &m)?)?;
-    m.add_function(wrap_pyfunction!(list_template_components, &m)?)?;
     m.add_function(wrap_pyfunction!(build_template_component, &m)?)?;
     engine::register(py, &m)?;
     horizon::register(py, &m)?;
@@ -68,8 +65,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "compose_scenarios",
             "compute_horizon_return",
             "list_builtin_template_metadata",
-            "list_builtin_templates",
-            "list_template_components",
             "parallel_bp_many",
             "schema",
             "validate_scenario_spec",

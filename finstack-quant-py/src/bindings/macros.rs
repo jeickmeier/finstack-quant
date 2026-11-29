@@ -13,8 +13,8 @@
 ///   by its `Deserialize` impl.
 /// - Pass `module = "finstack_quant.domain"` to take the `to_json`, `from_json`
 ///   and `__reduce__` docstrings from that module's stubs.
-/// - Append `to_dict` to also generate `to_dict`, returning the canonical
-///   serde shape as a plain `dict`.
+/// - Append `to_dict` with `module = "finstack_quant.domain"` to also
+///   generate `to_dict`, returning the canonical serde shape as a plain `dict`.
 /// - Append `arc` when the wrapper holds `inner: Arc<T>`. Such types (curves,
 ///   surfaces) do not derive `PartialEq` in Rust, so this arm also emits
 ///   `__eq__` comparing the canonical JSON wire form.
@@ -61,10 +61,6 @@ macro_rules! wire_methods {
         $crate::bindings::macros::wire_methods!(@json $py_type, $rust_type, $name, [], |inner| inner);
         $crate::bindings::macros::wire_methods!(@reduce $py_type);
     };
-    ($py_type:ident, $rust_type:ty, $name:literal, to_dict) => {
-        $crate::bindings::macros::wire_methods!($py_type, $rust_type, $name);
-        $crate::bindings::macros::wire_methods!(@to_dict $py_type);
-    };
     ($py_type:ident, $rust_type:ty, $name:literal, module = $module:literal, validate) => {
         $crate::bindings::macros::wire_methods!(@documented_json $py_type, $rust_type, $name, [], |inner| {
             inner.validate().map_err($crate::errors::core_to_py)?;
@@ -93,19 +89,6 @@ macro_rules! wire_methods {
             inner
         });
         $crate::bindings::macros::wire_methods!(@reduce $py_type);
-    };
-    ($py_type:ident, $rust_type:ty, $name:literal, validate, to_dict) => {
-        $crate::bindings::macros::wire_methods!($py_type, $rust_type, $name, validate);
-        $crate::bindings::macros::wire_methods!(@to_dict $py_type);
-    };
-    (@to_dict $py_type:ident) => {
-        $crate::bindings::macros::wire_methods!(
-            @documented_to_dict $py_type,
-            concat!(
-                "Return every field as a plain ``dict`` (canonical serde shape).\n\n",
-                "Raises\n------\nValueError\n    If the value cannot be serialized."
-            )
-        );
     };
     (@documented_to_dict $py_type:ident, $doc:expr_2021) => {
         #[::pyo3::pymethods]
@@ -267,6 +250,27 @@ macro_rules! wire_methods {
     };
 }
 pub(crate) use wire_methods;
+
+/// Generate `__repr__` for a wrapper holding `inner: T` where `T: Serialize`.
+///
+/// `serde_repr!(PyType, "Name")` renders `Name(id=..., field=value, ...)` from
+/// the fields the wire form names (`repr_id_first_from_serde`): the `id` when
+/// there is one, then the first few fields, with collections summarised. A
+/// wrapper whose identifying fields deserve their own wording writes
+/// `__repr__` by hand instead; a class has one or the other, and
+/// `tests/test_repr.py` fails when it has neither.
+macro_rules! serde_repr {
+    ($py_type:ident, $name:literal) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            /// Return ``repr(self)``.
+            fn __repr__(&self) -> String {
+                $crate::bindings::repr_support::repr_id_first_from_serde($name, &self.inner)
+            }
+        }
+    };
+}
+pub(crate) use serde_repr;
 
 /// Generate the class surface of an enum-like wrapper holding
 /// `pub(crate) inner: T` for a `Copy + PartialEq` Rust enum `T`.

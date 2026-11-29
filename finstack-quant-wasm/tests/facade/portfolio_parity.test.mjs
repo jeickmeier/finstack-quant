@@ -281,7 +281,11 @@ test('Portfolio.builder builds the same portfolio as Python', () => {
   let builder = portfolio.Portfolio.builder(spec.id, spec.base_currency, spec.as_of)
     .name('Desk book')
     .entity({ id: 'FUND', name: null });
-  for (const position of spec.positions) builder = builder.position(position);
+  for (const position of spec.positions) {
+    const holding = portfolio.Position.fromJson(JSON.stringify(position));
+    builder = builder.position(holding);
+    holding.free();
+  }
   const built = builder.tag('desk', 'rates').meta('owner', { team: 'rates' }).build();
   assertClose(JSON.parse(built.toJson()), expected.builder_spec);
   // `toSpec` is the plain-object form of the same Rust `Portfolio::to_spec`.
@@ -301,12 +305,16 @@ test('Portfolio.builder builds the same portfolio as Python', () => {
   assert.throws(
     () =>
       portfolio.Portfolio.builder('book', 'USD', '2025-01-01')
-        .position({ ...spec.positions[0], entity_id: 'MISSING' })
+        .position(
+          portfolio.Position.fromJson(
+            JSON.stringify({ ...spec.positions[0], entity_id: 'MISSING' })
+          )
+        )
         .build(),
     (error) => error.kind === 'not_found' && /unknown entity 'MISSING'/.test(error.message)
   );
   assert.throws(
-    () => portfolio.Portfolio.builder('book', 'USD', '2025-01-01').position({ nope: 1 }),
+    () => portfolio.Position.fromJson('{"nope":1}'),
     (error) => error.kind === 'validation'
   );
 });

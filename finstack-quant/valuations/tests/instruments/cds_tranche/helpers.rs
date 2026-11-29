@@ -211,7 +211,8 @@ pub fn mezzanine_tranche() -> CdsTranche {
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         maturity_5y(),
         500.0, // 5% running coupon
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = ScheduleParams::quarterly_act360();
     with_imm_dates(
         CdsTranche::new(
@@ -235,7 +236,8 @@ pub fn equity_tranche() -> CdsTranche {
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         maturity_5y(),
         1000.0, // 10% running coupon (typical for equity)
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = ScheduleParams::quarterly_act360();
     with_imm_dates(
         CdsTranche::new(
@@ -261,7 +263,8 @@ pub fn senior_tranche() -> CdsTranche {
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         maturity_5y(),
         100.0, // 1% running coupon (typical for senior)
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = ScheduleParams::quarterly_act360();
     with_imm_dates(
         CdsTranche::new(
@@ -292,7 +295,8 @@ pub fn custom_tranche(
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         maturity_5y(),
         coupon_bp,
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = ScheduleParams::quarterly_act360();
     with_imm_dates(
         CdsTranche::new(

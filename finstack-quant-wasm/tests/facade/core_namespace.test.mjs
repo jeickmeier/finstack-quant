@@ -676,8 +676,8 @@ test('FxMatrix exposes the atomic batch setter without a singleton alias', () =>
   );
 });
 
-test('FxMatrix.direct uses reciprocal quotes and requires an explicit pivot for crosses', () => {
-  const fx = core.FxMatrix.direct();
+test('FxMatrix with no pivot uses reciprocal quotes and requires an explicit pivot for crosses', () => {
+  const fx = new core.FxMatrix(null);
   const policy = core.FxConversionPolicy.cashflowDate();
   fx.setQuotes([
     ['EUR', 'USD', 1.1],

@@ -25,6 +25,8 @@ pub struct PyCmsSpreadOption {
     pub(crate) inner: CmsSpreadOption,
 }
 
+crate::bindings::macros::serde_repr!(PyCmsSpreadOption, "CmsSpreadOption");
+
 instrument_envelope_methods!(
     PyCmsSpreadOption(
         "CmsSpreadOption",

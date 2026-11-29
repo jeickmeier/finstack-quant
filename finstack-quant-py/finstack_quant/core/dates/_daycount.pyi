@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import datetime
 from typing import Optional, Union
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates._tenor import Tenor
 
 # Day-count conventions
 
-class DayCount:
+class DayCount(_FactoryOnly):
     """
     Day-count convention for year-fraction calculations.
 

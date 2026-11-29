@@ -334,11 +334,14 @@ pub(super) struct PyDcfInputs {
     pub(super) inner: DcfInputs,
 }
 
+crate::bindings::macros::serde_repr!(PyDcfInputs, "DcfInputs");
+
 #[pymethods]
 impl PyDcfInputs {
     #[new]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfInputs.__init__")]
     #[pyo3(signature = (*, wacc, terminal_value, ufcf_node=DEFAULT_UFCF_NODE, net_debt_override=None))]
+    #[pyo3(text_signature = "(*, wacc, terminal_value, ufcf_node='ufcf', net_debt_override=None)")]
     fn new(
         wacc: f64,
         terminal_value: &PyTerminalValueSpec,
@@ -368,6 +371,8 @@ pub(super) struct PyDcfOptions {
     inner: DcfOptions,
 }
 
+crate::bindings::macros::serde_repr!(PyDcfOptions, "DcfOptions");
+
 #[pymethods]
 impl PyDcfOptions {
     #[new]
@@ -393,6 +398,8 @@ impl PyDcfOptions {
 pub(crate) struct PyStatementValuationCut {
     pub(crate) inner: StatementValuationCut,
 }
+
+crate::bindings::macros::serde_repr!(PyStatementValuationCut, "StatementValuationCut");
 
 #[pymethods]
 impl PyStatementValuationCut {
@@ -425,6 +432,8 @@ impl PyStatementValuationCut {
 pub(super) struct PyDcfProjection {
     inner: DcfProjection,
 }
+
+crate::bindings::macros::serde_repr!(PyDcfProjection, "DcfProjection");
 
 #[pymethods]
 impl PyDcfProjection {
@@ -460,6 +469,8 @@ pub(super) struct PyTerminalFcffBasis {
     inner: TerminalFcffBasis,
 }
 
+crate::bindings::macros::serde_repr!(PyTerminalFcffBasis, "TerminalFcffBasis");
+
 #[pymethods]
 impl PyTerminalFcffBasis {
     #[staticmethod]
@@ -492,6 +503,8 @@ impl PyTerminalFcffBasis {
 pub(super) struct PyCorporateDcfRequest {
     pub(super) inner: CorporateDcfRequest,
 }
+
+crate::bindings::macros::serde_repr!(PyCorporateDcfRequest, "CorporateDcfRequest");
 
 #[pymethods]
 impl PyCorporateDcfRequest {

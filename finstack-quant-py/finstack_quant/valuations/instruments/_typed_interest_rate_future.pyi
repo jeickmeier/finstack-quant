@@ -5,13 +5,15 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
+from finstack_quant._wire.valuations import FutureContractSpecs, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InterestRateFuture:
+class InterestRateFuture(_FactoryOnly):
     """Listed short-term interest-rate (STIR) future valued off forward and convexity conventions.
 
     Examples
@@ -77,8 +79,8 @@ class InterestRateFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> InterestRateFuture:
+    @staticmethod
+    def from_json(json: str) -> InterestRateFuture:
         """
         Deserialize a validated InterestRateFuture from its canonical v1 envelope.
 
@@ -474,7 +476,7 @@ class InterestRateFuture:
         """
         ...
 
-class InterestRateFutureBuilder:
+class InterestRateFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
     Examples
@@ -625,12 +627,12 @@ class InterestRateFutureBuilder:
         """
         ...
 
-    def contract_specs(self, value: dict[str, object]) -> InterestRateFutureBuilder:
+    def contract_specs(self, value: FutureContractSpecs) -> InterestRateFutureBuilder:
         """Set the contract's contract specs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FutureContractSpecs
             Exchange face, price tick, cycle months and optional decimal convexity adjustment.
 
         Returns
@@ -787,13 +789,13 @@ class InterestRateFutureBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> InterestRateFutureBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> InterestRateFutureBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -832,13 +834,13 @@ class InterestRateFutureBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> InterestRateFutureBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> InterestRateFutureBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
-from finstack_quant.cashflows.builder import CashFlowSchedule
+from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.core.types import Attributes, Rate
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    DdtlSpec,
+    InstrumentPricingOverrides,
+    LoanCallSchedule,
+    OidEirSpec,
+    ScenarioPricingOverrides,
+    TermLoanCovenantEvents,
+    UpfrontFee,
+)
 
-class TermLoan:
+class TermLoan(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``TermLoan`` instrument.
 
@@ -120,8 +128,8 @@ class TermLoan:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> TermLoan:
+    @staticmethod
+    def from_json(json: str) -> TermLoan:
         """
         Deserialize a validated TermLoan from its canonical v1 envelope.
 
@@ -688,7 +696,7 @@ class TermLoan:
         """
         ...
 
-class TermLoanBuilder:
+class TermLoanBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`TermLoan`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -1081,13 +1089,13 @@ class TermLoanBuilder:
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
-    def upfront_fee(self, value: dict[str, object]) -> TermLoanBuilder:
+    def upfront_fee(self, value: UpfrontFee) -> TermLoanBuilder:
         """
         Set the upfront (arrangement or OID) fee paid on the issue date.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : UpfrontFee
             The ``UpfrontFee`` serde form, as a ``dict``:
             ``{"amount": Money}`` for an absolute fee (a ``Money`` or its
             ``{"amount": "20000", "currency": "USD"}`` dict) or
@@ -1106,13 +1114,13 @@ class TermLoanBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not match the ``UpfrontFee`` shape.
         """
         ...
-    def ddtl(self, value: dict[str, object]) -> TermLoanBuilder:
+    def ddtl(self, value: DdtlSpec) -> TermLoanBuilder:
         """
         Set the delayed-draw (DDTL) specification.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : DdtlSpec
             Rust ``DdtlSpec`` in serde form (a ``dict``), e.g. ``TermLoan.example_floating_with_ddtl().ddtl``.
 
         Returns
@@ -1126,13 +1134,13 @@ class TermLoanBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``DdtlSpec``.
         """
         ...
-    def covenants(self, value: dict[str, object]) -> TermLoanBuilder:
+    def covenants(self, value: TermLoanCovenantEvents) -> TermLoanBuilder:
         """
         Set the covenant event schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : TermLoanCovenantEvents
             Rust ``TermLoanCovenantEvents`` in serde form (a ``dict``), e.g. ``{"events": [...]}``.
 
         Returns
@@ -1146,13 +1154,13 @@ class TermLoanBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``TermLoanCovenantEvents``.
         """
         ...
-    def oid_eir(self, value: dict[str, object]) -> TermLoanBuilder:
+    def oid_eir(self, value: OidEirSpec) -> TermLoanBuilder:
         """
         Set the OID / effective-interest-rate specification.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : OidEirSpec
             Rust ``OidEirSpec`` in serde form (a ``dict``), e.g. ``{"include_fees": false}``.
 
         Returns
@@ -1166,13 +1174,13 @@ class TermLoanBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``OidEirSpec``.
         """
         ...
-    def call_schedule(self, value: dict[str, object]) -> TermLoanBuilder:
+    def call_schedule(self, value: LoanCallSchedule) -> TermLoanBuilder:
         """
         Set the prepayment (call) schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : LoanCallSchedule
             Rust ``LoanCallSchedule`` in serde form (a ``dict``), e.g. ``TermLoan.example_callable().call_schedule``.
 
         Returns
@@ -1206,13 +1214,13 @@ class TermLoanBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> TermLoanBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> TermLoanBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1249,13 +1257,13 @@ class TermLoanBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> TermLoanBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> TermLoanBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

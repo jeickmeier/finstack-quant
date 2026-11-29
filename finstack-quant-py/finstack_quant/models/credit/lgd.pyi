@@ -14,11 +14,12 @@ Examples
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -370,7 +371,21 @@ class CollateralPiece:
 
     """
 
-    def __init__(self, collateral_type: str, book_value: float, haircut: float) -> None:
+    def __init__(
+        self,
+        collateral_type: Literal[
+            "cash",
+            "securities",
+            "receivables",
+            "inventory",
+            "equipment",
+            "real_estate",
+            "intellectual_property",
+            "other",
+        ],
+        book_value: float,
+        haircut: float,
+    ) -> None:
         """
         Build a collateral piece.
 
@@ -724,7 +739,7 @@ class WorkoutCosts:
         """
         ...
 
-class WorkoutLgdResult:
+class WorkoutLgdResult(_FactoryOnly):
     """
     Net recovery, LGD, and recovery rate from a workout evaluation.
 
@@ -933,7 +948,7 @@ class WorkoutLgdResult:
         """
         ...
 
-class WorkoutLgd:
+class WorkoutLgd(_FactoryOnly):
     """
     Workout (collateral-waterfall) LGD model built via ``WorkoutLgd.builder()``.
 
@@ -993,27 +1008,6 @@ class WorkoutLgd:
         -------
         WorkoutLgdResult
             Consistent ``net_recovery`` / ``lgd`` / ``recovery_rate``.
-
-        Raises
-        ------
-        ValueError
-            If ``ead`` is non-finite or non-positive.
-        """
-        ...
-
-    def net_recovery(self, ead: float) -> float:
-        """
-        Net recovery amount at ``ead``.
-
-        Parameters
-        ----------
-        ead : float
-            Exposure at default (> 0).
-
-        Returns
-        -------
-        float
-            Post-cost, discounted recovery amount (floored at zero).
 
         Raises
         ------
@@ -1227,7 +1221,7 @@ class WorkoutLgd:
         """
         ...
 
-class WorkoutLgdBuilder:
+class WorkoutLgdBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`WorkoutLgd`; obtain via ``WorkoutLgd.builder()``.
 
@@ -1365,7 +1359,7 @@ class WorkoutLgdBuilder:
         """
         ...
 
-class DownturnLgd:
+class DownturnLgd(_FactoryOnly):
     """
     Downturn LGD adjuster (stressed approximation or regulatory floor).
 
@@ -1882,7 +1876,14 @@ def seniority_calibration_ids() -> list[str]:
     ...
 
 def seniority_recovery_stats(
-    seniority: str,
+    seniority: Literal[
+        "1st_lien_secured",
+        "2nd_lien_secured",
+        "senior_secured",
+        "senior_unsecured",
+        "subordinated",
+        "junior_subordinated",
+    ],
     calibration_id: str,
 ) -> BetaRecovery:
     """

@@ -90,6 +90,7 @@ __all__ = [
     "RollupSpec",
     "StatementResult",
     "WaterfallSpec",
+    "merge_into_results",
     "normalize",
     "parse_and_compile",
     "parse_formula",

@@ -35,10 +35,17 @@ impl PyTermOutSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_asset_backed_facility.facility_terms", "TermOutSpec.__init__")]
     #[new]
     #[pyo3(text_signature = "(months)")]
-    fn new(months: u32) -> Self {
-        Self {
-            inner: TermOutSpec { months },
+    pub(super) fn new(months: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if crate::bindings::dataframe_utils::is_bool_scalar(months) {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "term-out months must be an integer, not bool",
+            ));
         }
+        Ok(Self {
+            inner: TermOutSpec {
+                months: months.extract()?,
+            },
+        })
     }
 
     /// Return ``repr(self)``.

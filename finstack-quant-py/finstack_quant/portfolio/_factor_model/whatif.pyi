@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor.risk import RiskDecomposition
 
 # factor_model typed result classes (Slice 8)
 
-class FactorContributionDelta:
+class FactorContributionDelta(_FactoryOnly):
     """
     Per-factor contribution change between a baseline and a scenario.
 
@@ -22,8 +23,8 @@ class FactorContributionDelta:
     ('Rates', 0.1)
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> FactorContributionDelta:
+    @staticmethod
+    def from_json(json: str) -> FactorContributionDelta:
         """
         Deserialize a factor contribution delta from canonical JSON.
 
@@ -125,7 +126,7 @@ class FactorContributionDelta:
         """
         ...
 
-class WhatIfResult:
+class WhatIfResult(_FactoryOnly):
     """
     Result of a position what-if scenario.
 
@@ -138,8 +139,8 @@ class WhatIfResult:
     []
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> WhatIfResult:
+    @staticmethod
+    def from_json(json: str) -> WhatIfResult:
         """
         Deserialize a what-if result from canonical JSON.
 
@@ -309,7 +310,7 @@ class WhatIfResult:
         """
         ...
 
-class StressResult:
+class StressResult(_FactoryOnly):
     """
     Result of a factor-stress scenario.
 
@@ -324,8 +325,8 @@ class StressResult:
     -10.0
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> StressResult:
+    @staticmethod
+    def from_json(json: str) -> StressResult:
         """
         Deserialize a stress result from canonical JSON.
 
@@ -498,7 +499,7 @@ class StressResult:
         """
         ...
 
-class StressPnl:
+class StressPnl(_FactoryOnly):
     """
     P&L-only result of a factor-stress scenario.
 
@@ -515,8 +516,8 @@ class StressPnl:
     (-10.0, [('P1', -10.0)])
     """
 
-    @classmethod
-    def from_json(cls, json: str) -> StressPnl:
+    @staticmethod
+    def from_json(json: str) -> StressPnl:
         """
         Deserialize a stress P&L result from canonical JSON.
 

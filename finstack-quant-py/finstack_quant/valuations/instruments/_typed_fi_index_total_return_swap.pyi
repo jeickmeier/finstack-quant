@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    FinancingLegSpec,
+    IndexUnderlyingParams,
+    InstrumentPricingOverrides,
+    OtcMarginSpec,
+    ScenarioPricingOverrides,
+    TrsScheduleSpec,
+)
 
-class FiIndexTotalReturnSwap:
+class FiIndexTotalReturnSwap(_FactoryOnly):
     """Total-return swap on a fixed-income index priced with a carry model.
 
     Examples
@@ -75,8 +83,8 @@ class FiIndexTotalReturnSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> FiIndexTotalReturnSwap:
+    @staticmethod
+    def from_json(json: str) -> FiIndexTotalReturnSwap:
         """
         Deserialize a validated FiIndexTotalReturnSwap from its canonical v1 envelope.
 
@@ -412,7 +420,7 @@ class FiIndexTotalReturnSwap:
         """
         ...
 
-class FiIndexTotalReturnSwapBuilder:
+class FiIndexTotalReturnSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -481,12 +489,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def underlying(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def underlying(self, value: IndexUnderlyingParams) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's underlying.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : IndexUnderlyingParams
             Underlying index parameters (index ID, yield, duration, base currency).
 
         Returns
@@ -501,12 +509,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def financing_leg(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def financing_leg(self, value: FinancingLegSpec) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's financing leg.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FinancingLegSpec
             Financing leg specification (curves, spread, day count).
 
         Returns
@@ -521,12 +529,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def schedule(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def schedule(self, value: TrsScheduleSpec) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's schedule.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : TrsScheduleSpec
             Schedule specification (payment dates and frequency).
 
         Returns
@@ -601,12 +609,12 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def margin_spec(self, value: dict[str, object] | None) -> FiIndexTotalReturnSwapBuilder:
+    def margin_spec(self, value: OtcMarginSpec | None) -> FiIndexTotalReturnSwapBuilder:
         """Set the contract's margin spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : OtcMarginSpec | None
             Optional OTC margin specification for VM/IM. Fixed income index TRS use duration-based margin calculations.
 
         Returns
@@ -643,13 +651,13 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FiIndexTotalReturnSwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -690,13 +698,13 @@ class FiIndexTotalReturnSwapBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> FiIndexTotalReturnSwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> FiIndexTotalReturnSwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

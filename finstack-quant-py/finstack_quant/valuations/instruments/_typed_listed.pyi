@@ -4,32 +4,7 @@ from datetime import date
 from typing import Any, Literal, NotRequired, TypedDict, Unpack
 
 from finstack_quant.core.currency import Currency
-
-class CashSettlement(TypedDict):
-    """Cash settlement of final exchange variation margin.
-
-    Examples
-    --------
-    >>> from finstack_quant.valuations.instruments import ListedFutureTerms
-    >>> terms = ListedFutureTerms(2, 1000, "USD", 112.25, "2025-09-19", "2025-09-30", "long")
-    >>> _ = terms.with_settlement({"type": "cash"})
-    """
-
-    type: Literal["cash"]
-
-class PhysicalSettlement(TypedDict):
-    """Delivery of a specified asset and quantity per exchange contract.
-
-    Examples
-    --------
-    >>> from finstack_quant.valuations.instruments import ListedFutureTerms
-    >>> terms = ListedFutureTerms(2, 1000, "USD", 112.25, "2025-09-19", "2025-09-30", "long")
-    >>> _ = terms.with_settlement({"type": "physical", "asset": "UST-BASKET", "quantity_per_contract": 100_000})
-    """
-
-    type: Literal["physical"]
-    asset: str
-    quantity_per_contract: float
+from finstack_quant._wire.valuations import ListedFutureSettlement
 
 class ListedFutureTerms:
     """Standard position, price units and lifecycle terms for a listed future.
@@ -120,12 +95,12 @@ class ListedFutureTerms:
         """
         ...
 
-    def with_settlement(self, settlement: CashSettlement | PhysicalSettlement) -> ListedFutureTerms:
+    def with_settlement(self, settlement: ListedFutureSettlement) -> ListedFutureTerms:
         """Replace the contract's final settlement policy on a copy.
 
         Parameters
         ----------
-        settlement : CashSettlement or PhysicalSettlement
+        settlement : ListedFutureSettlement
             Cash settlement, or physical delivery of a named asset with a
             positive finite quantity per exchange contract.
 

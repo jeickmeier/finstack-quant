@@ -273,7 +273,7 @@ class TestReturnRiskMetrics:
     def test_cagr_returns_one_per_ticker(self, perf_prices: Performance) -> None:
         values = perf_prices.cagr()
         assert list(values.index) == ["ACME", "BENCH"]
-        assert all(isinstance(v, float) for v in values.values())
+        assert all(isinstance(v, float) for v in values.to_list())
 
     def test_cagr_act365f_label_matches_default(self, perf_prices: Performance) -> None:
         default = perf_prices.cagr()
@@ -346,13 +346,13 @@ class TestReturnRiskMetrics:
         for getter in (perf_prices.value_at_risk, perf_prices.expected_shortfall):
             values = getter(0.95)
             assert list(values.index) == ["ACME", "BENCH"]
-            assert all(math.isfinite(v) for v in values.values())
+            assert all(math.isfinite(v) for v in values.to_list())
 
     def test_higher_moments_finite(self, perf_prices: Performance) -> None:
         for getter in (perf_prices.skewness, perf_prices.kurtosis):
             values = getter()
             assert list(values.index) == ["ACME", "BENCH"]
-            assert all(math.isfinite(v) for v in values.values())
+            assert all(math.isfinite(v) for v in values.to_list())
 
     def test_to_pandas_and_polars_have_one_row_per_ticker(self, perf_prices: Performance) -> None:
         summary = perf_prices.to_pandas(risk_free_rate=0.0, mar=0.0, omega_threshold=0.0, confidence=0.95)
@@ -391,8 +391,8 @@ class TestScalarMetricSeries:
 
     def test_label_access_matches_positional(self, perf_prices: Performance) -> None:
         vols = perf_prices.volatility(annualize=True)
-        assert vols["ACME"] == vols.values()[0]
-        assert vols["BENCH"] == vols.values()[1]
+        assert vols["ACME"] == vols.to_list()[0]
+        assert vols["BENCH"] == vols.to_list()[1]
 
     def test_concat_yields_metric_named_columns(self, perf_prices: Performance) -> None:
         df = pd.concat(
@@ -600,8 +600,13 @@ class TestMultiFactor:
         with pytest.raises(ValueError, match="duplicate factor date"):
             perf_prices.multi_factor_greeks("ACME", duplicate, 0.0)
         frame.loc[dates[0], "factor"] = float("inf")
-        with pytest.raises(ValueError, match="aligned factor return must be finite"):
+        with pytest.raises(AnalyticsError, match=r"[Nn]on-finite"):
             perf_prices.multi_factor_greeks("ACME", frame, 0.0)
+
+    def test_multi_factor_rejects_boolean_predictors(self, perf_prices: Performance) -> None:
+        n = len(perf_prices.get_dates())
+        with pytest.raises(TypeError, match="not bool"):
+            perf_prices.multi_factor_greeks("ACME", [[True] * n], 0.0)
 
     def test_multi_factor_rejects_non_finite_inputs(self, perf_prices: Performance) -> None:
         n = len(perf_prices.get_dates())
@@ -852,7 +857,7 @@ class TestPolarsAndDateCol:
             perf.multi_factor_greeks("ACME", factor_pl.filter(pl.col("obs") != active[0]), 0.0)
         with pytest.raises(ValueError, match="duplicate factor date"):
             perf.multi_factor_greeks("ACME", pl.concat([factor_pl, factor_pl.head(1)]), 0.0)
-        with pytest.raises(ValueError, match="aligned factor return must be finite"):
+        with pytest.raises(AnalyticsError, match=r"[Nn]on-finite"):
             perf.multi_factor_greeks(
                 "ACME",
                 factor_pl.with_columns(

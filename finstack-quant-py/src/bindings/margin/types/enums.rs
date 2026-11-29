@@ -17,6 +17,8 @@ pub struct PyImCollateralResult {
     pub(crate) inner: fm::types::ImCollateralResult,
 }
 
+crate::bindings::macros::serde_repr!(PyImCollateralResult, "ImCollateralResult");
+
 py_getters!(PyImCollateralResult |s| {
     /// Gross model IM before contractual terms. Amount is in major units of `currency`.
     gross_initial_margin -> f64 = s.inner.gross_initial_margin.amount();

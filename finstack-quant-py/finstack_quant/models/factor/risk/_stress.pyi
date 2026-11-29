@@ -9,9 +9,10 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class StressPositionEntry:
+class StressPositionEntry(_FactoryOnly):
     """
     Single position's contribution to tail stress.
 
@@ -232,7 +233,7 @@ class StressPositionEntry:
         """
         ...
 
-class TailScenarioBreakdown:
+class TailScenarioBreakdown(_FactoryOnly):
     """
     Breakdown of a single tail scenario.
 
@@ -506,7 +507,7 @@ class TailScenarioBreakdown:
         """
         ...
 
-class StressAttribution:
+class StressAttribution(_FactoryOnly):
     """
     Per-position attribution of portfolio losses in tail scenarios.
 

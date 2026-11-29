@@ -514,6 +514,10 @@ impl PyScenarioResults {
 
     /// Build a side-by-side comparison table across every evaluated scenario.
     ///
+    /// Columns include the period, metric, each scenario value and each
+    /// non-baseline scenario's relative change as a decimal fraction. A
+    /// near-zero baseline yields ``NaN`` for the relative change.
+    ///
     /// Parameters
     /// ----------
     /// metrics : list[str]
@@ -530,38 +534,13 @@ impl PyScenarioResults {
     ///     If the result set or `metrics` is empty.
     /// KeyError
     ///     If a metric in ``metrics`` is not a node of the baseline scenario.
-    #[pyo3(text_signature = "(metrics)")]
+    #[pyo3(text_signature = "($self, metrics)")]
     fn to_comparison_table(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
-        let table = self.comparison_table(&metrics)?;
-        PyArrowTable::from_envelope(&table)
-    }
-
-    /// Export the scenario comparison as an ``ArrowTable``.
-    ///
-    /// Columns: ``period``, ``metric``, one column per scenario name holding
-    /// that scenario's metric value, and one ``{scenario}_vs_{baseline}_frac``
-    /// column per non-baseline scenario holding the relative change as a
-    /// decimal fraction (``0.1`` = +10%, ``NaN`` on a near-zero baseline). The
-    /// ``_frac`` suffix states the unit: multiply by 100 for percent.
-    /// One row per (metric, period) pair.
-    ///
-    /// This is the same table as ``to_comparison_table`` — both call one Rust
-    /// implementation, so the two cannot drift apart.
-    ///
-    /// Parameters
-    /// ----------
-    /// metrics : list[str]
-    ///     Node identifiers to include as rows.
-    ///
-    /// Raises
-    /// ------
-    /// ValueError
-    ///     If the result set or ``metrics`` is empty.
-    /// KeyError
-    ///     If a metric in ``metrics`` is not a node of the baseline scenario.
-    #[pyo3(text_signature = "(metrics)")]
-    fn to_arrow(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
-        let table = self.comparison_table(&metrics)?;
+        let refs: Vec<&str> = metrics.iter().map(String::as_str).collect();
+        let table = self
+            .inner
+            .to_comparison_table(&refs)
+            .map_err(crate::errors::statements_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
 
@@ -580,8 +559,7 @@ impl PyScenarioResults {
     ///     If a metric in ``metrics`` is not a node of the baseline scenario.
     #[pyo3(text_signature = "(metrics)")]
     fn to_pandas<'py>(&self, py: Python<'py>, metrics: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
-        let table = self.comparison_table(&metrics)?;
-        let arrow = Bound::new(py, PyArrowTable::from_envelope(&table)?)?;
+        let arrow = Bound::new(py, self.to_comparison_table(metrics)?)?;
         PyArrowTable::to_pandas(&arrow, py)
     }
 
@@ -600,8 +578,7 @@ impl PyScenarioResults {
     ///     If a metric in ``metrics`` is not a node of the baseline scenario.
     #[pyo3(text_signature = "(metrics)")]
     fn to_polars<'py>(&self, py: Python<'py>, metrics: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
-        let table = self.comparison_table(&metrics)?;
-        let arrow = Bound::new(py, PyArrowTable::from_envelope(&table)?)?;
+        let arrow = Bound::new(py, self.to_comparison_table(metrics)?)?;
         PyArrowTable::to_polars(&arrow, py)
     }
 
@@ -624,27 +601,12 @@ impl PyScenarioResults {
         py: Python<'py>,
         metrics: Vec<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let table = self.comparison_table(&metrics)?;
-        let arrow = Bound::new(py, PyArrowTable::from_envelope(&table)?)?;
+        let arrow = Bound::new(py, self.to_comparison_table(metrics)?)?;
         PyArrowTable::to_pyarrow(&arrow, py)
     }
 }
 
 wire_methods!(PyScenarioResults, ScenarioResults, "ScenarioResults");
-
-impl PyScenarioResults {
-    /// Build the canonical comparison table shared by `to_comparison_table`
-    /// and the tabular export methods.
-    fn comparison_table(
-        &self,
-        metrics: &[String],
-    ) -> PyResult<finstack_quant_core::table::TableEnvelope> {
-        let refs: Vec<&str> = metrics.iter().map(String::as_str).collect();
-        self.inner
-            .to_comparison_table(&refs)
-            .map_err(crate::errors::statements_to_py)
-    }
-}
 
 /// Variance between two named scenarios in an evaluated scenario set.
 #[pyclass(

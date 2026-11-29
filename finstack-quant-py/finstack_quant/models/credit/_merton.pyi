@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import CreditRating
 import datetime
 import numpy as np
@@ -14,8 +15,9 @@ from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any
 from finstack_quant.models.credit import pd
 from finstack_quant.models.credit._paths import SimulatedPaths
+from finstack_quant._wire.models import MertonReportRequest
 
-class MertonBarrierType:
+class MertonBarrierType(_FactoryOnly):
     """
     Default barrier monitoring convention for structural credit models.
 
@@ -145,7 +147,7 @@ class MertonBarrierType:
         """
         ...
 
-class AssetDynamics:
+class AssetDynamics(_FactoryOnly):
     """
     Asset return dynamics specification for structural credit models.
 
@@ -312,7 +314,7 @@ class AssetDynamics:
         """
         ...
 
-class MertonReport:
+class MertonReport(_FactoryOnly):
     """
     One Merton report: the model, its term structure, grades and CDS terms.
 
@@ -712,7 +714,7 @@ class MertonReport:
         """
         ...
 
-def merton_report(request: dict[str, Any]) -> MertonReport:
+def merton_report(request: MertonReportRequest) -> MertonReport:
     """
     Compute a Merton report in one call.
 
@@ -722,7 +724,7 @@ def merton_report(request: dict[str, Any]) -> MertonReport:
 
     Parameters
     ----------
-    request : dict[str, Any]
+    request : MertonReportRequest
         ``MertonReportRequest`` as a dict: ``source`` (``{"kind":
         "model", "model": ...}`` with canonical `MertonModel` JSON, or
         ``{"kind": "equity", "equity_value", "equity_vol", "short_term_debt",
@@ -777,6 +779,9 @@ class MertonModel:
         asset_vol: float,
         debt_barrier: float,
         risk_free_rate: float,
+        payout_rate: float | None = None,
+        barrier_type: MertonBarrierType | None = None,
+        dynamics: AssetDynamics | None = None,
     ) -> None:
         """
         Construct a Merton structural model from firm asset inputs.
@@ -791,11 +796,18 @@ class MertonModel:
             Default barrier, typically total debt face value.
         risk_free_rate : float
             Continuously compounded risk-free rate as a decimal.
+        payout_rate : float or None, optional
+            Continuously compounded dividend rate as a decimal. Defaults to zero.
+        barrier_type : MertonBarrierType or None, optional
+            Default monitoring rule. Defaults to a terminal barrier.
+        dynamics : AssetDynamics or None, optional
+            Asset return process. Defaults to geometric Brownian motion.
 
         Raises
         ------
         ValueError
-            If inputs are non-finite or out of range.
+            If inputs are non-finite or out of range or the barrier and dynamics
+            are incompatible.
 
         Sources
         -------
@@ -1007,68 +1019,6 @@ class MertonModel:
         >>> from finstack_quant.models.credit import MertonModel
         >>> MertonModel.kmv_default_point(40.0, 120.0)
         100.0
-
-        """
-        ...
-
-    @staticmethod
-    def new_with_dynamics(
-        asset_value: float,
-        asset_vol: float,
-        debt_barrier: float,
-        risk_free_rate: float,
-        payout_rate: float,
-        barrier_type: MertonBarrierType,
-        dynamics: AssetDynamics,
-    ) -> MertonModel:
-        """
-        Construct a Merton model with explicit barrier and dynamics specifications.
-
-        Parameters
-        ----------
-        asset_value : float
-            Current firm asset value.
-        asset_vol : float
-            Asset volatility as a decimal.
-        debt_barrier : float
-            Default barrier level.
-        risk_free_rate : float
-            Continuously compounded risk-free rate as a decimal.
-        payout_rate : float
-            Continuous payout rate on assets as a decimal.
-        barrier_type : MertonBarrierType
-            Terminal or first-passage barrier monitoring.
-        dynamics : AssetDynamics
-            Asset return dynamics specification.
-
-        Returns
-        -------
-        MertonModel
-            Fully specified structural model.
-
-        Raises
-        ------
-        ValueError
-            If inputs are non-finite or out of range.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import (
-        ...     AssetDynamics,
-        ...     MertonBarrierType,
-        ...     MertonModel,
-        ... )
-        >>> model = MertonModel.new_with_dynamics(
-        ...     100.0,
-        ...     0.25,
-        ...     80.0,
-        ...     0.05,
-        ...     0.0,
-        ...     MertonBarrierType.first_passage(0.02),
-        ...     AssetDynamics.geometric_brownian(),
-        ... )
-        >>> round(model.default_probability(1.0), 6)
-        0.373747
 
         """
         ...

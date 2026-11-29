@@ -2,50 +2,15 @@
 
 from __future__ import annotations
 
+import datetime
 from typing import Any
 from finstack_quant.core.market_data import MarketContext
-from finstack_quant.calibration._config import CalibrationConfig, RateBounds, SolverConfig, ValidationConfig
-from finstack_quant.calibration._quotes.market import (
-    CdsTrancheQuote,
-    FxSpotDatum,
-    InflationQuote,
-    PriceDatum,
-    XccyQuote,
-)
-from finstack_quant.calibration._quotes.rates_vol import (
-    CdsQuote,
-    RateQuote,
-    VolQuote,
-)
-from finstack_quant.calibration._step_params import (
-    DiscountCurveParams,
-    ForwardCurveParams,
-    HazardCurveParams,
-    InflationCurveParams,
-    VolSurfaceParams,
-    SwaptionVolParams,
-    BaseCorrelationParams,
-    StudentTParams,
-    HullWhiteStepParams,
-    CapFloorHullWhiteStepParams,
-    SviSurfaceParams,
-    XccyBasisParams,
-    ParametricCurveParams,
-)
-from finstack_quant.calibration._envelope import CalibrationEnvelope, CalibrationPlan, CalibrationStep, StepWithQuotes
-from finstack_quant.calibration._report import (
-    CalibrationDiagnostics,
-    CalibrationReport,
-    CalibrationValidationReport,
-    QuoteQuality,
-)
+from finstack_quant._wire.calibration import CalibrationEnvelope as CalibrationEnvelopeInput
+from finstack_quant._wire.valuations import InstrumentEnvelope
+from finstack_quant.calibration._envelope import CalibrationEnvelope
+from finstack_quant.calibration._report import CalibrationValidationReport
 from finstack_quant.calibration._result import CalibrationResultEnvelope
-from finstack_quant.calibration._validation import (
-    validate_butterfly_spread,
-    validate_calendar_spread,
-    validate_surface,
-    validate_vol_bounds,
-)
+from finstack_quant.valuations.instruments import BermudanSwaption
 
 class CalibrationEnvelopeError(RuntimeError):
     """Raised when calibration ingestion, validation, or solving fails.
@@ -74,13 +39,13 @@ class CalibrationEnvelopeError(RuntimeError):
     diagnostics: list[dict[str, Any]]
 
 def validate_calibration(
-    envelope: CalibrationEnvelope | dict[str, Any],
+    envelope: CalibrationEnvelopeInput,
 ) -> CalibrationEnvelope:
     """Validate a calibration envelope and return it in canonical typed form.
 
     Parameters
     ----------
-    envelope : CalibrationEnvelope | dict
+    envelope : CalibrationEnvelopeInput
         Typed envelope, or an envelope dict using the schema marker
         ``finstack_quant.calibration/1``. Load JSON text with
         ``CalibrationEnvelope.from_json``.
@@ -92,6 +57,8 @@ def validate_calibration(
 
     Raises
     ------
+    TypeError
+        If ``envelope`` is neither a typed envelope nor a dict.
     CalibrationEnvelopeError
         If strict loading or static validation rejects the envelope. Static
         validation is fail-fast (first error only); use :func:`dry_run` to list
@@ -106,7 +73,7 @@ def validate_calibration(
     """
 
 def dry_run(
-    envelope: CalibrationEnvelope | dict[str, Any],
+    envelope: CalibrationEnvelopeInput,
 ) -> CalibrationValidationReport:
     """Validate an envelope statically without invoking the solver.
 
@@ -115,7 +82,7 @@ def dry_run(
 
     Parameters
     ----------
-    envelope : CalibrationEnvelope | dict
+    envelope : CalibrationEnvelopeInput
         Typed envelope, or an envelope dict. Load JSON text with
         ``CalibrationEnvelope.from_json``.
 
@@ -126,6 +93,8 @@ def dry_run(
 
     Raises
     ------
+    TypeError
+        If ``envelope`` is neither a typed envelope nor a dict.
     CalibrationEnvelopeError
         Only when the input cannot be strictly loaded as an envelope (malformed
         JSON, wrong schema marker, unknown fields, resource limits). Those
@@ -140,13 +109,13 @@ def dry_run(
     """
 
 def calibrate(
-    envelope: CalibrationEnvelope | dict[str, Any],
+    envelope: CalibrationEnvelopeInput,
 ) -> CalibrationResultEnvelope:
     """Execute a calibration plan and return the calibrated market and reports.
 
     Parameters
     ----------
-    envelope : CalibrationEnvelope | dict
+    envelope : CalibrationEnvelopeInput
         Typed envelope, or an envelope dict using the schema marker
         ``finstack_quant.calibration/1``. Load JSON text with
         ``CalibrationEnvelope.from_json``.
@@ -158,6 +127,8 @@ def calibrate(
 
     Raises
     ------
+    TypeError
+        If ``envelope`` is neither a typed envelope nor a dict.
     CalibrationEnvelopeError
         If ingestion, validation, context construction, target construction,
         solving, or final fit acceptance fails. Static validation is fail-fast;
@@ -172,15 +143,15 @@ def calibrate(
     """
 
 def calibrate_bermudan_lmm_base_vol(
-    instrument: Any,
+    instrument: BermudanSwaption | InstrumentEnvelope,
     market: MarketContext,
-    as_of: Any,
+    as_of: datetime.date | str,
 ) -> float:
     """Calibrate the explicit Bermudan LMM loading scale from the market surface.
 
     Parameters
     ----------
-    instrument : Swaption | dict
+    instrument : BermudanSwaption | InstrumentEnvelope
         Typed Bermudan swaption instrument or its canonical instrument
         envelope dict.
     market : MarketContext

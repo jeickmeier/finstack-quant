@@ -7048,7 +7048,7 @@ export interface EndogenousHazardSpec {
  *
  * # Wire format
  *
- * Deserialization is routed through [`MertonModel::new_with_dynamics`] via
+ * Deserialization is routed through [`MertonModel::new`] via
  * `RawMertonModel`, so a model loaded from JSON satisfies exactly the same
  * invariants as one built in Rust. Unknown fields are rejected.
  */
@@ -17891,6 +17891,23 @@ export interface BondQuoteSet {
   z_spread?: number | null;
 }
 /**
+ * Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.
+ */
+export interface BondSettlementConvention {
+  /**
+   * Calendar identifier for ex-coupon day counting.
+   */
+  ex_coupon_calendar_id?: Id | null;
+  /**
+   * Number of ex-coupon days before coupon date.
+   */
+  ex_coupon_days?: number;
+  /**
+   * Number of settlement days after trade date (e.g., 2 for T+2).
+   */
+  settlement_days?: number;
+}
+/**
  * Yield and I-spread to every call, put and maturity exit of a bond, with the worst marked.
  */
 export interface BondWorkoutLadder {
@@ -18405,6 +18422,27 @@ export interface CmsSwapScheduleParams {
    * Swaption volatility surface for the CMS convexity adjustment.
    */
   vol_surface_id: Id;
+}
+/**
+ * Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own.
+ */
+export interface CommodityUnderlyingParams {
+  /**
+   * Commodity type (e.g., "Energy", "Metal", "Agricultural")
+   */
+  commodity_type: string;
+  /**
+   * Base currency for pricing
+   */
+  currency: Currency;
+  /**
+   * Commodity symbol label (e.g., "CL", "GC", "NG"); never a market-data key.
+   */
+  underlying_ticker: string;
+  /**
+   * Unit of measurement (e.g., "BBL", "OZ", "MT", "MMBTU")
+   */
+  unit: string;
 }
 /**
  * Complete primitive decomposition with path, net, and gross views.
@@ -19483,6 +19521,56 @@ export interface CoverageTestDiagnostic {
    */
   trigger_level: number;
   [k: string]: unknown;
+}
+/**
+ * Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.
+ */
+export interface CreditModelConfig {
+  /**
+   * Optional credit-card master-trust portfolio model. Asset and rep-line
+   * pools only: the pool is the investor interest in the receivables, the
+   * spec's payment rate, portfolio yield and charge-off rate replace the
+   * prepayment, coupon and default assumptions. See [`CardPortfolioSpec`].
+   */
+  card?: CardPortfolioSpec | null;
+  /**
+   * Optional correlation structure for stochastic modeling.
+   */
+  correlation_structure?: CorrelationStructure | null;
+  /**
+   * Default model specification.
+   */
+  default_spec?: cashflows.DefaultModelSpec;
+  /**
+   * Optional roll-rate delinquency model with servicer advancing and loan
+   * modification. Asset and rep-line pools only: the default model then
+   * feeds the first delinquency bucket and only the roll out of the last
+   * bucket charges off. See [`DelinquencyModel`].
+   */
+  delinquency?: DelinquencyModel | null;
+  /**
+   * Prepayment model specification.
+   */
+  prepayment_spec?: cashflows.PrepaymentModelSpec;
+  /**
+   * Recovery model specification.
+   */
+  recovery_spec?: cashflows.RecoveryModelSpec;
+  /**
+   * Optional stochastic default model specification.
+   */
+  stochastic_default_spec?: StochasticDefaultSpec | null;
+  /**
+   * Optional stochastic prepayment model specification.
+   */
+  stochastic_prepay_spec?: StochasticPrepaySpec | null;
+  /**
+   * Optional stochastic recovery model for `price_stochastic`:
+   * `MarketCorrelated` recoveries move with the systematic factor (and
+   * disperse per name), so a path with heavy defaults also recovers
+   * less. `None` keeps recoveries constant at `recovery_spec.rate`.
+   */
+  stochastic_recovery_spec?: RecoverySpec | null;
 }
 /**
  * One row currency's calendar-year non-principal, principal and native PV ladder.
@@ -21051,6 +21139,39 @@ export interface MetricMetadata {
   unit: MetricUnit;
 }
 /**
+ * Metric-time overrides derived from an instrument's pricing metadata.
+ */
+export interface MetricPricingOverridesPatch {
+  /**
+   * Basis used for bond duration, convexity, and DV01-style risk metrics.
+   */
+  bond_risk_basis?: BondRiskBasis | null;
+  /**
+   * Breakeven configuration: which parameter to solve for and solve mode.
+   */
+  breakeven_config?: BreakevenConfig | null;
+  /**
+   * Bump sizes for finite-difference sensitivities.
+   */
+  bump_config?: BumpConfig;
+  /**
+   * Day basis for the per-day analytic option theta (`calendar_365` or
+   * `trading_252`). `None` uses calendar-day theta (annual theta / 365).
+   */
+  theta_day_basis?: ThetaDayBasis | null;
+  /**
+   * Theta / carry horizon over which time decay is measured (for example
+   * 1D, 1W, 1M, 3M; wire form `{"count": 1, "unit": "weeks"}`). Day and
+   * week tenors roll a fixed number of days, month and year tenors roll
+   * calendar months (EOM-aware). `None` uses one day.
+   */
+  theta_period?: Tenor | null;
+  /**
+   * Historical VaR / Expected Shortfall configuration override.
+   */
+  var_config?: VarConfig | null;
+}
+/**
  * Trade-date, tenor, contract rate and fixing inputs of an NDF built from its trade date.
  */
 export interface NdfTradeDateParams {
@@ -21399,11 +21520,10 @@ export interface PriceExtras {
    * before validation, in the shape of [`MetricPricingOverrides`]. Only the
    * keys present replace stored controls (an explicit `null` clears an
    * optional control) and `bump_config` keys merge into the stored bump
-   * configuration. The field holds the raw patch rather than the typed
-   * struct because key presence decides what is replaced. `None` keeps
+   * configuration. The raw object preserves field presence. `None` keeps
    * the instrument's stored overrides.
    */
-  metric_pricing_overrides?: MetricPricingOverrides | null;
+  metric_pricing_overrides?: MetricPricingOverridesPatch | null;
 }
 /**
  * Market conventions of one interest-rate index.

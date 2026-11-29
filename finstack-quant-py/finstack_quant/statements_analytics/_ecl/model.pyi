@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import Decimal
 from datetime import date
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from typing import Any, Literal, ClassVar, NotRequired, TypedDict
@@ -430,7 +431,7 @@ class Exposure:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class EclBucket:
+class EclBucket(_FactoryOnly):
     """
     One integration bucket of an ECL calculation.
 
@@ -525,7 +526,7 @@ class EclBucket:
             Bucket ECL contribution in base currency.
         """
 
-class EclResult:
+class EclResult(_FactoryOnly):
     """
     ECL for one exposure under one PD scenario, with bucket detail.
 
@@ -771,7 +772,7 @@ class EclScenario:
         """
         ...
 
-class EclScenarioOutcome:
+class EclScenarioOutcome(_FactoryOnly):
     """One authored scenario, its exact weight, and its allowance evidence.
 
     Examples
@@ -875,7 +876,7 @@ class EclScenarioOutcome:
         """
         ...
 
-class WeightedEclResult:
+class WeightedEclResult(_FactoryOnly):
     """Probability-weighted ECL across macro scenarios with the per-scenario
     audit trail.
 

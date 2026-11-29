@@ -118,10 +118,10 @@ mod tests {
 
     #[test]
     fn new_rejects_invalid_inputs() {
-        assert!(MertonModel::new(0.0, 0.20, 80.0, 0.05).is_err());
-        assert!(MertonModel::new(-1.0, 0.20, 80.0, 0.05).is_err());
-        assert!(MertonModel::new(100.0, -0.20, 80.0, 0.05).is_err());
-        assert!(MertonModel::new(100.0, 0.20, 0.0, 0.05).is_err());
+        assert!(MertonModel::new(0.0, 0.20, 80.0, 0.05, None, None, None).is_err());
+        assert!(MertonModel::new(-1.0, 0.20, 80.0, 0.05, None, None, None).is_err());
+        assert!(MertonModel::new(100.0, -0.20, 80.0, 0.05, None, None, None).is_err());
+        assert!(MertonModel::new(100.0, 0.20, 0.0, 0.05, None, None, None).is_err());
     }
 
     // Construction validation
@@ -129,14 +129,14 @@ mod tests {
     #[test]
     fn new_with_dynamics_rejects_out_of_domain_dynamics() {
         let build = |dynamics| {
-            MertonModel::new_with_dynamics(
+            MertonModel::new(
                 100.0,
                 0.20,
                 80.0,
                 0.05,
-                0.0,
-                MertonBarrierType::Terminal,
-                dynamics,
+                Some(0.0),
+                Some(MertonBarrierType::Terminal),
+                Some(dynamics),
             )
         };
         assert!(
@@ -168,17 +168,17 @@ mod tests {
     #[test]
     fn credit_grades_requires_flat_first_passage_barrier() {
         let build = |barrier_type| {
-            MertonModel::new_with_dynamics(
+            MertonModel::new(
                 100.0,
                 0.20,
                 80.0,
                 0.05,
-                0.0,
-                barrier_type,
-                AssetDynamics::CreditGrades {
+                Some(0.0),
+                Some(barrier_type),
+                Some(AssetDynamics::CreditGrades {
                     barrier_uncertainty: 0.30,
                     mean_recovery: 0.40,
-                },
+                }),
             )
         };
         assert!(build(MertonBarrierType::Terminal).is_err());
@@ -196,19 +196,19 @@ mod tests {
         );
         // A negative log-barrier volatility is rejected rather than clamped.
         assert!(
-            MertonModel::new_with_dynamics(
+            MertonModel::new(
                 100.0,
                 0.20,
                 80.0,
                 0.05,
-                0.0,
-                MertonBarrierType::FirstPassage {
+                Some(0.0),
+                Some(MertonBarrierType::FirstPassage {
                     barrier_growth_rate: 0.0
-                },
-                AssetDynamics::CreditGrades {
+                }),
+                Some(AssetDynamics::CreditGrades {
                     barrier_uncertainty: -0.30,
                     mean_recovery: 0.40,
-                },
+                }),
             )
             .is_err()
         );
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn deserialization_enforces_constructor_invariants() {
-        let valid = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let valid = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let json = serde_json::to_string(&valid).expect("serialize");
         let round_tripped: MertonModel = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(round_tripped, valid);
@@ -252,20 +252,20 @@ mod tests {
 
     #[test]
     fn jump_diffusion_rejects_first_passage_barrier() {
-        let result = MertonModel::new_with_dynamics(
+        let result = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::JumpDiffusion {
+            }),
+            Some(AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.5,
                 jump_mean: -0.30,
                 jump_vol: 0.15,
-            },
+            }),
         );
         assert!(result.is_err(), "JD + first passage has no closed form");
     }

@@ -55,7 +55,7 @@ def test_defaults_rust_leaves_to_the_caller_are_required() -> None:
 def test_default_probabilities_follow_the_rust_horizon_rule() -> None:
     model = MertonModel(100.0, 0.25, 80.0, 0.05)
     series = model.default_probabilities([1.0, 0.0, -1.0])
-    assert series.values() == [model.default_probability(1.0), 0.0, 0.0]
+    assert series.to_list() == [model.default_probability(1.0), 0.0, 0.0]
 
 
 def test_toggle_label_errors_come_from_rust() -> None:

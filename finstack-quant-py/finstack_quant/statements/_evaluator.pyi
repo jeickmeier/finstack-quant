@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import Period
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -18,8 +19,9 @@ from finstack_quant.statements._types.model import (
     FinancialModelSpec,
     NumericMode,
 )
+from finstack_quant._wire.statements import PricingFlowSelection
 
-class StatementResult:
+class StatementResult(_FactoryOnly):
     """
     Typed per-node, per-period results from evaluating a model.
 
@@ -387,7 +389,7 @@ class StatementResult:
         """
         ...
 
-    def to_pricing_flows(self, selection: dict[str, Any]) -> list[tuple[date, Money]]:
+    def to_pricing_flows(self, selection: PricingFlowSelection) -> list[tuple[date, Money]]:
         """
         Read one monetary node as signed economic cash flows for pricing.
 
@@ -399,7 +401,7 @@ class StatementResult:
 
         Parameters
         ----------
-        selection : dict[str, Any]
+        selection : PricingFlowSelection
             A ``PricingFlowSelection`` mapping: ``node_id``, the
             expected ``currency`` code, ``sign`` (``"inflow_positive"`` for a
             signed cash flow or ``"outflow_magnitude"`` for a non-negative

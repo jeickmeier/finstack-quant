@@ -95,7 +95,8 @@ fn sample_tranche() -> CdsTranche {
             Money::from((10_000_000_i64, Currency::USD)), // $10MM notional
             maturity,                                     // maturity
             500.0,                                        // coupon_bp (5%)
-        );
+        )
+        .expect("valid tranche parameters");
         let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
         let mut tranche = CdsTranche::new(
             "CDX_IG42_3_7_5Y",
@@ -313,7 +314,8 @@ fn test_equity_helper_matches_explicit_params_pv() {
         Money::from((10_000_000_i64, Currency::USD)),
         maturity,
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let mut helper_tranche = CdsTranche::new(
         "CDX_IG42_0_3_HELPER",
         &helper_params,
@@ -339,7 +341,8 @@ fn test_equity_helper_matches_explicit_params_pv() {
         Money::from((10_000_000_i64, Currency::USD)),
         maturity,
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let mut explicit_tranche = CdsTranche::new(
         "CDX_IG42_0_3_EXPLICIT",
         &explicit_params,
@@ -614,7 +617,8 @@ fn homogeneity_detection_uses_consistent_tolerance() {
         Money::from((10000000_i64, Currency::USD)),
         as_of.add_months(60).expect("valid fixture date"),
         0.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
     let mut tranche = CdsTranche::new(
         "CDX_IG42_0_3_5Y",
@@ -758,7 +762,8 @@ fn new_honors_monthly_schedule_params() {
         Money::from((10000000_i64, Currency::USD)),
         maturity,
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let mut schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
     schedule_params.frequency = finstack_quant_core::dates::Tenor::monthly();
     let mut tranche = CdsTranche::new(
@@ -816,7 +821,8 @@ fn standard_constructor_uses_imm_cds_dates() {
         Money::from((10000000_i64, Currency::USD)),
         maturity,
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let tranche = CdsTranche::standard(
         "CDX_STANDARD",
         &tranche_params,
@@ -1224,7 +1230,8 @@ fn test_thin_tranche_stability() {
         Money::from((1_000_000_i64, Currency::USD)),
         maturity,
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
     let mut tranche = CdsTranche::new(
         "THIN_TRANCHE",
@@ -1266,7 +1273,8 @@ fn test_super_senior_tranche() {
         Money::from((10_000_000_i64, Currency::USD)),
         maturity,
         25.0, // Very low spread for super senior
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
     let mut tranche = CdsTranche::new(
         "SUPER_SENIOR",
@@ -1468,7 +1476,8 @@ fn par_spread_ok_result_is_always_a_true_par() {
                 Money::from((10000000_i64, Currency::USD)),
                 maturity,
                 500.0,
-            );
+            )
+            .expect("valid tranche parameters");
             let schedule_params =
                 finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
             let mut tranche = CdsTranche::new(
@@ -1740,7 +1749,8 @@ fn well_formed_base_correlation_prices_without_arbitrage_error() {
             Money::from((10000000_i64, Currency::USD)),
             maturity,
             coupon,
-        );
+        )
+        .expect("valid tranche parameters");
         let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
         let mut tranche = CdsTranche::new(
             "ARB_FREE_TEST",
@@ -1840,7 +1850,8 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
             Money::from((10000000_i64, Currency::USD)),
             maturity,
             coupon,
-        );
+        )
+        .expect("valid tranche parameters");
         let mut tranche = CdsTranche::new(
             "SKEW_TEST",
             &params,
@@ -2218,7 +2229,8 @@ fn super_senior_tranche(attach: f64, detach: f64) -> CdsTranche {
         Money::from((10000000_i64, Currency::USD)),
         maturity,
         25.0,
-    );
+    )
+    .expect("valid tranche parameters");
     let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
     CdsTranche::new(
         "SS_TEST",

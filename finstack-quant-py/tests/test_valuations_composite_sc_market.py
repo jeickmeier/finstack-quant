@@ -195,7 +195,7 @@ def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: fl
         .detach_pct(detach)
         .seniority(seniority)
         .original_balance(Money(balance, Currency("USD")))
-        .coupon_fixed(0.05)
+        .coupon({"fixed": {"rate": 0.05}})
         .maturity("2031-01-15")
         .build()
     )
@@ -219,36 +219,31 @@ def test_tranche_value_object_contract() -> None:
     assert repr(builder) == "TrancheBuilder(attach_pct=0, detach_pct=None, consumed=False)"
 
 
-def test_tranche_builder_accepts_rate_objects_and_dict_coupon() -> None:
-    from finstack_quant.core.types import Rate
+def test_tranche_coupon_uses_tagged_rate_terms() -> None:
+    assert _tranche("A", 0.0, 100.0, "senior", 100.0).coupon == {"fixed": {"rate": 0.05}}
+    with pytest.raises(TypeError):
+        Tranche.builder().coupon(0.05)
+    with pytest.raises(ValueError, match="coupon"):
+        Tranche.builder().coupon({"unknown": {}})
 
-    via_rate = (
-        Tranche
-        .builder()
-        .id("A")
-        .attach_pct(0.0)
-        .detach_pct(100.0)
-        .seniority("senior")
-        .original_balance(Money(100.0, Currency("USD")))
-        .coupon_fixed(Rate(0.05))
-        .maturity(dt.date(2031, 1, 15))
-        .build()
-    )
-    via_float = _tranche("A", 0.0, 100.0, "senior", 100.0)
-    assert via_rate.to_json() == via_float.to_json()
-    floating = (
-        Tranche
-        .builder()
-        .id("F")
-        .attach_pct(0.0)
-        .detach_pct(100.0)
-        .seniority("senior")
-        .original_balance(Money(100.0, Currency("USD")))
-        .coupon_floating(json.loads(json.dumps(via_float.coupon)))
-        .maturity(dt.date(2031, 1, 15))
-        .build()
-    )
-    assert floating.coupon == via_float.coupon
+
+def test_tranche_wire_requires_positive_balance_and_paired_points() -> None:
+    wire = _tranche("A", 0.0, 100.0, "senior", 100.0).to_dict()
+    balance = wire["original_balance"]
+    for amount in ("0", "-100"):
+        invalid = {**wire, "original_balance": {**balance, "amount": amount}}
+        with pytest.raises(ValueError, match="original_balance must be positive"):
+            Tranche.from_json(json.dumps(invalid))
+        with pytest.raises(ValueError, match="original_balance must be positive"):
+            TrancheStructure.from_json(json.dumps({"tranches": [invalid]}))
+
+    del wire["detach_pct"]
+    with pytest.raises(ValueError, match="must be set together"):
+        Tranche.from_json(json.dumps(wire))
+    del wire["attach_pct"]
+    structure = TrancheStructure([Tranche.from_json(json.dumps(wire))])
+    assert structure.tranches[0].attach_pct == 0.0
+    assert structure.tranches[0].detach_pct == 100.0
 
 
 def test_tranche_structure_rep_line_and_asset_pool_contracts() -> None:

@@ -1,8 +1,9 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/portfolio/optimization/enums.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 
-class WeightingScheme:
+class WeightingScheme(_FactoryOnly):
     """
     How optimization weights are defined.
 
@@ -126,7 +127,7 @@ class WeightingScheme:
         """
         ...
 
-class MissingMetricPolicy:
+class MissingMetricPolicy(_FactoryOnly):
     """
     Policy for handling positions missing required metrics.
 
@@ -389,7 +390,7 @@ class Inequality:
         """
         ...
 
-class TradeDirection:
+class TradeDirection(_FactoryOnly):
     """
     Trade direction from the signed quantity change (buy/sell/hold).
 
@@ -507,7 +508,7 @@ class TradeDirection:
         """
         ...
 
-class TradeType:
+class TradeType(_FactoryOnly):
     """
     Trade type (existing/new-position/close-out).
 

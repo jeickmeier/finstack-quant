@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn default_probability_rejects_nonfinite_horizons() {
-        let model = MertonModel::new(100.0, 0.25, 80.0, 0.04).unwrap();
+        let model = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         for horizon in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(model.default_probability(horizon).is_err());
             assert!(model.default_probabilities(&[1.0, horizon]).is_err());
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn default_probabilities_match_the_scalar_method_in_order() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).unwrap();
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).unwrap();
         let horizons = [5.0, 0.0, 1.0];
         let grid = m
             .default_probabilities(&horizons)
@@ -516,20 +516,21 @@ mod tests {
 
     #[test]
     fn large_poisson_mean_preserves_probability_mass_and_zero_jump_identity() {
-        let diffusion = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid diffusion");
+        let diffusion =
+            MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid diffusion");
         for intensity in [700.0, 746.0, 1000.0] {
-            let jump_model = MertonModel::new_with_dynamics(
+            let jump_model = MertonModel::new(
                 100.0,
                 0.20,
                 80.0,
                 0.05,
-                0.0,
-                MertonBarrierType::Terminal,
-                AssetDynamics::JumpDiffusion {
+                Some(0.0),
+                Some(MertonBarrierType::Terminal),
+                Some(AssetDynamics::JumpDiffusion {
                     jump_intensity: intensity,
                     jump_mean: 0.0,
                     jump_vol: 0.0,
-                },
+                }),
             )
             .expect("valid jump model");
             let mass: f64 = jump_model
@@ -563,7 +564,7 @@ mod tests {
 
     #[test]
     fn dd_textbook_values() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).unwrap();
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).unwrap();
         let dd = m.distance_to_default(1.0);
         // DD = (ln(100/80) + (0.05 - 0 - 0.02)*1) / (0.2*1) = (0.22314 + 0.03) / 0.2 = 1.2657
         assert!((dd - 1.2657).abs() < 0.01, "DD={dd}");
@@ -571,7 +572,7 @@ mod tests {
 
     #[test]
     fn pd_textbook_values() {
-        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05).unwrap();
+        let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).unwrap();
         let pd = m.default_probability(1.0).expect("valid model horizon");
         // PD = N(-1.2657) ~ 0.1028
         assert!((pd - 0.1028).abs() < 0.01, "PD={pd}");
@@ -579,15 +580,15 @@ mod tests {
 
     #[test]
     fn zero_vol_means_no_default_when_solvent() {
-        let m = MertonModel::new(100.0, 1e-10, 80.0, 0.05).unwrap();
+        let m = MertonModel::new(100.0, 1e-10, 80.0, 0.05, None, None, None).unwrap();
         let pd = m.default_probability(1.0).expect("valid model horizon");
         assert!(pd < 1e-6, "Zero vol, solvent -> PD~0, got {pd}");
     }
 
     #[test]
     fn pd_increases_with_vol() {
-        let m_low = MertonModel::new(100.0, 0.10, 80.0, 0.05).unwrap();
-        let m_high = MertonModel::new(100.0, 0.40, 80.0, 0.05).unwrap();
+        let m_low = MertonModel::new(100.0, 0.10, 80.0, 0.05, None, None, None).unwrap();
+        let m_high = MertonModel::new(100.0, 0.40, 80.0, 0.05, None, None, None).unwrap();
         assert!(
             m_high
                 .default_probability(1.0)
@@ -598,8 +599,8 @@ mod tests {
 
     #[test]
     fn pd_increases_with_leverage() {
-        let m_low = MertonModel::new(100.0, 0.20, 60.0, 0.05).unwrap();
-        let m_high = MertonModel::new(100.0, 0.20, 95.0, 0.05).unwrap();
+        let m_low = MertonModel::new(100.0, 0.20, 60.0, 0.05, None, None, None).unwrap();
+        let m_high = MertonModel::new(100.0, 0.20, 95.0, 0.05, None, None, None).unwrap();
         assert!(
             m_high
                 .default_probability(1.0)
@@ -610,17 +611,17 @@ mod tests {
 
     #[test]
     fn first_passage_pd_higher_than_terminal() {
-        let m_term = MertonModel::new(100.0, 0.20, 80.0, 0.05).unwrap();
-        let m_fp = MertonModel::new_with_dynamics(
+        let m_term = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).unwrap();
+        let m_fp = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.05,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .unwrap();
         assert!(
@@ -634,16 +635,16 @@ mod tests {
 
     #[test]
     fn first_passage_retains_reflection_when_normal_tail_underflows() {
-        let model = MertonModel::new_with_dynamics(
+        let model = MertonModel::new(
             122.140_275_816_016_98,
             0.01,
             100.0,
             0.05,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.25,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid low-volatility structural model");
 
@@ -662,16 +663,16 @@ mod tests {
     #[test]
     fn first_passage_is_certain_when_initial_assets_breach_barrier() {
         for asset_value in [80.0, 100.0] {
-            let model = MertonModel::new_with_dynamics(
+            let model = MertonModel::new(
                 asset_value,
                 0.01,
                 100.0,
                 0.05,
-                0.0,
-                MertonBarrierType::FirstPassage {
+                Some(0.0),
+                Some(MertonBarrierType::FirstPassage {
                     barrier_growth_rate: 0.0,
-                },
-                AssetDynamics::GeometricBrownian,
+                }),
+                Some(AssetDynamics::GeometricBrownian),
             )
             .expect("an initially defaulted model is supported");
             assert!(
@@ -686,7 +687,7 @@ mod tests {
     #[test]
     fn high_vol_pd_approaches_one() {
         // With very high vol and high leverage, PD should approach 1.
-        let m = MertonModel::new(100.0, 2.0, 99.0, 0.01).expect("valid");
+        let m = MertonModel::new(100.0, 2.0, 99.0, 0.01, None, None, None).expect("valid");
         let pd = m.default_probability(10.0).expect("valid model horizon");
         assert!(
             pd > 0.5,
@@ -697,23 +698,23 @@ mod tests {
     #[test]
     fn very_low_leverage_pd_near_zero() {
         // V >> B should give near-zero PD.
-        let m = MertonModel::new(1000.0, 0.20, 10.0, 0.05).expect("valid");
+        let m = MertonModel::new(1000.0, 0.20, 10.0, 0.05, None, None, None).expect("valid");
         let pd = m.default_probability(1.0).expect("valid model horizon");
         assert!(pd < 1e-6, "Very low leverage PD should be ~0, got {pd}");
     }
 
     #[test]
     fn first_passage_pd_bounded() {
-        let m = MertonModel::new_with_dynamics(
+        let m = MertonModel::new(
             100.0,
             0.25,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.02,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
 
@@ -731,16 +732,16 @@ mod tests {
         // number; for a firm trading below its barrier `(V/H)^exponent`
         // overflows to `+inf` while `N(d-)` underflows to `0`, so the naive
         // product is `inf * 0 = NaN` which survives `clamp(0, 1)`.
-        let m = MertonModel::new_with_dynamics(
+        let m = MertonModel::new(
             50.0,
             0.05,
             100.0,
             3.0,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
         let pd = m.default_probability(1.0).expect("valid model horizon");
@@ -759,16 +760,16 @@ mod tests {
         // The mirror case: a strongly negative drift (very high vol) drives
         // a large positive exponent; for a firm above its barrier the power
         // term overflows. PD must still be a finite, clamped value.
-        let m = MertonModel::new_with_dynamics(
+        let m = MertonModel::new(
             1.0e6,
             0.05,
             1.0,
             0.0,
-            5.0,
-            MertonBarrierType::FirstPassage {
+            Some(5.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
         for &t in &[0.5, 1.0, 5.0, 30.0] {
@@ -784,28 +785,28 @@ mod tests {
     fn first_passage_higher_barrier_growth_higher_pd() {
         // Higher barrier growth rate should produce higher PD at any given horizon,
         // since the default barrier rises faster.
-        let m_low = MertonModel::new_with_dynamics(
+        let m_low = MertonModel::new(
             100.0,
             0.25,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
-        let m_high = MertonModel::new_with_dynamics(
+        let m_high = MertonModel::new(
             100.0,
             0.25,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::FirstPassage {
+            Some(0.0),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.05,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
 
@@ -840,16 +841,19 @@ mod tests {
         let v = 120.0_f64;
         let b = 100.0_f64;
 
-        let model = MertonModel::new_with_dynamics(
+        let model = MertonModel::new(
             v,
             sigma,
             b,
             r,
-            0.0, // payout_rate = 0
-            MertonBarrierType::FirstPassage {
-                barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            Some(0.0),
+            Some(
+                // payout_rate = 0
+                MertonBarrierType::FirstPassage {
+                    barrier_growth_rate: 0.0,
+                },
+            ),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid model");
 
@@ -880,16 +884,16 @@ mod tests {
         let v = 120.0_f64;
         let b = 100.0_f64;
 
-        let model = MertonModel::new_with_dynamics(
+        let model = MertonModel::new(
             v,
             sigma,
             b,
             r,
-            q,
-            MertonBarrierType::FirstPassage {
+            Some(q),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid model");
 
@@ -919,18 +923,18 @@ mod tests {
     // Jump-diffusion default probability
 
     fn jump_diffusion_model(jump_mean: f64) -> MertonModel {
-        MertonModel::new_with_dynamics(
+        MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::JumpDiffusion {
+            Some(0.0),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.5,
                 jump_mean,
                 jump_vol: 0.15,
-            },
+            }),
         )
         .expect("valid")
     }
@@ -958,7 +962,7 @@ mod tests {
         // Downward jumps add left-tail mass that a pure diffusion of the same
         // sigma cannot produce.
         let jd = jump_diffusion_model(-0.30);
-        let gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         assert!(
             jd.default_probability(2.0).expect("valid model horizon")
                 > gbm.default_probability(2.0).expect("valid model horizon") * 1.5,
@@ -970,21 +974,21 @@ mod tests {
 
     #[test]
     fn jump_diffusion_pd_collapses_to_gbm_without_jumps() {
-        let jd = MertonModel::new_with_dynamics(
+        let jd = MertonModel::new(
             100.0,
             0.20,
             80.0,
             0.05,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::JumpDiffusion {
+            Some(0.0),
+            Some(MertonBarrierType::Terminal),
+            Some(AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.0,
                 jump_mean: -0.30,
                 jump_vol: 0.15,
-            },
+            }),
         )
         .expect("valid");
-        let gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05).expect("valid");
+        let gbm = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         assert!(
             (jd.default_probability(3.0).expect("valid model horizon")
                 - gbm.default_probability(3.0).expect("valid model horizon"))
@@ -997,7 +1001,7 @@ mod tests {
 
     #[test]
     fn physical_dd_matches_risk_neutral_dd_at_the_risk_free_rate() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let physical = m
             .distance_to_default_with_drift(0.04, 3.0)
             .expect("supported");
@@ -1006,7 +1010,7 @@ mod tests {
 
     #[test]
     fn physical_pd_below_risk_neutral_pd_for_a_positive_risk_premium() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let edf = m
             .default_probability_with_drift(0.11, 5.0)
             .expect("supported");
@@ -1073,16 +1077,16 @@ mod tests {
     ///   PD = N(-0.624694) + e^{0.1459674} * N(-0.825941) = 0.502635.
     #[test]
     fn first_passage_growing_barrier_matches_black_cox_1976() {
-        let m = MertonModel::new_with_dynamics(
+        let m = MertonModel::new(
             120.0,
             0.25,
             80.0,
             0.06,
-            0.01,
-            MertonBarrierType::FirstPassage {
+            Some(0.01),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.03,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
 
@@ -1100,28 +1104,28 @@ mod tests {
     #[test]
     fn first_passage_growing_barrier_equals_drift_shifted_flat_barrier() {
         let (v, sigma, b, r, q, g) = (120.0, 0.25, 80.0, 0.06, 0.01, 0.03);
-        let m_growing = MertonModel::new_with_dynamics(
+        let m_growing = MertonModel::new(
             v,
             sigma,
             b,
             r,
-            q,
-            MertonBarrierType::FirstPassage {
+            Some(q),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: g,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
-        let m_shifted = MertonModel::new_with_dynamics(
+        let m_shifted = MertonModel::new(
             v,
             sigma,
             b,
             r - g,
-            q,
-            MertonBarrierType::FirstPassage {
+            Some(q),
+            Some(MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            },
-            AssetDynamics::GeometricBrownian,
+            }),
+            Some(AssetDynamics::GeometricBrownian),
         )
         .expect("valid");
 

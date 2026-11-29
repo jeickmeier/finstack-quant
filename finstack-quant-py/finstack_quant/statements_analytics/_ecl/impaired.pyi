@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import Decimal
 from datetime import date
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from typing import Any, Literal, ClassVar, NotRequired, TypedDict
@@ -93,7 +94,7 @@ class RecoveryEvidence:
         """
         ...
 
-class ImpairedEclResult:
+class ImpairedEclResult(_FactoryOnly):
     """Dated credit-impaired discount and signed loss bridge.
 
     Examples
@@ -310,7 +311,7 @@ class ImpairedEclScenario:
         """
         ...
 
-class WeightedImpairedEclResult:
+class WeightedImpairedEclResult(_FactoryOnly):
     """Stage 3 allowance and standalone evidence for each recovery scenario.
 
     Examples

@@ -126,7 +126,8 @@ whole `ForecastSpec` (method, curves, seeds, volatilities, bounds). Child
 overrides win over ancestors, and `trace` shows the resolution chain.
 `evaluate_all(&model)` runs every case, with a fixed-rate capital structure
 evaluated from an empty market; `evaluate_all_with_market(&model, &market,
-as_of)` prices market-dependent instruments;
+as_of, observation_cutoff)` prices market-dependent instruments and reads
+observations according to the explicit cutoff;
 `diff(&results, baseline, comparison, metrics, periods)` returns a
 `ScenarioDiff`;
 `to_comparison_table` renders the set as a `TableEnvelope`.

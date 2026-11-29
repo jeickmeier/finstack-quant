@@ -250,13 +250,24 @@ export interface StatementMappingChecksRequest {
   readonly mappingJson: string;
   readonly resultsJson: string;
 }
-/** Native ScenarioSet JSON evaluated against one model; market and date are supplied together. */
-export interface StatementScenarioRequest {
+/** Native ScenarioSet JSON evaluated against one model, with an explicit observation cutoff when priced. */
+export type StatementScenarioRequest = {
   readonly modelJson: string;
   readonly scenarioSetJson: string;
-  readonly marketJson?: string;
-  readonly asOf?: string;
-}
+} & (
+  | {
+      readonly marketJson: string;
+      /** ISO date for pricing instruments. */
+      readonly asOf: string;
+      /** ISO date through which observations are visible, or `full_snapshot`. */
+      readonly observationCutoff: string;
+    }
+  | {
+      readonly marketJson?: undefined;
+      readonly asOf?: undefined;
+      readonly observationCutoff?: undefined;
+    }
+);
 /** One baseline/comparison pair of scenario names, both keyed in the scenario set. */
 export interface StatementScenarioPair {
   readonly baseline: string;

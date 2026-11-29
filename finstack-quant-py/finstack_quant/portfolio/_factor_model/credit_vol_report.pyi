@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor.credit import CreditFactorModel
 from finstack_quant.models.factor.risk import RiskDecomposition
 
-class LevelVolContribution:
+class LevelVolContribution(_FactoryOnly):
     """
     Aggregated risk contribution for a single hierarchy level.
 
@@ -81,7 +82,7 @@ class LevelVolContribution:
         """
         ...
 
-class PositionVolContribution:
+class PositionVolContribution(_FactoryOnly):
     """
     Per-position vol breakdown under :class:`CreditVolReport`.
 
@@ -167,7 +168,7 @@ class PositionVolContribution:
         """
         ...
 
-class CreditVolReport:
+class CreditVolReport(_FactoryOnly):
     """
     Aggregated vol report grouped by hierarchy level.
 

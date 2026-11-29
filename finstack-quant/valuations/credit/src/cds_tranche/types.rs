@@ -225,7 +225,7 @@ impl CdsTranche {
             Money::from((10_000_000_i64, Currency::USD)),
             date!(2029 - 12 - 20),
             100.0,
-        );
+        )?;
         CdsTranche::standard(
             InstrumentId::new("CDXIG-42-0X3"),
             &params,

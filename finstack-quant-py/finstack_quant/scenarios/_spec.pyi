@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Literal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
 
 class ScenarioSpec:
@@ -92,16 +93,6 @@ class ScenarioSpec:
         ------
         ValueError
             If serialization fails.
-        """
-        ...
-
-    def validate(self) -> None:
-        """Validate identifiers, operations, numeric fields, and composition rules.
-
-        Raises
-        ------
-        ValueError
-            If the scenario violates a canonical Rust validation rule.
         """
         ...
 
@@ -262,7 +253,7 @@ class ScenarioSpec:
         """
         ...
 
-class TemplateMetadata:
+class TemplateMetadata(_FactoryOnly):
     """
     Discovery metadata for one built-in historical scenario template.
 
@@ -457,7 +448,7 @@ class TemplateMetadata:
         """
         ...
 
-class ScenarioValidationReport:
+class ScenarioValidationReport(_FactoryOnly):
     """Structural scenario diagnostics produced without applying shocks.
 
     Examples
@@ -491,21 +482,6 @@ class ScenarioValidationReport:
         -------
         list[str]
             Diagnostic errors in specification and operation order.
-
-        Notes
-        -----
-        This accessor reads the stored result and does not raise.
-        """
-        ...
-
-    @property
-    def warnings(self) -> list[str]:
-        """Advisory diagnostics for the submitted specification.
-
-        Returns
-        -------
-        list[str]
-            Advisory diagnostics for the submitted specification.
 
         Notes
         -----

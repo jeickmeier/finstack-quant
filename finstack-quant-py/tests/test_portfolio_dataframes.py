@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from datetime import date
 import json
-import math
 
 import pandas as pd
 import pytest
@@ -1147,9 +1146,9 @@ def test_portfolio_valuation_to_dataframe_matches_arrow_columns() -> None:
     assert df.iloc[0]["position_id"] == "USD-POS"
     assert df.iloc[0]["currency_base"] == "USD"
     # Same-currency position: no FX lookup, so no rate is recorded.
-    assert df["fx_rate"].dtype == "float64"
-    assert math.isnan(df.iloc[0]["fx_rate"])
-    assert df.iloc[0]["fx_triangulated"] is None
+    assert df["fx_rate"].dtype == pd.Float64Dtype()
+    assert df.iloc[0]["fx_rate"] is pd.NA
+    assert df.iloc[0]["fx_triangulated"] is pd.NA
     position = valuation.get_position_value("USD-POS")
     assert position.fx_rate is None
     assert position.fx_triangulated is None

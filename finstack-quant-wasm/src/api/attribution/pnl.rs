@@ -209,13 +209,14 @@ pub fn pnl_bridge(
     #[wasm_bindgen(js_name = "targetCurrency", unchecked_param_type = "string")]
     target_currency: JsValue,
 ) -> Result<crate::api::core::money::JsMoney, JsValue> {
-    let instrument = finstack_quant_valuations::pricer::parse_instrument_from_json(&json_text(
-        &instrument_json,
-        "instrumentJson",
-    )?)
+    let instrument = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
+        &json_text(&instrument_json, "instrumentJson")?,
+        None,
+        None,
+    )
     .map_err(to_js_err)?;
     let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        std::sync::Arc::from(instrument.into_boxed().map_err(to_js_err)?);
+        std::sync::Arc::from(instrument.into_boxed());
     let market_t0: finstack_quant_core::market_data::context::MarketContext =
         serde_json::from_str(&json_text(&market_t0_json, "marketT0Json")?).map_err(to_js_err)?;
     let market_t1: finstack_quant_core::market_data::context::MarketContext =
@@ -272,7 +273,8 @@ pub fn attribute_pnl_many(
                 serde_json::Value::String(json) => json,
                 object => object.to_string(),
             };
-            finstack_quant_valuations::pricer::parse_instrument_from_json(&json).map_err(to_js_err)
+            finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(&json, None, None)
+                .map_err(to_js_err)
         })
         .collect::<Result<Vec<_>, JsValue>>()?;
     let attributions =

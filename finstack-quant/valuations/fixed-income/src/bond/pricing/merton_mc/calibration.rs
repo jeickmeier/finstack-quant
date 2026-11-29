@@ -66,14 +66,14 @@ fn with_parameter(
         CalibrationParameter::AssetVol => asset_vol = x,
     }
 
-    MertonModel::new_with_dynamics(
+    MertonModel::new(
         asset_value,
         asset_vol,
         debt_barrier,
         base.risk_free_rate(),
-        base.payout_rate(),
-        barrier_type,
-        dynamics,
+        Some(base.payout_rate()),
+        Some(barrier_type),
+        Some(dynamics),
     )
 }
 

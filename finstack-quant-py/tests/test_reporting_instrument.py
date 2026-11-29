@@ -382,7 +382,7 @@ def test_cashflow_blocks_from_dataframe() -> None:
         "kind": ["fixed", "fixed", "notional"],
         "amount": [212500.0, 212500.0, 10000000.0],
         "currency": ["USD", "USD", "USD"],
-        "rate": [0.0425, 0.0425, None],
+        "rate": pd.array([0.0425, 0.0425, None], dtype="Float64"),
         "discount_factor": [0.98, 0.97, 0.71],
         "pv": [208000.0, 206000.0, 7100000.0],
     })
@@ -393,9 +393,54 @@ def test_cashflow_blocks_from_dataframe() -> None:
     assert "2034" in years
     by_year = {p: (c, pr) for p, c, pr, _ in ladder}
     assert by_year["2034"][1] > 0  # principal present in 2034
-    # schedule rows carry the original columns
-    assert schedule
-    assert "Date" in schedule[0]
+    assert ladder[0][3] == pytest.approx(0.414)
+    assert schedule[0]["PV"] == "208,000 USD"
+    assert schedule[-1]["Rate"] == "—"
+
+
+def test_multicurrency_report_uses_native_pvs_for_envelopes_and_frames() -> None:
+    from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
+
+    fixture = Path(__file__).parent / "fixtures" / "currency_ladder.json"
+    payload = json.loads(fixture.read_text())["envelope"]
+    for row in payload["flows"]:
+        for field in ("amount", "pv", "native_pv"):
+            row[field] *= 1e6
+    payload["total_pv"] *= 1e6
+    envelope = InstrumentCashflowEnvelope.from_json(json.dumps(payload))
+    result = _fake_bond_result()
+
+    with patch.object(ins, "calendar_year_ladder", side_effect=AssertionError("typed envelope has its own ladder")):
+        typed = ins.instrument_tearsheet(result, cashflows=envelope, sections=["cashflows", "schedule"])
+    tabular = ins.instrument_tearsheet(result, cashflows=envelope.to_pandas(), sections=["cashflows", "schedule"])
+
+    assert typed.sections == tabular.sections
+    eur, usd, schedule = typed.sections
+    assert eur.title == "Cashflow Ladder · EUR"
+    assert "pv 9.00" in eur.body
+    assert "pv 80.00" in eur.body
+    assert usd.title == "Cashflow Ladder · USD"
+    assert "pv 18.00" in usd.body
+    assert "9,000,000 EUR" in schedule.body
+    assert "80,000,000 EUR" in schedule.body
+    assert "18,000,000 USD" in schedule.body
+
+
+def test_survival_report_skips_missing_values_with_their_dates() -> None:
+    import datetime as dt
+
+    import pandas as pd
+
+    frame = pd.DataFrame({
+        "date": [dt.date(2026, 1, 10), dt.date(2026, 2, 20), dt.date(2026, 3, 30)],
+        "survival_probability": pd.array([0.95, None, 0.90], dtype="Float64"),
+    })
+    sheet = ins.instrument_tearsheet(_fake_bond_result(), cashflows=frame, sections=["survival"])
+    section = sheet.sections[0]
+
+    assert 'data-label="10 Jan 2026" data-val="95.00%"' in section.body
+    assert 'data-label="30 Mar 2026" data-val="90.00%"' in section.body
+    assert 'data-label="20 Feb 2026"' not in section.body
 
 
 # Task 8: Bond golden test + CDS/option smoke tests

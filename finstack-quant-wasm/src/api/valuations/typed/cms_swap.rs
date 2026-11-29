@@ -3,8 +3,35 @@
 use crate::api::core::dates::JsDayCount;
 use crate::api::core::money::JsMoney;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::rates::cms_swap::{CmsSwap, CmsSwapBuilder};
+use finstack_quant_valuations::instruments::rates::cms_swap::{
+    CmsSwap, CmsSwapBuilder, CmsSwapScheduleParams,
+};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(js_class = CmsSwap)]
+impl JsCmsSwap {
+    /// Build a CMS swap from schedule parameters.
+    ///
+    /// Mirrors Rust `CmsSwap::from_schedule`: the fixing and payment dates of
+    /// both legs are generated from the start date, the maturity and the CMS
+    /// frequency; the calendar and the reset lag come from the rate-index
+    /// convention registered for `index_id`.
+    /// @param params - `CmsSwapScheduleParams` (plain object or JSON text), every key required except `cms_fixing_index_id`: `id`; `start_date` / `maturity` - inclusive schedule start and final payment date, ISO-8601; `cms_frequency` - tenor object, the payment and fixing frequency of both schedules (e.g. `{ count: 3, unit: "months" }`); `cms_tenor` - reference swap tenor of the CMS rate (e.g. `{ count: 10, unit: "years" }`); `cms_spread_bp` - additive spread on the CMS rate in basis points, as a decimal string (`"10"` is 10 bp); `funding_leg` - `{ type: "fixed", rate: "0.03", day_count }` (decimal annual rate) or `{ type: "floating", forward_curve_id, spread_bp, day_count }`; `notional` - Money wire object whose currency is the payment currency; `day_count` - day count of the CMS-leg accrual fractions; `index_id` - rate-index convention key supplying the calendar and reset lag; `cms_fixing_index_id` - optional CMS benchmark fixing identifier; `side` - `"pay"` or `"receive"` the CMS leg; `discount_curve_id` / `forward_curve_id` / `vol_surface_id` - discount curve, forward curve of the reference swap, and swaption volatility surface for the convexity adjustment.
+    /// @returns The validated swap with the generated fixing dates, payment dates and accrual fractions.
+    /// @throws Error - Throws with kind `validation` if `params` is malformed, the schedule produces no periods, or the swap fails validation; kind `not_found` if `index_id` has no registered rate-index convention; kind `invalid_type` if `params` is not an object or JSON text.
+    #[wasm_bindgen(js_name = fromSchedule)]
+    pub fn from_schedule(
+        #[wasm_bindgen(
+            unchecked_param_type = "generated.valuations.CmsSwapScheduleParams | JsonInput"
+        )]
+        params: JsValue,
+    ) -> Result<JsCmsSwap, JsValue> {
+        let params: CmsSwapScheduleParams = crate::utils::input::from_js_json(&params, "params")?;
+        CmsSwap::from_schedule(params)
+            .map(|inner| JsCmsSwap { inner })
+            .map_err(crate::utils::to_js_err)
+    }
+}
 
 instrument_class!(
     /// A constant-maturity swap on a specified swap-rate index.

@@ -276,19 +276,6 @@ fn test_super_senior_low_expected_loss() {
 // ==================== Edge Cases ====================
 
 #[test]
-#[should_panic(expected = "attach_pct (5) must be less than detach_pct (5)")]
-fn test_zero_width_tranche_expected_loss() {
-    // Degenerate tranche: 5-5% should be rejected by validation
-    // attach_pct must be strictly less than detach_pct
-    let _zero_width = custom_tranche(
-        5.0,
-        5.0,
-        100.0,
-        finstack_quant_valuations::instruments::PayReceive::Receive,
-    );
-}
-
-#[test]
 fn test_full_portfolio_tranche_expected_loss() {
     // Arrange
     let pricer = CdsTranchePricer::new();

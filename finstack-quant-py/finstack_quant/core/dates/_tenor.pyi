@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import datetime
 from typing import Optional, Union
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates._calendar import BusinessDayConvention, HolidayCalendar
 from finstack_quant.core.dates._daycount import DayCount, DayCountContext
 
 # Tenor
 
-class TenorUnit:
+class TenorUnit(_FactoryOnly):
     """
     Frequency/tenor unit enumeration.
 

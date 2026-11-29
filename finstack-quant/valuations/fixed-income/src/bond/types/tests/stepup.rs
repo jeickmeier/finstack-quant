@@ -314,7 +314,7 @@ fn bond_price_merton_mc_api() {
         "USD-OIS",
     )
     .expect("valid corporate bond");
-    let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04).expect("valid");
+    let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let mut bond = bond;
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(500);
@@ -364,7 +364,7 @@ fn bond_price_merton_mc_rejects_amortizing() {
         .build()
         .expect("bond builds");
 
-    let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04).expect("valid");
+    let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let err = bond
         .price_merton_mc(&config, 0.04, issue)
@@ -752,7 +752,7 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
         .model_config
         .mc_paths = Some(32);
 
-    let merton = MertonModel::new(500.0, 0.05, 100.0, 0.04).expect("valid");
+    let merton = MertonModel::new(500.0, 0.05, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("valid recovery");
     let const_res = const_bond
         .price_merton_mc(&config, 0.04, issue)

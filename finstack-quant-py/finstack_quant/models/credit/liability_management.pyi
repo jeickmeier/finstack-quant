@@ -16,11 +16,12 @@ Examples
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -61,7 +62,7 @@ class ExchangeOffer:
         new_pv: float,
         consent_fee: float,
         equity_sweetener_value: float,
-        exchange_type: str,
+        exchange_type: Literal["par_for_par", "discount", "uptier", "downtier"],
     ) -> None:
         """
         Build the offer terms by keyword.
@@ -265,7 +266,7 @@ class LmeTerms:
     def __init__(
         self,
         *,
-        lme_type: str,
+        lme_type: Literal["open_market_repurchase", "tender_offer", "amend_and_extend", "dropdown"],
         notional: float,
         repurchase_price_pct: float,
         opt_acceptance_pct: float,
@@ -454,7 +455,7 @@ class LmeTerms:
         """
         ...
 
-class ExchangeOfferAnalysis:
+class ExchangeOfferAnalysis(_FactoryOnly):
     """
     Hold-versus-tender economics of a distressed exchange offer.
 
@@ -758,7 +759,7 @@ class ExchangeOfferAnalysis:
         """
         ...
 
-class LeverageImpact:
+class LeverageImpact(_FactoryOnly):
     """
     Gross-leverage impact of a liability management exercise.
 
@@ -1002,7 +1003,7 @@ class LeverageImpact:
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
 
-class LmeAnalysis:
+class LmeAnalysis(_FactoryOnly):
     """
     Issuer-side economics of a liability management exercise.
 

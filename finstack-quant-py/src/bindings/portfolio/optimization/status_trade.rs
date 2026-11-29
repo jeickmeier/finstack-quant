@@ -54,16 +54,6 @@ impl PyOptimizationStatus {
         Self::from_inner(OptimizationStatus::Error { message })
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from a JSON string.
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
@@ -104,6 +94,8 @@ impl PyOptimizationStatus {
     }
 }
 
+crate::bindings::macros::wire_methods!(@reduce PyOptimizationStatus, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
+
 /// Trade specification for a single position.
 #[pyclass(
     name = "TradeSpec",
@@ -124,16 +116,6 @@ impl PyTradeSpec {
 
 #[pymethods]
 impl PyTradeSpec {
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from a JSON string.
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
@@ -218,6 +200,8 @@ impl PyTradeSpec {
         ))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyTradeSpec, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 impl PyTradeSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

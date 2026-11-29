@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._comps.peers import CompanyMetrics, PeerSet
+from finstack_quant._wire.statements_analytics import PeerSet as PeerSetWire, ScoringDimension as ScoringDimensionWire
 
 class ScoringDimension:
     """
@@ -43,7 +45,13 @@ class ScoringDimension:
     'higher_is_cheap'
     """
     def __init__(
-        self, label: str, y: str, x: str | None = None, *, weight: float, direction: str | None = None
+        self,
+        label: str,
+        y: str,
+        x: str | None = None,
+        *,
+        weight: float,
+        direction: Literal["higher_is_cheap", "higher_is_rich"] | None = None,
     ) -> None: ...
     @property
     def label(self) -> str:
@@ -149,7 +157,7 @@ class ScoringDimension:
         ValueError: ...
         """
 
-class PeerStats:
+class PeerStats(_FactoryOnly):
     """Descriptive statistics of a peer distribution.
 
     Examples
@@ -375,7 +383,7 @@ class PeerStats:
         ValueError: ...
         """
 
-class RegressionResult:
+class RegressionResult(_FactoryOnly):
     """Single-factor OLS fit evaluated at the subject.
 
     Examples
@@ -565,7 +573,7 @@ class RegressionResult:
         ValueError: ...
         """
 
-class DimensionScore:
+class DimensionScore(_FactoryOnly):
     """
     Decomposed score of one dimension in a `RelativeValueResult`.
 
@@ -648,7 +656,7 @@ class DimensionScore:
             Dimension weight in the composite.
         """
 
-class RelativeValueResult:
+class RelativeValueResult(_FactoryOnly):
     """Composite rich/cheap score of a subject against its peers.
 
     Examples
@@ -955,7 +963,7 @@ def regression_fair_value(
     3.0
     """
 
-def compute_multiple(company_metrics: Any, multiple: str) -> float | None:
+def compute_multiple(company_metrics: CompanyMetrics | dict[str, float | None], multiple: str) -> float | None:
     """Compute a canonical valuation multiple for one company.
 
     Parameters
@@ -988,7 +996,9 @@ def compute_multiple(company_metrics: Any, multiple: str) -> float | None:
     8.5
     """
 
-def score_relative_value(peer_set: Any, dimensions: Any) -> RelativeValueResult:
+def score_relative_value(
+    peer_set: PeerSet | PeerSetWire, dimensions: list[ScoringDimension | ScoringDimensionWire]
+) -> RelativeValueResult:
     """Score a subject against its peers across weighted dimensions.
 
     The composite is the weighted average of the direction-adjusted dimension

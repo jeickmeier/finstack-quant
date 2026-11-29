@@ -1,6 +1,6 @@
 //! `CalibrationResultEnvelope`: calibrated market plus plan-level and per-step reports.
 
-use super::report::{PyCalibrationReport, quote_quality_table};
+use super::report::PyCalibrationReport;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::tabular_methods;
@@ -190,27 +190,6 @@ impl PyCalibrationResult {
     fn step_report(&self, step_id: &str) -> PyResult<PyCalibrationReport> {
         let report = self.inner.result.step_report(step_id).map_err(core_to_py)?;
         Ok(PyCalibrationReport::from_inner(report.clone()))
-    }
-
-    /// Per-quote residuals of one step as an ``ArrowTable``.
-    ///
-    /// Columns: ``quote_id``, ``quote_value``, ``residual``,
-    /// ``sensitivity``. ``quote_value`` / ``sensitivity`` are ``NaN``
-    /// unless ``CalibrationConfig.compute_diagnostics`` was enabled.
-    ///
-    /// Parameters
-    /// ----------
-    /// step_id : str
-    ///     Identifier of the calibration step.
-    ///
-    /// Raises
-    /// ------
-    /// KeyError
-    ///     If no step with the given ``step_id`` exists.
-    #[pyo3(text_signature = "($self, step_id)")]
-    fn residuals(&self, step_id: &str) -> PyResult<PyArrowTable> {
-        let report = self.inner.result.step_report(step_id).map_err(core_to_py)?;
-        quote_quality_table(&report.quote_rows())
     }
 
     fn __repr__(&self) -> String {

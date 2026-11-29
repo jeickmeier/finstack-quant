@@ -180,6 +180,8 @@ pub struct PySabrCalibrationOutcome {
     pub(crate) inner: SabrCalibrationOutcome,
 }
 
+crate::bindings::macros::serde_repr!(PySabrCalibrationOutcome, "SabrCalibrationOutcome");
+
 py_getters!(PySabrCalibrationOutcome |s| {
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.parameters")]
     parameters -> PySabrParameters = PySabrParameters { inner: s.inner.parameters.clone() };

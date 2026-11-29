@@ -25,6 +25,19 @@ pub(crate) fn load_model_text(json: &str) -> Result<FinancialModelSpec, JsValue>
     FinancialModelSpec::from_json(json).map_err(crate::utils::contract_to_js_err)
 }
 
+/// Decode an explicit observation cutoff from the full snapshot label or an ISO date.
+pub(crate) fn observation_cutoff(
+    value: &JsValue,
+) -> Result<finstack_quant_statements::evaluator::ObservationCutoff, JsValue> {
+    use finstack_quant_statements::evaluator::ObservationCutoff;
+
+    if value.as_string().as_deref() == Some("full_snapshot") {
+        Ok(ObservationCutoff::FullSnapshot)
+    } else {
+        crate::utils::wire::js_date(value, "observationCutoff").map(ObservationCutoff::Through)
+    }
+}
+
 /// Validate a `FinancialModelSpec` JSON string.
 ///
 /// Parses the input with the Rust `FinancialModelSpec::from_json` (schema

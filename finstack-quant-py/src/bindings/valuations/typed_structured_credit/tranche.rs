@@ -4,7 +4,6 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::extract_rate_decimal;
 use crate::bindings::valuations::convert::{
     attributes_from_py, attributes_to_py, bool_repr, enum_to_py_string, money_to_py, opt_repr,
 };
@@ -68,12 +67,6 @@ impl PyTranche {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "Tranche.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "Tranche.rating")]
     #[getter]
     fn rating(&self) -> PyResult<Option<String>> {
@@ -130,6 +123,8 @@ impl PyTranche {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyTranche, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "Tranche.__reduce__"));
 
 crate::bindings::macros::py_getters!(PyTranche |s| {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "Tranche.id")]
@@ -230,24 +225,15 @@ impl PyTrancheBuilder {
         builder_set!(slf, |b: TrancheBuilder| b.balance(value.inner))
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "TrancheBuilder.coupon_fixed")]
-    #[pyo3(text_signature = "($self, rate)")]
-    fn coupon_fixed<'py>(
-        mut slf: PyRefMut<'py, Self>,
-        rate: &Bound<'_, PyAny>,
-    ) -> PyResult<PyRefMut<'py, Self>> {
-        let rate = extract_rate_decimal(rate, "rate")?;
-        builder_set!(slf, |b: TrancheBuilder| b.coupon(RateSpec::Fixed { rate }))
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "TrancheBuilder.coupon_floating")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.tranche", "TrancheBuilder.coupon")]
     #[pyo3(text_signature = "($self, value)")]
-    fn coupon_floating<'py>(
+    fn coupon<'py>(
         mut slf: PyRefMut<'py, Self>,
         py: Python<'_>,
-        value: &Bound<'_, PyAny>,
+        value: &Bound<'_, pyo3::types::PyDict>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let coupon: RateSpec = crate::bindings::module_utils::py_to_serde(py, value, "coupon")?;
+        let coupon: RateSpec =
+            crate::bindings::module_utils::py_to_serde(py, value.as_any(), "coupon")?;
         builder_set!(slf, |b: TrancheBuilder| b.coupon(coupon))
     }
 

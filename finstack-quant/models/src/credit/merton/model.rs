@@ -19,7 +19,7 @@ use super::{AssetDynamics, MertonBarrierType};
 ///
 /// # Wire format
 ///
-/// Deserialization is routed through [`MertonModel::new_with_dynamics`] via
+/// Deserialization is routed through [`MertonModel::new`] via
 /// `RawMertonModel`, so a model loaded from JSON satisfies exactly the same
 /// invariants as one built in Rust. Unknown fields are rejected.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -50,7 +50,7 @@ pub struct MertonModel {
 /// Unvalidated wire representation of a [`MertonModel`].
 ///
 /// Exists solely so `#[serde(try_from = ...)]` can funnel deserialization
-/// through [`MertonModel::new_with_dynamics`]. Field names and types mirror
+/// through [`MertonModel::new`]. Field names and types mirror
 /// [`MertonModel`] exactly, so the JSON representation is identical.
 /// Unknown fields are rejected, so a misspelled parameter fails instead of
 /// being silently ignored.
@@ -84,60 +84,30 @@ impl TryFrom<RawMertonModel> for MertonModel {
     type Error = Error;
 
     fn try_from(raw: RawMertonModel) -> Result<Self> {
-        Self::new_with_dynamics(
+        Self::new(
             raw.asset_value,
             raw.asset_vol,
             raw.debt_barrier,
             raw.risk_free_rate,
-            raw.payout_rate,
-            raw.barrier_type,
-            raw.dynamics,
+            Some(raw.payout_rate),
+            Some(raw.barrier_type),
+            Some(raw.dynamics),
         )
     }
 }
 
 impl MertonModel {
-    /// Create a new Merton model with GBM dynamics and terminal barrier.
+    /// Create a Merton model with optional payout, barrier, and asset dynamics.
     ///
     /// # Arguments
     ///
-    /// * `asset_value` - Current asset value V_0 (must be > 0)
-    /// * `asset_vol` - Asset volatility sigma_V (must be > 0)
-    /// * `debt_barrier` - Debt face value B (must be > 0)
-    /// * `risk_free_rate` - Risk-free rate r
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InputError::NonPositiveValue`] if `asset_value`, `asset_vol`,
-    /// or `debt_barrier` are non-positive.
-    pub fn new(
-        asset_value: f64,
-        asset_vol: f64,
-        debt_barrier: f64,
-        risk_free_rate: f64,
-    ) -> Result<Self> {
-        Self::new_with_dynamics(
-            asset_value,
-            asset_vol,
-            debt_barrier,
-            risk_free_rate,
-            0.0,
-            MertonBarrierType::Terminal,
-            AssetDynamics::GeometricBrownian,
-        )
-    }
-
-    /// Create a new Merton model with full parameterisation.
-    ///
-    /// # Arguments
-    ///
-    /// * `asset_value` - Current asset value V_0 (must be > 0)
-    /// * `asset_vol` - Asset volatility sigma_V (must be > 0)
-    /// * `debt_barrier` - Debt face value B (must be > 0)
-    /// * `risk_free_rate` - Risk-free rate r
-    /// * `payout_rate` - Dividend / payout yield q
-    /// * `barrier_type` - Terminal or first-passage
-    /// * `dynamics` - Asset return dynamics
+    /// * `asset_value` - Positive and finite firm asset value in the issuer's currency.
+    /// * `asset_vol` - Positive annualised asset volatility, expressed as a decimal.
+    /// * `debt_barrier` - Positive debt face value in the same currency as the assets.
+    /// * `risk_free_rate` - Continuously compounded annual risk-free rate as a decimal.
+    /// * `payout_rate` - Continuously compounded annual asset payout as a decimal. Defaults to zero.
+    /// * `barrier_type` - Default monitoring rule. Defaults to a terminal barrier.
+    /// * `dynamics` - Asset-return process. Defaults to geometric Brownian motion.
     ///
     /// # `V <= B` (in-default state)
     ///
@@ -169,15 +139,18 @@ impl MertonModel {
     /// `dynamics` carries an out-of-domain parameter (a negative jump
     /// intensity or barrier uncertainty, or a `mean_recovery` outside
     /// `[0, 1]`) or is paired with an incompatible `barrier_type`.
-    pub fn new_with_dynamics(
+    pub fn new(
         asset_value: f64,
         asset_vol: f64,
         debt_barrier: f64,
         risk_free_rate: f64,
-        payout_rate: f64,
-        barrier_type: MertonBarrierType,
-        dynamics: AssetDynamics,
+        payout_rate: Option<f64>,
+        barrier_type: Option<MertonBarrierType>,
+        dynamics: Option<AssetDynamics>,
     ) -> Result<Self> {
+        let payout_rate = payout_rate.unwrap_or(0.0);
+        let barrier_type = barrier_type.unwrap_or(MertonBarrierType::Terminal);
+        let dynamics = dynamics.unwrap_or(AssetDynamics::GeometricBrownian);
         if !(asset_value.is_finite() && asset_value > 0.0) {
             return Err(InputError::NonPositiveValue.into());
         }

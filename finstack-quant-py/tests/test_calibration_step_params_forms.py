@@ -128,7 +128,7 @@ def test_the_cases_cover_every_params_class() -> None:
 
 
 @pytest.mark.parametrize(("kind", "class_name", "fields"), KINDS, ids=KIND_IDS)
-def test_dict_typed_class_and_constructor_build_the_same_step(
+def test_dict_factory_and_typed_constructor_build_the_same_step(
     kind: str, class_name: str, fields: dict[str, Any]
 ) -> None:
     typed = getattr(calibration, class_name)(**fields)
@@ -136,19 +136,16 @@ def test_dict_typed_class_and_constructor_build_the_same_step(
 
     from_dict = _wire(build("step", fields))
     assert from_dict["kind"] == kind
-    assert _wire(build("step", typed)) == from_dict
     assert _wire(CalibrationStep("step", typed)) == from_dict
-    assert _wire(build("step", typed, "other-quotes")) == _wire(build("step", fields, "other-quotes"))
+    assert _wire(CalibrationStep("step", typed, "other-quotes")) == _wire(build("step", fields, "other-quotes"))
 
 
-@pytest.mark.parametrize("index", range(len(KINDS)), ids=KIND_IDS)
-def test_another_kinds_params_class_is_a_type_error(index: int) -> None:
-    kind = KINDS[index][0]
-    _, other_class, other_fields = KINDS[(index + 1) % len(KINDS)]
-    other = getattr(calibration, other_class)(**other_fields)
+@pytest.mark.parametrize(("kind", "class_name", "fields"), KINDS, ids=KIND_IDS)
+def test_named_factories_accept_only_dictionaries(kind: str, class_name: str, fields: dict[str, Any]) -> None:
+    typed = getattr(calibration, class_name)(**fields)
 
-    with pytest.raises(TypeError, match=rf"CalibrationStep\.{kind} takes a dict or the {kind} step's params class"):
-        getattr(CalibrationStep, kind)("step", other)
+    with pytest.raises(TypeError, match="dict"):
+        getattr(CalibrationStep, kind)("step", typed)
 
 
 def test_only_the_dict_form_takes_an_omitted_identifier_from_the_step_id() -> None:

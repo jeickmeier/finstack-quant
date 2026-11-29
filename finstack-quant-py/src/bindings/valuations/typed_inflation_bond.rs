@@ -30,6 +30,8 @@ pub struct PyInflationLinkedBond {
     pub(crate) inner: InflationLinkedBond,
 }
 
+crate::bindings::macros::serde_repr!(PyInflationLinkedBond, "InflationLinkedBond");
+
 instrument_envelope_methods!(
     PyInflationLinkedBond(
         "InflationLinkedBond",

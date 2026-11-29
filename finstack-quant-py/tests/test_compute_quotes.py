@@ -6,6 +6,7 @@ import datetime
 import json
 import math
 
+import pandas as pd
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
@@ -72,7 +73,7 @@ def test_what_does_not_apply_is_none_and_round_trips() -> None:
     assert len(frame) == 1
     assert frame["ytm"].iloc[0] == quotes.ytm
     assert frame["ytm"].dtype == "float64"
-    assert math.isnan(frame["discount_margin"].iloc[0])
+    assert frame["discount_margin"].iloc[0] is pd.NA
     assert quotes.to_arrow().num_rows == 1
     assert quotes.to_polars().height == 1
 

@@ -96,6 +96,8 @@ fn spec_rejects_unknown_metrics() {
 
 #[test]
 fn batch_shared_inputs_preserve_order_and_single_results() {
+    use finstack_quant_valuations::pricer::ParsedInstrument;
+
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../fixtures/production_convertible_credit.json"
     ))
@@ -113,9 +115,11 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
     let mut second_payload = serde_json::to_value(&spec.instrument).unwrap();
     second_payload["spec"]["id"] = "SECOND".into();
     let second = serde_json::from_value(second_payload).unwrap();
+    let prepare =
+        |instrument| ParsedInstrument::from_instrument_json(instrument, None, None).unwrap();
     let batch = finstack_quant_attribution::attribute_pnl_many(
         &spec.inputs,
-        vec![spec.instrument.clone(), second],
+        vec![prepare(spec.instrument.clone()), prepare(second)],
     )
     .unwrap();
     assert_eq!(batch[0].meta.instrument_id, first.meta.instrument_id);
@@ -132,7 +136,10 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
     );
     spec.inputs.as_of_t1 = spec.inputs.as_of_t0 - time::Duration::days(1);
     assert!(
-        finstack_quant_attribution::attribute_pnl_many(&spec.inputs, vec![spec.instrument])
-            .is_err()
+        finstack_quant_attribution::attribute_pnl_many(
+            &spec.inputs,
+            vec![prepare(spec.instrument)]
+        )
+        .is_err()
     );
 }

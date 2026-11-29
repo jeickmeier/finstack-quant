@@ -454,6 +454,8 @@ struct PyGirrQuoteTarget {
     inner: GirrQuoteTarget,
 }
 
+crate::bindings::macros::serde_repr!(PyGirrQuoteTarget, "GirrQuoteTarget");
+
 #[pymethods]
 impl PyGirrQuoteTarget {
     #[new]
@@ -494,6 +496,8 @@ impl PyGirrQuoteTarget {
 struct PyGirrQuoteDelta {
     inner: GirrQuoteDelta,
 }
+
+crate::bindings::macros::serde_repr!(PyGirrQuoteDelta, "GirrQuoteDelta");
 
 #[pymethods]
 impl PyGirrQuoteDelta {
@@ -549,6 +553,8 @@ struct PyCsrQuoteClassification {
     inner: CsrQuoteClassification,
 }
 
+crate::bindings::macros::serde_repr!(PyCsrQuoteClassification, "CsrQuoteClassification");
+
 #[pymethods]
 impl PyCsrQuoteClassification {
     #[new]
@@ -586,6 +592,8 @@ struct PyCsrQuoteSource {
     inner: CsrQuoteSource,
 }
 
+crate::bindings::macros::serde_repr!(PyCsrQuoteSource, "CsrQuoteSource");
+
 #[pymethods]
 impl PyCsrQuoteSource {
     #[new]
@@ -622,6 +630,8 @@ impl PyCsrQuoteSource {
 struct PyCsrQuoteDelta {
     inner: CsrQuoteDelta,
 }
+
+crate::bindings::macros::serde_repr!(PyCsrQuoteDelta, "CsrQuoteDelta");
 
 #[pymethods]
 impl PyCsrQuoteDelta {
@@ -677,6 +687,8 @@ struct PyPortfolioFrtbConfig {
     inner: finstack_quant_portfolio::margin::PortfolioFrtbConfig,
 }
 
+crate::bindings::macros::serde_repr!(PyPortfolioFrtbConfig, "PortfolioFrtbConfig");
+
 #[pymethods]
 impl PyPortfolioFrtbConfig {
     #[new]
@@ -712,6 +724,11 @@ impl PyPortfolioFrtbConfig {
 struct PyPortfolioFrtbSensitivitiesResult {
     inner: finstack_quant_portfolio::margin::PortfolioFrtbSensitivitiesResult,
 }
+
+crate::bindings::macros::serde_repr!(
+    PyPortfolioFrtbSensitivitiesResult,
+    "PortfolioFrtbSensitivitiesResult"
+);
 
 #[pymethods]
 impl PyPortfolioFrtbSensitivitiesResult {

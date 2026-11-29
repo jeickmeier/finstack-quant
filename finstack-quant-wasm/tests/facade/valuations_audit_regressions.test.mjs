@@ -75,12 +75,17 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
   for (const patch of [{}, { bump_config: { rate_bump_bp: 3 } }]) {
     assert.deepEqual(price(patch).measures, weekly.measures);
   }
+  for (const patch of ['{}', []]) {
+    assert.throws(
+      () => price(patch),
+      (error) => error.kind === 'validation'
+    );
+  }
 
   const prepared = JSON.parse(
-    valuations.instruments.validateInstrumentJson(
-      instrumentJson,
-      JSON.stringify({ bump_config: { rate_bump_bp: 3 } })
-    )
+    valuations.instruments.validateInstrumentJson(instrumentJson, {
+      bump_config: { rate_bump_bp: 3 },
+    })
   ).instrument.spec.metric_pricing_overrides;
   assert.deepEqual(prepared.theta_period, { count: 1, unit: 'weeks' });
   assert.equal(prepared.bump_config.rate_bump_bp, 3);

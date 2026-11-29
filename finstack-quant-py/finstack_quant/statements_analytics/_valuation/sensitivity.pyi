@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import datetime
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import CheckReport, FinancialModelSpec, MonteCarloResults, StatementResult
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
@@ -26,6 +26,7 @@ from finstack_quant.statements_analytics._valuation.inputs import (
     TerminalFcffBasis,
     TerminalValueSpec,
 )
+from finstack_quant._wire.statements_analytics import DcfSensitivityShocks
 
 class DcfSensitivityGridSpec:
     """Two explicit ordered parameter axes for an enterprise-value grid.
@@ -54,7 +55,7 @@ class DcfSensitivityGridSpec:
         """
         ...
 
-class DcfSensitivityGridResult:
+class DcfSensitivityGridResult(_FactoryOnly):
     """Rectangular native DCF results with marked unavailable endpoints.
 
     Examples
@@ -154,7 +155,7 @@ def dcf_sensitivity_on_results(
     model: FinancialModelSpec,
     results: StatementResult,
     request: CorporateDcfRequest,
-    shocks: _SensitivityShocks,
+    shocks: DcfSensitivityShocks,
 ) -> _DcfShockReport:
     """Reprice independent changes in discount rate and terminal assumptions.
 
@@ -166,7 +167,7 @@ def dcf_sensitivity_on_results(
         Dated statement run with forecast cash and opening balances.
     request : CorporateDcfRequest
         Baseline assumptions, reporting currency and valuation cut.
-    shocks : mapping
+    shocks : DcfSensitivityShocks
         Positive independent low and high distances. WACC and growth use
         decimal rates. Exit multiple shocks use turns for absolute shocks
         or decimal fractions of a positive baseline for relative shocks.
@@ -280,7 +281,7 @@ def dcf_sensitivity_grid(
     """
     ...
 
-class DcfDistributionResult:
+class DcfDistributionResult(_FactoryOnly):
     """Same-currency company values repriced from coherent statement samples.
 
     Examples
@@ -440,7 +441,7 @@ def evaluate_dcf_monte_carlo(
     """
     ...
 
-class CorporateValuationResult:
+class CorporateValuationResult(_FactoryOnly):
     """DCF outputs in the model currency.
 
     Examples
@@ -774,7 +775,7 @@ class CorporateValuationResult:
         ValueError: ...
         """
 
-class DcfSensitivityResult:
+class DcfSensitivityResult(_FactoryOnly):
     """Tornado ranking of the headline DCF assumptions by enterprise-value impact.
 
     Examples
@@ -975,25 +976,6 @@ class DcfSensitivityResult:
         Traceback (most recent call last):
         ValueError: ...
         """
-
-class _RateShocks(TypedDict):
-    low: str | Decimal
-    high: str | Decimal
-
-class _MultipleShocks(_RateShocks):
-    kind: Literal["absolute", "relative"]
-
-class _StableGrowthShock(TypedDict):
-    parameter: Literal["stable_growth"]
-    shocks: _RateShocks
-
-class _ExitMultipleShock(TypedDict):
-    parameter: Literal["exit_multiple"]
-    shocks: _MultipleShocks
-
-class _SensitivityShocks(TypedDict):
-    wacc: _RateShocks
-    terminal: _StableGrowthShock | _ExitMultipleShock
 
 class _MoneyWire(TypedDict):
     amount: str

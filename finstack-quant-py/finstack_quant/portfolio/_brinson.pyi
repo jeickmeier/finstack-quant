@@ -6,9 +6,10 @@ from collections.abc import Sequence
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class BrinsonPeriodResult:
+class BrinsonPeriodResult(_FactoryOnly):
     """
     Single-period Brinson-Fachler attribution result.
 
@@ -262,7 +263,7 @@ class BrinsonPeriodResult:
         """
         ...
 
-class CarinoLinkedAttribution:
+class CarinoLinkedAttribution(_FactoryOnly):
     """
     Carino-linked multi-period Brinson attribution result.
 

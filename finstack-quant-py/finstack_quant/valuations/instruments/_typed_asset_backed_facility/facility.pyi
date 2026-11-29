@@ -6,20 +6,28 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_asset_backed_facility.facility_terms import TermOutSpec
 from finstack_quant.valuations.instruments._typed_structured_credit.asset_pool import AssetPool
 from finstack_quant.valuations.instruments._typed_structured_credit.diagnostics import SimulationDiagnostics
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
 from finstack_quant.valuations.instruments._typed_structured_credit.tranche_cashflows import TrancheCashflows
+from finstack_quant._wire.valuations import (
+    BorrowingBaseRules,
+    CreditModelConfig,
+    DealFees,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
-class AssetBackedFacility:
+class AssetBackedFacility(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``AssetBackedFacility`` instrument:
     a committed warehouse line against a collateral pool.
@@ -796,7 +804,7 @@ class AssetBackedFacility:
         """
         ...
 
-class AssetBackedFacilityBuilder:
+class AssetBackedFacilityBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`AssetBackedFacility`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
@@ -879,13 +887,13 @@ class AssetBackedFacilityBuilder:
             If the builder was already consumed.
         """
         ...
-    def borrowing_base_rules(self, value: dict[str, Any]) -> AssetBackedFacilityBuilder:
+    def borrowing_base_rules(self, value: BorrowingBaseRules) -> AssetBackedFacilityBuilder:
         """
         Set the advance rates, eligibility and concentration limits.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : BorrowingBaseRules
             ``BorrowingBaseRules`` serde object: ``advance_rates`` (each with
             an ``asset_class`` wire name or ``"*"``, a decimal ``rate`` and an
             optional ``eligibility``) and ``concentration_limits`` (each with
@@ -1180,18 +1188,22 @@ class AssetBackedFacilityBuilder:
         Raises
         ------
         ValueError
-            If the builder was already consumed.
+            If the builder was consumed or the object does not encode an unsigned month count.
+        TypeError
+            If the value is a Boolean or an unsupported input type.
+        OverflowError
+            If the integer count is outside the unsigned 32-bit range.
         """
         ...
 
-    def fees(self, value: dict[str, Any]) -> AssetBackedFacilityBuilder:
+    def fees(self, value: DealFees) -> AssetBackedFacilityBuilder:
         """
         Set the transaction fees paid through the waterfall ahead of the
         facility's interest.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : DealFees
             ``DealFees`` serde object (``trustee_fee`` Money per annum,
             ``senior_mgmt_fee_bp``, ``subordinated_mgmt_fee_bp``,
             ``servicing_fee_bp``, optional ``master_servicer_fee_bp`` /
@@ -1297,15 +1309,19 @@ class AssetBackedFacilityBuilder:
             If the builder was already consumed.
         """
         ...
-    def credit_model(self, value: dict[str, Any]) -> AssetBackedFacilityBuilder:
+    def credit_model(self, value: CreditModelConfig) -> AssetBackedFacilityBuilder:
         """
         Replace the whole collateral behavior model.
 
         Parameters
         ----------
-        value : dict[str, Any]
-            ``CreditModelConfig`` serde object; the per-field setters
-            (:meth:`prepayment_spec` ...) then modify it.
+        value : CreditModelConfig
+            Rust ``CreditModelConfig`` in serde form (a ``dict``). Every key is
+            optional and an absent one takes its default, so ``{}`` is the
+            default model; a key the model does not have is refused. A key
+            holds the typed spec or its serde form, e.g.
+            ``{"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
+            The per-field setters (:meth:`prepayment_spec` ...) then modify it.
 
         Returns
         -------
@@ -1315,7 +1331,8 @@ class AssetBackedFacilityBuilder:
         Raises
         ------
         ValueError
-            If ``value`` does not match the shape or the builder was already
+            If ``value`` has a key ``CreditModelConfig`` does not have, a
+            key's value does not match its shape, or the builder was already
             consumed.
         """
         ...
@@ -1382,13 +1399,13 @@ class AssetBackedFacilityBuilder:
             consumed.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AssetBackedFacilityBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AssetBackedFacilityBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1425,13 +1442,13 @@ class AssetBackedFacilityBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AssetBackedFacilityBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AssetBackedFacilityBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns
@@ -1489,7 +1506,7 @@ class AssetBackedFacilityBuilder:
         """
         ...
 
-class FacilityProjection:
+class FacilityProjection(_FactoryOnly):
     """
     Facility and residual projection (:meth:`AssetBackedFacility.project`'s
     return value): the lender's interest and principal, the commitment

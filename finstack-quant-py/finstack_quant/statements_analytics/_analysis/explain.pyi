@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any, Literal, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
@@ -204,7 +205,7 @@ class DependencyTracer:
         """
         ...
 
-class DependencyTree:
+class DependencyTree(_FactoryOnly):
     """
     Dependency tree of one statement node (the Rust ``DependencyTree``).
 
@@ -302,7 +303,7 @@ class DependencyTree:
         ValueError: ...
         """
 
-class ExplanationStep:
+class ExplanationStep(_FactoryOnly):
     """
     One component of a formula explanation.
 
@@ -353,7 +354,7 @@ class ExplanationStep:
             ``"+"`` or ``"-"``, or ``None`` for any other formula.
         """
 
-class Explanation:
+class Explanation(_FactoryOnly):
     """Explanation of how a node's value was derived at one period.
 
     Examples

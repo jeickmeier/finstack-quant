@@ -187,8 +187,8 @@ wire_methods!(
 pub(super) fn variant_repr<T: serde::Serialize>(type_name: &str, value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(tag)) => format!("{type_name}.{tag}()"),
-        Ok(serde_json::Value::Object(map)) if map.len() == 1 => {
-            let Some((tag, fields)) = map.iter().next() else {
+        Ok(serde_json::Value::Object(map)) => {
+            let Some((tag, fields)) = map.iter().next().filter(|_| map.len() == 1) else {
                 return format!("{type_name}(...)");
             };
             let inner = crate::bindings::repr_support::repr_from_serde("", fields);

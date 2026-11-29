@@ -63,12 +63,6 @@ impl PyAttributionResultEnvelope {
         Ok(Self { inner })
     }
 
-    /// Pickle support through the JSON wire format.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "AttributionResultEnvelope(total_pnl={})",
@@ -76,3 +70,5 @@ impl PyAttributionResultEnvelope {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyAttributionResultEnvelope, "Pickle support through the JSON wire format.");

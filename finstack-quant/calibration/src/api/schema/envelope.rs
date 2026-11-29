@@ -488,10 +488,6 @@ impl<'de> Deserialize<'de> for CalibrationStep {
         let wire = CalibrationStepWire::deserialize(deserializer)?;
         let params = StepParams::deserialize(serde_json::Value::Object(wire.params))
             .map_err(serde::de::Error::custom)?;
-        Ok(Self {
-            id: wire.id,
-            quote_set: wire.quote_set,
-            params,
-        })
+        Self::new(&wire.id, params, Some(&wire.quote_set)).map_err(serde::de::Error::custom)
     }
 }

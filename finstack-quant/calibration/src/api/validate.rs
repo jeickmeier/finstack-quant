@@ -98,6 +98,7 @@ pub fn validate(envelope: &CalibrationEnvelope) -> CalibrationValidationReport {
     check_market_data_uniqueness(envelope, &mut errors);
     check_quote_sets_resolve(envelope, &mut errors);
     check_quote_data(envelope, &mut errors);
+    check_fx_spot_data(envelope, &mut errors);
     check_dependencies(&initial_ids, &nodes, &mut errors);
 
     let mut sorted_initial: Vec<String> = initial_ids.into_iter().collect();
@@ -135,6 +136,9 @@ fn contract_diagnostic(error: &EnvelopeError) -> Diagnostic {
         }
         EnvelopeError::QuoteDataInvalid { .. } | EnvelopeError::DuplicateMarketDatumId { .. } => {
             "/market_data".to_string()
+        }
+        EnvelopeError::InvalidFxSpotDatum { datum_index, .. } => {
+            format!("/market_data/{datum_index}")
         }
         EnvelopeError::QuoteIdNotInMarketData { quote_set, .. } => {
             format!("/plan/quote_sets/{}", escape_json_pointer(quote_set))
@@ -516,6 +520,20 @@ fn validate_quote_payload(step_id: &str, quote: &MarketQuote, errors: &mut Vec<E
     }
 }
 
+fn check_fx_spot_data(envelope: &CalibrationEnvelope, errors: &mut Vec<EnvelopeError>) {
+    for (datum_index, datum) in envelope.market_data.iter().enumerate() {
+        if let MarketDatum::FxSpot(quote) = datum
+            && let Err(error) = quote.validate()
+        {
+            errors.push(EnvelopeError::InvalidFxSpotDatum {
+                datum_index,
+                id: quote.id.clone(),
+                reason: error.to_string(),
+            });
+        }
+    }
+}
+
 fn check_dependencies(
     initial_ids: &HashSet<String>,
     nodes: &[DependencyNode],
@@ -662,6 +680,35 @@ mod tests {
         let report = validate(&env);
         assert!(report.errors.is_empty());
         assert!(report.dependency_graph.nodes.is_empty());
+    }
+
+    #[test]
+    fn invalid_fx_spot_is_rejected_before_execution() {
+        use crate::api::market_datum::FxSpotDatum;
+        use finstack_quant_core::currency::Currency;
+
+        let mut envelope = empty_envelope("invalid-fx");
+        envelope.market_data.push(MarketDatum::FxSpot(FxSpotDatum {
+            id: "EURUSD".into(),
+            from: Currency::EUR,
+            to: Currency::USD,
+            rate: 0.0,
+        }));
+
+        let errors = validate(&envelope).errors;
+        assert!(matches!(
+            errors.as_slice(),
+            [EnvelopeError::InvalidFxSpotDatum { datum_index: 0, .. }]
+        ));
+        assert!(matches!(
+            validate_calibration(&envelope),
+            Err(EnvelopeError::InvalidFxSpotDatum { .. })
+        ));
+        let error = crate::api::engine::calibrate(&envelope).expect_err("invalid FX spot");
+        assert_eq!(error.details().category, "invalid_fx_spot_datum");
+
+        let json = serde_json::to_string(&envelope).expect("serialize invalid FX fixture");
+        assert!(dry_run(&json).is_err());
     }
 
     #[test]

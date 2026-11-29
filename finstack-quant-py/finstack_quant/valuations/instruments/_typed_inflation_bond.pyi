@@ -5,12 +5,14 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InflationLinkedBond:
+class InflationLinkedBond(_FactoryOnly):
     """Bond whose nominal cashflows reflect the contractual CPI indexation rules.
 
     Examples
@@ -76,8 +78,8 @@ class InflationLinkedBond:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> InflationLinkedBond:
+    @staticmethod
+    def from_json(json: str) -> InflationLinkedBond:
         """
         Deserialize a validated InflationLinkedBond from its canonical v1 envelope.
 
@@ -548,7 +550,7 @@ class InflationLinkedBond:
         """
         ...
 
-class InflationLinkedBondBuilder:
+class InflationLinkedBondBuilder(_FactoryOnly):
     """Fluent builder for inflation-indexed principal and coupon terms.
 
     Examples
@@ -993,13 +995,13 @@ class InflationLinkedBondBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> InflationLinkedBondBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> InflationLinkedBondBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1038,13 +1040,13 @@ class InflationLinkedBondBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> InflationLinkedBondBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> InflationLinkedBondBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -64,6 +64,8 @@ struct PyOptionMarketParams {
     inner: OptionMarketParams,
 }
 
+crate::bindings::macros::serde_repr!(PyOptionMarketParams, "OptionMarketParams");
+
 #[pymethods]
 impl PyOptionMarketParams {
     #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.__init__")]
@@ -145,6 +147,8 @@ pub(crate) fn option_contract(contract: &Bound<'_, PyAny>) -> PyResult<OptionCon
 struct PyOptionContractParams {
     inner: OptionContractParams,
 }
+
+crate::bindings::macros::serde_repr!(PyOptionContractParams, "OptionContractParams");
 
 #[pymethods]
 impl PyOptionContractParams {
@@ -723,6 +727,7 @@ fn asian_option_wrapper(
 #[doc = pydoc!("finstack_quant.models._closed_form", "lookback_option_price")]
 #[pyfunction(name = "lookback_option_price")]
 #[pyo3(signature = (market, extremum, strike_type=DEFAULT_LOOKBACK_STRIKE_TYPE))]
+#[pyo3(text_signature = "(market, extremum, strike_type='fixed')")]
 fn lookback_option_wrapper(
     market: &Bound<'_, PyAny>,
     extremum: f64,

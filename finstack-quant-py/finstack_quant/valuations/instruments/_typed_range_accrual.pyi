@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, RangeAccrualTerms, ScenarioPricingOverrides
 
-class RangeAccrual:
+class RangeAccrual(_FactoryOnly):
     """Coupon accrual based on how often the observed reference falls inside a specified range.
 
     Examples
@@ -75,8 +76,8 @@ class RangeAccrual:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> RangeAccrual:
+    @staticmethod
+    def from_json(json: str) -> RangeAccrual:
         """
         Deserialize a validated RangeAccrual from its canonical v1 envelope.
 
@@ -307,7 +308,7 @@ class RangeAccrual:
         """
         ...
 
-class RangeAccrualBuilder:
+class RangeAccrualBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -356,12 +357,12 @@ class RangeAccrualBuilder:
         """
         ...
 
-    def terms(self, value: dict[str, object]) -> RangeAccrualBuilder:
+    def terms(self, value: RangeAccrualTerms) -> RangeAccrualBuilder:
         """Set the contract's terms.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : RangeAccrualTerms
             Contract terms of the range accrual, serialized flat at this level.
 
         Returns
@@ -398,13 +399,13 @@ class RangeAccrualBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> RangeAccrualBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> RangeAccrualBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -443,13 +444,13 @@ class RangeAccrualBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> RangeAccrualBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> RangeAccrualBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

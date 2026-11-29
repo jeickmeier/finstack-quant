@@ -14,7 +14,6 @@ CreditState = _models.credit.CreditState
 ToggleExerciseModel = _models.credit.ToggleExerciseModel
 RatingFactorTable = _models.credit.RatingFactorTable
 merton_report = _models.credit.merton_report
-moodys_warf_factor = _models.credit.moodys_warf_factor
 lgd = _models.credit.lgd
 liability_management = _models.credit.liability_management
 migration = _models.credit.migration
@@ -37,7 +36,6 @@ __all__ = [
     "liability_management",
     "merton_report",
     "migration",
-    "moodys_warf_factor",
     "pd",
     "recovery_waterfall",
     "scoring",

@@ -5,11 +5,14 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
-class DollarRoll:
+class DollarRoll(_FactoryOnly):
     """Paired agency TBA sale and purchase with different settlement months.
 
     Examples
@@ -75,8 +78,8 @@ class DollarRoll:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> DollarRoll:
+    @staticmethod
+    def from_json(json: str) -> DollarRoll:
         """
         Deserialize a validated DollarRoll from its canonical v1 envelope.
 
@@ -547,7 +550,7 @@ class DollarRoll:
         """
         ...
 
-class DollarRollBuilder:
+class DollarRollBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -876,12 +879,12 @@ class DollarRollBuilder:
         """
         ...
 
-    def prepayment_spec(self, value: dict[str, object] | None) -> DollarRollBuilder:
+    def prepayment_spec(self, value: PrepaymentModelSpec | None) -> DollarRollBuilder:
         """Set the contract's prepayment spec.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : PrepaymentModelSpec | None
             Prepayment model of the generic pool both legs deliver. None uses the embedded generic PSA assumption of the TBA legs.
 
         Returns
@@ -958,13 +961,13 @@ class DollarRollBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> DollarRollBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> DollarRollBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1003,13 +1006,13 @@ class DollarRollBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> DollarRollBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> DollarRollBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

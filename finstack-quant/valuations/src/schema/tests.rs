@@ -1,7 +1,7 @@
 #[cfg(feature = "json-schema")]
-use super::validate::instrument_artifact;
+use super::validate::{artifact_by_path, instrument_artifact};
 #[cfg(feature = "jsonschema-validate")]
-use super::validate::validator_cache;
+use super::validate::{cached_document, validator_cache};
 use super::*;
 #[cfg(feature = "json-schema")]
 use finstack_quant_core::schema::JSON_SCHEMA_DIALECT;
@@ -24,10 +24,10 @@ fn first_schema_example(schema: &Value) -> Value {
 /// for every call. Used as the behavioural reference for the cached path.
 #[cfg(feature = "jsonschema-validate")]
 fn validate_uncached(instrument_type: &str, instance: &Value) -> finstack_quant_core::Result<()> {
-    let schema = instrument_schema(instrument_type)?;
+    let schema = cached_document(instrument_artifact(instrument_type)?)?;
     let cache = validator_cache();
-    let validator = cache.build_validator(&schema)?;
-    let failures = cache.collect_failures(&validator, &schema, instance);
+    let validator = cache.build_validator(schema)?;
+    let failures = cache.collect_failures(&validator, schema, instance);
     finstack_quant_core::schema::format_validation_result(&failures, instrument_type)
 }
 
@@ -46,7 +46,8 @@ fn cached_instrument_validator(
 
 #[cfg(feature = "json-schema")]
 fn bond_example() -> Value {
-    first_schema_example(&instrument_schema("bond").expect("bond schema"))
+    let bond = instrument_artifact("bond").expect("bond artifact");
+    first_schema_example(&bond.generate().expect("bond schema"))
 }
 
 #[cfg(feature = "jsonschema-validate")]
@@ -236,35 +237,34 @@ fn bench_validator_cache() {
 
 #[cfg(feature = "json-schema")]
 #[test]
-fn test_schema_stubs() {
-    // Verify stub schemas are valid JSON and have expected structure
-    let bond = instrument_schema("bond").expect("bond schema should parse");
+fn test_registry_renders_valuation_contracts() {
+    let bond = instrument_artifact("bond")
+        .expect("bond artifact")
+        .generate()
+        .expect("bond schema");
     assert_eq!(bond["$schema"], JSON_SCHEMA_DIALECT);
     assert_eq!(bond["title"], "bond");
-
-    let envelope = instrument_envelope_schema().expect("instrument envelope schema should parse");
-    assert_eq!(envelope["title"], "Finstack Quant Instrument");
-
-    let result = valuation_result_schema().expect("valuation result schema should parse");
-    assert_eq!(result["title"], "Valuation Result");
-}
-
-#[cfg(feature = "json-schema")]
-#[test]
-fn test_all_schemas_parse_successfully() {
-    // Ensure all generated schemas render without error.
-    assert!(
-        instrument_schema("bond").is_ok(),
-        "instrument_schema(\"bond\") should return Ok"
+    assert_eq!(
+        bond["$id"],
+        "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json"
     );
-    assert!(
-        instrument_envelope_schema().is_ok(),
-        "instrument_envelope_schema() should return Ok"
-    );
-    assert!(
-        valuation_result_schema().is_ok(),
-        "valuation_result_schema() should return Ok"
-    );
+
+    for (path, title) in [
+        (
+            "schemas/instruments/1/instrument.schema.json",
+            "Finstack Quant Instrument",
+        ),
+        (
+            "schemas/results/1/valuation_result.schema.json",
+            "Valuation Result",
+        ),
+    ] {
+        let schema = artifact_by_path(path)
+            .expect("schema artifact")
+            .generate()
+            .expect("schema document");
+        assert_eq!(schema["title"], title);
+    }
 }
 
 #[test]
@@ -280,21 +280,12 @@ fn test_instrument_types_lists_supported_tags() {
 
 #[cfg(feature = "json-schema")]
 #[test]
-fn test_instrument_schema_returns_dedicated_schema_when_available() {
-    let schema = instrument_schema("bond").expect("bond schema should load");
-    assert_eq!(schema["title"], "bond");
-    assert_eq!(
-        schema["$id"],
-        "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json"
-    );
-}
-
-#[cfg(feature = "json-schema")]
-#[test]
 fn test_all_envelope_types_have_dedicated_schemas() {
     for ty in instrument_types() {
-        let schema =
-            instrument_schema(ty).unwrap_or_else(|e| panic!("schema for '{ty}' should load: {e}"));
+        let schema = instrument_artifact(ty)
+            .and_then(|artifact| artifact.generate())
+            .unwrap_or_else(|e| panic!("schema for '{ty}' should load: {e}"));
+        assert_eq!(schema["title"], *ty);
         let desc = schema["description"]
             .as_str()
             .unwrap_or_else(|| panic!("schema for '{ty}' should have a description"));
@@ -308,7 +299,9 @@ fn test_all_envelope_types_have_dedicated_schemas() {
 #[cfg(feature = "json-schema")]
 #[test]
 fn test_instrument_schema_rejects_unknown_discriminator() {
-    let err = instrument_schema("not_a_supported_instrument_type").expect_err("unknown type");
+    let Err(err) = instrument_artifact("not_a_supported_instrument_type") else {
+        panic!("unknown instrument type resolved to a schema artifact");
+    };
     assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
     let msg = err.to_string();
     assert!(
@@ -319,18 +312,14 @@ fn test_instrument_schema_rejects_unknown_discriminator() {
 
 #[cfg(feature = "json-schema")]
 #[test]
-fn test_instrument_schema_cache_covers_canonical_tags_only() {
-    let bond = instrument_schema("bond").expect("bond");
-    assert_eq!(bond["title"], "bond");
-    let swap = instrument_schema("interest_rate_swap").expect("irs");
-    assert_eq!(swap["title"], "interest_rate_swap");
-    assert!(instrument_schema("interest_rate_option").is_err());
+fn test_instrument_schema_lookup_rejects_noncanonical_alias() {
+    assert!(instrument_artifact("interest_rate_option").is_err());
 }
 
 #[cfg(feature = "jsonschema-validate")]
 #[test]
 fn test_validate_instrument_json_accepts_valid_envelope() {
-    let valid = first_schema_example(&instrument_schema("bond").expect("bond schema"));
+    let valid = bond_example();
     assert!(
         validate_instrument_envelope_json(&valid).is_ok(),
         "valid bond example should pass validation"
@@ -378,7 +367,7 @@ fn near_miss_instrument_error_names_the_missing_field() {
     // `oneOf`, so a validator reported at `/instrument` and attached the
     // whole instance instead of naming the field. The shared emitter now
     // collapses that wrapper; this pins the diagnostic that unlocks.
-    let mut payload = first_schema_example(&instrument_schema("bond").expect("bond schema"));
+    let mut payload = bond_example();
     payload
         .pointer_mut("/instrument/spec")
         .and_then(Value::as_object_mut)

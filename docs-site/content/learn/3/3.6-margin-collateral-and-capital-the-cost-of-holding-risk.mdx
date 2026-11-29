@@ -147,7 +147,7 @@ from finstack_quant.valuations import calculate_simm
 from finstack_quant.valuations.instruments import InterestRateSwap
 
 # One contractual swap in the SIMM netting set; the native mapping uses its own risk conventions.
-native_simm = calculate_simm([InterestRateSwap.from_json(json.dumps(swap))], market, AS_OF, version="v2_6")
+native_simm = calculate_simm([swap], market, AS_OF, version="v2_6")
 assert native_simm.amount > 0 and native_simm.approximation
 print("Instrument-derived SIMM estimate (USD):", native_simm.amount)
 assert simm_result.amount > 0
@@ -256,7 +256,7 @@ from finstack_quant.calibration import (
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.portfolio import (
     CsrQuoteClassification, CsrQuoteSource, GirrQuoteTarget, Portfolio,
-    PortfolioFrtbConfig, portfolio_frtb_sensitivities,
+    PortfolioFrtbConfig, Position, portfolio_frtb_sensitivities,
 )
 from finstack_quant.valuations.instruments import CreditDefaultSwap, InterestRateSwap
 
@@ -289,9 +289,9 @@ credit_quotes = [
     ]
 ]
 capital_market = calibrate(CalibrationEnvelope.from_steps("capital-teaching-strip", [
-    StepWithQuotes(CalibrationStep.discount(ois_id, discount_params), discount_quotes),
-    StepWithQuotes(CalibrationStep.forward(forward_id, forward_params), projection_quotes),
-    StepWithQuotes(CalibrationStep.hazard(hazard_id, hazard_params), credit_quotes),
+    StepWithQuotes(CalibrationStep(ois_id, discount_params), discount_quotes),
+    StepWithQuotes(CalibrationStep(forward_id, forward_params), projection_quotes),
+    StepWithQuotes(CalibrationStep(hazard_id, hazard_params), credit_quotes),
 ])).market
 
 rate_sources = []
@@ -318,8 +318,8 @@ credit_source = CsrQuoteSource(
 )
 capital_book = (
     Portfolio.builder("two-trade-capital", "USD", AS_OF)
-    .position("USD-PAYER-IRS", InterestRateSwap.from_json(swap), 1)
-    .position("ACME-CDS", CreditDefaultSwap.from_json(cds), 1)
+    .position(Position("USD-PAYER-IRS", InterestRateSwap.from_json(swap), 1))
+    .position(Position("ACME-CDS", CreditDefaultSwap.from_json(cds), 1))
     .build()
 )
 qualified = portfolio_frtb_sensitivities(
@@ -348,7 +348,7 @@ swap_pv=price_instrument(swap,market,AS_OF,model="discounting").value.amount
 net_mtm=swap_pv+cds_base
 gross_positive=max(swap_pv,0)+max(cds_base,0)
 ngr=max(net_mtm,0)/gross_positive if gross_positive>0 else 0.0
-schedule=margin_api.ScheduleImCalculator.bcbs_standard()
+schedule=margin_api.ScheduleImCalculator.from_registry_id("bcbs_iosco")
 swap_contract=swap["instrument"]["spec"]
 cds_contract=cds["instrument"]["spec"]
 trade_terms=[{"position":"USD-PAYER-IRS","asset_class":"interest_rate","notional_usd":float(swap_contract["notional"]["amount"]),"start":swap_contract["fixed_leg"]["start"],"end":swap_contract["fixed_leg"]["end"]},{"position":"ACME-CDS","asset_class":"credit","notional_usd":float(cds_contract["notional"]["amount"]),"start":cds_contract["premium_leg"]["start"],"end":cds_contract["premium_leg"]["end"]}]

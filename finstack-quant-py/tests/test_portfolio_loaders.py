@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from finstack_quant.portfolio import Portfolio, PortfolioError
+from finstack_quant.portfolio import Portfolio, PortfolioError, Position
 
 AS_OF = dt.date(2025, 1, 2)
 
@@ -37,7 +37,7 @@ def _portfolio() -> Portfolio:
         Portfolio
         .builder("book", "USD", AS_OF)
         .entity("ACME")
-        .position("P1", _equity("EQ-1"), 10.0, entity_id="ACME")
+        .position(Position("P1", _equity("EQ-1"), 10.0, entity_id="ACME"))
         .tag("desk", "equities")
         .build()
     )

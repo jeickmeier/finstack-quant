@@ -74,6 +74,7 @@ export const portfolio = {
   valuePortfolio: wasm.valuePortfolio,
   aggregateFullCashflows: wasm.aggregateFullCashflows,
   netInCurrencyByDate: wasm.netInCurrencyByDate,
+  netInCurrencyByDateJson: wasm.netInCurrencyByDateJson,
   collapseToBaseByDateKind: wasm.collapseToBaseByDateKind,
   applyScenarioAndRevalue: wasm.applyScenarioAndRevalue,
   attributeScenarioPnl: wasm.attributeScenarioPnl,

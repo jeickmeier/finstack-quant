@@ -22,6 +22,8 @@ pub struct PyFxSpot {
     pub(crate) inner: FxSpot,
 }
 
+crate::bindings::macros::serde_repr!(PyFxSpot, "FxSpot");
+
 instrument_envelope_methods!(
     PyFxSpot(
         "FxSpot",

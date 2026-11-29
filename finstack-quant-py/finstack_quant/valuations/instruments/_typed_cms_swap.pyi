@@ -6,13 +6,20 @@ import datetime
 from datetime import date
 from typing import Any
 from decimal import Decimal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    CmsSwapScheduleParams,
+    FundingLeg,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
-class CmsSwap:
+class CmsSwap(_FactoryOnly):
     """Swap with a floating leg linked to a constant-maturity swap rate.
 
     Examples
@@ -78,8 +85,90 @@ class CmsSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CmsSwap:
+    @staticmethod
+    def from_schedule(params: CmsSwapScheduleParams) -> CmsSwap:
+        """
+        Build a CMS swap from schedule parameters (mirrors Rust
+        ``CmsSwap::from_schedule``): the fixing and payment dates of both legs
+        are generated from the start date, the maturity and the CMS frequency.
+        The calendar and the reset lag come from the rate-index convention
+        registered for ``index_id``.
+
+        Parameters
+        ----------
+        params : CmsSwapScheduleParams
+            ``CmsSwapScheduleParams`` as a dict. Required keys, unless marked
+            optional:
+
+            - ``id`` (str): unique instrument identifier.
+            - ``start_date`` / ``maturity`` (datetime.date | str): inclusive
+              schedule start and final payment date, ISO 8601.
+            - ``cms_frequency`` (Tenor | dict): payment and fixing frequency of
+              both the CMS and the funding schedules, a ``Tenor`` or its wire
+              dict ``{"count": 3, "unit": "months"}``.
+            - ``cms_tenor`` (Tenor | dict): reference swap tenor of the CMS rate
+              (``{"count": 10, "unit": "years"}``); month- or year-based.
+            - ``cms_spread_bp`` (Decimal | str): additive spread on the CMS rate
+              in basis points (``"10"`` is 10 bp), as exact decimal text.
+            - ``funding_leg`` (dict): the funding leg, tagged on ``type``:
+              ``{"type": "fixed", "rate": "0.03", "day_count": "30_360"}`` (a
+              decimal annual rate) or ``{"type": "floating",
+              "forward_curve_id": ..., "spread_bp": "0", "day_count": ...}``.
+            - ``notional`` (Money | dict): notional; its currency is the payment
+              currency.
+            - ``day_count`` (DayCount | str): day count of the CMS-leg accrual
+              fractions.
+            - ``index_id`` (str): rate-index convention key (``"USD-SOFR-OIS"``)
+              supplying the calendar and the reset lag.
+            - ``cms_fixing_index_id`` (str, optional): explicit CMS benchmark
+              fixing identifier for historical fixings.
+            - ``side`` (str): ``"pay"`` or ``"receive"`` the CMS leg.
+            - ``discount_curve_id`` (str): discount curve for present values.
+            - ``forward_curve_id`` (str): forward curve projecting the reference
+              swap's floating rates.
+            - ``vol_surface_id`` (str): swaption volatility surface for the CMS
+              convexity adjustment.
+
+        Returns
+        -------
+        CmsSwap
+            Validated swap with the generated fixing dates, payment dates and
+            accrual fractions.
+
+        Raises
+        ------
+        ValueError
+            If ``params`` has a missing, unknown or malformed key, the schedule
+            produces no periods, or the swap fails validation.
+        KeyError
+            If ``index_id`` has no registered rate-index convention.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import CmsSwap
+        >>> swap = CmsSwap.from_schedule({
+        ...     "id": "CMS10Y-USD-5Y",
+        ...     "start_date": "2025-03-20",
+        ...     "maturity": "2030-03-20",
+        ...     "cms_frequency": {"count": 3, "unit": "months"},
+        ...     "cms_tenor": {"count": 10, "unit": "years"},
+        ...     "cms_spread_bp": "0",
+        ...     "funding_leg": {"type": "fixed", "rate": "0.03", "day_count": "30_360"},
+        ...     "notional": {"amount": "10000000", "currency": "USD"},
+        ...     "day_count": "act_360",
+        ...     "index_id": "USD-SOFR-OIS",
+        ...     "side": "pay",
+        ...     "discount_curve_id": "USD-OIS",
+        ...     "forward_curve_id": "USD-SOFR-OIS",
+        ...     "vol_surface_id": "USD-SWPNVOL",
+        ... })
+        >>> len(swap.payment_dates)
+        20
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CmsSwap:
         """
         Deserialize a validated CmsSwap from its canonical v1 envelope.
 
@@ -595,7 +684,7 @@ class CmsSwap:
         """
         ...
 
-class CmsSwapBuilder:
+class CmsSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -744,12 +833,12 @@ class CmsSwapBuilder:
         """
         ...
 
-    def accrual_fractions(self, value: dict[str, object]) -> CmsSwapBuilder:
+    def accrual_fractions(self, value: list[float]) -> CmsSwapBuilder:
         """Set the contract's accrual fractions.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : list[float]
             Accrual fractions for each CMS period.
 
         Returns
@@ -964,12 +1053,12 @@ class CmsSwapBuilder:
         """
         ...
 
-    def funding_leg(self, value: dict[str, object]) -> CmsSwapBuilder:
+    def funding_leg(self, value: FundingLeg) -> CmsSwapBuilder:
         """Set the contract's funding leg.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FundingLeg
             Funding leg definition (fixed or floating).
 
         Returns
@@ -1066,13 +1155,13 @@ class CmsSwapBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CmsSwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CmsSwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1111,13 +1200,13 @@ class CmsSwapBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CmsSwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CmsSwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

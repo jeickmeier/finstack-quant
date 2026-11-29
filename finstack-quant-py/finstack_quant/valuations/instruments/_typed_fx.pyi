@@ -1,19 +1,30 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/typed_fx.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._pricing import PriceExtras
 
 import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import BusinessDayConvention, DayCount, Tenor
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import FxPairConvention, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    FxDeltaConvention,
+    FxForwardTradeDateParams,
+    FxOptionDelivery,
+    FxOptionParams,
+    FxSpotBasis,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    PriceExtras as PriceExtrasWire,
+)
 
-class FxForward:
+class FxForward(_FactoryOnly):
     """
     Outright FX forward on a currency pair (typed wrapper for the canonical
     Rust ``FxForward``). The notional is denominated in ``base_currency``; PV
@@ -70,8 +81,8 @@ class FxForward:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> FxForward:
+    @staticmethod
+    def from_json(json: str) -> FxForward:
         """
         Deserialize a validated FxForward from its canonical v1 envelope.
 
@@ -271,7 +282,7 @@ class FxForward:
         """
         ...
     @staticmethod
-    def from_trade_date(params: dict[str, Any]) -> FxForward:
+    def from_trade_date(params: FxForwardTradeDateParams) -> FxForward:
         """
         Build a forward from a trade date and an FX tenor (mirrors Rust
         ``FxForward::from_trade_date``): spot is ``trade_date`` plus
@@ -282,7 +293,7 @@ class FxForward:
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : FxForwardTradeDateParams
             ``FxForwardTradeDateParams`` as a dict. Required keys:
 
             - ``id`` (str): unique instrument identifier.
@@ -624,7 +635,7 @@ class FxForward:
         """
         ...
 
-class FxForwardBuilder:
+class FxForwardBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`FxForward`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -657,12 +668,12 @@ class FxForwardBuilder:
     1.12
     """
 
-    def spot_basis(self, value: dict[str, Any]) -> FxForwardBuilder:
+    def spot_basis(self, value: FxSpotBasis) -> FxForwardBuilder:
         """Set the spot basis election.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxSpotBasis
             Wire dict containing ``{"type": "cash"}`` or ``{"type": "value_date", "date": "YYYY-MM-DD"}``.
 
         Returns
@@ -897,13 +908,13 @@ class FxForwardBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> FxForwardBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FxForwardBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -940,13 +951,13 @@ class FxForwardBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> FxForwardBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> FxForwardBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns
@@ -1024,7 +1035,7 @@ class FxForwardBuilder:
         """
         ...
 
-class FxOption:
+class FxOption(_FactoryOnly):
     """
     Vanilla FX option priced with Garman–Kohlhagen (typed wrapper for the
     canonical Rust ``FxOption``). ``strike`` is quoted as quote currency per
@@ -1093,8 +1104,8 @@ class FxOption:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> FxOption:
+    @staticmethod
+    def from_json(json: str) -> FxOption:
         """
         Deserialize a validated FxOption from its canonical v1 envelope.
 
@@ -1294,7 +1305,7 @@ class FxOption:
         """
         ...
     @staticmethod
-    def european(params: dict[str, Any]) -> FxOption:
+    def european(params: FxOptionParams) -> FxOption:
         """
         Build a European FX option with currency-derived OIS curves (mirrors Rust
         ``FxOption::european``): discount curves are ``"<QUOTE>-OIS"``
@@ -1303,7 +1314,7 @@ class FxOption:
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : FxOptionParams
             ``FxOptionParams`` as a dict. Every key is required:
 
             - ``id`` (str): unique instrument identifier.
@@ -1395,7 +1406,7 @@ class FxOption:
         market: MarketContext,
         as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
         model: str = "default",
-        extras: PriceExtras | dict[str, Any] | None = None,
+        extras: PriceExtras | PriceExtrasWire | None = None,
     ) -> dict[str, float]:
         """
         Compute the standard option Greek set as a dict (mirrors the WASM
@@ -1410,9 +1421,9 @@ class FxOption:
             Valuation date.
         model : str, default "default"
             Model key.
-        extras : PriceExtras or dict, optional
+        extras : PriceExtras or PriceExtrasWire, optional
             Request configuration and overrides accepted by ``price_instrument``.
-            Omit to use the stored instrument controls.
+            The metric patch is a dictionary. Omit extras to use the stored controls.
 
         Returns
         -------
@@ -1421,6 +1432,8 @@ class FxOption:
 
         Raises
         ------
+        TypeError
+            If extras or its metric patch has the wrong type.
         ValueError
             If an input is invalid, required market data is missing, pricing
             fails, or a returned Greek is non-finite.
@@ -1623,7 +1636,7 @@ class FxOption:
         """
         ...
 
-class FxOptionBuilder:
+class FxOptionBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`FxOption`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -1662,12 +1675,12 @@ class FxOptionBuilder:
     'desk'
     """
 
-    def delivery(self, value: dict[str, Any]) -> FxOptionBuilder:
+    def delivery(self, value: FxOptionDelivery) -> FxOptionBuilder:
         """Set the delivery election.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxOptionDelivery
             Wire dict containing ``{"type": "cash_at_expiry"}`` or ``{"type": "physical", "date": "YYYY-MM-DD", "position": "long", "exercised": None}``. The position can be ``"long"`` or ``"short"``. Use a bool for a confirmed expiry outcome.
 
         Returns
@@ -1682,12 +1695,12 @@ class FxOptionBuilder:
         """
         ...
 
-    def spot_basis(self, value: dict[str, Any]) -> FxOptionBuilder:
+    def spot_basis(self, value: FxSpotBasis) -> FxOptionBuilder:
         """Set the spot basis election.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxSpotBasis
             Wire dict containing ``{"type": "cash"}`` or ``{"type": "value_date", "date": "YYYY-MM-DD"}``.
 
         Returns
@@ -1802,13 +1815,13 @@ class FxOptionBuilder:
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized option type.
         """
         ...
-    def delta_convention(self, value: dict[str, Any]) -> FxOptionBuilder:
+    def delta_convention(self, value: FxDeltaConvention) -> FxOptionBuilder:
         """
         Set the pair/venue delta convention and premium currency.
 
         Parameters
         ----------
-        value : dict[str, Any]
+        value : FxDeltaConvention
             ``FxDeltaConvention`` serde form, as a ``dict``,
             every key required: ``kind`` (``"spot"``, ``"forward"``,
             ``"premium_adjusted_spot"`` or ``"premium_adjusted_forward"``),
@@ -1948,13 +1961,13 @@ class FxOptionBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> FxOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> FxOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1991,13 +2004,13 @@ class FxOptionBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> FxOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> FxOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

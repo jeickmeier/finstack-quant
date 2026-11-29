@@ -13,6 +13,7 @@ pub mod constructors_tests;
 pub mod coupon_claim_tests;
 pub mod coverage_position_tests;
 pub mod coverage_rules_tests;
+pub mod credit_model_serde_tests;
 pub mod curve_shape_tests;
 pub mod delinquency_tests;
 pub mod deterministic_knob_tests;

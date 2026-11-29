@@ -1,17 +1,13 @@
-import * as wasm from '../../pkg/finstack_quant_wasm.js';
 import { domainSchema } from '../domainSchema.js';
 
 /**
- * Registry of the JSON Schemas the cashflows crate publishes, plus the embedded resolver resources.
+ * Registry of the JSON Schemas the cashflows crate publishes.
  * @example
  * ```typescript
  * import init, { cashflows } from "finstack-quant-wasm";
  * await init();
- * const resources = cashflows.schema.resources();
- * console.log(Object.keys(resources).length);
+ * const contract = cashflows.schema.get("schedule_params.schema.json");
+ * console.log(contract.title);
  * ```
  */
-export const schema = {
-  ...domainSchema('cashflows'),
-  resources: wasm.cashflowsSchemaResources,
-};
+export const schema = { ...domainSchema('cashflows') };

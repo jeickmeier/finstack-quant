@@ -17,6 +17,7 @@ use finstack_quant_core::market_data::context::CreditIndexState;
 use finstack_quant_core::market_data::dividends::DividendSchedule;
 use finstack_quant_core::market_data::scalars::{InflationIndex, MarketScalar, ScalarTimeSeries};
 use finstack_quant_core::market_data::surfaces::{FxDeltaVolSurface, VolCube};
+use finstack_quant_core::money::fx::validate_stored_quote;
 use serde::{Deserialize, Serialize};
 
 /// A single id-addressable input to the calibrator.
@@ -62,8 +63,12 @@ pub enum MarketDatum {
 
 /// FX-spot quote payload for [`MarketDatum::FxSpot`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    feature = "json-schema",
+    derive(schemars::JsonSchema),
+    schemars(!try_from, deny_unknown_fields)
+)]
+#[serde(deny_unknown_fields, try_from = "FxSpotFields")]
 pub struct FxSpotDatum {
     /// Stable identifier for this datum.
     pub id: String,
@@ -73,6 +78,60 @@ pub struct FxSpotDatum {
     pub to: Currency,
     /// Rate such that `1 from = rate to`.
     pub rate: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FxSpotFields {
+    id: String,
+    from: Currency,
+    to: Currency,
+    rate: f64,
+}
+
+impl TryFrom<FxSpotFields> for FxSpotDatum {
+    type Error = finstack_quant_core::Error;
+
+    fn try_from(fields: FxSpotFields) -> Result<Self, Self::Error> {
+        Self::new(fields.id, fields.from, fields.to, fields.rate)
+    }
+}
+
+impl FxSpotDatum {
+    /// Build a validated FX spot quote.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Stable datum identifier used to locate the quote in the envelope.
+    /// * `from` - Base currency of the quote.
+    /// * `to` - Quote currency, which must differ from `from`.
+    /// * `rate` - Finite, positive units of `to` per unit of `from`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an identity pair or an invalid rate.
+    pub fn new(
+        id: impl Into<String>,
+        from: Currency,
+        to: Currency,
+        rate: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        Ok(Self {
+            id: id.into(),
+            from,
+            to,
+            rate: validate_stored_quote(from, to, rate)?,
+        })
+    }
+
+    /// Validate an FX quote assembled through its public Rust fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an identity pair or an invalid rate.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        validate_stored_quote(self.from, self.to, self.rate).map(|_| ())
+    }
 }
 
 /// Single-name spot-price payload for [`MarketDatum::Price`].

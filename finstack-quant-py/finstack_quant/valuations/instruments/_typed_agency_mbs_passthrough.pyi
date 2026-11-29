@@ -5,12 +5,15 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.cashflows import PrepaymentModelSpec
 
-class AgencyMbsPassthrough:
+class AgencyMbsPassthrough(_FactoryOnly):
     """Agency mortgage pass-through with a generic or specified pool.
 
     Examples
@@ -76,8 +79,8 @@ class AgencyMbsPassthrough:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> AgencyMbsPassthrough:
+    @staticmethod
+    def from_json(json: str) -> AgencyMbsPassthrough:
         """
         Deserialize a validated AgencyMbsPassthrough from its canonical v1 envelope.
 
@@ -548,7 +551,7 @@ class AgencyMbsPassthrough:
         """
         ...
 
-class AgencyMbsPassthroughBuilder:
+class AgencyMbsPassthroughBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -877,12 +880,12 @@ class AgencyMbsPassthroughBuilder:
         """
         ...
 
-    def prepayment_spec(self, value: dict[str, object]) -> AgencyMbsPassthroughBuilder:
+    def prepayment_spec(self, value: PrepaymentModelSpec) -> AgencyMbsPassthroughBuilder:
         """Set the contract's prepayment spec.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : PrepaymentModelSpec
             Prepayment model specification.
 
         Returns
@@ -959,13 +962,13 @@ class AgencyMbsPassthroughBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AgencyMbsPassthroughBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AgencyMbsPassthroughBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1006,13 +1009,13 @@ class AgencyMbsPassthroughBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AgencyMbsPassthroughBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AgencyMbsPassthroughBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 
-class PortfolioPrimitiveExposureReport:
+class PortfolioPrimitiveExposureReport(_FactoryOnly):
     """
     Portfolio primitive decomposition with path and net/gross concentration views.
 
@@ -27,8 +28,8 @@ class PortfolioPrimitiveExposureReport:
     ('USD', 0, 0)
     """
 
-    @classmethod
-    def from_json(cls, json_str: str) -> PortfolioPrimitiveExposureReport:
+    @staticmethod
+    def from_json(json_str: str) -> PortfolioPrimitiveExposureReport:
         """
         Parse a report from its canonical JSON.
 

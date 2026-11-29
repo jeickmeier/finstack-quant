@@ -261,12 +261,11 @@ pub fn pl_summary_report_text(
 /// # Errors
 ///
 /// Rejects malformed `results_json`, a `period` value that is not a valid
-/// statement period identifier, results holding `ebitda` or
-/// `interest_expense` without a period plan, a `period` outside that plan,
-/// or a weekly plan.
+/// statement period identifier, a `period` absent from the results' plan,
+/// or a ratio that requires a trailing-year window on a weekly plan.
 /// @param resultsJson - Evaluated statement-result JSON.
-/// @param period - Statement period identifier, such as `2025Q4` or `2025A`.
-/// @returns Returns a human-readable text report, not JSON.
+/// @param period - Statement period identifier, such as `2025Q4`, in the results' own timeline and frequency.
+/// @returns Formatted text with the available credit metrics at the requested period.
 #[wasm_bindgen(js_name = creditAssessmentReportText)]
 pub fn credit_assessment_report_text(
     #[wasm_bindgen(js_name = "resultsJson", unchecked_param_type = "JsonInput")]
@@ -294,15 +293,14 @@ pub fn credit_assessment_report_text(
 /// Trailing-year ratios step through the results' period plan in its own
 /// calendar: they need every annual, semiannual, quarterly or monthly period
 /// of the twelve months, or every calendar day of a daily plan (a
-/// business-day grid is incomplete, so its ratios are `null`). A weekly plan
-/// is an error.
+/// business-day grid is incomplete, so its ratios are `null`).
 ///
 /// # Errors
 ///
 /// Rejects malformed `results_json`, a `period` value that is not a valid
 /// statement period identifier, a `period` that is not one of the results'
-/// `periods` (kind `validation`), or failure to serialize the assessment to
-/// JavaScript.
+/// `periods` (kind `validation`), a ratio that requires a trailing-year
+/// window on a weekly plan, or failure to serialize the assessment to JavaScript.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @param period - Statement period identifier, such as `2025Q4`, that is a period of the results in the model's own frequency: `2025` is the annual period, not the last quarter of a quarterly model.
 /// @returns Credit-assessment result object from the statement results.

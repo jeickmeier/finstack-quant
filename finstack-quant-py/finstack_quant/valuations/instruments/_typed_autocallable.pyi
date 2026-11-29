@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import FinalPayoffType, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class Autocallable:
+class Autocallable(_FactoryOnly):
     """Structured note with observed call levels and contractual early redemption.
 
     Examples
@@ -75,8 +77,8 @@ class Autocallable:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Autocallable:
+    @staticmethod
+    def from_json(json: str) -> Autocallable:
         """
         Deserialize a validated Autocallable from its canonical v1 envelope.
 
@@ -577,7 +579,7 @@ class Autocallable:
         """
         ...
 
-class AutocallableBuilder:
+class AutocallableBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -806,12 +808,12 @@ class AutocallableBuilder:
         """
         ...
 
-    def final_payoff_type(self, value: dict[str, object]) -> AutocallableBuilder:
+    def final_payoff_type(self, value: FinalPayoffType) -> AutocallableBuilder:
         """Set the contract's final payoff type.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : FinalPayoffType
             Type of final payoff (capital protection, participation, knock-in put)
 
         Returns
@@ -1048,13 +1050,13 @@ class AutocallableBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> AutocallableBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> AutocallableBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1093,13 +1095,13 @@ class AutocallableBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> AutocallableBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> AutocallableBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -4,8 +4,8 @@
 //! Mirrors `finstack-quant-py/src/bindings/models/credit/migration.rs`.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_string, js_string_seq, js_u64,
-    js_uint,
+    from_js_json, js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_opt_string, js_string,
+    js_string_seq, js_u64, js_uint,
 };
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::math::linalg::flatten_square_matrix;
@@ -71,42 +71,27 @@ impl JsRatingScale {
     }
 
     /// Custom scale from explicit labels, best credit first.
-    /// @param labels - Distinct state labels in order, at least two; a label `"D"` is treated as the default state.
+    /// @param labels - At least two distinct state labels, ordered best to worst.
+    /// @param defaultLabel - Absorbing default state label, which must be among the labels. Omit to use the last label.
     /// @returns The custom rating scale.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if fewer than two labels are given or a
-    /// label repeats.
+    /// Throws a `validation` error for fewer than two labels or duplicates, and
+    /// a `not_found` error when the default label is absent from the scale.
     pub fn custom(
         #[wasm_bindgen(unchecked_param_type = "string[]")] labels: JsValue,
+        #[wasm_bindgen(
+            js_name = "defaultLabel",
+            unchecked_optional_param_type = "string | null"
+        )]
+        default_label: Option<JsValue>,
     ) -> Result<JsRatingScale, JsValue> {
-        RatingScale::custom(js_string_seq(&labels, "labels")?)
+        let labels = js_string_seq(&labels, "labels")?;
+        let default_label = js_opt_string(default_label.as_ref(), "defaultLabel")?;
+        RatingScale::custom(labels, default_label.as_deref())
             .map(|inner| Self { inner })
             .map_err(to_js_err)
-    }
-
-    /// Custom scale with an explicitly named default state.
-    /// @param labels - Distinct state labels in order, at least two.
-    /// @param defaultLabel - Label of the absorbing default state; must be one of `labels`.
-    /// @returns The custom rating scale.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the labels are invalid, and a
-    /// `not_found` error if `defaultLabel` is not among them.
-    #[wasm_bindgen(js_name = customWithDefault)]
-    pub fn custom_with_default(
-        #[wasm_bindgen(unchecked_param_type = "string[]")] labels: JsValue,
-        #[wasm_bindgen(js_name = "defaultLabel", unchecked_param_type = "string")]
-        default_label: JsValue,
-    ) -> Result<JsRatingScale, JsValue> {
-        RatingScale::custom_with_default(
-            js_string_seq(&labels, "labels")?,
-            js_string(&default_label, "defaultLabel")?,
-        )
-        .map(|inner| Self { inner })
-        .map_err(to_js_err)
     }
 
     /// Number of states in the scale.

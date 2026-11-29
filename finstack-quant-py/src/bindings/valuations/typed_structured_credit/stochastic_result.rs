@@ -46,12 +46,6 @@ impl PyStochasticPricingResult {
         serde_to_py(py, &self.inner)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.stochastic_result", "StochasticPricingResult.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.stochastic_result", "StochasticPricingResult.pricing_mode")]
     #[getter]
     fn pricing_mode<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -90,6 +84,8 @@ impl PyStochasticPricingResult {
         )
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyStochasticPricingResult, crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.stochastic_result", "StochasticPricingResult.__reduce__"));
 
 impl PyStochasticPricingResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

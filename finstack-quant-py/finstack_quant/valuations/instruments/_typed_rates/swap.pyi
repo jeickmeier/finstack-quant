@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.margin import OtcMarginSpec
 import datetime
 from typing import Any, Literal
-from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.core.types import Attributes
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
+from finstack_quant._wire.valuations import ConventionSwapParams, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class InterestRateSwap:
+class InterestRateSwap(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``InterestRateSwap`` instrument.
 
@@ -65,7 +66,7 @@ class InterestRateSwap:
         """
         ...
     @staticmethod
-    def from_conventions(params: dict[str, Any]) -> InterestRateSwap:
+    def from_conventions(params: ConventionSwapParams) -> InterestRateSwap:
         """
         Create a vanilla swap from registered rate-index conventions.
 
@@ -76,7 +77,7 @@ class InterestRateSwap:
 
         Parameters
         ----------
-        params : dict[str, Any]
+        params : ConventionSwapParams
             ``ConventionSwapParams`` as a dict. Every key is
             required:
 
@@ -146,8 +147,8 @@ class InterestRateSwap:
         2
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> InterestRateSwap:
+    @staticmethod
+    def from_json(json: str) -> InterestRateSwap:
         """
         Deserialize a validated InterestRateSwap from its canonical v1 envelope.
 
@@ -482,7 +483,7 @@ class InterestRateSwap:
         """
         ...
 
-class InterestRateSwapBuilder:
+class InterestRateSwapBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`InterestRateSwap`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
@@ -650,13 +651,13 @@ class InterestRateSwapBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``OtcMarginSpec``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> InterestRateSwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> InterestRateSwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -693,13 +694,13 @@ class InterestRateSwapBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> InterestRateSwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> InterestRateSwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

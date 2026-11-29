@@ -135,16 +135,6 @@ impl PyPerPositionMetric {
         Self::from_inner(PerPositionMetric::Constant(value))
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from a serde-JSON object (e.g. ``{"Metric": "dv01"}``).
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
@@ -168,6 +158,8 @@ impl PyPerPositionMetric {
         Ok(format!("PerPositionMetric.{}(...)", self.kind()?))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyPerPositionMetric, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Declarative filter selecting which positions a rule applies to.
 #[pyclass(
@@ -254,16 +246,6 @@ impl PyPositionFilter {
         ))
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Parse from JSON (matches the on-wire Rust shape).
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
@@ -287,6 +269,8 @@ impl PyPositionFilter {
         Ok(format!("PositionFilter.{}(...)", self.kind()?))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyPositionFilter, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Portfolio-level metric expression (`WeightedSum` / `ValueWeightedAverage`).
 #[pyclass(
@@ -338,16 +322,6 @@ impl PyMetricExpr {
         })
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
     fn from_json(json_str: &str) -> PyResult<Self> {
@@ -369,6 +343,8 @@ impl PyMetricExpr {
         Ok(format!("MetricExpr.{}(...)", self.kind()?))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyMetricExpr, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Optimization direction and target.
 #[pyclass(
@@ -402,16 +378,6 @@ impl PyObjective {
         Self::from_inner(Objective::Minimize(expr.inner))
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
     fn from_json(json_str: &str) -> PyResult<Self> {
@@ -442,6 +408,8 @@ impl PyObjective {
         Ok(format!("Objective.{}(...)", self.direction()?))
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyObjective, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");
 
 /// Declarative constraint specification.
 #[pyclass(
@@ -567,16 +535,6 @@ impl PyConstraint {
         Self::from_inner(self.inner.clone().with_label(label))
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    ///
-    /// Reconstruction goes through the same strict serde round-trip as
-    /// `to_json` / `from_json`, so an unpickled value is exactly what the wire
-    /// format defines — there is no second state format that can drift.
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     #[staticmethod]
     #[pyo3(text_signature = "(json_str)")]
     fn from_json(json_str: &str) -> PyResult<Self> {
@@ -609,3 +567,5 @@ impl PyConstraint {
         })
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyConstraint, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).\n\nReconstruction goes through the same strict serde round-trip as\n`to_json` / `from_json`, so an unpickled value is exactly what the wire\nformat defines — there is no second state format that can drift.");

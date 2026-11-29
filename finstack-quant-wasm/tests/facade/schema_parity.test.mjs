@@ -81,14 +81,14 @@ function cases() {
     })
   );
   const { schema } = facade.valuations;
-  const json = JSON.stringify(schema.instrumentSchema('bond').examples[0]);
-  const resources = facade.cashflows.schema.resources();
+  const json = JSON.stringify(schema.get('bond.schema.json').examples[0]);
+  const cashflows = facade.cashflows.schema;
   return {
     invalid_payload: INVALID_PAYLOAD,
     registries,
     domains: facade.schema.domains(),
     cashflows_resources: Object.fromEntries(
-      Object.entries(resources).map(([uri, document]) => [uri, summary(document)])
+      cashflows.index().artifacts.map(({ $id }) => [$id, summary(cashflows.get($id))])
     ),
     instrument: {
       json,
@@ -166,12 +166,12 @@ test('schema.domains lists the domains of the workspace index', () => {
   assert.deepEqual([...domains].sort(), golden.domains);
 });
 
-test('cashflows.schema.resources maps every schema id to its document', () => {
-  const resources = facade.cashflows.schema.resources();
-  assert.equal(Object.getPrototypeOf(resources), Object.prototype);
-  assert.deepEqual(Object.keys(resources), Object.keys(golden.cashflows_resources));
+test('the cashflow schema registry resolves every indexed URI', () => {
+  const schema = facade.cashflows.schema;
+  const ids = schema.index().artifacts.map(({ $id }) => $id);
+  assert.deepEqual(ids.sort(), Object.keys(golden.cashflows_resources).sort());
   for (const [uri, expected] of Object.entries(golden.cashflows_resources)) {
-    assert.deepEqual(summary(resources[uri]), expected, uri);
+    assert.deepEqual(summary(schema.get(uri)), expected, uri);
   }
 });
 

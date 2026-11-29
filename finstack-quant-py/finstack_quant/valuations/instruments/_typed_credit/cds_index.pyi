@@ -1,18 +1,19 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/typed_credit/cds_index.rs``."""
 
 from __future__ import annotations
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.margin import OtcMarginSpec
 
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._typed_legs import PremiumLegSpec, ProtectionLegSpec
+from finstack_quant._wire.valuations import CdsTradeParams, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class CdsIndex:
+class CdsIndex(_FactoryOnly):
     """
     Credit index (CDX / iTraxx) trade (typed wrapper for the canonical Rust
     ``CdsIndex``).
@@ -23,8 +24,11 @@ class CdsIndex:
     notional after defaults. Construct via :meth:`CdsIndex.from_preset` (the
     preferred way for standardized indices), :meth:`CdsIndex.builder`,
     :meth:`CdsIndex.example` or :meth:`CdsIndex.from_json`. Every public Rust
-    field is readable as a property; ``par_spread`` / ``risky_pv01`` / ``cs01``
-    mirror the Rust accessors. Price it with :func:`price_instrument`.
+    field is readable as a property. Request ``"par_spread"`` (basis points),
+    ``"risky_pv01"`` (premium PV per basis point), and ``"cs01"`` (PV
+    sensitivity per basis point) from :func:`price_instrument`. The CS01
+    calculation requires quote-backed curves with stored calibration recipes
+    and uses the configured credit spread bump, which defaults to one basis point.
 
     Examples
     --------
@@ -56,8 +60,8 @@ class CdsIndex:
         True
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CdsIndex:
+    @staticmethod
+    def from_json(json: str) -> CdsIndex:
         """
         Deserialize a validated CdsIndex from its canonical v1 envelope.
 
@@ -258,7 +262,7 @@ class CdsIndex:
         """
         ...
     @staticmethod
-    def from_preset(preset: CdsIndexParams, params: dict[str, Any]) -> CdsIndex:
+    def from_preset(preset: CdsIndexParams, params: CdsTradeParams) -> CdsIndex:
         """
         Build an index trade from a standardized preset (mirrors Rust
         ``CdsIndex::from_preset``): the premium leg takes the preset's fixed
@@ -270,7 +274,7 @@ class CdsIndex:
         ----------
         preset : CdsIndexParams
             Index identity, coupon and convention (e.g. :meth:`CdsIndexParams.cdx_na_ig`).
-        params : dict[str, Any]
+        params : CdsTradeParams
             ``CdsTradeParams`` trade terms as a dict. Every key is
             required:
 
@@ -318,86 +322,6 @@ class CdsIndex:
         ... )
         >>> (idx.convention, idx.num_constituents, idx.index_factor)
         ('isda_na', 125, 1.0)
-        """
-        ...
-    def par_spread(self, market: MarketContext, as_of: datetime.date | datetime.datetime | pd.Timestamp | str) -> float:
-        """
-        Par spread of the index in basis points (mirrors Rust
-        ``CdsIndex::par_spread``; risky-annuity denominator in ``single_curve``
-        mode, weighted constituents otherwise).
-
-        Parameters
-        ----------
-        market : MarketContext
-            Market carrying the discount and hazard curves the index names.
-        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
-            Valuation date.
-
-        Returns
-        -------
-        float
-            Par spread in basis points.
-
-        Raises
-        ------
-        KeyError
-            If a curve is missing from ``market``.
-        ValueError
-            If ``as_of`` is invalid.
-        """
-        ...
-    def risky_pv01(self, market: MarketContext, as_of: datetime.date | datetime.datetime | pd.Timestamp | str) -> float:
-        """
-        Risky PV01 (risky annuity) of the premium leg (mirrors Rust
-        ``CdsIndex::risky_pv01``): PV of 1bp running on the surviving notional.
-
-        Parameters
-        ----------
-        market : MarketContext
-            Market carrying the discount and hazard curves the index names.
-        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
-            Valuation date.
-
-        Returns
-        -------
-        float
-            Risky PV01 in notional currency units per basis point.
-
-        Raises
-        ------
-        KeyError
-            If a curve is missing from ``market``.
-        ValueError
-            If ``as_of`` is invalid.
-        """
-        ...
-    def cs01(self, market: MarketContext, as_of: datetime.date | datetime.datetime | pd.Timestamp | str) -> float:
-        """
-        Credit spread sensitivity (mirrors Rust ``CdsIndex::cs01`` with the cached
-        recalibration provider): the hazard curve(s) are rebootstrapped after a
-        1bp parallel spread bump. Hazard curves built by hand without a lossless
-        calibration recipe raise.
-
-        Parameters
-        ----------
-        market : MarketContext
-            Market carrying the discount and hazard curves the index names.
-        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
-            Valuation date.
-
-        Returns
-        -------
-        float
-            PV change for a +1bp spread move, in notional currency units.
-
-        Raises
-        ------
-        KeyError
-            If a curve is missing from ``market``.
-        ValueError
-            If the hazard curve carries no lossless calibration recipe.
-        RuntimeError
-            If the recalibration fails.
         """
         ...
     @property
@@ -690,7 +614,7 @@ class CdsIndex:
         """
         ...
 
-class CdsIndexBuilder:
+class CdsIndexBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`CdsIndex`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -1084,13 +1008,13 @@ class CdsIndexBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as an ``OtcMarginSpec``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CdsIndexBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CdsIndexBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1127,13 +1051,13 @@ class CdsIndexBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CdsIndexBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CdsIndexBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns
@@ -1540,8 +1464,8 @@ class CdsIndexConstituent:
         0.008
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CdsIndexConstituent:
+    @staticmethod
+    def from_json(json: str) -> CdsIndexConstituent:
         """
         Deserialize from the canonical JSON shape.
 

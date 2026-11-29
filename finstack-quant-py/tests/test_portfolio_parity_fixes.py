@@ -31,6 +31,7 @@ from finstack_quant.portfolio import (
     PortfolioMetrics,
     PortfolioResult,
     PortfolioValuation,
+    Position,
     PositionFilter,
     PositionValue,
     ReconciliationReport,
@@ -39,7 +40,7 @@ from finstack_quant.portfolio import (
     aggregate_metrics,
     apply_scenario_and_revalue,
     mwr_xirr,
-    net_in_currency_by_date,
+    net_in_currency_by_date_json,
     scenario_pnl,
     twrr_modified_dietz,
     value_portfolio,
@@ -66,7 +67,7 @@ def _portfolio() -> Portfolio:
         .builder("book", "USD", AS_OF)
         .name("Desk book")
         .entity("ACME")
-        .position("P1", _bond(), 1.0, entity_id="ACME", unit="face_value")
+        .position(Position("P1", _bond(), 1.0, entity_id="ACME", unit="face_value"))
         .tag("desk", "rates")
         .build()
     )
@@ -108,14 +109,14 @@ class TestPortfolioBuilder:
             builder.build()
 
     def test_position_without_entity_uses_standalone_entity(self) -> None:
-        pf = Portfolio.builder("book", "USD", AS_OF).position("P1", _bond(), 1.0).build()
+        pf = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0)).build()
         assert len(pf.entity_ids) == 1
 
     def test_invalid_currency_and_unit_raise(self) -> None:
         with pytest.raises(ValueError, match=r"Invalid currency code"):
             Portfolio.builder("book", "XXX", AS_OF)
         with pytest.raises(ValueError, match=r"unknown position unit"):
-            Portfolio.builder("book", "USD", AS_OF).position("P1", _bond(), 1.0, unit="lots")
+            Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit="lots"))
 
     def test_portfolio_equality_and_pickle(self) -> None:
         pf = _portfolio()
@@ -212,7 +213,9 @@ class TestCashflows:
         assert cfs.issues == []
         assert cfs.to_issues_table().num_rows == 0
         net = cfs.net_in_currency_by_date("USD")
-        assert net == net_in_currency_by_date(cfs, "USD") == net_in_currency_by_date(cfs.to_json(), "USD")
+        assert net == net_in_currency_by_date_json(cfs.to_json(), "USD")
+        with pytest.raises(TypeError):
+            net_in_currency_by_date_json(cfs, "USD")
         frame = cfs.collapse_to_base_by_date_kind(_market(), "USD", AS_OF).to_pandas()
         assert list(frame.columns) == ["date", "kind", "amount", "currency"]
         ladder = json.loads(cfs.collapse_to_base_by_date_kind_json(_market(), "USD", AS_OF))
@@ -222,7 +225,7 @@ class TestCashflows:
     def test_json_netting_rejects_invalid_payment_dates(self, date: str) -> None:
         payload = {date: {"USD": {"coupon": {"amount": "100", "currency": "USD"}}}}
         with pytest.raises(PortfolioError, match="invalid cashflow by_date ladder"):
-            net_in_currency_by_date(json.dumps(payload), "USD")
+            net_in_currency_by_date_json(json.dumps(payload), "USD")
 
     @pytest.mark.parametrize(
         "money",
@@ -247,7 +250,7 @@ class TestCashflows:
             }
         }
         with pytest.raises(PortfolioError, match=r"invalid cashflow by_date ladder|cashflow money at"):
-            net_in_currency_by_date(json.dumps(payload), "USD")
+            net_in_currency_by_date_json(json.dumps(payload), "USD")
 
     def test_json_netting_validates_currencies_outside_the_requested_output(self) -> None:
         payload = {
@@ -257,9 +260,9 @@ class TestCashflows:
             }
         }
         with pytest.raises(PortfolioError, match='invalid decimal "invalid"'):
-            net_in_currency_by_date(json.dumps(payload), "USD")
+            net_in_currency_by_date_json(json.dumps(payload), "USD")
         payload["2025-01-15"]["EUR"]["Principal"]["amount"] = "200"
-        assert net_in_currency_by_date(json.dumps(payload), "USD") == [("2025-01-15", 100.0)]
+        assert net_in_currency_by_date_json(json.dumps(payload), "USD") == [("2025-01-15", 100.0)]
 
 
 class TestOptimizationInputs:
@@ -402,12 +405,12 @@ class TestOptimizationAndResultsAudit:
         # PORT-010: the builder and CandidatePosition accepted a bare "notional"
         # that Portfolio.from_spec rejects; both now call PositionUnit::from_str.
         for unit in ("units", "face_value", "percentage"):
-            builder = Portfolio.builder("book", "USD", AS_OF).position("P1", _bond(), 1.0, unit=unit)
+            builder = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit=unit))
             assert builder.build().positions_table().to_pandas().iloc[0]["unit"] == unit
             assert CandidatePosition("C1", "ACME", _bond("B2"), unit=unit).to_json()
         message = r'unknown position unit "notional"; expected one of units, face_value, percentage'
         with pytest.raises(PortfolioError, match=message):
-            Portfolio.builder("book", "USD", AS_OF).position("P1", _bond(), 1.0, unit="notional")
+            Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit="notional"))
         with pytest.raises(PortfolioError, match=message):
             CandidatePosition("C1", "ACME", _bond("B2"), unit="notional")
         spec = _portfolio().to_spec()
@@ -415,7 +418,7 @@ class TestOptimizationAndResultsAudit:
         with pytest.raises(ValueError, match=r"invalid type: unit variant"):
             Portfolio.from_spec(spec)
         for unit in ({"notional": "USD"}, {"notional": None}):
-            pf = Portfolio.builder("book", "USD", AS_OF).position("P1", _bond(), 1.0, unit=unit).build()
+            pf = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit=unit)).build()
             assert json.loads(pf.positions_table().to_pandas().iloc[0]["unit"]) == unit
             assert CandidatePosition("C1", "ACME", _bond("B2"), unit=unit).to_json()
 

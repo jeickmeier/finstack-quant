@@ -1,7 +1,6 @@
 //! Typed per-note pricing without changing the originating waterfall.
 
 use super::PyStructuredCredit;
-use crate::bindings::pickle_support::reduce_via_json;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::valuations::convert::{
     parse_typed_instrument_json, serialize_typed_instrument_json,
@@ -23,6 +22,8 @@ use pyo3::prelude::*;
 pub struct PyStructuredCreditTranche {
     pub(crate) inner: StructuredCreditTranche,
 }
+
+crate::bindings::macros::serde_repr!(PyStructuredCreditTranche, "StructuredCreditTranche");
 
 instrument_trait_methods!(
     PyStructuredCreditTranche,
@@ -74,10 +75,6 @@ impl PyStructuredCreditTranche {
             "StructuredCreditTranche",
         )
     }
-
-    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.structured_credit_tranche", "StructuredCreditTranche.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        reduce_via_json(from_json, self.to_json()?)
-    }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyStructuredCreditTranche, pydoc!("finstack_quant.valuations.instruments._typed_structured_credit.structured_credit_tranche", "StructuredCreditTranche.__reduce__"));

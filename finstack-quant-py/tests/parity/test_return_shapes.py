@@ -323,23 +323,21 @@ def test_no_legacy_dataframe_exits_anywhere() -> None:
 def test_tabular_classes_expose_complete_quartet() -> None:
     """Every class exposing a tabular conversion exposes the full Arrow/pandas/Polars/PyArrow quartet."""
     _, classes = _iter_public_surface()
+    capsule_protocols = {"__arrow_c_stream__", "__arrow_c_schema__"}
+    required_by_class = {
+        "finstack_quant.core.table.ArrowTable": (_TABULAR_QUARTET - {"to_arrow"}) | capsule_protocols,
+        "finstack_quant.core.table.LabeledSeries": _TABULAR_QUARTET | capsule_protocols,
+        "finstack_quant.statements_analytics.ScenarioResults": (_TABULAR_QUARTET - {"to_arrow"})
+        | {"to_comparison_table"},
+    }
     incomplete: list[str] = []
     for cls in classes:
         names = set(dir(cls))
         qualname = f"{cls.__module__}.{cls.__name__}"
-        if qualname == "finstack_quant.core.table.ArrowTable":
-            required = {"to_pandas", "to_polars", "to_pyarrow", "__arrow_c_stream__", "__arrow_c_schema__"}
-            missing = sorted(required - names)
-            if missing:
-                incomplete.append(f"{qualname} missing {missing}")
+        required = required_by_class.get(qualname)
+        if required is None and names.isdisjoint(_TABULAR_QUARTET):
             continue
-        if qualname == "finstack_quant.core.table.LabeledSeries":
-            required = _TABULAR_QUARTET | {"__arrow_c_stream__", "__arrow_c_schema__"}
-            missing = sorted(required - names)
-            if missing:
-                incomplete.append(f"{qualname} missing {missing}")
-            continue
-        present = _TABULAR_QUARTET & names
-        if present and present != _TABULAR_QUARTET:
-            incomplete.append(f"{qualname} missing {sorted(_TABULAR_QUARTET - present)}")
+        missing = sorted((required or _TABULAR_QUARTET) - names)
+        if missing:
+            incomplete.append(f"{qualname} missing {missing}")
     assert not incomplete, f"incomplete tabular accessors: {incomplete}"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount
@@ -47,8 +47,8 @@ class DiscountCurve:
         base_date: DateLike,
         knots: Sequence[tuple[float, float]],
         *,
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
         day_count: Union[DayCount, str],
         calendar_id: Optional[str] = None,
     ) -> None:
@@ -170,8 +170,8 @@ class DiscountCurve:
         points: Sequence[tuple[float, float]],
         compounding: str,
         day_count: Union[DayCount, str],
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
     ) -> DiscountCurve:
         """
         Construct a discount curve from zero-rate pillars.
@@ -232,8 +232,8 @@ class DiscountCurve:
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
         day_count: Union[DayCount, str],
-        interp: str,
-        extrapolation: str,
+        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        extrapolation: Literal["flat", "extend", "error"],
     ) -> DiscountCurve:
         """
         Construct a discount curve from dated discount-factor pillars.

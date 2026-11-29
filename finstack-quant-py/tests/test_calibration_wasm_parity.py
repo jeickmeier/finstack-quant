@@ -232,7 +232,7 @@ def test_result_step_report_and_residuals_match_the_shared_golden() -> None:
     assert report.success is expected["success"]
     assert report.iterations == expected["iterations"]
     assert sorted(report.residuals) == expected["residual_ids"]
-    table = result.residuals("USD-OIS")
+    table = report.to_arrow()
     frame = table.to_pandas()
     assert list(frame["quote_id"]) == expected["residual_ids"]
     assert all(abs(value) < 1e-8 for value in frame["residual"])

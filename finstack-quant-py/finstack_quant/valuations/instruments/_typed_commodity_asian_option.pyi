@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    CommodityUnderlyingParams,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
-class CommodityAsianOption:
+class CommodityAsianOption(_FactoryOnly):
     """Option on the arithmetic or geometric average of commodity prices.
 
     Examples
@@ -74,8 +80,8 @@ class CommodityAsianOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CommodityAsianOption:
+    @staticmethod
+    def from_json(json: str) -> CommodityAsianOption:
         """
         Deserialize a validated CommodityAsianOption from its canonical v1 envelope.
 
@@ -456,7 +462,7 @@ class CommodityAsianOption:
         """
         ...
 
-class CommodityAsianOptionBuilder:
+class CommodityAsianOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -505,13 +511,15 @@ class CommodityAsianOptionBuilder:
         """
         ...
 
-    def underlying(self, value: dict[str, object]) -> CommodityAsianOptionBuilder:
+    def underlying(self, value: CommodityUnderlyingParams) -> CommodityAsianOptionBuilder:
         """Set the contract's underlying.
 
         Parameters
         ----------
-        value : dict[str, object]
-            Commodity underlying parameters (type, ticker, unit, currency).
+        value : CommodityUnderlyingParams
+            Rust ``CommodityUnderlyingParams`` in serde form (a ``dict``): ``commodity_type``,
+            ``underlying_ticker``, ``unit`` and ``currency``, all required, e.g.
+            ``{"commodity_type": "Energy", "underlying_ticker": "CL", "unit": "BBL", "currency": "USD"}``.
 
         Returns
         -------
@@ -767,13 +775,13 @@ class CommodityAsianOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CommodityAsianOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CommodityAsianOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -814,13 +822,13 @@ class CommodityAsianOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CommodityAsianOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CommodityAsianOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -22,8 +22,58 @@ use finstack_quant_models::monte_carlo::process::ou::HullWhite1FProcess;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
-use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_models::rates::hw1f::money_estimate_from_pairs;
+use finstack_quant_models::rates::hw1f::{
+    Hw1fMcConfig, accumulate_bank_factors_into, money_estimate_from_pairs,
+};
+
+/// Contiguous row-major storage for simulated short-rate paths, replacing
+/// `Vec<Vec<f64>>` (one heap allocation per path) with a single flat buffer.
+struct FlatRatePaths {
+    data: Vec<f64>,
+    stride: usize,
+    num_paths: usize,
+}
+
+impl FlatRatePaths {
+    fn new(num_paths: usize, stride: usize) -> Self {
+        Self {
+            data: vec![0.0; num_paths * stride],
+            stride,
+            num_paths,
+        }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.num_paths
+    }
+
+    #[inline]
+    fn path_mut(&mut self, index: usize) -> &mut [f64] {
+        let start = index * self.stride;
+        &mut self.data[start..start + self.stride]
+    }
+
+    #[inline]
+    fn iter(&self) -> impl Iterator<Item = &[f64]> {
+        self.data.chunks_exact(self.stride)
+    }
+
+    #[cfg(test)]
+    fn from_rows(rows: &[Vec<f64>]) -> Self {
+        let stride = rows.first().map_or(0, Vec::len);
+        let mut data = Vec::with_capacity(rows.len() * stride);
+        for row in rows {
+            assert_eq!(row.len(), stride);
+            data.extend_from_slice(row);
+        }
+        Self {
+            data,
+            stride,
+            num_paths: rows.len(),
+        }
+    }
+}
 
 fn regression_with_aux_basis<B: BasisFunctions>(
     swap_rates: &[f64],
@@ -158,7 +208,7 @@ impl SwaptionLsmcPricer {
         &self,
         initial_rate: f64,
         time_grid: &TimeGrid,
-    ) -> Result<Vec<Vec<f64>>> {
+    ) -> Result<FlatRatePaths> {
         let prepared = ExactHullWhite1F::prepare_grid(&self.hw_process, time_grid)?;
         if self.config.antithetic {
             self.generate_antithetic_paths(initial_rate, prepared.get_steps())
@@ -167,23 +217,23 @@ impl SwaptionLsmcPricer {
         }
     }
 
-    /// Step a short-rate path using one explicit innovation per grid interval.
-    /// The coefficient slice fixes the path length; the callback supplies the
-    /// innovation at each interval without truncating either sequence.
-    fn rate_path_with_innovations(
+    /// Step a short-rate path in place using one explicit innovation per grid
+    /// interval.
+    #[inline]
+    fn fill_rate_path_with_innovations(
+        out: &mut [f64],
         initial_rate: f64,
         intervals: &[HullWhiteStep],
         mut innovation: impl FnMut(usize) -> Result<f64>,
-    ) -> Result<Vec<f64>> {
-        let mut rate_path = Vec::with_capacity(intervals.len() + 1);
+    ) -> Result<()> {
         let mut rate = initial_rate;
-        rate_path.push(initial_rate);
+        out[0] = initial_rate;
 
         for (step, interval) in intervals.iter().enumerate() {
             rate = interval.apply(rate, innovation(step)?);
-            rate_path.push(rate);
+            out[step + 1] = rate;
         }
-        Ok(rate_path)
+        Ok(())
     }
 
     /// Generate standard paths using the prepared simulation intervals.
@@ -191,17 +241,18 @@ impl SwaptionLsmcPricer {
         &self,
         initial_rate: f64,
         intervals: &[HullWhiteStep],
-    ) -> Result<Vec<Vec<f64>>> {
+    ) -> Result<FlatRatePaths> {
         let rng = PhiloxRng::new(self.config.seed);
-        let mut paths = Vec::with_capacity(self.config.num_paths);
+        let mut paths = FlatRatePaths::new(self.config.num_paths, intervals.len() + 1);
 
         for path_id in 0..self.config.num_paths {
             let mut path_rng = rng.substream(path_id as u64);
-            paths.push(Self::rate_path_with_innovations(
+            Self::fill_rate_path_with_innovations(
+                paths.path_mut(path_id),
                 initial_rate,
                 intervals,
                 |_| path_rng.next_std_normal(),
-            )?);
+            )?;
         }
         Ok(paths)
     }
@@ -211,26 +262,28 @@ impl SwaptionLsmcPricer {
         &self,
         initial_rate: f64,
         intervals: &[HullWhiteStep],
-    ) -> Result<Vec<Vec<f64>>> {
+    ) -> Result<FlatRatePaths> {
         let rng = PhiloxRng::new(self.config.seed);
         let num_steps = intervals.len();
-        let mut paths = Vec::with_capacity(self.config.simulated_path_count());
+        let mut paths = FlatRatePaths::new(self.config.simulated_path_count(), num_steps + 1);
+        let mut z_draws = vec![0.0; num_steps];
 
         for pair_id in 0..self.config.num_paths {
             let mut path_rng = rng.substream(pair_id as u64);
             // Preserve the original batched fill and Box-Muller spare-normal use.
-            let mut z_draws = vec![0.0; num_steps];
             path_rng.fill_std_normals(&mut z_draws)?;
-            paths.push(Self::rate_path_with_innovations(
+            Self::fill_rate_path_with_innovations(
+                paths.path_mut(2 * pair_id),
                 initial_rate,
                 intervals,
                 |step| Ok(z_draws[step]),
-            )?);
-            paths.push(Self::rate_path_with_innovations(
+            )?;
+            Self::fill_rate_path_with_innovations(
+                paths.path_mut(2 * pair_id + 1),
                 initial_rate,
                 intervals,
                 |step| Ok(-z_draws[step]),
-            )?);
+            )?;
         }
         Ok(paths)
     }
@@ -262,7 +315,7 @@ impl SwaptionLsmcPricer {
     ///
     fn backward_induction_swaption_grid<B, E>(
         &self,
-        paths: &[Vec<f64>],
+        paths: &FlatRatePaths,
         exercise_value: &E,
         exercise_steps: &[usize],
         basis: &B,
@@ -273,17 +326,14 @@ impl SwaptionLsmcPricer {
         E: Fn(usize, f64) -> Result<(f64, f64, f64)>,
     {
         let num_paths = paths.len();
+        let stride = paths.stride;
 
-        // Pathwise money-market numéraire B(t) at every grid point, one
-        // accumulator per simulated path. Discounting uses ratios of these
-        // factors (the stochastic discount factor), not the deterministic
-        // market discount curve.
-        let bank_factors: Vec<Vec<f64>> = paths
-            .iter()
-            .map(|path| {
-                finstack_quant_models::rates::hw1f::accumulate_bank_factors(path, time_grid)
-            })
-            .collect();
+        // Pathwise money-market numéraire B(t) at every grid point in a single
+        // contiguous buffer, eliminating per-path heap allocations.
+        let mut bank_factors = vec![0.0; num_paths * stride];
+        for (path, out) in paths.iter().zip(bank_factors.chunks_exact_mut(stride)) {
+            accumulate_bank_factors_into(path, time_grid, out);
+        }
 
         // Cashflow tracking. `exercise_step` is the grid step of the
         // currently-optimal exercise decision for each path; it indexes
@@ -311,10 +361,12 @@ impl SwaptionLsmcPricer {
         }
         let split = self.config.split();
 
-        // Pre-allocate regression buffers to avoid reallocations
-        let mut regression_x = Vec::with_capacity(paths.len() / 2); // Swap rates
-        let mut regression_annuity = Vec::with_capacity(paths.len() / 2);
-        let mut regression_y = Vec::with_capacity(paths.len() / 2); // Discounted continuation values
+        // Pre-allocate regression and per-step cached exercise-evaluation
+        // buffers so training paths are not evaluated twice per exercise step.
+        let mut regression_x = Vec::with_capacity(num_paths / 2); // Swap rates
+        let mut regression_annuity = Vec::with_capacity(num_paths / 2);
+        let mut regression_y = Vec::with_capacity(num_paths / 2); // Discounted continuation values
+        let mut train_evals: Vec<Option<(f64, f64, f64)>> = vec![None; num_paths];
         let mut basis_values = vec![0.0; basis.num_basis()];
 
         for &exercise_step in earlier_steps {
@@ -325,11 +377,14 @@ impl SwaptionLsmcPricer {
 
             for (i, path) in paths.iter().enumerate() {
                 if !split.is_train(i) {
+                    train_evals[i] = None;
                     continue;
                 }
                 let r_t = path[exercise_step];
 
-                let (swap_rate, annuity, immediate_value) = exercise_value(exercise_step, r_t)?;
+                let eval = exercise_value(exercise_step, r_t)?;
+                train_evals[i] = Some(eval);
+                let (swap_rate, annuity, immediate_value) = eval;
 
                 // Only regress on ITM paths
                 if immediate_value > 0.0 {
@@ -340,8 +395,9 @@ impl SwaptionLsmcPricer {
                     // the Hull-White model produces — not the deterministic
                     // market discount factor, which would drop the
                     // payoff/numéraire correlation.
-                    let b_now = bank_factors[i][exercise_step];
-                    let b_future = bank_factors[i][exercise_step_of[i]];
+                    let row = i * stride;
+                    let b_now = bank_factors[row + exercise_step];
+                    let b_future = bank_factors[row + exercise_step_of[i]];
                     let discounted_cf = if b_future > 0.0 {
                         cashflows[i] * b_now / b_future
                     } else {
@@ -369,15 +425,20 @@ impl SwaptionLsmcPricer {
                 // Apply the train-fitted policy to both populations so the
                 // next regression sees consistent train-path continuation.
                 for (i, path) in paths.iter().enumerate() {
-                    let (swap_rate, annuity, immediate_value) =
-                        exercise_value(exercise_step, path[exercise_step])?;
+                    let (swap_rate, annuity, immediate_value) = match train_evals[i] {
+                        Some(eval) => eval,
+                        None => exercise_value(exercise_step, path[exercise_step])?,
+                    };
+                    if immediate_value <= 0.0 {
+                        continue;
+                    }
                     basis.evaluate_with_aux(swap_rate, Some(annuity), &mut basis_values);
                     let continuation: f64 = basis_values
                         .iter()
                         .zip(&coefficients)
                         .map(|(value, coefficient)| value * coefficient)
                         .sum();
-                    if immediate_value > 0.0 && immediate_value > continuation {
+                    if immediate_value > continuation {
                         cashflows[i] = immediate_value;
                         exercise_step_of[i] = exercise_step;
                     }
@@ -389,7 +450,7 @@ impl SwaptionLsmcPricer {
         // numéraire: PV = X(t_exercise) / B(t_exercise), with B(0) = 1.
         let mut present_values = vec![0.0; num_paths];
         for i in 0..num_paths {
-            let b_exercise = bank_factors[i][exercise_step_of[i]];
+            let b_exercise = bank_factors[i * stride + exercise_step_of[i]];
             present_values[i] = if b_exercise > 0.0 {
                 cashflows[i] / b_exercise
             } else {
@@ -651,7 +712,7 @@ mod tests {
     fn final_exercise_preserves_sparse_itm_and_tiny_positive_payoffs() {
         let grid = TimeGrid::from_times(vec![0.0, 1.0]).expect("grid");
         let p = pricer(4, false, false);
-        let paths = vec![vec![0.0, -0.1], vec![0.0, 0.0], vec![0.0, 0.1]];
+        let paths = FlatRatePaths::from_rows(&[vec![0.0, -0.1], vec![0.0, 0.0], vec![0.0, 0.1]]);
         let values = p
             .backward_induction_swaption_grid(
                 &paths,
@@ -669,9 +730,10 @@ mod tests {
     #[test]
     fn sparse_earlier_regression_retains_terminal_exercise() {
         let grid = TimeGrid::from_times(vec![0.0, 0.5, 1.0]).expect("grid");
+        let paths = FlatRatePaths::from_rows(&[vec![0.0, 0.0, 0.0]]);
         let values = pricer(1, false, false)
             .backward_induction_swaption_grid(
-                &[vec![0.0, 0.0, 0.0]],
+                &paths,
                 &|step, r| Ok((r, 1.0, if step == 1 { 200.0 } else { 100.0 })),
                 &[1, 2],
                 &PolynomialBasis::new(2).expect("valid regression basis"),
@@ -711,7 +773,7 @@ mod tests {
         let p = pricer(64, false, false);
         let paths = p.generate_rate_paths_with_grid(0.03, &grid).expect("paths");
         let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
-        for path in &paths {
+        for path in paths.iter() {
             stats
                 .update(100.0 + 100.0 * path[1])
                 .expect("finite payoff");
@@ -750,9 +812,10 @@ mod tests {
         // or 1,000 at expiry; neither may affect the shared decision to reject
         // 60 at the earlier date. Adjacent antithetic legs stay in one group.
         let grid = TimeGrid::from_times(vec![0.0, 0.5, 1.0]).expect("grid");
-        let paths: Vec<_> = (0..64)
+        let rows: Vec<_> = (0..64)
             .map(|i| vec![0.0, 0.0, if (i / 2) % 2 == 0 { 0.0 } else { 1.0 }])
             .collect();
+        let paths = FlatRatePaths::from_rows(&rows);
         let p = pricer(32, true, true);
         for price_terminal in [1.0, 1000.0] {
             let values = p

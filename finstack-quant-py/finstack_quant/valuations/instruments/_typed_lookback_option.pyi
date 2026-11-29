@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
 
-class LookbackOption:
+class LookbackOption(_FactoryOnly):
     """Option whose payoff depends on an observed minimum or maximum of the underlying price.
 
     Examples
@@ -75,8 +77,8 @@ class LookbackOption:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> LookbackOption:
+    @staticmethod
+    def from_json(json: str) -> LookbackOption:
         """
         Deserialize a validated LookbackOption from its canonical v1 envelope.
 
@@ -517,7 +519,7 @@ class LookbackOption:
         """
         ...
 
-class LookbackOptionBuilder:
+class LookbackOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -586,12 +588,12 @@ class LookbackOptionBuilder:
         """
         ...
 
-    def strike(self, value: dict[str, object] | None) -> LookbackOptionBuilder:
+    def strike(self, value: float | None) -> LookbackOptionBuilder:
         """Set the contract's strike.
 
         Parameters
         ----------
-        value : dict[str, object] | None
+        value : float | None
             Strike price (None for floating strike lookbacks)
 
         Returns
@@ -826,12 +828,12 @@ class LookbackOptionBuilder:
         """
         ...
 
-    def monitoring(self, value: dict[str, object]) -> LookbackOptionBuilder:
+    def monitoring(self, value: Monitoring) -> LookbackOptionBuilder:
         """Set the contract's monitoring.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : Monitoring
             Contractual monitoring of the path extremum. continuous (default) prices with the Goldman-Sosin-Gatto closed form. discrete observes the extremum only on the strictly increasing observation_dates (no later than expiry) and prices by Monte Carlo.
 
         Returns
@@ -908,13 +910,13 @@ class LookbackOptionBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> LookbackOptionBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> LookbackOptionBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -953,13 +955,13 @@ class LookbackOptionBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> LookbackOptionBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> LookbackOptionBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

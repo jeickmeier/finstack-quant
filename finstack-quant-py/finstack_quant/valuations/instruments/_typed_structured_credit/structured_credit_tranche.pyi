@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
 
-class StructuredCreditTranche:
+class StructuredCreditTranche(_FactoryOnly):
     """Standalone note with its own instrument ID and originating waterfall.
 
     Examples

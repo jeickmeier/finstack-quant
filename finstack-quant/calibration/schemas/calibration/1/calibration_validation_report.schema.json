@@ -269,6 +269,36 @@
           "type": "object"
         },
         {
+          "description": "An FX spot datum fails validation before building the initial context.",
+          "properties": {
+            "datum_index": {
+              "description": "Zero-based position of the datum in `market_data`.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "id": {
+              "description": "Identifier of the invalid FX quote.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "invalid_fx_spot_datum",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why the FX quote could not be admitted.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "datum_index",
+            "id",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Two entries in `market_data` share the same `(kind, id)` (or same id\nwithin the quote namespace shared by the eight `*_quote` kinds).",
           "properties": {
             "datum_kind": {

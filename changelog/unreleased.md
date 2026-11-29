@@ -2,6 +2,170 @@
 
 ## Itemized changes
 
+### Structured credit and CDS tranche validation
+
+- Structured-credit tranche builders, JSON loading, and structure assembly
+  require a positive original balance and either both attachment bounds or
+  neither. CDS tranche parameter constructors and presets now return
+  `Result` in Rust and reject invalid inputs in both hosts.
+- **Breaking.** Set fixed and floating tranche rates through
+  `TrancheBuilder.coupon` with a tagged `RateSpec`. Read tranche cashflows
+  from `run_simulation().tranches` in Python or `runSimulation().tranches`
+  in WASM. Request CDS and CDS index metrics through `price_instrument`
+  or `priceInstrument`.
+
+### Scenarios: one template discovery API
+
+- **Breaking.** Discover templates and their ordered components through
+  `list_builtin_template_metadata()` in Python and
+  `listBuiltinTemplateMetadata()` in WASM. Each entry exposes `id` and
+  `components` directly. This replaces the standalone template-ID and
+  component-ID lists.
+- **Breaking.** Python scenario construction checks structural rules and
+  `ScenarioSpec.validate()` has been removed. Use `validate_scenario_spec`
+  for a diagnostic report with errors, instrument requirements, and
+  operation count. The empty `warnings` field has been removed from the
+  report. Read a Python compounding label through `Compounding.value`.
+
+### Python: dict parameters are typed from the Rust schemas
+
+The Python package now ships generated wire types (`finstack_quant/_wire/`,
+stubs only), one module per crate, built from the same JSON schemas as the
+TypeScript types. A parameter that takes the serde form of a Rust type is
+annotated with the type of the same name, so an editor completes its keys and
+a type checker reports a misspelt key, a missing required key or a label
+outside the vocabulary. Nothing changes at runtime, with one exception: the
+same dicts are accepted and the same errors are raised everywhere but in the
+two `credit_model` setters, which now refuse an unknown key (see the schemas
+entry below).
+
+Typed: the shortcut constructors (`InterestRateSwap.from_conventions`,
+`FxForward.from_trade_date`, `FxOption.european`, `CdsIndex.from_preset`,
+`Bond.floating`, `Bond.floating_with_convention`),
+`instrument_pricing_overrides` and `scenario_pricing_overrides` on every
+instrument builder, 97 builder setters that take a nested spec
+(`BondBuilder.cashflow_spec`, `BondBuilder.settlement_convention`,
+`FxOptionBuilder.delivery`, `XccySwapBuilder.leg1`, `CsaSpecBuilder.vm_params`,
+the `underlying` of the five commodity builders, `credit_model` of the
+structured-credit and facility builders and so on), and 63
+parameters of module functions and constructors (`calculate_var(config=)`,
+`simulate_paths(spec)`, `option_calculation(request)`, `tranche_oas(config=)`,
+`attribute_portfolio_pnl(config=)`, `CoverageRules(ccc_bucket=)`,
+`GoalSeekSpec(driver=, target=, search=)` and so on). Twelve parameters keep
+an unnamed dict; each is listed with its reason in
+`scripts/check_python_input_forms.py`, which now fails
+`mise run python-lint` on a new one.
+
+Twelve parameters of module functions that were `Any` now name what they
+take: the three `as_of` dates of `evaluate_dcf`,
+`evaluate_scenario_set_with_market` and `calibrate_bermudan_lmm_base_vol`
+(`datetime.date | str`), and the typed object or its dict for `run_checks`,
+`run_three_statement_checks`, `run_credit_underwriting_checks`,
+`render_check_report_text`, `render_check_report_html`, `compute_multiple`,
+`score_relative_value` and `dcf_sensitivity(terminal_value=)`.
+
+Four annotations were wrong and are corrected: `accrual_fractions` on
+`CmsSwapBuilder` and `CmsOptionBuilder` is a list of numbers,
+`LookbackOptionBuilder.strike` is a number or `None`, and
+`QuantoOptionBuilder.correlation` is a number. `evaluate_dcf` and
+`dcf_sensitivity` now also show the `DcfInputs` and `DcfOptions` objects they
+have always taken beside the dict.
+
+A key may hold its wire value or the host object the bindings accept for it
+(a `Money`, a `Tenor`, a `DayCount`, a `datetime.date`, a `Decimal`), and the
+types say so. A pair such as a dated amount may be a tuple or a list, so the
+output of `to_dict()` passes as it is. `Bond.floating` takes
+`FloatingBondParamsInput`, whose `spread_bp` also accepts `Bps`, `Rate` and
+plain numbers, as the binding does.
+
+Label parameters show their labels. Sixty-three parameters that were plain
+`str` and take a closed vocabulary are now `Literal[...]`: curve `interp` and
+`extrapolation`, volatility `quote_type`, `frequency` of `Performance`,
+`RollupSpec` and the Hull-White calibration, `business_day_convention` of the
+leg specs, `option_type`, check `severity`, and others. The lists are the ones
+the runtime accepts, and a test (`tests/test_literal_vocabularies.py`) feeds
+every listed label of all 141 `Literal` parameters to the runtime and compares
+the list with what the runtime's own refusal offers. One spelling per label:
+`"ACT/365F"`-style market spellings stay refused. Two parsers also take the
+upper-cased label (`RebalanceRule.calendar(business_day_convention=)` and
+`CdsTrancheBuilder.date_regime`); the annotation lists the lower-case spelling
+only. Left as `str`: compounding (it has the open form `periodic(n)`), pricing
+`model` keys, credit ratings and instrument type names.
+
+**What a type checker now reports that it did not before.** These parameters
+were `dict[str, Any]`, which accepts any dict. A `TypedDict` parameter accepts
+a dict literal written at the call, or a variable annotated with the type; a
+dict built in an un-annotated variable is inferred as `dict[str, ...]` and is
+flagged at the call, although it runs. The same holds for a dict read from a
+getter: getters return `dict[str, Any]` or `dict[str, object]`, so
+`builder.credit_model(deal.credit_model)` is flagged, although it runs.
+Parameters annotated `Mapping[str, Any]`
+now say `dict`, which is what the bindings take. The wire modules are private
+and have no runtime module: to annotate a variable with one of their types,
+import it under `typing.TYPE_CHECKING`.
+
+### Schemas: `FinstackConfig`, `BondSettlementConvention`, `CommodityUnderlyingParams`, `CreditModelConfig`
+
+Four types that had no schema definition of their own now have one, so both
+hosts can name them. `FinstackConfig` is new in core
+(`schemas/config/1/finstack_config.schema.json`, with `RoundingPolicy` and
+`ConfigExtensions`, whose keys carry the `{crate}.{domain}.v{N}` pattern). The
+other three are flattened into their instrument, which is why the instrument
+schema never named them; they are now published beside the `*Params` types
+(`schemas/common/1/bond_settlement_convention.schema.json`,
+`schemas/common/1/commodity_underlying_params.schema.json`,
+`schemas/common/1/credit_model_config.schema.json`). No wire form changes: the
+same keys are read and written.
+
+In Python, `attribute_portfolio_pnl(config=)` is annotated
+`FinstackConfig | None`, where the wire type covers both forms the binding has
+always taken, the `FinstackConfig` object and its dict;
+`BondBuilder.settlement_convention` and the five commodity `underlying`
+setters take the generated types. In TypeScript,
+`attributePortfolioPnl(config)` is `generated.core.FinstackConfig | JsonInput`.
+
+**Behavior change: `credit_model` refuses an unknown key.** `CreditModelConfig`
+now denies unknown fields. Nothing changes where it is read as part of a
+`StructuredCredit` or `AssetBackedFacility` document: both instruments already
+refused an unknown key. Read on its own, which is what the `credit_model`
+setter of `StructuredCreditBuilder` and `AssetBackedFacilityBuilder` does
+(`creditModel` in WASM), a misspelt key such as `prepayment_spce` was dropped
+without notice and the default took its place; it now raises `ValueError` in
+Python and an error of kind `validation` in WASM. Every key stays optional and
+`{}` is still the default model. In Python both setters take the generated
+`CreditModelConfig`; in TypeScript the `CreditModelConfig` alias is the
+generated type, where it was a hand-written `Pick` of `StructuredCredit`.
+
+### Python and WASM: six convention constructors
+
+Six Rust constructors that build an instrument from market conventions are now
+bound in both hosts, so these trades no longer need the full builder:
+
+- `FxSwap.from_trade_date(params)` (`FxSwap.fromTradeDate`): near date from the
+  trade date and the spot lag on the joint calendar, far date from the tenor.
+- `Ndf.from_trade_date(params)` (`Ndf.fromTradeDate`): spot, maturity and the
+  fixing date from the trade date, the tenor and the fixing offset.
+- `CmsSwap.from_schedule(params)` (`CmsSwap.fromSchedule`): fixing and payment
+  dates of both legs from start, maturity and CMS frequency.
+- `Repo.overnight(...)`, `Repo.term(...)`, `Repo.open(...)`: the cash
+  currency's market defaults for haircut, tri-party flag, day count,
+  business-day convention and calendar.
+
+The three `params` objects are typed (`FxSwapTradeDateParams`,
+`NdfTradeDateParams`, `CmsSwapScheduleParams`), in Python from the generated
+wire types and in TypeScript from the generated contract types.
+
+### Python: every class prints as itself
+
+164 public classes printed as `<finstack_quant... object at 0x...>`: most
+typed instruments (`FxSwap`, `Repo`, `Deposit`, ...), the calibration step
+parameters, and many spec, config and result classes. They now print
+`Name(id=..., field=value, ...)` from their serde form: the `id` first when
+there is one, then the first few fields, with lists and nested objects
+summarised (`[<3 items>]`, `{<4 fields>}`). Classes that already had a repr are
+unchanged. Four classes keep the default repr and are listed with the reason in
+`tests/test_repr.py`, which fails when a new public class has none.
+
 ### Statements: one LBO evaluator, `evaluate_lbo`, on the dated contract
 
 `evaluate_lbo` (WASM `evaluateLbo`) now takes an `LboRequest` and returns an
@@ -193,7 +357,7 @@ unchanged. Old → new:
 - Statements: every `model` argument → a `FinancialModelSpec` (`FinancialModelSpec.from_json(text)`); every statement `results`, `base` and `comparison` argument → a `StatementResult` (`StatementResult.from_json(text)`)
 - `Evaluator.evaluate_monte_carlo(config=)`, `StatementResult.rollup(spec=)`, `run_sensitivity(config=)`, `generate_tornado_entries(result=)`, `run_variance(config=)` and the `scenario_set` argument of the scenario-set functions → the typed `MonteCarloConfig`, `RollupSpec`, `SensitivityConfig`, `SensitivityResult`, `VarianceConfig` and `ScenarioSet`, each with its own `from_json`
 - Portfolios: every `portfolio` argument (`value_portfolio`, `aggregate_full_cashflows`, `attribute_portfolio_pnl`, the scenario P&L functions, `portfolio_margin`, `primitive_exposures`, the sensitivity functions, `replay_portfolio`, the `FactorModel` methods, `PortfolioOptimizationSpec.new`) → a `Portfolio`; for JSON text, `Portfolio.from_json(spec_json)`. `aggregate_metrics(valuation)` → a `PortfolioValuation` (`PortfolioValuation.from_json(text)`)
-- Instruments: every instrument argument (`price_instrument`, `instrument_cashflows`, `compute_horizon_return`, `apply_scenario(instruments=)`, the attribution functions, `Position` and `PortfolioBuilder.position`, composite legs, `calculate_var`, `calculate_simm`, `ModelBuilder.add_debt`, the tranche analytics) → a typed instrument or an envelope `dict`. Envelope text is refused with `TypeError: expected a typed instrument instance or a canonical instrument envelope dict`: drop the `json.dumps(...)` around an envelope, pass `inst` in place of `inst.to_json()`, or `json.loads(text)` for stored text
+- Instruments: every instrument argument (`price_instrument`, `instrument_cashflows`, `compute_horizon_return`, `apply_scenario(instruments=)`, the attribution functions, `Position`, composite legs, `calculate_var`, `calculate_simm`, `ModelBuilder.add_debt`, the tranche analytics) → a typed instrument or an envelope `dict`. Envelope text is refused with `TypeError: expected a typed instrument instance or a canonical instrument envelope dict`: drop the `json.dumps(...)` around an envelope, pass `inst` in place of `inst.to_json()`, or `json.loads(text)` for stored text
 - Portfolio records: the Brinson, grid-attribution, excess-return, factor-Brinson, performance (`twrr_modified_dietz`, `twrr_linked`, `mwr_xirr`), `allocate_weights`, sensitivity (`factors`, `bump_config`) and `replay_portfolio` (`snapshots`, `config`) inputs take lists, dicts, DataFrames or their typed classes. JSON text is refused with `TypeError: <name> must be a list, a dict or a DataFrame, not a string`: drop the `json.dumps(...)`, or `json.loads(text)` for stored text
 - A `dict` passed where a list is expected is refused instead of being read as an empty list: `twrr_linked({})` and every other float-vector input raise `TypeError`, as does a dict passed as `replay_portfolio` snapshots
 - Parameters with no typed class (336 instrument-builder setters, the pricing-override setters, `CalibrationStep` params, `ForecastSpec(params=)`, `ScorecardMetric(thresholds=)`, `metric_pricing_overrides`, `transform_panel(spec=)`, `attribute_return_contribution(spec=)`, the comps `subject`, `peer_set` and `dimensions` arguments, the check-suite mappings and specs, and 115 other parameters) → pass the dict; for JSON text, `json.loads(text)`. A string there is a value: where the target is an enum it is still the label (`amortization("bullet")`), and where the target is a structure it raises `ValueError: invalid <name>: invalid type: string ...`
@@ -205,7 +369,7 @@ unchanged. Old → new:
 - Reporting tear sheets (`statement_tearsheet`, `credit_tearsheet`, `dcf_tearsheet`, `portfolio_tearsheet`, `portfolio_risk_tearsheet`, `scenario_tearsheet`, `attribution_tearsheet`) and `statements_common.json_or_dict` / `parse_statement` take the typed result or its dict; JSON text raises `TypeError` (load it with the class's `from_json` or `json.loads`). `instrument_tearsheet(definition=)` takes the definition dict; a string there is no longer parsed
 
 `validate_scenario_spec` still takes JSON text, because it reports on a spec
-that `ScenarioSpec.from_json` would reject. `net_in_currency_by_date` still
+that `ScenarioSpec.from_json` would reject. `net_in_currency_by_date_json` still
 takes JSON text, because it also reads a by-date ladder that
 `PortfolioCashflows.from_json` does not.
 The instrument validators (`validate_instrument_json` and its siblings)
@@ -1085,11 +1249,12 @@ Wire changes. Each field below is now nullable; every value that exists is uncha
 
 - `ScenarioDefinition.forecast_overrides` replaces a node's whole `ForecastSpec` in a scenario: the method and every parameter (growth rates, curves, seeds, volatilities, external series, bounds). Child scenarios replace a parent's spec for the same node, and explicit values still win (`Value > Forecast > Formula`). Python `ScenarioSet` accepts a `ForecastSpec` as an override value.
 - `StatementResult::rollup(&model, &RollupSpec)` rolls results up to a coarser frequency (monthly into quarterly, semi-annual or annual; quarterly into semi-annual or annual; semi-annual into annual; fiscal periods keep their `FY` labels). Nodes sum by default; `period_end` nodes take the last source value and `formula` nodes re-evaluate their formula on the rolled-up values. Every target period must be complete. Python `StatementResult.rollup` / `RollupSpec`; WASM `statements.statementResultRollup`.
-- `ScenarioSet::evaluate_all_with_market(&model, &market, as_of)` evaluates every scenario like `Evaluator::evaluate_with_market`. Python `evaluate_scenario_set_with_market`; WASM `statements_analytics.evaluateScenarioSetWithMarket`.
+- `ScenarioSet::evaluate_all_with_market(&model, &market, as_of, observation_cutoff)` evaluates every scenario like `Evaluator::evaluate_with_market`. Python `evaluate_scenario_set_with_market`, WASM `statements_analytics.evaluateScenarioSetWithMarket`, and the UI worker require an explicit observation cutoff separate from the pricing date. Use `full_snapshot` for runs that intentionally read every observation.
 
 #### Changed
 
 - `Evaluator::evaluate` (and `ScenarioSet::evaluate_all`, Python `evaluate_scenario_set`, WASM `evaluateScenarioSet`) evaluates a model's capital structure from an empty market as of the first period's start, so fixed-rate debt yields `cs_cashflows` and `cs.*` values. Instruments that need market data (floating coupons, swaps, caps, swaptions) now fail with a missing-data error naming the instrument (Python `KeyError`) instead of being skipped silently; evaluate those with `evaluate_with_market`. `evaluate_prepared` still skips the capital structure.
+- Python `ScenarioResults.to_comparison_table` is the native Arrow export. The duplicate `to_arrow` method was removed.
 - Formula checks report a period whose same-period input is missing or non-finite, or whose formula consumes a non-finite value (a `lag` before the first period), as a `warning` "insufficient data" finding that does not fail the check. Such periods previously failed with the configured severity, or aborted the suite when a value was missing. A division by zero over finite inputs still fails.
 
 ### Valuations: verified pricing and risk fixes

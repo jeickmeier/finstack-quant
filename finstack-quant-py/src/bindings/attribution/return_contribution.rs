@@ -5,7 +5,7 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::extract_date_iso;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
-use crate::bindings::module_utils::py_to_json_value;
+use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::{display_to_py, serde_json_to_py, value_error};
 use finstack_quant_attribution::{ReturnContributionPosition, ReturnContributionSpec};
@@ -92,27 +92,27 @@ fn positions_from_dataframe(
     use crate::bindings::dataframe_utils::{
         is_pandas_dataframe, table_column_names, table_to_py_records,
     };
-    let columns = table_column_names(frame)?;
-    let frame = if !columns.iter().any(|c| c == "id") && is_pandas_dataframe(frame)? {
-        let kwargs = PyDict::new(py);
-        kwargs.set_item("names", "id")?;
-        frame
-            .call_method("rename_axis", (), Some(&kwargs))?
-            .call_method0("reset_index")?
-    } else {
-        frame.clone()
-    };
+    let frame =
+        if is_pandas_dataframe(frame)? && !table_column_names(frame)?.iter().any(|c| c == "id") {
+            let kwargs = PyDict::new(py);
+            kwargs.set_item("names", "id")?;
+            frame
+                .call_method("rename_axis", (), Some(&kwargs))?
+                .call_method0("reset_index")?
+        } else {
+            frame.clone()
+        };
     let records: Vec<Bound<'_, PyDict>> = table_to_py_records(py, &frame)?
         .ok_or_else(|| PyTypeError::new_err("expected a DataFrame or Arrow table of positions"))?
         .extract()?;
     records.iter().map(position_from_record).collect()
 }
 
-/// Extract a [`ReturnContributionSpec`] from a dict, JSON string,
-/// pandas ``DataFrame``, Polars ``DataFrame``, or Arrow table.
+/// Extract a [`ReturnContributionSpec`] from a dict, pandas or Polars
+/// DataFrame, or Arrow table.
 ///
 /// DataFrame rows stay typed so non-finite values reach Rust validation.
-/// Dict/JSON inputs merge keywords before deserialization; duplicate fields
+/// Dict inputs merge keywords before deserialization; duplicate fields
 /// raise ``ValueError`` rather than silently overriding either value.
 pub(crate) fn extract_return_contribution_spec(
     py: Python<'_>,
@@ -121,18 +121,14 @@ pub(crate) fn extract_return_contribution_spec(
     weighting: Option<&str>,
     factors: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<ReturnContributionSpec> {
-    let extract_factors = |value: &Bound<'_, PyAny>| -> PyResult<_> {
-        let payload = if let Some(records) =
-            crate::bindings::dataframe_utils::table_to_py_records(py, value)?
-        {
-            py_to_json_value(py, &records, "factors")?
-        } else {
-            py_to_json_value(py, value, "factors")?
+    let normalize_factors =
+        |value: &Bound<'_, PyAny>| match crate::bindings::dataframe_utils::table_to_py_records(
+            py, value,
+        )? {
+            Some(records) => py_to_json_value(py, &records, "factors"),
+            None => py_to_json_value(py, value, "factors"),
         };
-        serde_json::from_value(payload)
-            .map_err(|e| serde_json_to_py(e, "invalid return contribution spec"))
-    };
-    let value = match spec.cast::<PyDict>() {
+    let mut fields: serde_json::Map<String, serde_json::Value> = match spec.cast::<PyDict>() {
         Ok(dict) => {
             let dict = dict.copy()?;
             if let Some(value) = dict.get_item("as_of")?
@@ -140,7 +136,7 @@ pub(crate) fn extract_return_contribution_spec(
             {
                 dict.set_item("as_of", extract_date_iso(&value)?)?;
             }
-            py_to_json_value(py, dict.as_any(), "spec")?
+            py_to_serde(py, dict.as_any(), "spec")?
         }
         _ => {
             if crate::bindings::dataframe_utils::is_dataframe_like(spec)? {
@@ -158,7 +154,11 @@ pub(crate) fn extract_return_contribution_spec(
                         .map_err(|e| serde_json_to_py(e, "invalid return contribution spec"))?
                         .unwrap_or_default(),
                     factors: factors
-                        .map(extract_factors)
+                        .map(|value| {
+                            serde_json::from_value(normalize_factors(value)?).map_err(|e| {
+                                serde_json_to_py(e, "invalid return contribution spec")
+                            })
+                        })
                         .transpose()?
                         .unwrap_or_default(),
                 });
@@ -169,22 +169,7 @@ pub(crate) fn extract_return_contribution_spec(
             }
         }
     };
-    let serde_json::Value::Object(mut fields) = value else {
-        return Err(value_error(
-            "invalid return contribution spec: expected a dict",
-        ));
-    };
-    let factors_json = match factors {
-        Some(value) => {
-            if let Some(records) = crate::bindings::dataframe_utils::table_to_py_records(py, value)?
-            {
-                Some(py_to_json_value(py, &records, "factors")?)
-            } else {
-                Some(py_to_json_value(py, value, "factors")?)
-            }
-        }
-        None => None,
-    };
+    let factors_json = factors.map(normalize_factors).transpose()?;
     let keywords = [
         (
             "as_of",
@@ -360,12 +345,6 @@ impl PyReturnContributionResult {
         Ok(Self { inner })
     }
 
-    /// Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
-        let from_json = py.get_type::<Self>().getattr("from_json")?;
-        crate::bindings::pickle_support::reduce_via_json(from_json, self.to_json()?)
-    }
-
     /// Identify this value in notebooks and logs.
     ///
     /// Rendered from the wire representation, so the fields shown are the
@@ -375,6 +354,8 @@ impl PyReturnContributionResult {
         crate::bindings::repr_support::repr_from_serde("ReturnContributionResult", &self.inner)
     }
 }
+
+crate::bindings::macros::wire_methods!(@reduce PyReturnContributionResult, "Support `pickle` (and therefore `multiprocessing`, `joblib`, `dask`).");
 
 impl PyReturnContributionResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

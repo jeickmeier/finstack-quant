@@ -1,6 +1,6 @@
 //! P&L attribution entry points and JSON helpers.
 
-use crate::bindings::attribution::pnl_attribution::{PyPnlAttribution, WIDE_COLUMNS};
+use crate::bindings::attribution::pnl_attribution::{PyPnlAttribution, wide_attribution_table};
 use crate::bindings::attribution::result_envelope::PyAttributionResultEnvelope;
 use crate::bindings::attribution::return_contribution::{
     PyReturnContributionResult, extract_return_contribution_spec,
@@ -12,19 +12,17 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{extract_date_iso, py_to_date};
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::module_utils::py_to_serde;
-use crate::bindings::table_builders::serde_rows_to_arrow_table;
 use crate::errors::core_to_py;
-use finstack_quant_attribution::{AttributionEnvelope, AttributionInputs, AttributionSpec};
+use finstack_quant_attribution::{AttributionEnvelope, AttributionInputs};
 use finstack_quant_core::market_data::context::MarketContextState;
-use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+use finstack_quant_valuations::pricer::ParsedInstrument;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// The validated instrument payload of a typed instrument wrapper or a
-/// canonical envelope `dict`, through the canonical loader.
-fn instrument_payload(obj: &Bound<'_, PyAny>) -> PyResult<InstrumentJson> {
+/// Prepare a typed instrument or canonical envelope dict for attribution.
+fn prepare_instrument(obj: &Bound<'_, PyAny>) -> PyResult<ParsedInstrument> {
     extract_instrument(obj)?
-        .into_instrument_json()
+        .into_parsed(None, None)
         .map_err(core_to_py)
 }
 
@@ -38,6 +36,8 @@ fn instrument_payload(obj: &Bound<'_, PyAny>) -> PyResult<InstrumentJson> {
 pub(super) struct PyAttributionInputs {
     inner: AttributionInputs,
 }
+
+crate::bindings::macros::serde_repr!(PyAttributionInputs, "AttributionInputs");
 
 #[pymethods]
 impl PyAttributionInputs {
@@ -96,13 +96,14 @@ pub(crate) fn attribute_pnl(
     instrument: &Bound<'_, PyAny>,
     inputs: &Bound<'_, PyAny>,
 ) -> PyResult<PyPnlAttribution> {
-    let instrument = instrument_payload(instrument)?;
+    let instrument = prepare_instrument(instrument)?;
     let inputs = attribution_inputs(py, inputs)?;
-    let spec = AttributionSpec { instrument, inputs };
-    // `execute` turns a Rust panic into `Error::Internal` so it
+    // Execution turns a Rust panic into `Error::Internal` so it
     // surfaces as a catchable `RuntimeError` rather than a
     // `pyo3_runtime.PanicException` (a `BaseException`).
-    let result = py.detach(|| spec.execute()).map_err(core_to_py)?;
+    let result = py
+        .detach(|| inputs.attribute_pnl(instrument))
+        .map_err(core_to_py)?;
     Ok(PyPnlAttribution {
         inner: result.attribution,
     })
@@ -118,18 +119,13 @@ pub(crate) fn attribute_pnl_many(
 ) -> PyResult<PyArrowTable> {
     let payloads = instruments
         .iter()
-        .map(instrument_payload)
+        .map(prepare_instrument)
         .collect::<PyResult<Vec<_>>>()?;
     let inputs = attribution_inputs(py, inputs)?;
     let attributions = py
         .detach(|| finstack_quant_attribution::attribute_pnl_many(&inputs, payloads))
         .map_err(core_to_py)?;
-    let rows = attributions
-        .iter()
-        .map(finstack_quant_attribution::long_rows::pnl_attribution_wide_row)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(core_to_py)?;
-    serde_rows_to_arrow_table(&rows, &WIDE_COLUMNS)
+    wide_attribution_table(&attributions)
 }
 
 /// Headline P&L bridge: ``value(T₁) − value(T₀)`` in one currency.
@@ -189,11 +185,7 @@ pub(crate) fn pnl_bridge(
     target_currency: &Bound<'_, PyAny>,
 ) -> PyResult<PyMoney> {
     let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        std::sync::Arc::from(
-            instrument_payload(instrument)?
-                .into_boxed()
-                .map_err(core_to_py)?,
-        );
+        std::sync::Arc::from(prepare_instrument(instrument)?.into_boxed());
     let market_t0 = &market_t0.inner;
     let market_t1 = &market_t1.inner;
     let as_of_t0 = py_to_date(as_of_t0)?;

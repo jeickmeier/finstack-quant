@@ -394,6 +394,121 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
 
 // --------------------------------------------------------------- portfolio
 
+test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
+  const { CmsSwap, FxSwap, Ndf, Repo } = valuations.instruments;
+  const spec = (instrument) => JSON.parse(instrument.toJson()).instrument.spec;
+
+  const swapParams = {
+    id: 'EURUSD-SWAP-6M',
+    base_currency: 'EUR',
+    quote_currency: 'USD',
+    trade_date: '2025-01-15',
+    far_tenor: { count: 6, unit: 'months' },
+    notional: { amount: '1000000', currency: 'EUR' },
+    domestic_discount_curve_id: 'USD-OIS',
+    foreign_discount_curve_id: 'EUR-OIS',
+    base_calendar_id: 'target2',
+    quote_calendar_id: 'usny',
+    settlement_days: 2,
+    business_day_convention: 'modified_following',
+    preserve_business_eom: false,
+  };
+  const swap = spec(FxSwap.fromTradeDate(swapParams));
+  assert.deepEqual([swap.near_date, swap.far_date], ['2025-01-17', '2025-07-17']);
+  assert.throws(() => FxSwap.fromTradeDate({ ...swapParams, far_tenorr: 1 }), /far_tenorr/);
+  assert.throws(
+    () => FxSwap.fromTradeDate({ ...swapParams, base_calendar_id: 'nowhere' }),
+    (e) => e.kind === 'not_found'
+  );
+
+  const ndf = spec(
+    Ndf.fromTradeDate({
+      id: 'USDCNY-NDF-3M',
+      base_currency: 'CNY',
+      settlement_currency: 'USD',
+      trade_date: '2025-01-15',
+      tenor: { count: 3, unit: 'months' },
+      notional: { amount: '10000000', currency: 'CNY' },
+      contract_rate: 7.25,
+      domestic_discount_curve_id: 'USD-OIS',
+      base_calendar_id: 'weekends_only',
+      settlement_calendar_id: 'usny',
+      settlement_days: 2,
+      fixing_offset_days: 2,
+      business_day_convention: 'modified_following',
+      preserve_business_eom: false,
+    })
+  );
+  assert.deepEqual([ndf.fixing_date, ndf.maturity], ['2025-04-15', '2025-04-17']);
+
+  const cms = spec(
+    CmsSwap.fromSchedule({
+      id: 'CMS10Y-USD-5Y',
+      start_date: '2025-03-20',
+      maturity: '2030-03-20',
+      cms_frequency: { count: 3, unit: 'months' },
+      cms_tenor: { count: 10, unit: 'years' },
+      cms_spread_bp: '0',
+      funding_leg: { type: 'fixed', rate: '0.03', day_count: '30_360' },
+      notional: { amount: '10000000', currency: 'USD' },
+      day_count: 'act_360',
+      index_id: 'USD-SOFR-OIS',
+      side: 'pay',
+      discount_curve_id: 'USD-OIS',
+      forward_curve_id: 'USD-SOFR-OIS',
+      vol_surface_id: 'USD-SWPNVOL',
+    })
+  );
+  assert.equal(cms.payment_dates.length, 20);
+
+  const cash = new core.Money(10_000_000, usd());
+  const collateral = {
+    collateral_type: 'general',
+    instrument_id: 'UST-10Y',
+    quantity: 10000,
+    market_value_id: 'UST_10Y_PRICE',
+  };
+  // A Saturday start rolls to Monday; the overnight maturity is the next business day.
+  const overnight = spec(
+    Repo.overnight('REPO-ON', cash, collateral, 0.0525, '2024-01-06', 'usny', 'USD-OIS')
+  );
+  assert.deepEqual(
+    [overnight.start_date, overnight.maturity, overnight.repo_type],
+    ['2024-01-08', '2024-01-09', 'overnight']
+  );
+  const term = Repo.term(
+    'REPO-GC-7D',
+    cash,
+    collateral,
+    0.0525,
+    '2024-01-02',
+    '2024-01-09',
+    'USD-OIS'
+  );
+  assert.equal(term.toJson(), Repo.example().toJson());
+  const open = spec(
+    Repo.open('REPO-OPEN', cash, collateral, 0.0525, '2024-01-02', '2024-01-03', 'USD-OIS')
+  );
+  assert.deepEqual([open.maturity, open.repo_type], ['2024-01-03', 'open']);
+  assert.throws(
+    () =>
+      Repo.term(
+        'R',
+        cash,
+        { instrument_id: 'UST-10Y' },
+        0.0525,
+        '2024-01-02',
+        '2024-01-09',
+        'USD-OIS'
+      ),
+    (e) => e.kind === 'validation'
+  );
+  assert.throws(
+    () => Repo.overnight('R', cash, collateral, 0.0525, '2024-01-05', 'nowhere', 'USD-OIS'),
+    (e) => e.kind === 'not_found'
+  );
+});
+
 const zeroCouponSpec = (id, notional, maturity) =>
   JSON.parse(
     valuations.instruments.Bond.zeroCoupon(
@@ -457,6 +572,12 @@ test('portfolio cashflow readers net and collapse the Rust ladder', () => {
     ['2028-01-17', 0],
     ['2029-01-15', 1000000],
   ]);
+  assert.deepEqual(
+    portfolio.netInCurrencyByDateJson(JSON.stringify(ladder.by_date), 'USD'),
+    portfolio.netInCurrencyByDate(ladder, 'USD')
+  );
+  assert.throws(() => portfolio.netInCurrencyByDateJson(ladder, 'USD'), TypeError);
+  assert.throws(() => portfolio.netInCurrencyByDate(JSON.stringify(ladder), 'USD'), TypeError);
   const collapsed = portfolio.collapseToBaseByDateKind(
     ladder,
     core.MarketContext.fromJson(FLAT_USD_MARKET),

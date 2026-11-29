@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn to_hazard_curve_survival_matches_pd() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let base =
             finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
                 .expect("valid date");
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn to_hazard_curve_hazard_rates_positive() {
-        let m = MertonModel::new(100.0, 0.30, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.30, 80.0, 0.04, None, None, None).expect("valid");
         let base =
             finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
                 .expect("valid date");
@@ -205,8 +205,8 @@ mod tests {
         let base =
             finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
                 .expect("valid date");
-        let m_safe = MertonModel::new(100.0, 0.15, 50.0, 0.04).expect("valid");
-        let m_risky = MertonModel::new(100.0, 0.30, 85.0, 0.04).expect("valid");
+        let m_safe = MertonModel::new(100.0, 0.15, 50.0, 0.04, None, None, None).expect("valid");
+        let m_risky = MertonModel::new(100.0, 0.30, 85.0, 0.04, None, None, None).expect("valid");
         let hc_safe = m_safe
             .to_hazard_curve("SAFE", base, &[1.0, 5.0, 10.0], 0.40, DayCount::Act365F)
             .expect("hc");
@@ -223,7 +223,7 @@ mod tests {
     fn to_hazard_curve_rejects_non_monotonic_survival() {
         // V < B with positive drift can make terminal PD fall with horizon,
         // which implies increasing survival and a negative hazard segment.
-        let m = MertonModel::new(98.0, 0.30, 100.0, 0.10).expect("valid");
+        let m = MertonModel::new(98.0, 0.30, 100.0, 0.10, None, None, None).expect("valid");
         let base =
             finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
                 .expect("valid date");
@@ -246,7 +246,7 @@ mod tests {
         // Duplicate tenors (after sorting) give dt == 0 with equal survivals,
         // which previously slipped past the monotonic-survival check and emitted
         // a NaN hazard knot (-ln(1)/0). It must now be rejected.
-        let m = MertonModel::new(120.0, 0.25, 100.0, 0.05).expect("valid");
+        let m = MertonModel::new(120.0, 0.25, 100.0, 0.05, None, None, None).expect("valid");
         let base =
             finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
                 .expect("valid date");
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn to_hazard_curve_honours_the_requested_day_count() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04).expect("valid");
+        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let base =
             finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
                 .expect("valid date");

@@ -1,6 +1,7 @@
 """Credit scoring on admitted annual monetary statement observations."""
 
 from datetime import date
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.models.credit.scoring import ScoringResult
 from finstack_quant.statements import StatementResult
@@ -62,7 +63,7 @@ class StatementScoringMapping:
         """
         ...
 
-class CreditScoringModel:
+class CreditScoringModel(_FactoryOnly):
     """Choose a native score and any matching non-statement observation.
 
     Examples

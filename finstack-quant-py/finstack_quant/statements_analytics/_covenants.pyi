@@ -4,24 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import date
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, FutureBreach
 from finstack_quant.statements import FinancialModelSpec, StatementResult
-
-class _RatioUnit(TypedDict):
-    kind: Literal["ratio"]
-
-class _MoneyUnit(TypedDict):
-    kind: Literal["money"]
-    currency: str
-
-class _CovenantObservationBinding(TypedDict):
-    node: str
-    unit: _RatioUnit | _MoneyUnit
+from finstack_quant._wire.statements_analytics import CovenantObservationBinding
 
 # Covenant evaluation and forecasting over statement results
 
@@ -176,7 +167,7 @@ class StatementCovenantSpec:
         covenant_ids: Sequence[str],
         periods: Sequence[str],
         observed_through: date | str,
-        bindings: Mapping[str, _CovenantObservationBinding],
+        bindings: Mapping[str, CovenantObservationBinding],
     ) -> None:
         """Name the exact tests, observation periods and dated evidence.
 
@@ -190,7 +181,7 @@ class StatementCovenantSpec:
             Unique requested period IDs in model timeline order.
         observed_through : date or str
             Inclusive information cutoff, as a date or ISO YYYY-MM-DD.
-        bindings : Mapping[str, _CovenantObservationBinding]
+        bindings : Mapping[str, CovenantObservationBinding]
             Metric IDs and exact statement nodes with ratio or ISO currency units.
 
         Raises
@@ -200,7 +191,7 @@ class StatementCovenantSpec:
         """
         ...
 
-class StatementCovenantAssessment:
+class StatementCovenantAssessment(_FactoryOnly):
     """Covenant terms and available evidence for each elected period.
 
     Examples
@@ -365,7 +356,7 @@ class StatementCovenantAssessment:
         """Return the reconstruction callable and native JSON arguments for pickle."""
         ...
 
-class StatementCovenantForecast:
+class StatementCovenantForecast(_FactoryOnly):
     """Prospective breaches and their assessment coverage.
 
     Examples

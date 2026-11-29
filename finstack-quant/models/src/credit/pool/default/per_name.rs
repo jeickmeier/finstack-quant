@@ -125,6 +125,22 @@ impl PerNameCopulaDefault {
             .default_threshold(pd.clamp(1e-10, 1.0 - 1e-10))
     }
 
+    /// Reuse the barrier for consecutive equal marginals (homogeneous pools)
+    /// without reordering names or changing which error is reported first.
+    fn thresholds<'a>(&'a self, marginal_pd: &'a [f64]) -> impl Iterator<Item = Result<f64>> + 'a {
+        let mut previous = None;
+        marginal_pd.iter().map(move |pd| {
+            if let Some((bits, threshold)) = previous
+                && pd.to_bits() == bits
+            {
+                return Ok(threshold);
+            }
+            let threshold = self.threshold(*pd)?;
+            previous = Some((pd.to_bits(), threshold));
+            Ok(threshold)
+        })
+    }
+
     /// Realize per-name default indicators for one payment period.
     ///
     /// The shared Student-t mixing variable `W` is drawn once here (one
@@ -175,8 +191,8 @@ impl PerNameCopulaDefault {
         // of pool size. Not negated under antithetic mode (asymmetric mixing).
         let mixing = self.copula.sample_mixing(rng.next_u01())?;
 
-        for &pd in marginal_pd {
-            let threshold = self.threshold(pd)?;
+        for threshold in self.thresholds(marginal_pd) {
+            let threshold = threshold?;
             let raw = rng.next_std_normal()?;
             // Antithetic partner negates the idiosyncratic Gaussian draw so
             // its latent variable is the antithetic variate of its pair.
@@ -227,8 +243,8 @@ impl PerNameCopulaDefault {
         out.clear();
         out.reserve(marginal_pd.len());
         let mixing = self.copula.sample_mixing(rng.next_u01())?;
-        for &pd in marginal_pd {
-            let threshold = self.threshold(pd)?;
+        for threshold in self.thresholds(marginal_pd) {
+            let threshold = threshold?;
             let conditional = self
                 .copula
                 .conditional_default_prob_given_systematic_and_mixing(
@@ -308,6 +324,64 @@ fn validate_conditional_probability(probability: f64) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn repeated_marginals_preserve_indicators_probabilities_and_rng_position() {
+        let marginals = [0.0, 0.0, 0.04, 0.04, 0.15, 0.15, 0.04, 1.0, 1.0];
+        for spec in [
+            CopulaSpec::Gaussian,
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 6.0,
+            },
+        ] {
+            let sim = PerNameCopulaDefault::new(&spec, 0.3).expect("copula");
+            for antithetic in [false, true] {
+                let mut rng = PhiloxRng::new(781);
+                let mut reference_rng = rng.clone();
+                let mut actual = Vec::new();
+                sim.simulate_period(-0.8, &marginals, &mut rng, &mut actual, antithetic)
+                    .expect("period");
+                let mixing = sim
+                    .copula
+                    .sample_mixing(reference_rng.next_u01())
+                    .expect("mixing");
+                let expected: Vec<_> = marginals
+                    .iter()
+                    .map(|&pd| {
+                        let threshold = sim.threshold(pd).expect("threshold");
+                        let raw = reference_rng.next_std_normal().expect("draw");
+                        let eps = if antithetic { -raw } else { raw };
+                        sim.copula
+                            .latent_variable(-0.8, eps, mixing, sim.correlation)
+                            <= threshold
+                    })
+                    .collect();
+                assert_eq!(actual, expected);
+                assert_eq!(rng.next_u01().to_bits(), reference_rng.next_u01().to_bits());
+            }
+            let mut rng = PhiloxRng::new(782);
+            let mut reference_rng = rng.clone();
+            let mut actual = Vec::new();
+            sim.conditional_default_probs(-0.8, &marginals, &mut rng, &mut actual)
+                .expect("conditional probabilities");
+            let mixing = sim
+                .copula
+                .sample_mixing(reference_rng.next_u01())
+                .expect("mixing");
+            for (&pd, actual) in marginals.iter().zip(actual) {
+                let expected = sim
+                    .copula
+                    .conditional_default_prob_given_systematic_and_mixing(
+                        sim.threshold(pd).expect("threshold"),
+                        -0.8,
+                        mixing,
+                        sim.correlation,
+                    );
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+            assert_eq!(rng.next_u01().to_bits(), reference_rng.next_u01().to_bits());
+        }
+    }
+
     /// Out-of-range asset correlation is rejected (not silently clamped).
     #[test]
     fn out_of_range_correlation_is_rejected_not_clamped() {

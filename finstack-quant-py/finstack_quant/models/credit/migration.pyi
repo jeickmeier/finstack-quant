@@ -4,7 +4,7 @@ Credit migration: rating scales, transition matrices, generators, and CTMC simul
 Examples
 --------
 >>> from finstack_quant.models.credit import migration
->>> migration.RatingScale.custom_with_default(["A", "D"], "D").labels()
+>>> migration.RatingScale.custom(["A", "D"], "D").labels()
 ['A', 'D']
 
 """
@@ -16,6 +16,7 @@ from typing import Any
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 __all__ = [
@@ -28,7 +29,7 @@ __all__ = [
     "project",
 ]
 
-class RatingScale:
+class RatingScale(_FactoryOnly):
     """
     Ordinal rating scale (highest grade first) with an optional absorbing
     default state.
@@ -36,7 +37,7 @@ class RatingScale:
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom_with_default(["A", "D"], "D")
+    >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> (scale.n_states, scale.index_of("A"), scale.default_state(), scale.labels())
     (2, 0, 1, ['A', 'D'])
     >>> (scale.warf("A"), scale.rating_from_warf(120.0))
@@ -111,44 +112,16 @@ class RatingScale:
         ...
 
     @staticmethod
-    def custom(labels: list[str]) -> RatingScale:
+    def custom(labels: list[str], default_label: str | None = None) -> RatingScale:
         """
-        A scale from explicit labels; the last label is the absorbing default.
+        Build a rating scale with an absorbing default state.
 
         Parameters
         ----------
         labels : list[str]
             At least two distinct labels, highest grade first.
-
-        Returns
-        -------
-        RatingScale
-            Custom scale.
-
-        Raises
-        ------
-        ValueError
-            For fewer than two labels or duplicates.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import migration
-        >>> migration.RatingScale.custom(["A", "B", "D"]).default_state()
-        2
-        """
-        ...
-
-    @staticmethod
-    def custom_with_default(labels: list[str], default_label: str) -> RatingScale:
-        """
-        A custom scale with an explicit default (absorbing) state label.
-
-        Parameters
-        ----------
-        labels : list[str]
-            At least two distinct labels, highest grade first.
-        default_label : str
-            Label of the absorbing default state; must be in ``labels``.
+        default_label : str or None, optional
+            Absorbing state label. The final label is used when omitted.
 
         Returns
         -------
@@ -160,13 +133,13 @@ class RatingScale:
         ValueError
             For fewer than two labels or duplicates.
         KeyError
-            If ``default_label`` is not in ``labels``.
+            If ``default_label`` is absent from the scale.
 
         Examples
         --------
         >>> from finstack_quant.models.credit import migration
-        >>> migration.RatingScale.custom_with_default(["A", "D"], "D").default_state()
-        1
+        >>> migration.RatingScale.custom(["A", "B", "D"]).default_state()
+        2
         """
         ...
 
@@ -1192,7 +1165,7 @@ class GeneratorMatrix:
         """
         ...
 
-class RatingPath:
+class RatingPath(_FactoryOnly):
     """
     One simulated rating trajectory recorded as ``(time, new_state)`` transitions.
 
@@ -1415,7 +1388,7 @@ class RatingPath:
         """
         ...
 
-class RatingPaths:
+class RatingPaths(_FactoryOnly):
     """
     Collection of simulated rating paths from ``MigrationSimulator.simulate``.
 

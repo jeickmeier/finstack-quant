@@ -1,5 +1,5 @@
 //! Python bindings for the portfolio cashflow ladder: `aggregate_full_cashflows`,
-//! `net_in_currency_by_date` and `PortfolioCashflows`.
+//! `net_in_currency_by_date_json` and `PortfolioCashflows`.
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
@@ -30,6 +30,11 @@ use std::collections::HashMap;
 pub(crate) struct PyPortfolioCashflowPositionSummary {
     inner: finstack_quant_portfolio::cashflows::PortfolioCashflowPositionSummary,
 }
+
+crate::bindings::macros::serde_repr!(
+    PyPortfolioCashflowPositionSummary,
+    "PortfolioCashflowPositionSummary"
+);
 
 #[pymethods]
 impl PyPortfolioCashflowPositionSummary {
@@ -471,81 +476,19 @@ fn aggregate_full_cashflows(
     Ok(PyPortfolioCashflows::from_inner(cashflows))
 }
 
-/// Net same-currency cashflow amounts across kinds for each payment date.
-///
-/// Parameters
-/// ----------
-/// cashflows : PortfolioCashflows | str
-///     A :class:`PortfolioCashflows` ladder (fast path, no parse), full
-///     cashflow-ladder JSON, or a ``{date: {ccy: {kind: money}}}`` object
-///     (optionally wrapped as ``{"by_date": ...}``). Kind keys are opaque
-///     strings; money objects require a finite decimal-string ``amount`` and
-///     a ``currency`` matching their enclosing bucket. Numeric JSON amounts
-///     are rejected by the canonical Money wire contract.
-///     Every ISO payment date and currency bucket is validated, including
-///     currencies other than the requested output currency.
-/// currency : Currency | str
-///     ISO-4217 code selecting which per-date currency bucket to net.
-///
-/// Returns
-/// -------
-/// list[tuple[str, float]]
-///     ``(ISO date, net amount)`` pairs sorted by date. Dates with no flows
-///     in ``currency`` are omitted.
-///
-/// Raises
-/// ------
-/// TypeError
-///     If ``cashflows`` is neither a ``PortfolioCashflows`` nor a string.
-/// ValueError
-///     If the requested ``currency`` is unknown.
-/// PortfolioError
-///     If cashflow JSON is malformed, a date or currency bucket is invalid,
-///     a container is not an object, a money amount is malformed/non-finite,
-///     a money currency differs from its bucket, or a bucket total overflows.
-///
-/// Examples
-/// --------
-/// >>> from finstack_quant.portfolio import net_in_currency_by_date
-/// >>> net_in_currency_by_date(
-/// ...     '{"by_date":{"2025-01-15":{"USD":{"notional":{"amount":"-100","currency":"USD"}}}}}',
-/// ...     "USD",
-/// ... )
-/// [('2025-01-15', -100.0)]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "net_in_currency_by_date_json")]
 #[pyfunction]
-#[pyo3(text_signature = "(cashflows, currency)")]
-fn net_in_currency_by_date(
+#[pyo3(text_signature = "(cashflows_json, currency)")]
+fn net_in_currency_by_date_json(
     py: Python<'_>,
-    cashflows: &Bound<'_, PyAny>,
+    cashflows_json: String,
     currency: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<(String, f64)>> {
-    let ccy = extract_currency(currency)?;
-    if let Ok(cashflows_json) = cashflows.extract::<String>() {
-        let code = ccy.to_string();
-        return py
-            .detach(move || {
-                finstack_quant_portfolio::cashflows::net_in_currency_by_date_json(
-                    &cashflows_json,
-                    &code,
-                )
-            })
-            .map_err(portfolio_to_py);
-    }
-    let ladder = cashflows
-        .extract::<PyRef<'_, PyPortfolioCashflows>>()
-        .map_err(|_| {
-            pyo3::exceptions::PyTypeError::new_err(
-                "expected a PortfolioCashflows instance or a cashflow-ladder JSON string",
-            )
-        })?;
-    let rows = ladder
-        .inner
-        .net_in_currency_by_date(ccy)
-        .map_err(portfolio_to_py)?;
-    Ok(rows
-        .into_iter()
-        .map(|(date, amount)| (date.to_string(), amount))
-        .collect())
+    let code = extract_currency(currency)?.to_string();
+    py.detach(move || {
+        finstack_quant_portfolio::cashflows::net_in_currency_by_date_json(&cashflows_json, &code)
+    })
+    .map_err(portfolio_to_py)
 }
 
 /// Register the cashflows bindings on the portfolio submodule.
@@ -553,6 +496,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPortfolioCashflows>()?;
     m.add_class::<PyPortfolioCashflowPositionSummary>()?;
     m.add_function(pyo3::wrap_pyfunction!(aggregate_full_cashflows, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(net_in_currency_by_date, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(net_in_currency_by_date_json, m)?)?;
     Ok(())
 }

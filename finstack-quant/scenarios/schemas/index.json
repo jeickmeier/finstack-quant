@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
-      "bytes": 1156685,
+      "bytes": 1156671,
       "kind": "output",
       "path": "schemas/scenarios/1/application_envelope.schema.json",
       "summary": "Scenario application result: mutated market, model and instruments with the report.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario_validation_report.schema.json",
-      "bytes": 1635,
+      "bytes": 1419,
       "kind": "output",
       "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
       "summary": "Structural validation diagnostics without scenario application.",

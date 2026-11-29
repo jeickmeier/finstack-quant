@@ -25,6 +25,8 @@ struct PyExposureCashVm {
     inner: ExposureCashVm,
 }
 
+crate::bindings::macros::serde_repr!(PyExposureCashVm, "ExposureCashVm");
+
 #[pymethods]
 impl PyExposureCashVm {
     #[new]
@@ -50,6 +52,8 @@ impl PyExposureCashVm {
 struct PyExposureSimulationConfig {
     inner: ExposureSimulationConfig,
 }
+
+crate::bindings::macros::serde_repr!(PyExposureSimulationConfig, "ExposureSimulationConfig");
 
 #[pymethods]
 impl PyExposureSimulationConfig {

@@ -598,7 +598,7 @@ impl PyRevolvingCreditBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let stub = stub_kind_from_py(Some(value), "stub")?;
+        let stub = stub_kind_from_py(value, "stub")?;
         builder_set!(
             slf,
             stub,

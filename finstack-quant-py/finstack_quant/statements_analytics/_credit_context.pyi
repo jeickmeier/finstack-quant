@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
@@ -91,7 +92,7 @@ class CreditContextSpec:
         """
         ...
 
-class CreditContextReport:
+class CreditContextReport(_FactoryOnly):
     """Dated credit measurements and coverage for an identified borrowing.
 
     Examples
@@ -213,7 +214,7 @@ class CreditContextReport:
         """
         ...
 
-class CreditMeasureRow:
+class CreditMeasureRow(_FactoryOnly):
     """One ratio observation, preserving the exact monetary operands and dates.
 
     Examples
@@ -333,7 +334,7 @@ class CreditMeasureRow:
         """
         ...
 
-class CreditContextMetrics:
+class CreditContextMetrics(_FactoryOnly):
     """Per-instrument coverage and leverage series in a corporate analysis result.
 
     Examples

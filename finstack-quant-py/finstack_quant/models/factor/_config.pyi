@@ -9,6 +9,7 @@ import numpy.typing as npt
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
 class FactorCovarianceMatrix:
@@ -343,7 +344,7 @@ class FactorCovarianceMatrix:
     def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
 
-class FactorModelConfig:
+class FactorModelConfig(_FactoryOnly):
     """
     Portfolio factor-model configuration assembled at a forecast horizon.
 

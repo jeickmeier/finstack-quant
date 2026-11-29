@@ -23,6 +23,8 @@ pub struct PyTarn {
     pub(crate) inner: Tarn,
 }
 
+crate::bindings::macros::serde_repr!(PyTarn, "Tarn");
+
 instrument_envelope_methods!(
     PyTarn(
         "Tarn",
@@ -76,13 +78,7 @@ impl PyTarn {
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_tarn", "Tarn.payment_dates")]
     #[getter]
     fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        {
-            let dates = &self.inner.payment_dates;
-            dates
-                .iter()
-                .map(|date| crate::bindings::date_utils::date_to_py(py, *date))
-                .collect::<PyResult<Vec<_>>>()
-        }
+        crate::bindings::date_utils::dates_to_pylist(py, &self.inner.payment_dates)
     }
 
     #[doc = pydoc!("finstack_quant.valuations.instruments._typed_tarn", "Tarn.index_tenor")]

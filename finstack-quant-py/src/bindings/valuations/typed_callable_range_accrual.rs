@@ -24,6 +24,8 @@ pub struct PyCallableRangeAccrual {
     pub(crate) inner: CallableRangeAccrual,
 }
 
+crate::bindings::macros::serde_repr!(PyCallableRangeAccrual, "CallableRangeAccrual");
+
 instrument_envelope_methods!(
     PyCallableRangeAccrual(
         "CallableRangeAccrual",

@@ -4,7 +4,9 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations::instruments::fx::fx_swap::{FxSwap, FxSwapBuilder};
+use finstack_quant_valuations::instruments::fx::fx_swap::{
+    FxSwap, FxSwapBuilder, FxSwapTradeDateParams,
+};
 use pyo3::prelude::*;
 
 use super::convert::{attributes_from_py, instrument_expiry};
@@ -21,6 +23,8 @@ use super::typed_macros::{builder_set, instrument_envelope_methods, instrument_t
 pub struct PyFxSwap {
     pub(crate) inner: FxSwap,
 }
+
+crate::bindings::macros::serde_repr!(PyFxSwap, "FxSwap");
 
 instrument_envelope_methods!(
     PyFxSwap(
@@ -50,6 +54,20 @@ impl PyFxSwap {
     #[staticmethod]
     fn example() -> PyResult<Self> {
         FxSwap::example()
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.valuations.instruments._typed_fx_swap", "FxSwap.from_trade_date")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(params)")]
+    fn from_trade_date(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params: FxSwapTradeDateParams = crate::bindings::module_utils::py_to_serde(
+            params.py(),
+            params,
+            "FxSwapTradeDateParams",
+        )?;
+        FxSwap::from_trade_date(params)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }

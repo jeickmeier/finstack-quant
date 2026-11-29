@@ -192,6 +192,7 @@ pub(crate) fn extract_flows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlow>> {
         return Ok(flows.iter().map(|f| f.inner.clone()).collect());
     }
     if crate::bindings::dataframe_utils::is_dataframe_like(obj)? || obj.hasattr("columns")? {
+        let obj = &crate::bindings::dataframe_utils::materialize_arrow_input(obj)?;
         let missing = |name: &str| {
             crate::errors::value_error(format!(
                 "cashflow DataFrame is missing required column '{name}' \

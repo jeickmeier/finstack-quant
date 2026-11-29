@@ -141,7 +141,7 @@ or `dict` rather than re-parsing a `ValuationResult`.
   rather than to recompute one: `instrument.py`
   (`cashflows.aggregation.calendar_year_ladder`, `valuations.vanilla_expiry_payoff`)
   and `portfolio.py` (`core.dates.Tenor`, `portfolio.PortfolioMetrics`,
-  `portfolio.net_in_currency_by_date`) at module scope, and `attribution.py`
+  `portfolio.net_in_currency_by_date_json`) at module scope, and `attribution.py`
   (`attribution.PnlAttribution`) inside the function body, so the import is paid
   only on the `str`/`dict` re-parse path.
 

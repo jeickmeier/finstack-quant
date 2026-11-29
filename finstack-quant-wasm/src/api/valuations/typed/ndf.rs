@@ -3,8 +3,34 @@
 use crate::api::core::currency::JsCurrency;
 use crate::api::core::money::JsMoney;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::fx::ndf::{Ndf, NdfBuilder};
+use finstack_quant_valuations::instruments::fx::ndf::{Ndf, NdfBuilder, NdfTradeDateParams};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(js_class = Ndf)]
+impl JsNdf {
+    /// Build a non-deliverable forward from a trade date and a tenor.
+    ///
+    /// Mirrors Rust `Ndf::from_trade_date`: spot is `trade_date` plus
+    /// `settlement_days` business days on the joint calendar, the maturity is
+    /// `tenor` after spot with the stated business-day convention and
+    /// business-EOM choice, and the fixing date is `fixing_offset_days` joint
+    /// business days before the maturity, adjusted Preceding.
+    /// @param params - `NdfTradeDateParams` (plain object or JSON text), every key required: `id`; `base_currency` - restricted (non-deliverable) ISO code, the numerator and notional currency; `settlement_currency` - convertible settlement ISO code (typically USD); `trade_date` - ISO-8601 date; `tenor` - tenor object from spot to maturity (e.g. `{ count: 3, unit: "months" }`); `notional` - Money wire object `{ amount: "10000000", currency: "CNY" }` (decimal string amount) in `base_currency`; `contract_rate` - contract forward rate, base currency per unit of settlement currency; `domestic_discount_curve_id` - settlement-currency curve; `base_calendar_id` / `settlement_calendar_id` - calendar ids whose joint calendar counts the spot lag and the fixing offset and rolls the maturity; `settlement_days` - spot lag in business days; `fixing_offset_days` - joint business days from fixing to maturity (typically 2); `business_day_convention` - serde name of the maturity roll; `preserve_business_eom` - keep a business month-end spot on the business month-end of the maturity month (month and year tenors only).
+    /// @returns The validated forward with its fixing date, maturity, contract rate and both calendars set.
+    /// @throws Error - Throws with kind `validation` if `params` is malformed, the currencies coincide, the contract rate is not positive, or the notional currency differs from `base_currency`; kind `not_found` if a calendar identifier is unknown; kind `invalid_type` if `params` is not an object or JSON text.
+    #[wasm_bindgen(js_name = fromTradeDate)]
+    pub fn from_trade_date(
+        #[wasm_bindgen(
+            unchecked_param_type = "generated.valuations.NdfTradeDateParams | JsonInput"
+        )]
+        params: JsValue,
+    ) -> Result<JsNdf, JsValue> {
+        let params: NdfTradeDateParams = crate::utils::input::from_js_json(&params, "params")?;
+        Ndf::from_trade_date(params)
+            .map(|inner| JsNdf { inner })
+            .map_err(crate::utils::to_js_err)
+    }
+}
 
 instrument_class!(
     /// Typed WASM wrapper for the Rust FX instrument Ndf.
@@ -14,7 +40,7 @@ instrument_class!(
     /// import init, { valuations, type JsonInput } from "finstack-quant-wasm";
     /// await init();
     /// // The canonical `ndf` envelope published with the instrument schema.
-    /// const [envelope] = valuations.schema.instrumentSchema("ndf").examples as JsonInput[];
+    /// const [envelope] = valuations.schema.get("ndf.schema.json").examples as JsonInput[];
     /// const ndf = valuations.instruments.Ndf.fromJson(envelope);
     /// console.log(ndf.id);
     /// ndf.free();

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 from finstack_quant.core.dates import FiscalConfig
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 import numpy as np
@@ -22,6 +22,7 @@ from finstack_quant.analytics._types import (
     PeriodStats,
     RollingGreeks,
 )
+from finstack_quant._wire.core import TableEnvelope
 
 # Performance engine
 
@@ -59,7 +60,7 @@ class Performance:
         self,
         prices: pd.DataFrame | pd.Series | pl.DataFrame | ArrowTable | Any,
         benchmark_ticker: str | None = None,
-        frequency: str | None = None,
+        frequency: Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"] | None = None,
         date_col: str | None = None,
     ) -> None:
         """
@@ -98,7 +99,7 @@ class Performance:
         returns: pd.DataFrame | pd.Series | pl.DataFrame | ArrowTable | Any,
         initial_date: datetime.date | str,
         benchmark_ticker: str | None = None,
-        frequency: str | None = None,
+        frequency: Literal["daily", "quarterly", "monthly", "weekly", "semi_annual", "annual"] | None = None,
         date_col: str | None = None,
     ) -> Performance:
         """
@@ -1509,11 +1510,11 @@ class Performance:
         Raises
         ------
         AnalyticsError
-            If an integer ticker index is outside the loaded columns, or if ticker or factor shapes are invalid, frequency is absent, cash is invalid, or the model lacks enough observations or full factor rank.
+            If an integer ticker index is outside the loaded columns, or if ticker or factor shapes are invalid, frequency is absent, cash or a selected factor value is non-finite, or the model lacks enough observations or full factor rank.
         KeyError
             If a string ticker name is not loaded, ``date_col`` is unknown, or the DataFrame omits an active date.
         ValueError
-            If ``date_col`` is ambiguous or passed with sequences, two DataFrame rows map to the same date, or any selected factor value is non-finite.
+            If ``date_col`` is ambiguous or passed with sequences, or two DataFrame rows map to the same date.
         TypeError
             If the predictors cannot be converted to numeric sequences or DataFrame columns.
         RuntimeError
@@ -2018,7 +2019,7 @@ def multi_factor_greeks(
     returns: Sequence[float] | npt.NDArray[np.float64] | pd.Series | pl.Series,
     factor_returns: Sequence[Sequence[float] | npt.NDArray[np.float64] | pd.Series | pl.Series],
     periods_per_year: float,
-    return_kind: str,
+    return_kind: Literal["excess", "total"],
     risk_free_rate: float | None = None,
 ) -> MultiFactorResult:
     """
@@ -2073,13 +2074,13 @@ def multi_factor_greeks(
     """
     ...
 
-def validate_summary(table: dict[str, Any]) -> None:
+def validate_summary(table: TableEnvelope) -> None:
     """
     Validate a complete fixed analytics-summary table and its sample metadata.
 
     Parameters
     ----------
-    table : dict[str, Any]
+    table : TableEnvelope
         TableEnvelope mapping containing the fixed 22 metric
         columns, ordered ticker rows, explicit cash/frequency/MAR/Omega/tail
         inputs and own/paired sample metadata. Result values use canonical

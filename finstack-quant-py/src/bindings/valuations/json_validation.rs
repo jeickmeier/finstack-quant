@@ -1,6 +1,7 @@
 //! Canonical instrument JSON validation and envelope helpers.
 
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._json_validation", "validate_instrument_json")]
 #[pyfunction]
@@ -9,10 +10,18 @@ use pyo3::prelude::*;
 pub(super) fn validate_instrument_json(
     py: Python<'_>,
     json: &Bound<'_, PyAny>,
-    metric_pricing_overrides: Option<&Bound<'_, PyAny>>,
+    metric_pricing_overrides: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<String> {
     let json = crate::bindings::extract::envelope_json_text(json)?;
-    let overrides = super::pricing::metric_pricing_overrides_json(py, metric_pricing_overrides)?;
+    let overrides = metric_pricing_overrides
+        .map(|patch| {
+            crate::bindings::module_utils::py_to_json_string(
+                py,
+                patch.as_any(),
+                "metric_pricing_overrides",
+            )
+        })
+        .transpose()?;
     finstack_quant_valuations::pricer::validate_instrument_json(&json, overrides.as_deref())
         .map_err(crate::errors::core_to_py)
 }

@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import datetime
-from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._typed_listed import ListedFutureTerms
+from finstack_quant._wire.valuations import CommodityFutureFixing, InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class CommodityFuture:
+class CommodityFuture(_FactoryOnly):
     """Exchange-listed commodity future with a single-price or averaged settlement.
 
     Examples
@@ -76,8 +77,8 @@ class CommodityFuture:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> CommodityFuture:
+    @staticmethod
+    def from_json(json: str) -> CommodityFuture:
         """
         Deserialize a validated CommodityFuture from its canonical v1 envelope.
 
@@ -353,7 +354,7 @@ class CommodityFuture:
         """
         ...
 
-class CommodityFutureBuilder:
+class CommodityFutureBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -462,12 +463,12 @@ class CommodityFutureBuilder:
         """
         ...
 
-    def fixing(self, value: dict[str, object]) -> CommodityFutureBuilder:
+    def fixing(self, value: CommodityFutureFixing) -> CommodityFutureBuilder:
         """Set the contract's fixing.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : CommodityFutureFixing
             Final-settlement price fixing rule (single observation or average).
 
         Returns
@@ -504,13 +505,13 @@ class CommodityFutureBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CommodityFutureBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CommodityFutureBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -549,13 +550,13 @@ class CommodityFutureBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CommodityFutureBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CommodityFutureBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

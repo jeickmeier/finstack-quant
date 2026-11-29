@@ -6,11 +6,13 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations.instruments._typed_structured_credit.structured_credit import StructuredCredit
+from finstack_quant._wire.valuations import InstrumentEnvelope, OasConfig, ScenarioGrid
 
-class OasResult:
+class OasResult(_FactoryOnly):
     """
     Result of an option-adjusted-spread calculation for a structured-credit
     tranche (``tranche_oas``'s return value).
@@ -264,7 +266,7 @@ class OasResult:
         """
         ...
 
-class TrancheMetrics:
+class TrancheMetrics(_FactoryOnly):
     """
     Per-tranche valuation, yield, spread and risk metrics
     (``tranche_metrics``'s return value).
@@ -825,7 +827,7 @@ class TrancheMetrics:
         """
         ...
 
-class ScenarioTable:
+class ScenarioTable(_FactoryOnly):
     """
     Scenario/yield table for a single structured-credit tranche
     (``tranche_scenario_table``'s return value).
@@ -1051,7 +1053,7 @@ class ScenarioTable:
         ...
 
 def tranche_discount_margin(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1114,7 +1116,7 @@ def tranche_discount_margin(
     ...
 
 def tranche_breakeven_cdr(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1161,12 +1163,12 @@ def tranche_breakeven_cdr(
     ...
 
 def tranche_oas(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
     market_price_pct: float,
-    config: dict[str, Any] | None = None,
+    config: OasConfig | None = None,
 ) -> OasResult:
     """Compute option-adjusted spread for a tranche. Returns an ``OasResult``.
 
@@ -1186,7 +1188,7 @@ def tranche_oas(
         Clean settlement price as a percentage of current balance (100.0 = par).
         Accrued interest is added once at the deal's ``quote_settlement_date``
         (valuation date when omitted); earlier payments belong to the seller.
-    config : dict or None, optional
+    config : OasConfig | None, optional
         Serialized ``OasConfig``. All fields are required when supplied.
 
     Returns
@@ -1217,7 +1219,7 @@ def tranche_oas(
     ...
 
 def tranche_metrics(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
@@ -1281,11 +1283,11 @@ def tranche_metrics(
     ...
 
 def tranche_scenario_table(
-    instrument: StructuredCredit | dict[str, Any],
+    instrument: StructuredCredit | InstrumentEnvelope,
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
-    grid: dict[str, Any],
+    grid: ScenarioGrid,
 ) -> ScenarioTable:
     """Price a tranche across a CPR x CDR x severity grid. Returns a ``ScenarioTable``.
 
@@ -1301,7 +1303,7 @@ def tranche_scenario_table(
         curves and fixings.
     as_of : datetime.date | str
         Valuation date, either a date-like object or an ISO 8601 string.
-    grid : dict
+    grid : ScenarioGrid
         Serialized ``ScenarioGrid``. Capped at 10,000 cells because each cell
         reprices the entire deal.
 

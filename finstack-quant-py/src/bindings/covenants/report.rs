@@ -4,7 +4,62 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::tabular_methods;
 use crate::bindings::table_builders::TableBuilder;
+use finstack_quant_covenants::CovenantReport;
 use pyo3::prelude::*;
+
+/// Shared outcome columns for scalar, keyed, and dated covenant reports.
+pub(super) struct CovenantReportColumns {
+    covenant_types: Vec<String>,
+    passed: Vec<bool>,
+    actual_values: Vec<Option<f64>>,
+    thresholds: Vec<Option<f64>>,
+    headrooms: Vec<Option<f64>>,
+    headrooms_raw: Vec<Option<f64>>,
+    details: Vec<Option<String>>,
+}
+
+impl CovenantReportColumns {
+    pub(super) fn with_capacity(rows: usize) -> Self {
+        Self {
+            covenant_types: Vec::with_capacity(rows),
+            passed: Vec::with_capacity(rows),
+            actual_values: Vec::with_capacity(rows),
+            thresholds: Vec::with_capacity(rows),
+            headrooms: Vec::with_capacity(rows),
+            headrooms_raw: Vec::with_capacity(rows),
+            details: Vec::with_capacity(rows),
+        }
+    }
+
+    pub(super) fn push(&mut self, report: &CovenantReport) {
+        self.covenant_types.push(report.covenant_type.clone());
+        self.passed.push(report.passed);
+        self.actual_values.push(report.actual_value);
+        self.thresholds.push(report.threshold);
+        self.headrooms.push(report.headroom);
+        self.headrooms_raw.push(report.headroom_raw);
+        self.details.push(report.details.clone());
+    }
+
+    pub(super) fn build(
+        self,
+        prefix: TableBuilder,
+        covenant_ids: Option<Vec<Option<String>>>,
+    ) -> PyResult<PyArrowTable> {
+        let mut table = prefix.utf8("covenant_type", self.covenant_types)?;
+        if let Some(covenant_ids) = covenant_ids {
+            table = table.nullable_utf8("covenant_id", covenant_ids)?;
+        }
+        table
+            .bool("passed", self.passed)?
+            .nullable_f64("actual_value", self.actual_values)?
+            .nullable_f64("threshold", self.thresholds)?
+            .nullable_f64("headroom", self.headrooms)?
+            .nullable_f64("headroom_raw", self.headrooms_raw)?
+            .nullable_utf8("details", self.details)?
+            .build()
+    }
+}
 
 /// Result of a single covenant evaluation.
 ///
@@ -25,7 +80,7 @@ use pyo3::prelude::*;
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantReport {
-    pub(crate) inner: finstack_quant_covenants::CovenantReport,
+    pub(crate) inner: CovenantReport,
 }
 
 crate::bindings::macros::wire_methods!(
@@ -97,16 +152,12 @@ impl PyCovenantReport {
 
 impl PyCovenantReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .utf8("covenant_type", vec![self.inner.covenant_type.clone()])?
-            .nullable_utf8("covenant_id", vec![self.inner.covenant_id.clone()])?
-            .bool("passed", vec![self.inner.passed])?
-            .nullable_f64("actual_value", vec![self.inner.actual_value])?
-            .nullable_f64("threshold", vec![self.inner.threshold])?
-            .nullable_f64("headroom", vec![self.inner.headroom])?
-            .nullable_f64("headroom_raw", vec![self.inner.headroom_raw])?
-            .nullable_utf8("details", vec![self.inner.details.clone()])?
-            .build()
+        let mut columns = CovenantReportColumns::with_capacity(1);
+        columns.push(&self.inner);
+        columns.build(
+            TableBuilder::new(),
+            Some(vec![self.inner.covenant_id.clone()]),
+        )
     }
 }
 

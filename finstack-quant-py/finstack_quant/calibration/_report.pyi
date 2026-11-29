@@ -3,9 +3,10 @@
 from typing import Any, TypedDict
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class QuoteQuality:
+class QuoteQuality(_FactoryOnly):
     """Fit quality for one calibration quote.
 
     Examples:
@@ -136,7 +137,7 @@ class QuoteQuality:
         ...
     def __repr__(self) -> str: ...
 
-class CalibrationDiagnostics:
+class CalibrationDiagnostics(_FactoryOnly):
     """Per-quote fit quality and conditioning for one calibration step.
 
     Examples:
@@ -333,7 +334,7 @@ class CalibrationDiagnostics:
     def __reduce__(self) -> tuple[Any, tuple[str]]: ...
     def __repr__(self) -> str: ...
 
-class CalibrationReport:
+class CalibrationReport(_FactoryOnly):
     """Convergence, residuals and diagnostics for one calibration step or plan.
 
     Raw residual statistics (``max_residual``, ``rmse``) are in the target's own
@@ -800,7 +801,7 @@ class _DependencyGraph(TypedDict):
     initial_ids: list[str]
     nodes: list[_DependencyNode]
 
-class CalibrationValidationReport:
+class CalibrationValidationReport(_FactoryOnly):
     """Result of static, pre-solve validation of a calibration envelope.
 
     Examples:

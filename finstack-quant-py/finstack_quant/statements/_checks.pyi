@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any, Literal
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant._wire.statements import FormulaCheckSpec as FormulaCheckSpecWire
 
 class CheckSuiteSpec:
     """
@@ -268,7 +269,7 @@ class CheckSuiteSpec:
         """
         ...
 
-class CheckReport:
+class CheckReport(_FactoryOnly):
     """
     Validation check report aggregating results and summary statistics.
 
@@ -446,7 +447,7 @@ class CheckReport:
         """
         ...
 
-    def findings_by_severity(self, severity: str) -> list[CheckFinding]:
+    def findings_by_severity(self, severity: Literal["info", "warning", "error"]) -> list[CheckFinding]:
         """
         Return all retained findings of one severity as CheckFinding objects.
 
@@ -740,7 +741,7 @@ class CheckConfig:
         default_tolerance: float | None = None,
         default_relative_tolerance: float | None = None,
         materiality_threshold: float | None = None,
-        min_severity: str | None = None,
+        min_severity: Literal["info", "warning", "error"] | None = None,
     ) -> None:
         """Configure check tolerances.
 
@@ -926,12 +927,12 @@ class FormulaCheckSpec:
 
     """
 
-    def __init__(self, spec: Mapping[str, object]) -> None:
+    def __init__(self, spec: FormulaCheckSpecWire) -> None:
         """Define a formula check from its canonical fields.
 
         Parameters
         ----------
-        spec : Mapping[str, object]
+        spec : FormulaCheckSpecWire
             The Rust ``FormulaCheckSpec`` serde form; unknown keys are
             rejected and nothing is defaulted beyond the two optional keys.
             Required keys: ``id`` (unique within a suite), ``name``,
@@ -1158,7 +1159,7 @@ class FormulaCheckSpec:
 
     def __repr__(self) -> str: ...
 
-class CheckFinding:
+class CheckFinding(_FactoryOnly):
     """One breach reported by a check, with its materiality context.
 
     Examples

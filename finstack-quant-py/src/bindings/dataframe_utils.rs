@@ -10,8 +10,9 @@ use numpy::{
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PySlice, PyString};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyComplex, PyDict, PyFloat, PySlice, PyString};
 
+use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::py_to_date;
 use crate::errors::value_error;
 
@@ -122,10 +123,21 @@ pub(crate) fn arrow_to_pyarrow_table<'py>(
     py: Python<'py>,
     obj: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if obj.hasattr("to_pylist")? && obj.hasattr("column_names")? {
+    let arrow = py.import("pyarrow")?;
+    if obj.is_instance(&arrow.getattr("Table")?)? {
         return Ok(obj.clone());
     }
-    py.import("pyarrow")?.call_method1("table", (obj,))
+    arrow.call_method1("table", (obj,))
+}
+
+/// Materialize a C-stream input once before inspecting its columns and values.
+/// Pandas and Polars inputs retain their own table and index conventions.
+pub(crate) fn materialize_arrow_input<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    if has_arrow_c_stream(obj)? {
+        arrow_to_pyarrow_table(obj.py(), obj)
+    } else {
+        Ok(obj.clone())
+    }
 }
 
 /// Convert a pandas `DataFrame`, Polars `DataFrame`, or Arrow table to a Python list of row dicts.
@@ -133,6 +145,9 @@ pub(crate) fn table_to_py_records<'py>(
     py: Python<'py>,
     obj: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    if obj.is_instance_of::<PyArrowTable>() {
+        return obj.call_method0("to_records").map(Some);
+    }
     if is_polars_dataframe(obj)? {
         return obj.call_method0("to_dicts").map(Some);
     }
@@ -157,19 +172,22 @@ pub(crate) fn pandas_column_names(df: &Bound<'_, PyAny>) -> PyResult<Vec<String>
     })
 }
 
-/// Return column names of a pandas `DataFrame`, Polars `DataFrame`, or Arrow table.
+/// Return column names of a pandas, Polars, or already materialized Arrow table.
 pub(crate) fn table_column_names(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     if is_polars_dataframe(obj)? {
         return obj.getattr("columns")?.extract();
     }
     if has_arrow_c_stream(obj)? {
-        let tbl = arrow_to_pyarrow_table(obj.py(), obj)?;
-        return tbl.getattr("column_names")?.extract();
+        if obj.is_instance_of::<PyArrowTable>() {
+            return obj.call_method0("column_names")?.extract();
+        }
+        return obj.getattr("column_names")?.extract();
     }
     pandas_column_names(obj)
 }
 
-/// Return one named column of a table-like object as Python objects, or `None` if absent.
+/// Return one named column of a pandas, Polars, or already materialized PyArrow table.
+/// Returns `None` when the column is absent.
 pub(crate) fn table_column_to_pylist<'py>(
     obj: &Bound<'py, PyAny>,
     col: &str,
@@ -186,12 +204,11 @@ pub(crate) fn table_column_to_pylist<'py>(
             .map(Some);
     }
     if has_arrow_c_stream(obj)? {
-        let tbl = arrow_to_pyarrow_table(obj.py(), obj)?;
-        let cols: Vec<String> = tbl.getattr("column_names")?.extract()?;
+        let cols: Vec<String> = obj.getattr("column_names")?.extract()?;
         if !cols.iter().any(|c| c == col) {
             return Ok(None);
         }
-        return tbl
+        return obj
             .call_method1("column", (col,))?
             .call_method0("to_pylist")?
             .extract()
@@ -207,23 +224,101 @@ pub(crate) fn table_column_to_pylist<'py>(
         .map(Some)
 }
 
-fn is_pandas_bool_series(series: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let dtype_name = series
-        .getattr("dtype")?
-        .getattr("name")?
-        .extract::<String>();
-    Ok(matches!(dtype_name.as_deref(), Ok("bool" | "boolean")))
+/// Check for a mapping without classifying ordinary sequences as mappings.
+pub(crate) fn is_mapping(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+    static MAPPING: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+    let py = obj.py();
+    let mapping = MAPPING.get_or_try_init(py, || -> PyResult<_> {
+        Ok(py.import("collections.abc")?.getattr("Mapping")?.unbind())
+    })?;
+    obj.is_instance(mapping.bind(py))
 }
 
-/// Pull a pandas `Series` column out as `Vec<f64>` (zero-copy buffer on `float64`,
-/// nullable `Float64`/`Int64` `pd.NA` converted to `NaN`).
+/// Boolean scalars cannot stand in for numeric observations or counts.
+pub(crate) fn is_bool_scalar(obj: &Bound<'_, PyAny>) -> bool {
+    obj.is_instance_of::<PyBool>()
+        || obj
+            .get_type()
+            .name()
+            .is_ok_and(|name| name == "bool" || name == "bool_")
+}
+
+fn is_text_or_bytes(obj: &Bound<'_, PyAny>) -> bool {
+    obj.is_instance_of::<PyString>()
+        || obj.is_instance_of::<PyBytes>()
+        || obj.is_instance_of::<PyByteArray>()
+}
+
+/// Read a real numeric scalar without Python's implicit Boolean coercion.
+pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<f64> {
+    if obj.is_instance_of::<PyFloat>() {
+        return obj.extract();
+    }
+    if is_bool_scalar(obj) {
+        return Err(PyTypeError::new_err(format!(
+            "{label} must be numeric, not bool"
+        )));
+    }
+    if is_text_or_bytes(obj)
+        || obj.is_instance_of::<PyComplex>()
+        || obj.get_type().name().is_ok_and(|name| {
+            matches!(
+                name.to_str(),
+                Ok("complex64" | "complex128" | "clongdouble")
+            )
+        })
+    {
+        return Err(PyTypeError::new_err(format!(
+            "{label} must be real numeric"
+        )));
+    }
+    obj.extract::<f64>()
+        .map_err(|_| PyTypeError::new_err(format!("{label} must contain numeric values")))
+}
+
+/// Get a sequence iterator without silently iterating text or mapping keys.
+pub(crate) fn observation_iter<'py>(
+    obj: &Bound<'py, PyAny>,
+    error: &str,
+) -> PyResult<Bound<'py, pyo3::types::PyIterator>> {
+    if is_text_or_bytes(obj) || is_mapping(obj)? {
+        return Err(PyTypeError::new_err(error.to_owned()));
+    }
+    obj.try_iter()
+        .map_err(|_| PyTypeError::new_err(error.to_owned()))
+}
+
+/// Pull a numeric pandas Series into a float vector, preserving missing values.
 pub(crate) fn extract_float64_column(
     series: &Bound<'_, PyAny>,
     col_label: &str,
 ) -> PyResult<Vec<f64>> {
-    if is_pandas_bool_series(series)? {
+    let dtype = series.getattr("dtype")?;
+    let kind: String = dtype.getattr("kind")?.extract()?;
+    if kind == "O"
+        && !matches!(
+            dtype.getattr("name")?.extract::<String>()?.as_str(),
+            "str" | "string"
+        )
+    {
+        // Object columns may hold actual Decimal and missing values. Inspect
+        // their cells rather than letting NumPy parse numeric text for us.
+        return series
+            .call_method0("tolist")?
+            .try_iter()?
+            .map(|item| {
+                let item = item?;
+                if is_missing_cell(&item)? {
+                    Ok(f64::NAN)
+                } else {
+                    extract_real_f64(&item, col_label)
+                }
+            })
+            .collect();
+    }
+    if !matches!(kind.as_str(), "f" | "i" | "u") {
         return Err(PyTypeError::new_err(format!(
-            "Column {col_label:?} has boolean dtype; expected numeric values"
+            "Column {col_label:?} has non-numeric or boolean dtype {dtype}; expected numeric values"
         )));
     }
     let py = series.py();
@@ -304,7 +399,8 @@ pub(crate) fn extract_arrow_float64_column(
     let is_float: bool = pa_types.call_method1("is_floating", (&dtype,))?.extract()?;
     let is_int: bool = pa_types.call_method1("is_integer", (&dtype,))?.extract()?;
     let is_null: bool = pa_types.call_method1("is_null", (&dtype,))?.extract()?;
-    if !is_float && !is_int && !is_null {
+    let is_decimal: bool = pa_types.call_method1("is_decimal", (&dtype,))?.extract()?;
+    if !is_float && !is_int && !is_null && !is_decimal {
         return Err(PyTypeError::new_err(format!(
             "Column {col_label:?} has non-numeric Arrow type {dtype}; expected numeric values"
         )));
@@ -312,6 +408,23 @@ pub(crate) fn extract_arrow_float64_column(
     let cast = col.call_method1("cast", (float64_ty,))?;
     let items: Vec<Option<f64>> = cast.call_method0("to_pylist")?.extract()?;
     Ok(items.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+}
+
+/// Read a named numeric column from a materialized table.
+pub(crate) fn extract_numeric_table_column(
+    table: &Bound<'_, PyAny>,
+    name: &str,
+) -> PyResult<Vec<f64>> {
+    if is_polars_dataframe(table)? || is_pandas_dataframe(table)? {
+        return extract_f64_vec(&table.get_item(name)?, name);
+    }
+    let pa = table.py().import("pyarrow")?;
+    extract_arrow_float64_column(
+        &pa.getattr("types")?,
+        &pa.call_method0("float64")?,
+        &table.call_method1("column", (name,))?,
+        name,
+    )
 }
 
 /// Extract a 1-D float vector from a sequence, NumPy array, pandas `Series`, or Polars `Series`.
@@ -347,38 +460,51 @@ pub(crate) fn extract_f64_vec(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<V
         let array = casted.extract::<PyReadonlyArray1<'_, f64>>()?;
         return Ok(array.as_array().iter().copied().collect());
     }
-    if obj.hasattr("to_numpy")? && obj.hasattr("dtype")? {
-        return extract_float64_column(obj, label);
+    observation_iter(
+        obj,
+        &format!("{label} must be a sequence of floats, a NumPy array, a pandas Series, or a Polars Series"),
+    )?
+    .map(|item| extract_real_f64(&item?, label))
+    .collect()
+}
+
+/// Read nested rows, preserving variable row lengths for domain shape validation.
+pub(crate) fn extract_numeric_rows(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<Vec<Vec<f64>>> {
+    observation_iter(obj, &format!("{label} must be a sequence of numeric rows"))?
+        .map(|row| extract_f64_vec(&row?, label))
+        .collect()
+}
+
+pub(crate) enum NumericSequence {
+    Flat(Vec<f64>),
+    Rows(Vec<Vec<f64>>),
+}
+
+/// Read either a vector or nested rows from a non-table value.
+pub(crate) fn extract_numeric_sequence(
+    obj: &Bound<'_, PyAny>,
+    label: &str,
+) -> PyResult<NumericSequence> {
+    if obj.is_instance_of::<PyUntypedArray>() || is_pandas_series(obj)? || is_polars_series(obj)? {
+        return extract_f64_vec(obj, label).map(NumericSequence::Flat);
     }
-    // A mapping iterates its keys; it is never a float vector.
-    if obj.is_instance_of::<PyString>()
-        || obj.is_instance_of::<PyBytes>()
-        || obj.is_instance_of::<pyo3::types::PyDict>()
-    {
-        return Err(PyTypeError::new_err(format!(
-            "{label} must be a sequence of floats, a NumPy array, a pandas Series, or a Polars Series"
-        )));
+    let mut items = observation_iter(obj, &format!("{label} must be a numeric sequence"))?;
+    let Some(first) = items.next().transpose()? else {
+        return Ok(NumericSequence::Flat(Vec::new()));
+    };
+    let nested = !is_text_or_bytes(&first) && !is_mapping(&first)? && first.try_iter().is_ok();
+    let items = std::iter::once(Ok(first)).chain(items);
+    if nested {
+        items
+            .map(|item| extract_f64_vec(&item?, label))
+            .collect::<PyResult<_>>()
+            .map(NumericSequence::Rows)
+    } else {
+        items
+            .map(|item| extract_real_f64(&item?, label))
+            .collect::<PyResult<_>>()
+            .map(NumericSequence::Flat)
     }
-    let iter = obj.try_iter().map_err(|_| {
-        PyTypeError::new_err(format!(
-            "{label} must be a sequence of floats, a NumPy array, a pandas Series, or a Polars Series"
-        ))
-    })?;
-    let mut out = Vec::new();
-    for item in iter {
-        let item = item?;
-        if item.is_instance_of::<PyBool>() {
-            return Err(PyTypeError::new_err(format!(
-                "{label} elements must be numeric, not bool"
-            )));
-        }
-        out.push(
-            item.extract::<f64>().map_err(|_| {
-                PyTypeError::new_err(format!("{label} must contain numeric values"))
-            })?,
-        );
-    }
-    Ok(out)
 }
 
 /// Extract a 1-D optional-float vector (`None`, `pd.NA`, Polars `null`, and `NaN` -> `None`).
@@ -397,32 +523,18 @@ pub(crate) fn extract_opt_f64_vec(
             "{label} must be a 1-D sequence, NumPy array, pandas Series, or Polars Series"
         )));
     }
-    if obj.is_instance_of::<PyString>() || obj.is_instance_of::<PyBytes>() {
-        return Err(PyTypeError::new_err(format!(
-            "{label} must be a 1-D sequence of optional floats"
-        )));
-    }
-    let iter = obj.try_iter().map_err(|_| {
-        PyTypeError::new_err(format!("{label} must be a 1-D sequence of optional floats"))
-    })?;
-    let mut out = Vec::new();
-    for item in iter {
+    observation_iter(
+        obj,
+        &format!("{label} must be a 1-D sequence of optional floats"),
+    )?
+    .map(|item| {
         let item = item?;
         if is_missing_cell(&item)? {
-            out.push(None);
-            continue;
+            return Ok(None);
         }
-        if item.is_instance_of::<PyBool>() {
-            return Err(PyTypeError::new_err(format!(
-                "{label} elements must be numeric or None, not bool"
-            )));
-        }
-        let val: f64 = item.extract().map_err(|_| {
-            PyTypeError::new_err(format!("{label} elements must be numeric or None"))
-        })?;
-        out.push((!val.is_nan()).then_some(val));
-    }
-    Ok(out)
+        extract_real_f64(&item, label).map(Some)
+    })
+    .collect()
 }
 
 pub(crate) fn transpose_cols_to_row_major(cols: &[Vec<f64>]) -> (Vec<f64>, usize, usize) {

@@ -4,9 +4,7 @@ use super::deal::JsStructuredCredit;
 
 use crate::api::core::dates::{JsDayCount, JsTenor};
 use crate::api::core::money::JsMoney;
-use crate::utils::input::js_f64;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_cashflows::builder::RateSpec;
 use wasm_bindgen::prelude::*;
 
 builder_class!(
@@ -32,20 +30,6 @@ builder_class!(
 
 #[wasm_bindgen(js_class = TrancheBuilder)]
 impl JsTrancheBuilder {
-    /// Set a fixed coupon.
-    /// @param rate - Annual coupon as a decimal (`0.05` = 5%).
-    /// @returns The builder, for chaining.
-    /// @throws Error - Throws with kind `invalid_type` if `rate` is not a number, and kind `validation` if the builder was already consumed by `build()`.
-    #[wasm_bindgen(js_name = couponFixed)]
-    pub fn coupon_fixed(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] rate: JsValue,
-    ) -> Result<JsTrancheBuilder, JsValue> {
-        let rate = js_f64(&rate, "rate")?;
-        let inner = self.inner.apply(|b| b.coupon(RateSpec::Fixed { rate }))?;
-        Ok(Self { inner })
-    }
-
     /// Validate the staged fields and build the tranche.
     ///
     /// Runs the Rust `TrancheBuilder::build` validation and consumes the
@@ -82,11 +66,11 @@ setters!(JsTrancheBuilder, "TrancheBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         seniority as seniority: "generated.valuations.Tranche['seniority']" => js_wire,
-        /// Set a floating-rate coupon from a JSON `RateSpec::Floating` payload.
-        /// @param value - JSON-encoded, externally-tagged `RateSpec` value, e.g. `{"floating": {...FloatingRateSpec fields...}}`.
+        /// Set the tranche's fixed or floating coupon terms.
+        /// @param value - Externally tagged `RateSpec` object. For example, `{"fixed":{"rate":0.05}}` is an annual coupon of 5%.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        coupon_floating as couponFloating: "generated.valuations.Tranche['coupon']" => from_js_json via coupon,
+        coupon as coupon: "generated.valuations.Tranche['coupon']" => from_js_json,
         /// Set the legal final maturity date.
         /// @param value - Legal final maturity date.
         /// @returns The builder, for chaining.

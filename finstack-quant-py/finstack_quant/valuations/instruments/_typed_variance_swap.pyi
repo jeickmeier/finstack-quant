@@ -5,13 +5,15 @@ from __future__ import annotations
 import datetime
 from datetime import date
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class VarianceSwap:
+class VarianceSwap(_FactoryOnly):
     """Contract exchanging realized variance for an agreed variance strike.
 
     Examples
@@ -77,8 +79,8 @@ class VarianceSwap:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> VarianceSwap:
+    @staticmethod
+    def from_json(json: str) -> VarianceSwap:
         """
         Deserialize a validated VarianceSwap from its canonical v1 envelope.
 
@@ -654,7 +656,7 @@ class VarianceSwap:
         """
         ...
 
-class VarianceSwapBuilder:
+class VarianceSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
     Examples
@@ -1205,13 +1207,13 @@ class VarianceSwapBuilder:
         """
         ...
 
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> VarianceSwapBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> VarianceSwapBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1250,13 +1252,13 @@ class VarianceSwapBuilder:
         """
         ...
 
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> VarianceSwapBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> VarianceSwapBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

@@ -77,7 +77,7 @@ pub fn compose_scenarios(
 
 /// Check scenario structure and return diagnostics without applying market effects.
 /// @param scenario - Bare typed scenario object or JSON text in the canonical ScenarioSpec shape.
-/// @returns Structural errors, advisory diagnostics, instrument requirements and operation count.
+/// @returns Structural errors, instrument requirements and operation count.
 /// @throws FinstackWasmError if the input cannot be decoded into the canonical shape or the report cannot be serialized.
 #[wasm_bindgen(js_name = validateScenarioSpec, unchecked_return_type = "generated.scenarios.ScenarioValidationReport")]
 pub fn validate_scenario_spec(
@@ -85,22 +85,6 @@ pub fn validate_scenario_spec(
 ) -> Result<JsValue, JsValue> {
     let spec = from_js_json(&scenario, "scenario")?;
     crate::utils::to_js_value(&finstack_quant_scenarios::validate_scenario_spec(&spec))
-}
-
-/// List all built-in template identifiers.
-///
-/// Returns a JavaScript array of built-in template ID strings in registry order.
-///
-/// # Errors
-///
-/// Rejects if the embedded template registry cannot be parsed and validated,
-/// or if its template identifiers cannot be serialized to JavaScript.
-/// @returns Built-in scenario template identifiers.
-#[wasm_bindgen(js_name = listBuiltinTemplates, unchecked_return_type = "string[]")]
-pub fn list_builtin_templates() -> Result<JsValue, JsValue> {
-    let registry = builtin_registry()?;
-    let ids: Vec<String> = registry.list().iter().map(|m| m.id.clone()).collect();
-    crate::utils::to_js_value(&ids)
 }
 
 /// Get typed metadata for all built-in templates as plain JavaScript objects.
@@ -134,30 +118,6 @@ pub fn build_from_template(
     let template_id: &str = &js_string(&template_id, "templateId")?;
     let spec = builtin_registry()?.build(template_id).map_err(to_js_err)?;
     crate::utils::to_js_value(&spec)
-}
-
-/// List component IDs for a built-in composite template.
-///
-/// Returns a JS array of component ID strings.
-///
-/// # Errors
-///
-/// Rejects a failure to load the embedded registry, an unknown `template_id`,
-/// or component identifiers that cannot be serialized to JavaScript.
-/// @param templateId - Identifier of a built-in scenario template in the embedded registry.
-/// @returns Component identifiers of the selected composite template.
-#[wasm_bindgen(js_name = listTemplateComponents, unchecked_return_type = "string[]")]
-pub fn list_template_components(
-    #[wasm_bindgen(js_name = "templateId", unchecked_param_type = "string")] template_id: JsValue,
-) -> Result<JsValue, JsValue> {
-    let template_id: &str = &js_string(&template_id, "templateId")?;
-    let ids: Vec<String> = builtin_registry()?
-        .component_ids(template_id)
-        .map_err(to_js_err)?
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-    crate::utils::to_js_value(&ids)
 }
 
 /// Build a specific component from a built-in composite template.

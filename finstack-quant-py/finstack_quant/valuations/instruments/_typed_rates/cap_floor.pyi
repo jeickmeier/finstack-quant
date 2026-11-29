@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from finstack_quant.margin import OtcMarginSpec
+from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
-from finstack_quant.valuations.instruments._pricing import MarketHistory, MetricPricingOverrides
-from finstack_quant.valuations.instruments._typed_legs import FixedLegSpec, FloatLegSpec
+from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    OvernightCouponConvention,
+    ScenarioPricingOverrides,
+)
 
-class CapFloor:
+class CapFloor(_FactoryOnly):
     """
     Typed wrapper for the canonical Rust ``CapFloor`` instrument.
 
@@ -78,8 +82,8 @@ class CapFloor:
         'USD-SOFR-3M'
         """
         ...
-    @classmethod
-    def from_json(cls, json: str) -> CapFloor:
+    @staticmethod
+    def from_json(json: str) -> CapFloor:
         """
         Deserialize a validated CapFloor from its canonical v1 envelope.
 
@@ -606,7 +610,7 @@ class CapFloor:
         """
         ...
 
-class CapFloorBuilder:
+class CapFloorBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`CapFloor`; wraps the Rust ``FinancialBuilder``
     output one setter for one setter.
@@ -1055,13 +1059,13 @@ class CapFloorBuilder:
             If the builder was already consumed by ``build()``.
         """
         ...
-    def overnight_coupon(self, value: dict[str, object]) -> CapFloorBuilder:
+    def overnight_coupon(self, value: OvernightCouponConvention) -> CapFloorBuilder:
         """
         Set the overnight (RFR) coupon convention for compounded caplets.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : OvernightCouponConvention
             Rust ``OvernightCouponConvention`` in serde form (a ``dict``), e.g. ``{"compounding": {"compounded_in_arrears": {"lookback_days": 0}}, "payment_lag_days": 2}``.
 
         Returns
@@ -1075,13 +1079,13 @@ class CapFloorBuilder:
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``OvernightCouponConvention``.
         """
         ...
-    def instrument_pricing_overrides(self, value: dict[str, object]) -> CapFloorBuilder:
+    def instrument_pricing_overrides(self, value: InstrumentPricingOverrides) -> CapFloorBuilder:
         """
         Set the instrument-owned pricing inputs.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : InstrumentPricingOverrides
             Rust ``InstrumentPricingOverrides`` in serde form (a ``dict``): ``{"market_quotes": {...}, "model_config": {...}}``, e.g.
             ``{"market_quotes": {"quoted_clean_price_pct": 99.0}}``.
 
@@ -1118,13 +1122,13 @@ class CapFloorBuilder:
             not deserialize as ``MetricPricingOverrides`` (unknown fields are rejected).
         """
         ...
-    def scenario_pricing_overrides(self, value: dict[str, object]) -> CapFloorBuilder:
+    def scenario_pricing_overrides(self, value: ScenarioPricingOverrides) -> CapFloorBuilder:
         """
         Set the scenario-only pricing adjustments.
 
         Parameters
         ----------
-        value : dict[str, object]
+        value : ScenarioPricingOverrides
             Rust ``ScenarioPricingOverrides`` in serde form (a ``dict``), e.g. ``{"scenario_price_shock_decimal": -0.02}``.
 
         Returns

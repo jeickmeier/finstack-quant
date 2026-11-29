@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 
-class RateQuote:
+class RateQuote(_FactoryOnly):
     """A single interest-rate market quote feeding a curve bootstrap.
 
     Examples:
@@ -270,7 +271,7 @@ class RateQuote:
     def __reduce__(self) -> tuple[Any, tuple[str]]: ...
     def __repr__(self) -> str: ...
 
-class CdsQuote:
+class CdsQuote(_FactoryOnly):
     """A single-name CDS market quote feeding a hazard-curve bootstrap.
 
     Examples:
@@ -526,7 +527,7 @@ class CdsQuote:
     def __reduce__(self) -> tuple[Any, tuple[str]]: ...
     def __repr__(self) -> str: ...
 
-class VolQuote:
+class VolQuote(_FactoryOnly):
     """A volatility quote feeding a surface, SABR or SVI fit.
 
     Examples:
@@ -544,7 +545,7 @@ class VolQuote:
         expiry: str,
         strike: float,
         vol: float,
-        option_type: str | None = None,
+        option_type: Literal["call", "put"] | None = None,
     ) -> VolQuote:
         """Build a listed-option implied-volatility quote.
 
@@ -590,7 +591,7 @@ class VolQuote:
         maturity: str,
         strike: float,
         vol: float,
-        quote_type: str,
+        quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
         convention: str | None = None,
     ) -> VolQuote:
         """Build a swaption volatility quote.
@@ -642,7 +643,7 @@ class VolQuote:
         expiry: str,
         strike: float,
         vol: float,
-        quote_type: str,
+        quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
         is_cap: bool | None = None,
     ) -> VolQuote:
         """Build a cap or floor volatility quote.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._wire.valuations import BorrowingBaseRules, CccBucketRule, DiscountObligationRule
 
 class CoverageRules:
     """
@@ -25,9 +26,9 @@ class CoverageRules:
         self,
         rating_haircuts: dict[str, float] | None = None,
         defaulted_valuation: dict[str, Any] | str | None = None,
-        ccc_bucket: dict[str, Any] | None = None,
-        discount_obligation: dict[str, Any] | None = None,
-        borrowing_base: dict[str, Any] | None = None,
+        ccc_bucket: CccBucketRule | None = None,
+        discount_obligation: DiscountObligationRule | None = None,
+        borrowing_base: BorrowingBaseRules | None = None,
     ) -> None:
         """
         Construct rules from their serde parts (every part optional).
@@ -41,13 +42,13 @@ class CoverageRules:
         defaulted_valuation : dict[str, Any] | str, optional
             ``DefaultedValuation`` serde value: ``"recovery"`` (modeled recovery,
             the default) or ``{"market_value": {"pct": 60.0}}``.
-        ccc_bucket : dict[str, Any], optional
+        ccc_bucket : CccBucketRule | None, optional
             ``CccBucketRule`` (``threshold_pct`` in percent points, ``carry_at_market_value`` boolean); ``None``
             disables the bucket.
-        discount_obligation : dict[str, Any], optional
+        discount_obligation : DiscountObligationRule | None, optional
             ``DiscountObligationRule`` (``price_threshold_pct``); ``None``
             disables it.
-        borrowing_base : dict[str, Any], optional
+        borrowing_base : BorrowingBaseRules | None, optional
             Borrowing base rules with decimal advance rates, asset eligibility
             and concentration limits. None disables the borrowing base test.
 

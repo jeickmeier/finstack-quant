@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import CreditRating
 import datetime
 import numpy as np
@@ -13,7 +14,7 @@ from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any
 
-class DynamicRecoverySpec:
+class DynamicRecoverySpec(_FactoryOnly):
     """
     Recovery specification with optional notional dependence.
 
@@ -403,7 +404,7 @@ class DynamicRecoverySpec:
         """
         ...
 
-class EndogenousHazardSpec:
+class EndogenousHazardSpec(_FactoryOnly):
     """
     Hazard-rate model driven by leverage or PIK-accreted notional.
 

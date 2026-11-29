@@ -27,6 +27,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Period
 from finstack_quant.core.money import Money
@@ -39,7 +40,7 @@ __all__ = [
     "calendar_year_ladder",
 ]
 
-class PeriodAggregation:
+class PeriodAggregation(_FactoryOnly):
     """
     Per-period, per-currency totals from :func:`aggregate_by_period` or
     ``CashFlowSchedule.pv_by_period``.

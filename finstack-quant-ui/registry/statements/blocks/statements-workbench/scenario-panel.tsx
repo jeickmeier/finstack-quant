@@ -341,12 +341,24 @@ export function ScenarioPanel({
   const runScenarios = () => {
     setError(null);
     try {
-      setSubmitted({
+      const request = {
         modelJson,
         scenarioSetJson: scenarioSetJson(model, drafts),
-        marketJson,
-        asOf,
-      });
+      };
+      if (marketJson === undefined && asOf === undefined) {
+        setSubmitted(request);
+      } else if (marketJson !== undefined && asOf !== undefined) {
+        setSubmitted({
+          ...request,
+          marketJson,
+          asOf,
+          observationCutoff: "full_snapshot",
+        });
+      } else {
+        throw new TypeError(
+          "Statement scenario market JSON and as-of date must be supplied together",
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }

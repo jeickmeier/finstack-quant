@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.currency import Currency
@@ -33,7 +33,7 @@ class ScalarTimeSeries:
         id: str,
         observations: Sequence[tuple[DateLike, Union[float, int, Decimal]]],
         interpolation: str,
-        extrapolation: str,
+        extrapolation: Literal["flat", "error"],
         currency: Optional[Union[Currency, str]] = None,
     ) -> None:
         """

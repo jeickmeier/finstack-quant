@@ -142,7 +142,7 @@ def test_validation_report_lists_semantic_errors_without_running_market_effects(
     report = validate_scenario_spec(bad_json)
     assert report.valid is False
     assert report.operation_count == 0
-    assert report.warnings == []
+    assert not hasattr(report, "warnings")
     assert "Scenario ID cannot be empty" in report.errors[0]
     assert not report.requires_instruments
     assert not report.mutates_instruments
@@ -691,11 +691,11 @@ def test_rate_shocks_reject_the_commodity_curve_kind() -> None:
 
 
 def test_scenario_attribution_keeps_contract_effects_separate_from_market_moves() -> None:
-    from finstack_quant.portfolio import Portfolio, attribute_scenario_pnl, scenario_pnl
+    from finstack_quant.portfolio import Portfolio, Position, attribute_scenario_pnl, scenario_pnl
 
     market = _market()
     original_market = market.to_json()
-    book = Portfolio.builder("deposit", "USD", AS_OF).position("DEP", _deposit_json(), -3).build()
+    book = Portfolio.builder("deposit", "USD", AS_OF).position(Position("DEP", _deposit_json(), -3)).build()
     contract = OperationSpec.instrument_price_pct_by_type(["deposit"], -5.0)
     mixed = ScenarioSpec("mixed", [*_up_25().operations, contract])
     market_only = attribute_scenario_pnl(book, _up_25(), market, method="parallel")

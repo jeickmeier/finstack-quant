@@ -25,6 +25,8 @@ pub struct PyBarrierOption {
     pub(crate) inner: BarrierOption,
 }
 
+crate::bindings::macros::serde_repr!(PyBarrierOption, "BarrierOption");
+
 instrument_envelope_methods!(
     PyBarrierOption(
         "BarrierOption",

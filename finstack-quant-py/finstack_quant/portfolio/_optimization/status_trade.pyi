@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._optimization.enums import TradeDirection, TradeType
 
-class OptimizationStatus:
+class OptimizationStatus(_FactoryOnly):
     """
     Status of an optimization run.
 
@@ -116,8 +117,8 @@ class OptimizationStatus:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json_str: str) -> OptimizationStatus:
+    @staticmethod
+    def from_json(json_str: str) -> OptimizationStatus:
         """
         Deserialize an optimization status from canonical JSON.
 
@@ -236,7 +237,7 @@ class OptimizationStatus:
         """
         ...
 
-class TradeSpec:
+class TradeSpec(_FactoryOnly):
     """
     Trade specification for a single position.
 
@@ -252,8 +253,8 @@ class TradeSpec:
     1.0
     """
 
-    @classmethod
-    def from_json(cls, json_str: str) -> TradeSpec:
+    @staticmethod
+    def from_json(json_str: str) -> TradeSpec:
         """
         Deserialize a trade specification from canonical JSON.
 

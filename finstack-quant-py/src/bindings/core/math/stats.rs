@@ -24,6 +24,8 @@ struct PyOlsResult {
     inner: stats::OlsResult,
 }
 
+crate::bindings::macros::serde_repr!(PyOlsResult, "OlsResult");
+
 #[pymethods]
 impl PyOlsResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.coefficients")]

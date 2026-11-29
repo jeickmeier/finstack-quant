@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.portfolio import SensitivityMatrix
 from finstack_quant.models.factor import FactorCovarianceMatrix
 from finstack_quant.models.factor.risk._contributions import PositionRiskDecomposition, RiskDecomposition
@@ -42,7 +43,7 @@ def position_component_var(
     """
     ...
 
-class RiskMeasure:
+class RiskMeasure(_FactoryOnly):
     """Select a covariance-based aggregation measure for factor exposure.
 
     Examples

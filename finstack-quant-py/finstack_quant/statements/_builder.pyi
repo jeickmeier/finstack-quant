@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import PeriodPlan
 from finstack_quant.core.money import Money
@@ -550,7 +553,7 @@ class ModelBuilder:
         """
         ...
 
-    def add_debt(self, id: str, instrument: Any) -> ModelBuilder:
+    def add_debt(self, id: str, instrument: _InstrumentInput) -> ModelBuilder:
         """
         Attach a canonical debt or hedge instrument to the capital structure.
 
@@ -569,7 +572,7 @@ class ModelBuilder:
             Capital-structure identifier of the instrument, used by
             ``cs.<component>.<id>`` references and waterfall classes.
             Market-aware evaluation rejects duplicate identifiers.
-        instrument:
+        instrument : _InstrumentInput
             A typed instrument object, or its canonical
             ``finstack_quant.instrument/1`` envelope dict.
 
@@ -850,7 +853,7 @@ class ModelBuilder:
         """
         ...
 
-class MixedNodeBuilder:
+class MixedNodeBuilder(_FactoryOnly):
     """
     Builder for a mixed statement node.
 
@@ -879,38 +882,15 @@ class MixedNodeBuilder:
 
     """
 
-    def values(self, values: list[tuple[str, float]]) -> MixedNodeBuilder:
+    def values(self, values: Mapping[str, float | Money] | Sequence[tuple[str, float | Money]]) -> MixedNodeBuilder:
         """
-        Set scalar explicit values.
+        Set explicit scalar or monetary values.
 
         Parameters
         ----------
         values:
-            ``(period_id, value)`` pairs for periods where an explicit scalar
-            overrides the formula or forecast.
-
-        Returns
-        -------
-        MixedNodeBuilder
-            This builder, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If a period label is invalid or the mixed-node builder has been consumed.
-
-        """
-        ...
-
-    def values_money(self, values: list[tuple[str, Money]]) -> MixedNodeBuilder:
-        """
-        Set monetary explicit values.
-
-        Parameters
-        ----------
-        values:
-            ``(period_id, Money)`` pairs for periods where an explicit monetary
-            value overrides the formula or forecast.
+            Mapping or ``(period_id, value)`` pairs for periods where an explicit
+            scalar or ``Money`` overrides the formula or forecast.
 
         Returns
         -------

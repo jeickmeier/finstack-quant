@@ -1835,7 +1835,7 @@ mod paired_tests {
             work: &mut [f64],
         ) -> finstack_quant_core::Result<()> {
             self.steps.fetch_add(1, Ordering::Relaxed);
-            ExactGbm.step(process, t, dt, x, z, work)
+            ExactGbm::new().step(process, t, dt, x, z, work)
         }
     }
 
@@ -1910,7 +1910,7 @@ mod paired_tests {
                         McPricingInputs {
                             rng: &rng,
                             process: &process,
-                            disc: &ExactGbm,
+                            disc: &ExactGbm::new(),
                             initial_state: &[100.0],
                             payoff,
                             currency: Currency::USD,

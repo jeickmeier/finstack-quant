@@ -25,6 +25,8 @@ pub struct PyPrivateMarketsFund {
     pub(crate) inner: PrivateMarketsFund,
 }
 
+crate::bindings::macros::serde_repr!(PyPrivateMarketsFund, "PrivateMarketsFund");
+
 instrument_envelope_methods!(
     PyPrivateMarketsFund(
         "PrivateMarketsFund",

@@ -6,9 +6,13 @@
 
 use finstack_quant_core::math::linalg::flatten_square_matrix as core_flatten_square_matrix;
 use finstack_quant_factor::risk::flatten_position_pnls as core_flatten_position_pnls;
-use numpy::{PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods};
-use pyo3::exceptions::PyTypeError;
+use numpy::{PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::prelude::*;
+
+use crate::bindings::dataframe_utils::{
+    NumericSequence, extract_2d_f64, extract_numeric_rows, extract_numeric_sequence,
+};
+use crate::errors::{core_to_py, value_error};
 
 /// Storage order of an extracted position-by-scenario P&L matrix.
 enum PositionPnlOrder {
@@ -79,69 +83,47 @@ pub(crate) fn extract_square_matrix(
     n: usize,
     label: &str,
 ) -> PyResult<Vec<f64>> {
-    if crate::bindings::dataframe_utils::is_dataframe_like(matrix)?
-        && let Some((flat, rows, cols)) =
-            crate::bindings::dataframe_utils::extract_2d_f64(matrix, label)?
-    {
+    let flat = extract_flat_or_square_matrix(py, matrix, n, label)?;
+    if n.checked_mul(n) != Some(flat.len()) {
+        return Err(value_error(format!(
+            "{label} must contain {n} x {n} values"
+        )));
+    }
+    Ok(flat)
+}
+
+/// Extract a square matrix, leaving the flat input's declared size to its caller.
+pub(crate) fn extract_flat_or_square_matrix(
+    py: Python<'_>,
+    matrix: &Bound<'_, PyAny>,
+    n: usize,
+    label: &str,
+) -> PyResult<Vec<f64>> {
+    let is_flat_array = matrix
+        .cast::<PyUntypedArray>()
+        .is_ok_and(|array| array.ndim() == 1);
+    if !is_flat_array && let Some((flat, rows, cols)) = extract_2d_f64(matrix, label)? {
         if rows != n {
-            return Err(crate::errors::value_error(format!(
+            return Err(value_error(format!(
                 "{label} must have {n} rows, got {rows}"
             )));
         }
         if cols != n {
-            return Err(crate::errors::value_error(format!(
+            return Err(value_error(format!(
                 "{label} must have {n} columns, got {cols}"
             )));
         }
         return Ok(flat);
     }
 
-    if let Ok(untyped) = matrix.cast::<PyUntypedArray>() {
-        let kind = untyped.dtype().kind();
-        if !matches!(kind, b'f' | b'i' | b'u') {
-            return Err(PyTypeError::new_err(format!(
-                "{label} must have a real numeric dtype, not bool or non-numeric"
-            )));
+    match extract_numeric_sequence(matrix, label)? {
+        NumericSequence::Flat(flat) => Ok(flat),
+        NumericSequence::Rows(rows) => {
+            let label = label.to_owned();
+            py.detach(move || core_flatten_square_matrix(rows, n, &label))
+                .map_err(core_to_py)
         }
-        if untyped.ndim() != 2 {
-            return Err(crate::errors::value_error(format!(
-                "{label} must be 2-D, got {}-D array",
-                untyped.ndim()
-            )));
-        }
-        let shape = untyped.shape();
-        if shape[0] != n {
-            return Err(crate::errors::value_error(format!(
-                "{label} must have {n} rows, got {}",
-                shape[0]
-            )));
-        }
-        if shape[1] != n {
-            return Err(crate::errors::value_error(format!(
-                "{label} must have {n} columns, got {}",
-                shape[1]
-            )));
-        }
-        if let Ok(array) = matrix.extract::<PyReadonlyArray2<'_, f64>>() {
-            return Ok(numpy_row_major(&array));
-        }
-        let casted = matrix.call_method1("astype", ("float64",))?;
-        let array = casted.extract::<PyReadonlyArray2<'_, f64>>()?;
-        return Ok(numpy_row_major(&array));
     }
-
-    if let Ok(flat) = matrix.extract::<Vec<f64>>() {
-        if n.checked_mul(n) != Some(flat.len()) {
-            return Err(crate::errors::value_error(format!(
-                "{label} must contain {n} x {n} values"
-            )));
-        }
-        return Ok(flat);
-    }
-    let nested = matrix.extract::<Vec<Vec<f64>>>()?;
-    let label = label.to_owned();
-    py.detach(move || core_flatten_square_matrix(nested, n, &label))
-        .map_err(crate::errors::core_to_py)
 }
 
 /// Extract position-major P&Ls from lists or a two-dimensional NumPy array.
@@ -150,48 +132,20 @@ pub(crate) fn extract_position_pnls(
     position_pnls: &Bound<'_, PyAny>,
     n_positions: usize,
 ) -> PyResult<PositionPnlMatrix> {
-    if let Ok(untyped) = position_pnls.cast::<PyUntypedArray>() {
-        let kind = untyped.dtype().kind();
-        if !matches!(kind, b'f' | b'i' | b'u') {
-            return Err(PyTypeError::new_err(
-                "position_pnls must have a real numeric dtype, not bool or non-numeric",
-            ));
-        }
-        if untyped.ndim() != 2 {
-            return Err(crate::errors::value_error(format!(
-                "position_pnls must be 2-D, got {}-D array",
-                untyped.ndim()
+    if let Some((data, rows, cols)) = extract_2d_f64(position_pnls, "position_pnls")? {
+        if rows != n_positions {
+            return Err(value_error(format!(
+                "position_pnls must have {n_positions} rows, got {rows}"
             )));
         }
-        let shape = untyped.shape();
-        if shape[0] != n_positions {
-            return Err(crate::errors::value_error(format!(
-                "position_pnls must have {n_positions} rows, got {}",
-                shape[0]
-            )));
-        }
-        if n_positions == 0 {
-            return Ok(PositionPnlMatrix {
-                data: Vec::new(),
-                n_scenarios: 0,
-                order: PositionPnlOrder::ScenarioMajor,
-            });
-        }
-        let data = if let Ok(array) = position_pnls.extract::<PyReadonlyArray2<'_, f64>>() {
-            numpy_row_major(&array)
-        } else {
-            let casted = position_pnls.call_method1("astype", ("float64",))?;
-            let array = casted.extract::<PyReadonlyArray2<'_, f64>>()?;
-            numpy_row_major(&array)
-        };
         return Ok(PositionPnlMatrix {
             data,
-            n_scenarios: shape[1],
+            n_scenarios: if n_positions == 0 { 0 } else { cols },
             order: PositionPnlOrder::PositionMajor,
         });
     }
 
-    let nested = position_pnls.extract::<Vec<Vec<f64>>>()?;
+    let nested = extract_numeric_rows(position_pnls, "position_pnls")?;
     let (data, n_scenarios) = py
         .detach(move || core_flatten_position_pnls(&nested, n_positions))
         .map_err(crate::errors::core_to_py)?;

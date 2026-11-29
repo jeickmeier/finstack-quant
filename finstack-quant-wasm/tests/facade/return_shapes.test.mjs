@@ -58,10 +58,9 @@ function declared(key) {
 
 const memberName = (key) => key.split('#').at(-1);
 
-// A `Json`-suffixed export returns a JSON string; an unsuffixed one returns a
-// structured value. The suffix is the only signal a JS caller has, so it must
-// not lie (`accruedInterestJson` used to return a number).
-test('Json-suffixed exports return strings', () => {
+// A `Json`-suffixed export generally returns a JSON string. The portfolio
+// netting route uses the suffix to identify its bare-ladder JSON input.
+test('Json-suffixed exports declare their wire return shape', () => {
   for (const key of [
     'validateCovenantSpecJson',
     'validateCovenantReportJson',
@@ -70,12 +69,11 @@ test('Json-suffixed exports return strings', () => {
     'attributePnlEnvelopeJson',
   ])
     assert.equal(declared(key), 'string', `${key} is Json-suffixed but returns ${declared(key)}`);
-  // The rule holds for every Json-suffixed member (`fromJson` builds a handle,
-  // not a wire surface). A lookup that can miss returns the JSON string or
-  // `undefined` (Rust `Option<String>`).
+  assert.equal(declared('netInCurrencyByDateJson'), '[string, number][]');
+  // `fromJson` builds a handle. An optional JSON lookup may return `undefined`.
   for (const [key, ret] of MEMBERS) {
     const name = memberName(key);
-    if (name.endsWith('Json') && !name.startsWith('from'))
+    if (name.endsWith('Json') && !name.startsWith('from') && key !== 'netInCurrencyByDateJson')
       assert.ok(
         ['string', 'string | undefined'].includes(ret),
         `${key} is Json-suffixed but returns ${ret}`

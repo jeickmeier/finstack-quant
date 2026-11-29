@@ -4,7 +4,18 @@
 //! without discretization error.
 
 use super::super::process::gbm::GbmProcess;
-use super::super::traits::{Discretization, ProportionalDiffusion, StochasticProcess};
+use super::super::traits::{
+    Discretization, ProportionalDiffusion, StepInterval, StochasticProcess,
+};
+
+/// Precomputed exact-GBM step constants for one grid interval.
+#[derive(Debug, Clone, Copy)]
+struct PreparedGbmStep {
+    t: f64,
+    dt: f64,
+    drift: f64,
+    vol_sqrt_dt: f64,
+}
 
 /// Exact GBM discretization using the analytical log-normal solution:
 ///
@@ -17,16 +28,68 @@ use super::super::traits::{Discretization, ProportionalDiffusion, StochasticProc
 /// [`DriftSchedule`](crate::monte_carlo::process::gbm::DriftSchedule) the increment is read
 /// from it (a non-flat rate curve); otherwise it is the constant `(r - q)·Δt`.
 #[derive(Debug, Clone, Default)]
-pub struct ExactGbm;
+pub struct ExactGbm {
+    /// Per-step constants populated by [`Discretization::prepare`]. Empty until
+    /// prepared, in which case `step` computes drift and `σ√Δt` inline.
+    prepared: Vec<PreparedGbmStep>,
+}
 
 impl ExactGbm {
     /// Create a new exact GBM discretization.
     pub fn new() -> Self {
-        Self
+        Self {
+            prepared: Vec::new(),
+        }
     }
 }
 
 impl Discretization<GbmProcess> for ExactGbm {
+    fn prepare(
+        &mut self,
+        process: &GbmProcess,
+        time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) {
+        let params = process.params();
+        let half_sigma_sq = 0.5 * params.sigma * params.sigma;
+        let drift_schedule = process.drift_schedule();
+        let const_rate = params.r - params.q;
+        self.prepared = (0..time_grid.num_steps())
+            .map(|step| {
+                let t = time_grid.time(step);
+                let dt = time_grid.dt(step);
+                let drift_increment = match drift_schedule {
+                    Some(schedule) => schedule.log_drift_increment(t, t + dt),
+                    None => const_rate * dt,
+                };
+                PreparedGbmStep {
+                    t,
+                    dt,
+                    drift: drift_increment - half_sigma_sq * dt,
+                    vol_sqrt_dt: params.sigma * dt.sqrt(),
+                }
+            })
+            .collect();
+    }
+
+    #[inline]
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &GbmProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(c) = self.prepared.get(interval.index)
+            && c.t.to_bits() == interval.t.to_bits()
+            && c.dt.to_bits() == interval.dt.to_bits()
+        {
+            x[0] *= (c.drift + c.vol_sqrt_dt * z[0]).exp();
+            return Ok(());
+        }
+        self.step(process, interval.t, interval.dt, x, z, work)
+    }
+
     fn step(
         &self,
         process: &GbmProcess,
@@ -345,6 +408,67 @@ mod tests {
             xc[0],
             xs[0]
         );
+    }
+
+    #[test]
+    fn exact_gbm_prepared_step_at_matches_inline_bit_for_bit() {
+        use super::super::super::process::gbm::DriftSchedule;
+        use finstack_quant_core::math::time_grid::TimeGrid;
+        use std::sync::Arc;
+
+        let params = GbmParams::new(0.04, 0.01, 0.25).unwrap();
+        let sched = Arc::new(
+            DriftSchedule::new(vec![0.0, 0.25, 0.7, 1.0], vec![0.0, 0.01, 0.025, 0.03]).unwrap(),
+        );
+        let process = GbmProcess::new(params).with_drift_schedule(sched);
+        let grid = TimeGrid::from_times(vec![0.0, 0.15, 0.25, 0.6, 1.0]).unwrap();
+
+        let inline = ExactGbm::new();
+        let mut prepared = ExactGbm::new();
+        prepared.prepare(&process, &grid);
+
+        let shocks = [-1.2, 0.4, 2.1, -0.3];
+        let mut x_inline = vec![100.0];
+        let mut x_prepared = vec![100.0];
+        let mut work = vec![];
+        for (index, &shock) in shocks.iter().enumerate() {
+            let t = grid.time(index);
+            let dt = grid.dt(index);
+            inline
+                .step(&process, t, dt, &mut x_inline, &[shock], &mut work)
+                .expect("inline step");
+            prepared
+                .step_at(
+                    StepInterval { index, t, dt },
+                    &process,
+                    &mut x_prepared,
+                    &[shock],
+                    &mut work,
+                )
+                .expect("prepared step");
+            assert_eq!(x_prepared[0].to_bits(), x_inline[0].to_bits());
+        }
+
+        // Mismatched (t, dt) must fall back to inline computation bit-for-bit.
+        let mut x_fallback = vec![100.0];
+        let mut x_ref = vec![100.0];
+        inline
+            .step(&process, 0.2, 0.33, &mut x_ref, &[0.5], &mut work)
+            .expect("inline fallback ref");
+        prepared
+            .step_at(
+                StepInterval {
+                    index: 0,
+                    t: 0.2,
+                    dt: 0.33,
+                },
+                &process,
+                &mut x_fallback,
+                &[0.5],
+                &mut work,
+            )
+            .expect("prepared fallback");
+        assert_eq!(x_fallback[0].to_bits(), x_ref[0].to_bits());
     }
 
     #[test]

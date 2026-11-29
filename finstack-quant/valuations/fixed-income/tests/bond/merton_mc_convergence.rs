@@ -19,48 +19,48 @@ use finstack_quant_valuations_fixed_income::{MertonMcConfig, PikMode, PikSchedul
 
 /// Build a standard Merton model for tests: V=200, sigma=0.25, B=100, r=0.04.
 fn base_merton() -> MertonModel {
-    MertonModel::new_with_dynamics(
+    MertonModel::new(
         200.0,
         0.25,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        },
-        AssetDynamics::GeometricBrownian,
+        }),
+        Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton model")
 }
 
 /// Build a Merton model with a specified asset volatility.
 fn merton_with_vol(vol: f64) -> MertonModel {
-    MertonModel::new_with_dynamics(
+    MertonModel::new(
         200.0,
         vol,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        },
-        AssetDynamics::GeometricBrownian,
+        }),
+        Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton model")
 }
 
 /// Build a Merton model with a specified asset value (controls leverage).
 fn merton_with_asset_value(asset_value: f64) -> MertonModel {
-    MertonModel::new_with_dynamics(
+    MertonModel::new(
         asset_value,
         0.25,
         100.0,
         0.04,
-        0.0,
-        MertonBarrierType::FirstPassage {
+        Some(0.0),
+        Some(MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        },
-        AssetDynamics::GeometricBrownian,
+        }),
+        Some(AssetDynamics::GeometricBrownian),
     )
     .expect("valid merton model")
 }

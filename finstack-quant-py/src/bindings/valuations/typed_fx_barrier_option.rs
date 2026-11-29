@@ -28,6 +28,8 @@ pub struct PyFxBarrierOption {
     pub(crate) inner: FxBarrierOption,
 }
 
+crate::bindings::macros::serde_repr!(PyFxBarrierOption, "FxBarrierOption");
+
 instrument_envelope_methods!(
     PyFxBarrierOption(
         "FxBarrierOption",

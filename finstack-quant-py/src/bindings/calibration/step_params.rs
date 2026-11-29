@@ -17,6 +17,8 @@ macro_rules! define_step_params {
                 inner: schema::$native,
             }
 
+            crate::bindings::macros::serde_repr!($name, $py_name);
+
             #[pymethods]
             impl $name {
                 #[doc = pydoc!("finstack_quant.calibration._step_params", $constructor_doc)]
@@ -33,21 +35,14 @@ macro_rules! define_step_params {
             }
         )*
 
-        /// The step parameters a native params object holds, or `None` when
-        /// `value` is not one of the params classes.
-        pub(super) fn typed(value: &Bound<'_, PyAny>) -> Option<StepParams> {
+        /// Extract the step parameters held by a native params object.
+        pub(super) fn extract(value: &Bound<'_, PyAny>) -> PyResult<StepParams> {
             $(
                 if let Ok(params) = value.cast::<$name>() {
-                    return Some(StepParams::$variant(params.borrow().inner.clone()));
+                    return Ok(StepParams::$variant(params.borrow().inner.clone()));
                 }
             )*
-            None
-        }
-
-        pub(super) fn extract(value: &Bound<'_, PyAny>) -> PyResult<StepParams> {
-            typed(value).ok_or_else(|| {
-                PyTypeError::new_err("expected a native calibration step parameter object")
-            })
+            Err(PyTypeError::new_err("expected a native calibration step parameter object"))
         }
 
         pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

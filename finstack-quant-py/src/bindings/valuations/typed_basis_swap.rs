@@ -22,6 +22,8 @@ pub struct PyBasisSwap {
     pub(crate) inner: BasisSwap,
 }
 
+crate::bindings::macros::serde_repr!(PyBasisSwap, "BasisSwap");
+
 instrument_envelope_methods!(
     PyBasisSwap(
         "BasisSwap",

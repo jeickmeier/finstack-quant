@@ -20,6 +20,7 @@ from typing import Any
 import pandas
 import polars as pl
 
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.credit import scoring
 
@@ -190,7 +191,7 @@ class MasterScaleGrade:
         """
         ...
 
-class MasterScaleResult:
+class MasterScaleResult(_FactoryOnly):
     """
     Result of mapping a PD onto a master scale.
 

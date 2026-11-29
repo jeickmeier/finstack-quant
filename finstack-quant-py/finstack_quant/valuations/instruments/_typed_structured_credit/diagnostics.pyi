@@ -6,10 +6,11 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
-class SimulationDiagnostics:
+class SimulationDiagnostics(_FactoryOnly):
     """
     Deal-level accounting of one deterministic simulation
     (the diagnostics member of :meth:`StructuredCredit.run_simulation`'s result):
@@ -52,7 +53,7 @@ class SimulationDiagnostics:
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .original_balance(Money(80_000_000.0, Currency("USD")))
-    ...     .coupon_fixed(0.05)
+    ...     .coupon({"fixed": {"rate": 0.05}})
     ...     .maturity(maturity)
     ...     .build()
     ... )

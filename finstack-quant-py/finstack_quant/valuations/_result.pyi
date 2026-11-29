@@ -7,13 +7,11 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
-from finstack_quant.core.dates import StubKind
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.valuations._margin import calculate_simm
 
-class ValuationResult:
+class ValuationResult(_FactoryOnly):
     """
     Valuation envelope: PV, currency, risk metrics, covenant reports, and JSON round-trip.
 

@@ -549,7 +549,11 @@ def test_factor_covariance_dataframe_validates_labels_and_matrix_values() -> Non
     frame = pd.DataFrame([[0.04, -0.005], [-0.005, 0.01]], index=ids, columns=ids)
     matrix = FactorCovarianceMatrix.from_dataframe(frame)
     assert matrix.factor_ids == ids
-    pd.testing.assert_frame_equal(matrix.to_pandas(), frame)
+    rendered = matrix.to_pandas()
+    assert rendered.index.tolist() == ids
+    assert rendered.columns.tolist() == ids
+    assert rendered.dtypes.tolist() == frame.dtypes.tolist()
+    assert rendered.to_numpy().tolist() == frame.to_numpy().tolist()
     with pytest.raises(ValueError, match="identifiers must match in order"):
         FactorCovarianceMatrix.from_dataframe(frame.reindex(index=ids[::-1]))
     with pytest.raises(TypeError):

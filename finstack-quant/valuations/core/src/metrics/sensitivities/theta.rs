@@ -177,10 +177,9 @@ fn compute_theta_breakdown(context: &mut crate::metrics::MetricContext) -> Resul
         });
     }
 
-    // Theta uses value() (instrument-economics-signed PV) for both base and rolled dates.
-    let base_pv = context
-        .reprice_money(&context.curves, context.as_of)?
-        .amount();
+    // Reuse the context's base valuation (computed via the active pricing
+    // dispatch at `context.as_of`) rather than repricing the unrolled state.
+    let base_pv = context.base_value.amount();
     let base_currency = context.base_value.currency();
 
     let horizon_days = (rolled_date - context.as_of).whole_days();

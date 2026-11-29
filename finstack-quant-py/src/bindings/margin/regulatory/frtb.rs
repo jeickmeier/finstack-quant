@@ -62,6 +62,8 @@ pub(crate) struct PyDrcPosition {
     inner: DrcPosition,
 }
 
+crate::bindings::macros::serde_repr!(PyDrcPosition, "DrcPosition");
+
 #[pymethods]
 impl PyDrcPosition {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "DrcPosition.__init__")]

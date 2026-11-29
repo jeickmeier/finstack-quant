@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 
-class AmortizationSpec:
+class AmortizationSpec(_FactoryOnly):
     """
     Amortization rule for principal over the life of a cashflow leg.
 

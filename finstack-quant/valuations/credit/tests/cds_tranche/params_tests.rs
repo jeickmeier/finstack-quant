@@ -56,7 +56,8 @@ fn test_accumulated_loss_valid_zero() {
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     // Act
     let result = params.with_realized_loss(0.0);
@@ -75,7 +76,8 @@ fn test_accumulated_loss_valid_mid_range() {
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     // Act
     let result = params.with_realized_loss(0.5);
@@ -94,7 +96,8 @@ fn test_accumulated_loss_valid_one() {
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     // Act
     let result = params.with_realized_loss(1.0);
@@ -113,7 +116,8 @@ fn test_accumulated_loss_invalid_negative() {
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     // Act
     let result = params.with_realized_loss(-0.01);
@@ -137,7 +141,8 @@ fn test_accumulated_loss_invalid_greater_than_one() {
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     // Act
     let result = params.with_realized_loss(1.01);
@@ -161,7 +166,8 @@ fn test_accumulated_loss_invalid_large_value() {
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         date!(2029 - 12 - 20),
         500.0,
-    );
+    )
+    .expect("valid tranche parameters");
 
     // Act
     let result = params.with_realized_loss(2.5);

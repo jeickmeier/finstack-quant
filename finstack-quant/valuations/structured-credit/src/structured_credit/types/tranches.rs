@@ -92,7 +92,7 @@ impl CoverageTrigger {
 /// Structured credit tranche with attachment/detachment points
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, remote = "Self")]
 pub struct Tranche {
     /// Unique tranche identifier
     pub id: InstrumentId,
@@ -174,6 +174,25 @@ pub struct Tranche {
     pub attributes: Attributes,
 }
 
+impl Serialize for Tranche {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Tranche {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let tranche = Self::deserialize(deserializer)?;
+        Self::validate_original_terms(
+            tranche.original_balance,
+            tranche.attach_pct,
+            tranche.detach_pct,
+        )
+        .map_err(serde::de::Error::custom)?;
+        Ok(tranche)
+    }
+}
+
 impl Tranche {
     /// Whether the coupon is a non-deferrable claim: the explicit
     /// `non_deferrable` when set, else `true` for senior notes only.
@@ -183,7 +202,22 @@ impl Tranche {
             .unwrap_or(self.seniority == TrancheSeniority::Senior)
     }
 
-    /// Create a new tranche with required fields
+    /// Create a tranche with declared attachment and detachment points.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Stable identifier for the note.
+    /// * `attach_pct` - Lower structural boundary as a percent of the capital structure.
+    /// * `detach_pct` - Upper structural boundary as a percent of the capital structure.
+    /// * `seniority` - Structural rank that determines priority in the waterfall.
+    /// * `original_balance` - Positive original balance in the deal currency.
+    /// * `coupon` - Fixed or floating coupon terms.
+    /// * `maturity` - Legal final maturity date.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` unless the original balance is positive and the
+    /// boundaries are finite with `0 <= attach_pct < detach_pct <= 100`.
     pub fn new(
         id: impl Into<String>,
         attach_pct: f64,
@@ -193,21 +227,31 @@ impl Tranche {
         coupon: RateSpec,
         maturity: Date,
     ) -> finstack_quant_core::Result<Self> {
-        if attach_pct < 0.0 || detach_pct <= attach_pct {
-            return Err(finstack_quant_core::Error::Validation(
-                "tranche attach_pct must be non-negative and below detach_pct".to_string(),
-            ));
-        }
-        if detach_pct > 100.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "tranche detach_pct must not exceed 100".to_string(),
-            ));
-        }
+        Self::with_optional_bounds(
+            id,
+            Some(attach_pct),
+            Some(detach_pct),
+            seniority,
+            original_balance,
+            coupon,
+            maturity,
+        )
+    }
 
+    fn with_optional_bounds(
+        id: impl Into<String>,
+        attach_pct: Option<f64>,
+        detach_pct: Option<f64>,
+        seniority: TrancheSeniority,
+        original_balance: Money,
+        coupon: RateSpec,
+        maturity: Date,
+    ) -> finstack_quant_core::Result<Self> {
+        Self::validate_original_terms(original_balance, attach_pct, detach_pct)?;
         Ok(Self {
             id: InstrumentId::new(id.into()),
-            attach_pct: Some(attach_pct),
-            detach_pct: Some(detach_pct),
+            attach_pct,
+            detach_pct,
             seniority,
             rating: None,
             original_balance,
@@ -256,23 +300,55 @@ impl Tranche {
         coupon: RateSpec,
         maturity: Date,
     ) -> finstack_quant_core::Result<Self> {
-        if original_balance.amount() <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "tranche original_balance must be positive".to_string(),
-            ));
-        }
-        let mut tranche = Self::new(
+        Self::with_optional_bounds(
             id,
-            0.0,
-            100.0,
+            None,
+            None,
             seniority,
             original_balance,
             coupon,
             maturity,
-        )?;
-        tranche.attach_pct = None;
-        tranche.detach_pct = None;
-        Ok(tranche)
+        )
+    }
+
+    fn validate_original_terms(
+        original_balance: Money,
+        attach_pct: Option<f64>,
+        detach_pct: Option<f64>,
+    ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::Error::Validation;
+
+        if original_balance.amount_decimal() <= rust_decimal::Decimal::ZERO {
+            return Err(Validation(
+                "tranche original_balance must be positive".into(),
+            ));
+        }
+        match (attach_pct, detach_pct) {
+            (Some(attach), Some(detach)) => {
+                if !attach.is_finite() || !detach.is_finite() {
+                    return Err(Validation(
+                        "tranche attachment and detachment points must be finite".into(),
+                    ));
+                }
+                if attach < 0.0 || detach <= attach {
+                    return Err(Validation(
+                        "tranche attach_pct must be non-negative and below detach_pct".into(),
+                    ));
+                }
+                if detach > 100.0 {
+                    return Err(Validation("tranche detach_pct must not exceed 100".into()));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return Err(Validation(
+                    "attach_pct and detach_pct must be set together, or both omitted so the \
+                     TrancheStructure derives them from the balances"
+                        .into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Resolved attachment point in percent (`0.0` for a tranche whose
@@ -550,29 +626,12 @@ impl TrancheBuilder {
         let id = self.id.ok_or_else(|| {
             finstack_quant_core::Error::Validation("Tranche requires id".to_string())
         })?;
-        let points = match (self.attach_pct, self.detach_pct) {
-            (Some(attachment), Some(detachment)) => Some((attachment, detachment)),
-            (None, None) => None,
-            _ => {
-                return Err(finstack_quant_core::Error::Validation(
-                    "attach_pct and detach_pct must be set together, or both omitted so the \
-                     TrancheStructure derives them from the balances"
-                        .to_string(),
-                ));
-            }
-        };
         let seniority = self.seniority.ok_or_else(|| {
             finstack_quant_core::Error::Validation("Tranche requires seniority".to_string())
         })?;
         let original_balance = self.original_balance.ok_or_else(|| {
             finstack_quant_core::Error::Validation("Tranche requires original_balance".to_string())
         })?;
-
-        if original_balance.amount() <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "tranche original_balance must be positive".to_string(),
-            ));
-        }
 
         let coupon = self.coupon.ok_or_else(|| {
             finstack_quant_core::Error::Validation("Tranche requires coupon".to_string())
@@ -581,18 +640,15 @@ impl TrancheBuilder {
             finstack_quant_core::Error::Validation("Tranche requires maturity".to_string())
         })?;
 
-        let mut tranche = match points {
-            Some((attach_pct, detach_pct)) => Tranche::new(
-                id,
-                attach_pct,
-                detach_pct,
-                seniority,
-                original_balance,
-                coupon,
-                maturity,
-            )?,
-            None => Tranche::from_balance(id, seniority, original_balance, coupon, maturity)?,
-        };
+        let mut tranche = Tranche::with_optional_bounds(
+            id,
+            self.attach_pct,
+            self.detach_pct,
+            seniority,
+            original_balance,
+            coupon,
+            maturity,
+        )?;
 
         if let Some(rating) = self.rating {
             tranche = tranche.with_rating(rating);
@@ -664,6 +720,13 @@ impl TrancheStructure {
     pub fn new(mut tranches: Vec<Tranche>) -> finstack_quant_core::Result<Self> {
         if tranches.is_empty() {
             return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        }
+        for tranche in &tranches {
+            Tranche::validate_original_terms(
+                tranche.original_balance,
+                tranche.attach_pct,
+                tranche.detach_pct,
+            )?;
         }
 
         // Assign deterministic, distinct payment priorities by structural rank.
@@ -901,23 +964,21 @@ impl TrancheStructure {
         // structurally inconsistent inputs.
         const THICKNESS_TOLERANCE_PCT: f64 = 0.5;
         let total_balance: f64 = tranches.iter().map(|t| t.original_balance.amount()).sum();
-        if total_balance > 0.0 {
-            for tranche in tranches {
-                let balance_share_pct = tranche.original_balance.amount() / total_balance * 100.0;
-                let thickness_pct = tranche.thickness();
-                if (balance_share_pct - thickness_pct).abs() > THICKNESS_TOLERANCE_PCT {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "tranche '{}' declares attachment/detachment [{}, {}] \
+        for tranche in tranches {
+            let balance_share_pct = tranche.original_balance.amount() / total_balance * 100.0;
+            let thickness_pct = tranche.thickness();
+            if (balance_share_pct - thickness_pct).abs() > THICKNESS_TOLERANCE_PCT {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "tranche '{}' declares attachment/detachment [{}, {}] \
                          (thickness {:.4}%) but its balance is {:.4}% of the \
                          capital structure; declared points must match balance \
                          shares within {THICKNESS_TOLERANCE_PCT}%",
-                        tranche.id,
-                        tranche.effective_attach_pct(),
-                        tranche.effective_detach_pct(),
-                        thickness_pct,
-                        balance_share_pct,
-                    )));
-                }
+                    tranche.id,
+                    tranche.effective_attach_pct(),
+                    tranche.effective_detach_pct(),
+                    thickness_pct,
+                    balance_share_pct,
+                )));
             }
         }
 
@@ -967,6 +1028,46 @@ mod tests {
 
     fn test_date() -> Date {
         Date::from_calendar_date(2024, Month::January, 1).expect("valid date")
+    }
+
+    #[test]
+    fn constructor_serde_and_structure_validate_original_terms() {
+        let create = |original_balance, attach, detach| {
+            Tranche::new(
+                "A",
+                attach,
+                detach,
+                TrancheSeniority::Senior,
+                Money::from((original_balance, Currency::USD)),
+                RateSpec::Fixed { rate: 0.05 },
+                test_date(),
+            )
+        };
+        let valid = create(100_i64, 0.0, 100.0).expect("valid terms");
+        for balance in [-1_i64, 0] {
+            assert!(create(balance, 0.0, 100.0).is_err());
+            let mut invalid = valid.clone();
+            invalid.original_balance = Money::from((balance, Currency::USD));
+            let wire = serde_json::to_value(&invalid).expect("serialize terms");
+            assert!(serde_json::from_value::<Tranche>(wire).is_err());
+            assert!(TrancheStructure::new(vec![invalid]).is_err());
+        }
+
+        assert!(create(100, f64::NAN, 100.0).is_err());
+        assert!(create(100, 0.0, f64::INFINITY).is_err());
+        let mut incomplete = valid;
+        incomplete.detach_pct = None;
+        let wire = serde_json::to_value(&incomplete).expect("serialize terms");
+        assert!(serde_json::from_value::<Tranche>(wire).is_err());
+        assert!(TrancheStructure::new(vec![incomplete.clone()]).is_err());
+
+        incomplete.attach_pct = None;
+        let wire = serde_json::to_value(&incomplete).expect("serialize terms");
+        let tranche = serde_json::from_value::<Tranche>(wire).expect("both points omitted");
+        let structure = TrancheStructure::new(vec![tranche]).expect("derive points");
+        let resolved = &structure.tranches[0];
+        assert_eq!(resolved.attach_pct, Some(0.0));
+        assert_eq!(resolved.detach_pct, Some(100.0));
     }
 
     #[test]

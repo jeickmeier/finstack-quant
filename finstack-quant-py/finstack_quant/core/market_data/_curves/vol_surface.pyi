@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.currency import Currency
@@ -47,8 +47,8 @@ class VolSurface:
         vols: Any,
         *,
         secondary_axis: str,
-        quote_type: str,
-        interpolation_mode: str,
+        quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
+        interpolation_mode: Literal["vol", "total_variance"],
         displacements: list[float] | None = None,
         expiry_clock: VolatilityClock | None = None,
     ) -> None:

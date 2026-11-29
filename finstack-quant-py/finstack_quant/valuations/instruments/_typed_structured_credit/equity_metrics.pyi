@@ -6,9 +6,10 @@ import datetime
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-class EquityMetrics:
+class EquityMetrics(_FactoryOnly):
     """
     Residual-class return analytics of one deterministic projection
     (:meth:`StructuredCredit.equity_metrics`'s return value): the XIRR of the

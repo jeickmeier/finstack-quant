@@ -328,8 +328,8 @@ class Currency:
         """
         ...
 
-    @classmethod
-    def from_json(cls, json: str) -> Currency:
+    @staticmethod
+    def from_json(json: str) -> Currency:
         """
         Deserialize a currency from a JSON string.
 

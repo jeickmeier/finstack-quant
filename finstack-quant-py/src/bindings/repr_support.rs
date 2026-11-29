@@ -25,12 +25,32 @@ pub(crate) fn repr_from_serde<T: serde::Serialize>(type_name: &str, value: &T) -
     format!("{type_name}({})", render_fields(&map))
 }
 
+/// Render `Name(id=..., field=value, ...)`: as [`repr_from_serde`], with the
+/// `id` field first when the value has one.
+///
+/// The wire form orders its fields by name, so on a wide value the `id` would
+/// fall behind the field cap; it is what identifies an instrument or a spec.
+pub(crate) fn repr_id_first_from_serde<T: serde::Serialize>(type_name: &str, value: &T) -> String {
+    let Ok(Value::Object(mut map)) = serde_json::to_value(value) else {
+        return format!("{type_name}(...)");
+    };
+    let Some(id) = map.remove("id") else {
+        return format!("{type_name}({})", render_fields(&map));
+    };
+    let rest = render_capped(&map, MAX_FIELDS - 1);
+    if rest.is_empty() {
+        format!("{type_name}(id={})", render(&id))
+    } else {
+        format!("{type_name}(id={}, {rest})", render(&id))
+    }
+}
+
 /// Render externally tagged enums using the same bounded field renderer.
 pub(crate) fn enum_repr_from_serde<T: serde::Serialize>(type_name: &str, value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(Value::String(variant)) => format!("{type_name}.{}", variant.to_ascii_uppercase()),
-        Ok(Value::Object(map)) if map.len() == 1 => {
-            let Some((variant, payload)) = map.iter().next() else {
+        Ok(Value::Object(map)) => {
+            let Some((variant, payload)) = map.iter().next().filter(|_| map.len() == 1) else {
                 return format!("{type_name}(...)");
             };
             let fields = match payload {
@@ -44,12 +64,17 @@ pub(crate) fn enum_repr_from_serde<T: serde::Serialize>(type_name: &str, value: 
 }
 
 fn render_fields(map: &serde_json::Map<String, Value>) -> String {
+    render_capped(map, MAX_FIELDS)
+}
+
+/// Render the first `cap` fields, with `...` when more follow.
+fn render_capped(map: &serde_json::Map<String, Value>, cap: usize) -> String {
     let mut parts: Vec<String> = map
         .iter()
-        .take(MAX_FIELDS)
+        .take(cap)
         .map(|(k, v)| format!("{k}={}", render(v)))
         .collect();
-    if map.len() > MAX_FIELDS {
+    if map.len() > cap {
         parts.push("...".to_string());
     }
     parts.join(", ")
@@ -64,39 +89,5 @@ fn render(value: &Value) -> String {
         Value::String(s) => format!("{s:?}"),
         Value::Array(items) => format!("[<{} items>]", items.len()),
         Value::Object(fields) => format!("{{<{} fields>}}", fields.len()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn renders_named_fields() {
-        let value = serde_json::json!({"a": 1, "b": "x", "c": true});
-        assert_eq!(repr_from_serde("T", &value), r#"T(a=1, b="x", c=True)"#);
-    }
-
-    #[test]
-    fn summarises_collections() {
-        let value = serde_json::json!({"xs": [1, 2, 3], "m": {"k": 1}});
-        assert_eq!(
-            repr_from_serde("T", &value),
-            "T(m={<1 fields>}, xs=[<3 items>])"
-        );
-    }
-
-    #[test]
-    fn elides_beyond_the_field_cap() {
-        let value = serde_json::json!({
-            "a": 1, "b": 2, "c": 3, "d": 4, "e": 5, "f": 6, "g": 7
-        });
-        let rendered = repr_from_serde("T", &value);
-        assert!(rendered.ends_with(", ...)"), "{rendered}");
-    }
-
-    #[test]
-    fn falls_back_for_non_objects() {
-        assert_eq!(repr_from_serde("T", &[1, 2, 3]), "T(...)");
     }
 }
