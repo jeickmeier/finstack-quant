@@ -97,12 +97,6 @@ _VALIDATES = "validates JSON text; the text is its subject"
 
 # Public functions and members named `*_json`: (stub path under the package, qualified name).
 JSON_NAMED: dict[tuple[str, str], str] = {
-    ("attribution/_entry.pyi", "validate_attribution_json"): _VALIDATES,
-    ("attribution/_entry.pyi", "validate_return_contribution_json"): _VALIDATES,
-    ("cashflows/_schedule_json.pyi", "validate_cashflow_schedule_json"): _VALIDATES,
-    ("covenants/_operations.pyi", "validate_covenant_engine_json"): _VALIDATES,
-    ("covenants/_operations.pyi", "validate_covenant_report_json"): _VALIDATES,
-    ("covenants/_operations.pyi", "validate_covenant_spec_json"): _VALIDATES,
     ("scenarios/_templates.pyi", "validate_scenario_spec_json"): _VALIDATES,
     ("valuations/instruments/_json_validation.pyi", "validate_instrument_json"): _VALIDATES,
 }

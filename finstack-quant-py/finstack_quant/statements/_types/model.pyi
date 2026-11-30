@@ -650,20 +650,6 @@ class FinancialModelSpec(_FactoryOnly):
 
     """
 
-    def to_builder(self) -> ModelBuilder:
-        """Resume work on an independent builder with the model's existing inputs.
-
-        Returns
-        -------
-        ModelBuilder
-            Editor holding the current timeline, nodes, settings and capital structure.
-
-        Raises
-        ------
-        ValueError
-            If this model cannot seed a builder.
-        """
-        ...
     def with_meta(self, key: str, value: object) -> FinancialModelSpec:
         """Insert or replace one literal metadata value on a model copy.
 

@@ -3975,7 +3975,6 @@
       "financialModelHasNode",
       "financialModelNodeCount",
       "financialModelPeriodCount",
-      "financialModelSpecToBuilder",
       "financialModelSpecWithCurrency",
       "financialModelSpecWithMeta",
       "financialModelSpecWithReportingCurrency",
@@ -4180,9 +4179,6 @@
     "kind": "function"
   },
   "statements.capitalStructureCashflowsGetMoney": {
-    "kind": "function"
-  },
-  "statements.financialModelSpecToBuilder": {
     "kind": "function"
   },
   "statements.financialModelSpecWithMeta": {

@@ -1,4 +1,4 @@
-"""``Portfolio`` loads from JSON text (``from_json``) or its spec dict (``from_spec``), and both reject a bad spec alike."""
+"""``Portfolio`` loads from canonical JSON text (``from_json``) and rejects bad specs."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _portfolio() -> Portfolio:
 
 
 def _spec() -> dict[str, Any]:
-    return _portfolio().to_spec()
+    return json.loads(_portfolio().to_json())
 
 
 def _duplicate_position(spec: dict[str, Any]) -> None:
@@ -79,7 +79,7 @@ def test_from_json_rebuilds_the_portfolio_that_to_json_wrote() -> None:
 
     assert rebuilt == portfolio
     assert rebuilt.position_ids == ["P1"]
-    assert json.loads(rebuilt.to_json()) == portfolio.to_spec()
+    assert json.loads(rebuilt.to_json()) == json.loads(portfolio.to_json())
 
 
 def test_pickling_goes_through_from_json() -> None:
@@ -92,30 +92,15 @@ def test_pickling_goes_through_from_json() -> None:
     assert pickle.loads(pickle.dumps(portfolio)) == portfolio  # noqa: S301 - own serialized portfolio
 
 
-def test_from_spec_rebuilds_the_portfolio_that_to_spec_wrote() -> None:
-    portfolio = _portfolio()
-
-    assert Portfolio.from_spec(portfolio.to_spec()) == portfolio
-    assert Portfolio.from_spec(json.loads(portfolio.to_json())) == portfolio
-
-
-def test_from_spec_refuses_json_text_and_names_the_text_loader() -> None:
-    with pytest.raises(TypeError, match=r"load JSON text with Portfolio\.from_json"):
-        Portfolio.from_spec(_portfolio().to_json())
-
-
 @pytest.mark.parametrize(("label", "mutate", "expected"), BAD_SPECS, ids=BAD_IDS)
-def test_a_bad_spec_fails_alike_as_a_dict_and_as_text(
+def test_a_bad_spec_fails_on_from_json(
     label: str, mutate: Callable[[dict[str, Any]], Any], expected: type[Exception]
 ) -> None:
     bad = _bad(mutate)
 
-    with pytest.raises(expected) as from_dict:
-        Portfolio.from_spec(bad)
     with pytest.raises(expected) as from_text:
         Portfolio.from_json(json.dumps(bad))
 
-    assert type(from_dict.value) is expected, label
     assert type(from_text.value) is expected, label
 
 

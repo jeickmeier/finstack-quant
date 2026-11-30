@@ -76,10 +76,6 @@ pub struct JsModelBuilder {
 }
 
 impl JsModelBuilder {
-    pub(super) fn from_inner(inner: ModelBuilder) -> Self {
-        Self { inner: Some(inner) }
-    }
-
     fn take(&mut self) -> Result<ModelBuilder, JsValue> {
         self.inner.take().ok_or_else(consumed)
     }

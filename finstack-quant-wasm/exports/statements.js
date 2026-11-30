@@ -49,7 +49,6 @@ export const statements = {
   checkReportFindingsBySeverity: wasm.checkReportFindingsBySeverity,
   capitalStructureCashflowsGetComponent: wasm.capitalStructureCashflowsGetComponent,
   capitalStructureCashflowsGetMoney: wasm.capitalStructureCashflowsGetMoney,
-  financialModelSpecToBuilder: wasm.financialModelSpecToBuilder,
   financialModelSpecWithMeta: wasm.financialModelSpecWithMeta,
   financialModelSpecWithCurrency: wasm.financialModelSpecWithCurrency,
   financialModelSpecWithReportingCurrency: wasm.financialModelSpecWithReportingCurrency,

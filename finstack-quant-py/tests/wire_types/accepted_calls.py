@@ -99,14 +99,8 @@ def call_bond_builder_with_typed_accrual_in_a_schedule() -> None:
     )
 
 
-def call_portfolio_with_a_typed_spec() -> None:
-    portfolio = Portfolio.from_spec({
-        "id": "wire-types",
-        "as_of": datetime.date(2025, 1, 1),
-        "base_currency": Currency("USD"),
-        "entities": {},
-        "positions": [],
-    })
+def call_portfolio_builder_with_typed_currency_and_date() -> None:
+    portfolio = Portfolio.builder("wire-types", Currency("USD"), datetime.date(2025, 1, 1)).build()
     assert portfolio.id == "wire-types"
 
 

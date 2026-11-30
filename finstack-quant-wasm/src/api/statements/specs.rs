@@ -4,7 +4,6 @@
 //! `ForecastSpec`, `Adjustment`, `NormalizationConfig`, `CheckConfig` and `CheckSuiteSpec`
 //! is a function that returns (or takes) the plain object.
 
-use super::JsModelBuilder;
 use crate::utils::input::{from_js_json, js_currency, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::adjustments::{Adjustment, NormalizationConfig};
@@ -12,22 +11,6 @@ use finstack_quant_statements::capital_structure::WaterfallSpec;
 use finstack_quant_statements::checks::{CheckConfig, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::StatementResult;
 use wasm_bindgen::prelude::*;
-
-/// Resume work on a model with an independent builder.
-/// @param model - Model whose periods, nodes, and settings seed the builder.
-/// @returns Builder holding the existing specification.
-/// @throws `FinstackError` when the model cannot seed a builder.
-#[wasm_bindgen(js_name = financialModelSpecToBuilder)]
-pub fn financial_model_spec_to_builder(
-    #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec")]
-    model: JsValue,
-) -> Result<JsModelBuilder, JsValue> {
-    let model = super::load_model(&model, "model")?;
-    model
-        .to_builder()
-        .map(JsModelBuilder::from_inner)
-        .map_err(to_js_err)
-}
 
 /// Insert or replace one literal metadata value on a model copy.
 /// @param model - Source model whose nodes and settings are preserved.

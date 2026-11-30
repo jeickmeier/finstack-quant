@@ -298,11 +298,10 @@ def test_tranche_structure_rep_line_and_asset_pool_contracts() -> None:
     assert pool.currency == "USD"
     assert pool.deal_type == "abs"
     assert [rl.id for rl in pool.rep_lines] == ["LINE-1"]
-    assert pool.asset_records == []
     assert pool.cumulative_defaults == Money(0.0, Currency("USD"))
     assert AssetPool.from_json(pool.to_json()).to_json() == pool.to_json()
     assert pickle.loads(pickle.dumps(pool)).to_json() == pool.to_json()  # noqa: S301
-    assert pool.with_assets([]).asset_records == []
+    assert pool.with_assets([]).assets == []
     assert pool.assets == []
     assert pool.with_assets(()).to_json() == pool.with_assets([]).to_json()
 

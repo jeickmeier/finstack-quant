@@ -1559,7 +1559,7 @@ class CovenantSpec:
         Returns
         -------
         str
-            JSON string accepted by ``validate_covenant_spec_json``.
+            JSON string accepted by :meth:`from_json`.
 
         Raises
         ------

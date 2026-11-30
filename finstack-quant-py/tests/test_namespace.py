@@ -183,17 +183,17 @@ class TestCashflowsNamespace:
     """Verify the cashflows subpackage."""
 
     def test_cashflows_exports(self) -> None:
-        """Cashflows exposes the typed schedule functions and the schedule validator."""
+        """Cashflows exposes the typed schedule functions."""
         from finstack_quant import cashflows
         from finstack_quant.cashflows import (  # noqa: F401
             build_cashflow_schedule,
             dated_flows,
-            validate_cashflow_schedule_json,
         )
 
-        # The JSON-text twins of the typed functions are not bound in Python.
+        # The JSON-text twins and standalone JSON validator are WASM-only.
         assert not hasattr(cashflows, "build_cashflow_schedule_json")
         assert not hasattr(cashflows, "dated_flows_json")
+        assert not hasattr(cashflows, "validate_cashflow_schedule_json")
         assert not hasattr(cashflows, "accrued_interest")
         assert "accrued_interest" not in cashflows.__all__
 
@@ -362,7 +362,7 @@ class TestPortfolioNamespace:
         }
 
         with pytest.raises(PortfolioError):
-            Portfolio.from_spec(spec).to_json()
+            Portfolio.from_json(json.dumps(spec)).to_json()
 
     def test_portfolio_full_cashflows_empty_portfolio(self) -> None:
         """Full cashflow ladder should be exposed and preserve the rich empty shape."""
@@ -376,7 +376,7 @@ class TestPortfolioNamespace:
             "entities": {},
             "positions": [],
         }
-        cashflows = aggregate_full_cashflows(Portfolio.from_spec(spec), MarketContext())
+        cashflows = aggregate_full_cashflows(Portfolio.from_json(json.dumps(spec)), MarketContext())
         assert len(cashflows) == 0
         assert len(cashflows.by_position) == 0
         assert len(cashflows.issues) == 0

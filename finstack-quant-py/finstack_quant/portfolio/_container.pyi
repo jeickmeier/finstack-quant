@@ -6,7 +6,6 @@ import datetime
 from typing import Any
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import PortfolioSpec
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
@@ -412,11 +411,10 @@ class Portfolio(_FactoryOnly):
     """
     Built runtime portfolio. Cheap to clone; pass directly to pipeline functions.
 
-    Build once with :meth:`builder`, :meth:`from_spec` (a spec dict) or
-    :meth:`from_json` (its JSON text) and reuse across ``value_portfolio``,
-    ``aggregate_full_cashflows``, ``aggregate_metrics``, and
-    ``apply_scenario_and_revalue`` to skip the per-call spec parse + index
-    rebuild.
+    Build once with :meth:`builder` or :meth:`from_json` (its JSON text) and
+    reuse across ``value_portfolio``, ``aggregate_full_cashflows``,
+    ``aggregate_metrics``, and ``apply_scenario_and_revalue`` to skip the
+    per-call spec parse + index rebuild.
 
     Examples
     --------
@@ -552,51 +550,6 @@ class Portfolio(_FactoryOnly):
         >>> (portfolio.id, portfolio.base_currency, len(portfolio))
         ('empty', 'USD', 0)
         >>> Portfolio.from_json(portfolio.to_json()) == portfolio
-        True
-        """
-        ...
-
-    @staticmethod
-    def from_spec(spec: PortfolioSpec) -> Portfolio:
-        """
-        Build a portfolio from a ``PortfolioSpec`` dict, the form :meth:`to_spec` returns.
-
-        Mirrors Rust ``Portfolio::from_spec``. Positions are materialized, the
-        lookup indices rebuilt and the result validated, with the GIL released
-        while the portfolio is built. JSON text goes through :meth:`from_json`.
-
-        Parameters
-        ----------
-        spec : PortfolioSpec
-            Portfolio wire dict: the portfolio id, base currency,
-            as-of date, entities, and positions with their instrument
-            envelopes. Values may be typed wrappers that have a wire form
-            (``Currency``, ``datetime.date``).
-
-        Returns
-        -------
-        Portfolio
-            Validated runtime portfolio built from ``spec``.
-
-        Raises
-        ------
-        TypeError
-            If ``spec`` is a ``str`` (load JSON text with :meth:`from_json`), or
-            holds a value that has no JSON form.
-        ValueError
-            If ``spec`` does not match the ``PortfolioSpec`` schema.
-        PortfolioError
-            If the positions or portfolio identifiers violate portfolio
-            construction invariants.
-
-        Examples
-        --------
-        >>> from finstack_quant.portfolio import Portfolio
-        >>> spec = {"id": "empty", "base_currency": "USD", "as_of": "2025-01-01", "entities": {}, "positions": []}
-        >>> portfolio = Portfolio.from_spec(spec)
-        >>> (portfolio.id, portfolio.base_currency, len(portfolio))
-        ('empty', 'USD', 0)
-        >>> Portfolio.from_spec(portfolio.to_spec()) == portfolio
         True
         """
         ...
@@ -850,26 +803,6 @@ class Portfolio(_FactoryOnly):
         """
         ...
 
-    def to_spec(self) -> dict[str, Any]:
-        """
-        Return the canonical ``PortfolioSpec`` of the portfolio as a plain dict.
-
-        Mirrors Rust ``Portfolio::to_spec``. The dict equals
-        ``json.loads(portfolio.to_json())`` and is what :meth:`from_spec` takes.
-
-        Returns
-        -------
-        dict[str, Any]
-            ``PortfolioSpec`` wire object: identifier, base currency, valuation
-            date, entities, books and positions with their instrument specs.
-
-        Raises
-        ------
-        ValueError
-            If the specification cannot be converted to Python objects.
-        """
-        ...
-
     def to_json(self) -> str:
         """
         Serialize the portfolio back to its canonical ``PortfolioSpec`` JSON.
@@ -877,7 +810,7 @@ class Portfolio(_FactoryOnly):
         Returns
         -------
         str
-            Compact canonical JSON of :meth:`to_spec`, accepted by
+            Compact canonical JSON representation, accepted by
             :meth:`from_json`.
 
         Raises

@@ -68,7 +68,6 @@ from finstack_quant.covenants import (
     CovenantEngine,
     CovenantTemplate,
     covenant_template,
-    validate_covenant_engine_json,
 )
 from finstack_quant.features import PanelTransformSpec, transform_panel
 from finstack_quant.margin import CsaSpec, OtcMarginSpec
@@ -725,9 +724,7 @@ def _covenant_reports(metrics: Any) -> dict[str, str]:
         "windows": [],
         "waivers": [],
     }
-    reports = CovenantEngine.from_json(validate_covenant_engine_json(json.dumps(engine))).evaluate(
-        metrics, "2026-03-31"
-    )
+    reports = CovenantEngine.from_json(json.dumps(engine)).evaluate(metrics, "2026-03-31")
     return {key: report.to_json() for key, report in reports.items()}
 
 

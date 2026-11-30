@@ -17,8 +17,7 @@ pub(super) use entry::extract_attribution_method;
 use entry::{
     PyAttributionEnvelope, PyAttributionInputs, attribute_pnl, attribute_pnl_envelope,
     attribute_pnl_many, attribute_return_contribution, default_attribution_metrics,
-    default_waterfall_order, pnl_bridge, validate_attribution_json,
-    validate_return_contribution_json,
+    default_waterfall_order, pnl_bridge,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -40,11 +39,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(attribute_pnl_many, &m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(pnl_bridge, &m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(attribute_return_contribution, &m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(validate_attribution_json, &m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(
-        validate_return_contribution_json,
-        &m
-    )?)?;
     m.add_function(pyo3::wrap_pyfunction!(default_waterfall_order, &m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(default_attribution_metrics, &m)?)?;
     schema::register(py, &m)?;
@@ -65,8 +59,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "default_waterfall_order",
             "pnl_bridge",
             "schema",
-            "validate_attribution_json",
-            "validate_return_contribution_json",
         ],
     )?;
     m.setattr("__all__", all)?;

@@ -192,14 +192,6 @@ impl FinancialModelSpec {
             .map(|period| period.id)
     }
 
-    /// Start an independent builder with this model's periods, nodes, and settings.
-    ///
-    /// # Errors
-    /// Rejects a model with an invalid period timeline or node definition.
-    pub fn to_builder(&self) -> Result<crate::builder::ModelBuilder> {
-        crate::builder::ModelBuilder::from_spec(self.clone())
-    }
-
     /// Copy the model with one literal metadata key inserted or replaced.
     ///
     /// # Arguments

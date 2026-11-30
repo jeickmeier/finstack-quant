@@ -271,7 +271,7 @@ class TestOptimizationInputs:
         portfolio = _portfolio()
         objective = Objective.maximize(MetricExpr.weighted_sum(PerPositionMetric.pv_base()))
         spec = PortfolioOptimizationSpec(portfolio, objective).with_trade_universe(universe)
-        assert spec.portfolio_spec == portfolio.to_spec()
+        assert spec.portfolio_spec == json.loads(portfolio.to_json())
         assert spec.trade_universe is not None
         assert json.loads(spec.to_json())["trade_universe"]["allow_short_candidates"] is True
 
@@ -382,7 +382,7 @@ class TestOptimizationAndResultsAudit:
 
     def test_position_unit_strings_parse_in_rust_on_every_path(self) -> None:
         # PORT-010: the builder and CandidatePosition accepted a bare "notional"
-        # that Portfolio.from_spec rejects; both now call PositionUnit::from_str.
+        # that Portfolio.from_json rejects; both now call PositionUnit::from_str.
         for unit in ("units", "face_value", "percentage"):
             builder = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit=unit))
             assert builder.build().positions_table().to_pandas().iloc[0]["unit"] == unit
@@ -392,10 +392,10 @@ class TestOptimizationAndResultsAudit:
             Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit="notional"))
         with pytest.raises(PortfolioError, match=message):
             CandidatePosition("C1", "ACME", _bond("B2"), unit="notional")
-        spec = _portfolio().to_spec()
+        spec = json.loads(_portfolio().to_json())
         spec["positions"][0]["unit"] = "notional"
         with pytest.raises(ValueError, match=r"invalid type: unit variant"):
-            Portfolio.from_spec(spec)
+            Portfolio.from_json(json.dumps(spec))
         for unit in ({"notional": "USD"}, {"notional": None}):
             pf = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit=unit)).build()
             assert json.loads(pf.positions_table().to_pandas().iloc[0]["unit"]) == unit

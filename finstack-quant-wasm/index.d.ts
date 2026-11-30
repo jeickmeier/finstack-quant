@@ -2083,7 +2083,7 @@ export interface AttributionNamespace {
   /**
    * Validate a return-contribution specification and return its canonical JSON.
    *
-   * Mirrors Python `validate_return_contribution_json`: the spec is parsed and
+   * Wraps Rust `validate_return_contribution_json`: the spec is parsed and
    * executed, so a spec that validates here also computes.
    * @param specJson - `ReturnContributionSpec` (object or JSON).
    * @returns Canonical compact spec JSON.
@@ -9372,13 +9372,6 @@ export interface StatementsNamespace {
    * @param periodId - Reporting-period label such as `2025Q1` present in the result.
    */
   readonly capitalStructureCashflowsGetMoney: typeof wasm.capitalStructureCashflowsGetMoney;
-  /**
-   * Resume work on a model with an independent builder.
-   * @param model - Model whose periods, nodes, and settings seed the builder.
-   * @returns Builder holding the existing specification.
-   * @throws `FinstackError` when the model cannot seed a builder.
-   */
-  readonly financialModelSpecToBuilder: typeof wasm.financialModelSpecToBuilder;
   /**
    * Insert or replace one literal metadata value on a model copy.
    * @param model - Source model whose nodes and settings are preserved.

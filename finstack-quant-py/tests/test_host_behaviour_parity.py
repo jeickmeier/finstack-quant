@@ -115,10 +115,10 @@ def test_portfolio_metrics_total_lookup_matches_the_wasm_twin() -> None:
     assert metrics.get_total("cs01") is None
 
 
-def test_portfolio_to_spec_is_the_plain_form_of_to_json() -> None:
+def test_portfolio_to_json_round_trips_as_canonical_spec() -> None:
     portfolio = Portfolio.builder("book", "USD", dt.date(2025, 1, 15)).build()
-    spec = portfolio.to_spec()
-    assert spec == json.loads(portfolio.to_json())
+    spec = json.loads(portfolio.to_json())
     assert spec["id"] == "book"
     assert Portfolio.from_json(portfolio.to_json()) == portfolio
+    assert not hasattr(portfolio, "to_spec")
     assert not hasattr(portfolio, "to_spec_json")

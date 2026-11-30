@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 use schedule_json::{
     PyScheduleBuildOpts, build_cashflow_schedule, dated_flows, schedule_from_classified_flows,
-    schedule_from_dated_flows, validate_cashflow_schedule_json,
+    schedule_from_dated_flows,
 };
 
 /// Register the `finstack_quant.cashflows` Python namespace.
@@ -31,7 +31,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dated_flows, &m)?)?;
     m.add_function(wrap_pyfunction!(schedule_from_classified_flows, &m)?)?;
     m.add_function(wrap_pyfunction!(schedule_from_dated_flows, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_cashflow_schedule_json, &m)?)?;
 
     let all = PyList::new(
         py,
@@ -46,7 +45,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "schedule_from_classified_flows",
             "schedule_from_dated_flows",
             "schema",
-            "validate_cashflow_schedule_json",
         ],
     )?;
     m.setattr("__all__", all)?;

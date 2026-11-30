@@ -270,12 +270,6 @@ impl PyMarketContext {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.contains")]
-    #[pyo3(text_signature = "($self, id)")]
-    fn contains(&self, id: &str) -> bool {
-        self.inner.contains(id)
-    }
-
     fn __contains__(&self, id: &str) -> bool {
         self.inner.contains(id)
     }
@@ -288,12 +282,6 @@ impl PyMarketContext {
             .into_iter()
             .map(|id| id.as_str().to_owned())
             .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.is_empty")]
-    #[pyo3(text_signature = "($self)")]
-    fn is_empty(&self) -> bool {
-        self.inner.is_empty()
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.stats")]

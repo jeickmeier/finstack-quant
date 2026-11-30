@@ -25,12 +25,6 @@ pub struct PyModelBuilder {
     inner: Option<ModelBuilder>,
 }
 
-impl PyModelBuilder {
-    pub(crate) fn from_inner(inner: ModelBuilder) -> Self {
-        Self { inner: Some(inner) }
-    }
-}
-
 #[doc = pydoc!("finstack_quant.statements._builder", "MixedNodeBuilder")]
 #[pyclass(name = "MixedNodeBuilder", module = "finstack_quant.statements")]
 pub struct PyMixedNodeBuilder {

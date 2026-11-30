@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from finstack_quant.attribution import (
+    AttributionEnvelope,
     AttributionInputs,
     PnlAttribution,
     ReturnContributionResult,
@@ -23,8 +24,6 @@ from finstack_quant.attribution import (
     attribute_return_contribution,
     default_waterfall_order,
     pnl_bridge,
-    validate_attribution_json,
-    validate_return_contribution_json,
 )
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 
@@ -195,10 +194,10 @@ def test_attribute_pnl_missing_market_data_raises_key_error() -> None:
         )
 
 
-def test_validate_attribution_json_rejects_wrong_schema() -> None:
-    """Regression: validation applies the schema-version gate.
+def test_attribution_envelope_from_json_rejects_wrong_schema() -> None:
+    """Regression: envelope deserialization applies the schema-version gate.
 
-    The same gate execution applies — validation must not green-light
+    The same gate execution applies — deserialization must not green-light
     payloads that execute would reject.
     """
     envelope = {
@@ -213,7 +212,7 @@ def test_validate_attribution_json_rejects_wrong_schema() -> None:
         },
     }
     with pytest.raises(ValueError, match=r"finstack_quant\.attribution/99"):
-        validate_attribution_json(json.dumps(envelope))
+        AttributionEnvelope.from_json(json.dumps(envelope))
 
 
 def test_empty_detail_dataframes_keep_schema_columns() -> None:
@@ -308,7 +307,6 @@ def test_attribute_return_contribution_dict_entrypoint() -> None:
         "factors": [{"factor": "value", "exposure": 0.10, "factor_return": 0.02}],
     }
 
-    validate_return_contribution_json(json.dumps(spec))
     result = attribute_return_contribution(json.loads(json.dumps(spec)))
     with pytest.raises(TypeError, match="spec must be a dict"):
         attribute_return_contribution(json.dumps(spec))
@@ -354,8 +352,6 @@ def test_return_contribution_rejects_derived_overflow(positions: list[dict], fac
     for supplied in (spec, json.loads(json.dumps(spec))):
         with pytest.raises(ValueError, match="finite"):
             attribute_return_contribution(supplied)
-    with pytest.raises(ValueError, match="finite"):
-        validate_return_contribution_json(json.dumps(spec))
 
 
 @pytest.mark.parametrize("method", ["parallel", {"waterfall": default_waterfall_order()}, {"taylor": {}}])

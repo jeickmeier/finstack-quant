@@ -382,7 +382,7 @@ test('financial model derivations preserve literal metadata and the source model
   assert.equal(derived.meta.literal, '{"revision":1}');
   assert.equal(derived.meta.currency, 'USD');
   assert.equal(original.meta, undefined);
-  const resumed = statements.financialModelSpecToBuilder(derived);
+  const resumed = statements.ModelBuilder.fromSpec(derived);
   resumed.asMoney('margin', 'revenue * 0.5');
   const extended = resumed.build();
   assert.equal(statements.financialModelHasNode(extended, 'margin'), true);

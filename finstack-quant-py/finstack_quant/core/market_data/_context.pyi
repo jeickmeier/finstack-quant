@@ -246,8 +246,8 @@ class MarketContext:
         Examples
         --------
         >>> from finstack_quant.core.market_data import MarketContext
-        >>> MarketContext().is_empty()
-        True
+        >>> bool(MarketContext())
+        False
 
         """
         ...
@@ -922,28 +922,6 @@ class MarketContext:
         """
         ...
 
-    def contains(self, id: str) -> bool:
-        """
-        Whether any object is stored under ``id``.
-
-        Parameters
-        ----------
-        id : str
-            Identifier to look up across curves, surfaces, scalars, series,
-            indices and credit indices.
-
-        Returns
-        -------
-        bool
-            ``True`` when some object is stored under that identifier in any
-            of those categories, ``False`` otherwise.
-
-        Notes
-        -----
-        This method does not raise; an unknown identifier returns ``False``.
-        """
-        ...
-
     def curve_ids(self) -> list[str]:
         """
         Identifiers of all stored term-structure curves.
@@ -956,22 +934,6 @@ class MarketContext:
         Notes
         -----
         This method does not raise; an empty context returns an empty list.
-        """
-        ...
-
-    def is_empty(self) -> bool:
-        """
-        Whether nothing has been inserted.
-
-        Returns
-        -------
-        bool
-            ``True`` when the context holds no curves, surfaces, scalars,
-            series, indices, dividend schedules, FX matrix (``len(ctx) == 0``).
-
-        Notes
-        -----
-        This method does not raise.
         """
         ...
 
@@ -1029,20 +991,20 @@ class MarketContext:
         Returns
         -------
         int
-            Stored object count; ``0`` exactly when ``is_empty()`` is true.
+            Stored object count; ``0`` when the context is empty.
         """
         ...
 
     def __bool__(self) -> bool:
         """
-        ``True`` when anything has been inserted (``not is_empty()``).
+        ``True`` when anything has been inserted (``len(self) > 0``).
 
         An FX-only context is truthy.
 
         Returns
         -------
         bool
-            ``not self.is_empty()``.
+            ``True`` when the context contains at least one object.
         """
         ...
 

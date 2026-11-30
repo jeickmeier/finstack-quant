@@ -2,8 +2,7 @@
 //!
 //! Typed covenant definitions (`Covenant`, `CovenantType`, `CovenantSpec`,
 //! `ThresholdSchedule`, `CovenantWaiver`, ...), the `CovenantEngine`
-//! evaluator, template packages, DataFrame-backed breach forecasting, and the
-//! JSON validators / `_json` template twins shared with WASM.
+//! evaluator, template packages, and DataFrame-backed breach forecasting.
 
 mod engine;
 mod forecast;
@@ -22,11 +21,6 @@ use spec::{
 
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
-mod operations;
-
-use operations::{
-    validate_covenant_engine_json, validate_covenant_report_json, validate_covenant_spec_json,
-};
 
 /// Register the `finstack_quant.covenants` Python namespace.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -55,9 +49,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(forecast::forecast_breaches, &m)?)?;
     m.add_function(wrap_pyfunction!(forecast::forecast_covenant, &m)?)?;
     m.add_function(wrap_pyfunction!(engine::reports_table, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_covenant_engine_json, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_covenant_report_json, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_covenant_spec_json, &m)?)?;
 
     let all = PyList::new(
         py,
@@ -81,9 +72,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "forecast_breaches",
             "forecast_covenant",
             "reports_table",
-            "validate_covenant_engine_json",
-            "validate_covenant_report_json",
-            "validate_covenant_spec_json",
         ],
     )?;
     m.setattr("__all__", all)?;

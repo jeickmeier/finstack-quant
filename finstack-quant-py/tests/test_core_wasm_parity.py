@@ -496,8 +496,8 @@ CASES: dict[str, Callable[[], Any]] = {
     "market_context_queries": lambda: {
         "curve_ids": _market().curve_ids(),
         "stats": _market().stats(),
-        "contains": [_market().contains("USD-OIS"), _market().contains("missing")],
-        "is_empty": [_market().is_empty(), MarketContext().is_empty()],
+        "contains": ["USD-OIS" in _market(), "missing" in _market()],
+        "is_empty": [not _market(), not MarketContext()],
         "df": _market().get_discount("USD-OIS").df(1.0),
         "vol": volatility.get_surface_vol(_market().get_surface("SPX-VOL"), 0.75, 100.0),
         "series": _market().get_series("SOFR-FIXINGS").get_value("2025-01-06"),

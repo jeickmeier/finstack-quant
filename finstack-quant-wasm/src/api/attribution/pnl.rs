@@ -383,7 +383,7 @@ pub fn attribute_return_contribution_json(
 
 /// Validate a return-contribution specification and return its canonical JSON.
 ///
-/// Mirrors Python `validate_return_contribution_json`: the spec is parsed and
+/// Wraps Rust `validate_return_contribution_json`: the spec is parsed and
 /// executed, so a spec that validates here also computes.
 /// @param specJson - `ReturnContributionSpec` (object or JSON).
 /// @returns Canonical compact spec JSON.

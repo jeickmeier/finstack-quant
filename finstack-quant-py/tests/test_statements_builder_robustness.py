@@ -47,7 +47,7 @@ def test_model_spec_derivations_preserve_literal_metadata_and_source() -> None:
     derived = original.with_meta("literal", '{"revision":1}').with_currency("USD")
     assert derived.meta == {"literal": '{"revision":1}', "currency": "USD"}
     assert original.meta == {}
-    resumed = derived.to_builder()
+    resumed = statements.ModelBuilder.from_spec(derived)
     resumed.compute("margin", "revenue * 0.5")
     assert resumed.build().has_node("margin")
     assert not derived.has_node("margin")

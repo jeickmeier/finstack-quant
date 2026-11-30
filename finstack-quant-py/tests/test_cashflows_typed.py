@@ -1080,14 +1080,11 @@ class TestCashFlowSchedule:
         assert schedule.to_pandas(outstanding=True)["outstanding"].tolist() == [100.0, 80.0, 80.0]
 
     def test_json_round_trip_matches_json_bridge(self) -> None:
-        from finstack_quant.cashflows import validate_cashflow_schedule_json
         from finstack_quant.cashflows.builder import CashFlowSchedule
 
         schedule = self._bond()
         payload = schedule.to_json()
-        # The typed schedule serializes to the same canonical JSON the bridge accepts.
-        canonical = validate_cashflow_schedule_json(payload)
-        round_tripped = CashFlowSchedule.from_json(canonical)
+        round_tripped = CashFlowSchedule.from_json(payload)
         assert len(round_tripped.get_flows()) == len(schedule.get_flows())
 
     def test_merge_cashflow_schedules(self) -> None:

@@ -529,10 +529,8 @@ class CashFlowSchedule(_FactoryOnly):
         Returns
         -------
         str
-            Canonical JSON encoding of the schedule, compatible with
-            :func:`finstack_quant.cashflows.validate_cashflow_schedule_json`
-            and other JSON-bridge functions on
-            ``finstack_quant.cashflows``.
+            Canonical JSON encoding of the schedule, accepted by
+            :meth:`from_json`.
 
         Raises
         ------

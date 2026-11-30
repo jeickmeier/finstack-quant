@@ -207,7 +207,7 @@ def test_pool_asset_rows_round_trip_through_the_typed_pool() -> None:
         PoolAsset.fixed_rate_bond("B1", usd(1.0), 0.05, MATURITY, DayCount.ACT_360).to_dict(),
     ])
     assert [row.id for row in pool.assets] == ["L0", "B1"]
-    assert pool.asset_records[0]["noi"] == {"amount": "1200000", "currency": "USD"}
+    assert pool.assets[0].noi == usd(1_200_000.0)
     with pytest.raises(ValueError, match="assets"):
         AssetPool("P", "cmbs", USD).with_assets(42)
     with pytest.raises(ValueError, match="rating"):

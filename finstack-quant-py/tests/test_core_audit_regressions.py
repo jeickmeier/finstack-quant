@@ -231,12 +231,12 @@ def test_market_context_len_and_bool_count_fx_collateral_and_dividends() -> None
     from finstack_quant.core.market_data import FxMatrix
 
     empty = MarketContext()
-    assert (len(empty), empty.is_empty(), bool(empty)) == (0, True, False)
+    assert (len(empty), bool(empty)) == (0, False)
 
     fx = FxMatrix(None)
     fx.set_quotes([(Currency("EUR"), Currency("USD"), 1.1)])
     fx_only = MarketContext().insert_fx(fx)
-    assert (len(fx_only), fx_only.is_empty(), bool(fx_only)) == (1, False, True)
+    assert (len(fx_only), bool(fx_only)) == (1, True)
     assert (fx_only or MarketContext()) is fx_only
 
     state = json.loads(MarketContext().to_json())
@@ -244,7 +244,7 @@ def test_market_context_len_and_bool_count_fx_collateral_and_dividends() -> None
         {"id": "AAPL-DIV", "underlying": "AAPL", "share_basis": "AAPL", "events": [], "currency": "USD"}
     ]
     dividends_only = MarketContext.from_json(json.dumps(state))
-    assert (len(dividends_only), dividends_only.is_empty(), bool(dividends_only)) == (1, False, True)
+    assert (len(dividends_only), bool(dividends_only)) == (1, True)
 
 
 # CORE-008: CreditIndexData issuer-level inputs and accessors.

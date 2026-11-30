@@ -29,7 +29,7 @@ def _evaluate(engine_json: str, metrics: object, as_of: object) -> dict[str, cov
 def test_covenant_template_roundtrip_and_evaluate() -> None:
     specs = _specs(covenants.CovenantTemplate.lbo_standard(5.0, 1.5, 1.2, 10_000_000.0))
 
-    canonical_engine = covenants.validate_covenant_engine_json(_engine_json(specs[0]))
+    canonical_engine = covenants.CovenantEngine.from_json(_engine_json(specs[0])).to_json()
     reports = _evaluate(
         canonical_engine,
         {"debt_to_ebitda": 4.0},
@@ -61,7 +61,7 @@ def test_loaded_engine_accepts_dict_metrics_and_specs_only_document() -> None:
     assert _evaluate(engine, json.loads(json.dumps(metrics)), "2026-03-31") == reports
     with pytest.raises(TypeError, match="metrics must be a dict"):
         _evaluate(engine, json.dumps(metrics), "2026-03-31")
-    assert json.loads(covenants.validate_covenant_engine_json(engine))["waivers"] == []
+    assert json.loads(covenants.CovenantEngine.from_json(engine).to_json())["waivers"] == []
 
 
 def test_loaded_engine_missing_metric_raises_key_error() -> None:
@@ -115,7 +115,8 @@ def test_covenant_report_json_roundtrip() -> None:
         "headroom": -0.1,
     }
 
-    canonical = json.loads(covenants.validate_covenant_report_json(json.dumps(report)))
+    typed = covenants.CovenantReport.from_json(json.dumps(report))
+    canonical = json.loads(typed.to_json())
 
     # Canonicalization stamps the policy envelope onto the report; every field
     # the caller supplied must survive it byte-for-byte.
@@ -124,7 +125,6 @@ def test_covenant_report_json_roundtrip() -> None:
     assert meta["numeric_mode"] == "f64"
     assert "mode" not in meta["rounding"]
 
-    typed = covenants.CovenantReport.from_json(json.dumps(report))
     assert typed.covenant_type == "Debt/EBITDA <= 5.00x"
     assert typed.covenant_id == "max_debt_to_ebitda"
     assert typed.passed is False
@@ -143,7 +143,7 @@ def test_covenant_engine_rejects_unknown_fields() -> None:
     }
 
     with pytest.raises(ValueError, match="unknown field"):
-        covenants.validate_covenant_engine_json(json.dumps(engine))
+        covenants.CovenantEngine.from_json(json.dumps(engine))
 
 
 def test_threshold_schedule_validation_maps_to_value_error() -> None:
@@ -154,7 +154,7 @@ def test_threshold_schedule_validation_maps_to_value_error() -> None:
     ]
 
     with pytest.raises(ValueError, match="duplicate date"):
-        covenants.validate_covenant_spec_json(json.dumps(spec))
+        covenants.CovenantSpec.from_json(json.dumps(spec))
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -1.0])
@@ -536,8 +536,7 @@ def test_metric_less_spec_matches_rust_and_its_json_round_trips() -> None:
     spec = covenants.CovenantSpec(covenant)
     assert spec.metric_id is None
     assert spec.denominator_metric_id == covenants.CovenantSpec(covenant, "lev").denominator_metric_id == "ebitda"
-    canonical = covenants.validate_covenant_spec_json(spec.to_json())
-    assert covenants.CovenantSpec.from_json(canonical) == spec
+    assert covenants.CovenantSpec.from_json(spec.to_json()) == spec
 
 
 def test_covenant_json_loaders_validate_configuration() -> None:

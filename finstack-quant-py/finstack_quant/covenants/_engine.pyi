@@ -495,8 +495,7 @@ class CovenantEngine:
         Returns
         -------
         str
-            Engine document accepted by :meth:`from_json` and
-            ``validate_covenant_engine_json``.
+            Engine document accepted by :meth:`from_json`.
 
         Raises
         ------

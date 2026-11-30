@@ -253,9 +253,10 @@ def test_calibrator_bad_config_raises() -> None:
         CreditCalibrator({"completely": "wrong"})
 
 
-def test_calibrator_reads_series_config_through_to_dict() -> None:
+def test_calibrator_rejects_series_config() -> None:
     config = _calibration_config()
-    assert CreditCalibrator(pd.Series(config)).config == CreditCalibrator(config).config
+    with pytest.raises(TypeError):
+        CreditCalibrator(pd.Series(config))
 
 
 @pytest.mark.parametrize("vol_model", ["garch", "egarch"])

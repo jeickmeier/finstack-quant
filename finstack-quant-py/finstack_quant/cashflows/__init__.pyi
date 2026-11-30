@@ -28,7 +28,6 @@ from finstack_quant.cashflows._schedule_json import (
     dated_flows as dated_flows,
     schedule_from_dated_flows as schedule_from_dated_flows,
     schedule_from_classified_flows as schedule_from_classified_flows,
-    validate_cashflow_schedule_json as validate_cashflow_schedule_json,
 )
 
 __all__ = [
@@ -42,5 +41,4 @@ __all__ = [
     "schedule_from_classified_flows",
     "schedule_from_dated_flows",
     "schema",
-    "validate_cashflow_schedule_json",
 ]

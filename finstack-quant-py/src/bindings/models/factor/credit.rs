@@ -27,23 +27,8 @@ use finstack_quant_factor::credit::calibration::{
 };
 use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, GenericFactorSpec, IssuerTags};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString, PyTuple, PyType};
+use pyo3::types::{PyDict, PyTuple, PyType};
 use std::collections::BTreeMap;
-
-/// Decode a typed factor input, honoring its explicit `to_dict()` adapter.
-fn deserialize_factor_input<'py, T: serde::de::DeserializeOwned + Send>(
-    py: Python<'py>,
-    obj: &Bound<'py, PyAny>,
-    label: &str,
-) -> PyResult<T> {
-    if !obj.is_instance_of::<PyDict>()
-        && !obj.is_instance_of::<PyString>()
-        && obj.hasattr("to_dict")?
-    {
-        return py_to_serde(py, &obj.call_method0("to_dict")?, label);
-    }
-    py_to_serde(py, obj, label)
-}
 
 #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel")]
 #[pyclass(
@@ -159,11 +144,11 @@ pub(crate) struct PyCreditCalibrator {
 /// Convert an optional calibration config from its dict.
 fn extract_calibration_config(
     py: Python<'_>,
-    config: Option<&Bound<'_, PyAny>>,
+    config: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<CreditCalibrationConfig> {
     match config {
         None => Ok(CreditCalibrationConfig::default()),
-        Some(obj) => deserialize_factor_input(py, obj, "CreditCalibrationConfig"),
+        Some(obj) => py_to_serde(py, obj.as_any(), "CreditCalibrationConfig"),
     }
 }
 
@@ -242,7 +227,7 @@ fn extract_issuer_f64_map(
         }
         return Ok(values_by_issuer);
     }
-    deserialize_factor_input(py, obj, label)
+    py_to_serde(py, obj, label)
 }
 
 /// Convert pandas, Polars, or Arrow objects into the Rust panel types and hand
@@ -251,7 +236,7 @@ fn inputs_from_dataframe(
     spreads: &Bound<'_, PyAny>,
     tags: &Bound<'_, PyAny>,
     generic: &Bound<'_, PyAny>,
-    generic_spec: &Bound<'_, PyAny>,
+    generic_spec: &Bound<'_, PyDict>,
     spread_durations: Option<&Bound<'_, PyAny>>,
     date_col: Option<&str>,
 ) -> PyResult<CreditCalibrationInputs> {
@@ -277,7 +262,7 @@ fn inputs_from_dataframe(
 
     let tag_map = extract_issuer_tags_map(py, tags, "issuer tags")?;
     let values = extract_f64_vec(generic, "generic")?;
-    let spec: GenericFactorSpec = deserialize_factor_input(py, generic_spec, "GenericFactorSpec")?;
+    let spec: GenericFactorSpec = py_to_serde(py, generic_spec.as_any(), "GenericFactorSpec")?;
 
     let spread_durations: BTreeMap<IssuerId, f64> = spread_durations
         .map(|obj| extract_issuer_f64_map(py, obj, "spread_durations", "duration"))
@@ -300,7 +285,7 @@ fn inputs_from_dataframe(
 impl PyCreditCalibrator {
     #[new]
     #[pyo3(signature = (config = None))]
-    fn new(py: Python<'_>, config: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+    fn new(py: Python<'_>, config: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let config = extract_calibration_config(py, config)?;
         Ok(Self {
             inner: finstack_quant_factor::credit::calibration::CreditCalibrator::new(config),
@@ -311,10 +296,10 @@ impl PyCreditCalibrator {
     fn calibrate(
         &self,
         py: Python<'_>,
-        inputs: &Bound<'_, PyAny>,
+        inputs: &Bound<'_, PyDict>,
     ) -> PyResult<PyCreditFactorModel> {
         let inputs: CreditCalibrationInputs =
-            deserialize_factor_input(py, inputs, "CreditCalibrationInputs")?;
+            py_to_serde(py, inputs.as_any(), "CreditCalibrationInputs")?;
         let model = py
             .detach(|| self.inner.calibrate(inputs))
             .map_err(core_to_py)?;
@@ -328,9 +313,9 @@ impl PyCreditCalibrator {
         spreads: &Bound<'_, PyAny>,
         tags: &Bound<'_, PyAny>,
         generic: &Bound<'_, PyAny>,
-        generic_spec: &Bound<'_, PyAny>,
+        generic_spec: &Bound<'_, PyDict>,
         spread_durations: Option<&Bound<'_, PyAny>>,
-        config: Option<&Bound<'_, PyAny>>,
+        config: Option<&Bound<'_, PyDict>>,
         date_col: Option<&str>,
     ) -> PyResult<PyCreditFactorModel> {
         let py = spreads.py();

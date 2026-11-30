@@ -500,22 +500,6 @@ class AssetPool:
         ...
 
     @property
-    def asset_records(self) -> list[dict[str, Any]]:
-        """
-        Loan-level assets in their ``PoolAsset`` serde shape.
-
-        Returns
-        -------
-        list[dict[str, Any]]
-            One dict per asset (empty when rep lines are used).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
     def assets(self) -> list[PoolAsset]:
         """
         Loan-level assets as typed :class:`PoolAsset` rows.

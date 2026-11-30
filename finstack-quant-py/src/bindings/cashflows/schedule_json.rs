@@ -35,19 +35,6 @@ pub(super) fn build_cashflow_schedule(
         .map_err(crate::errors::core_to_py)
 }
 
-#[doc = pydoc!("finstack_quant.cashflows._schedule_json", "validate_cashflow_schedule_json")]
-#[pyfunction]
-#[pyo3(text_signature = "(schedule_json)")]
-pub(super) fn validate_cashflow_schedule_json(
-    py: Python<'_>,
-    schedule_json: &str,
-) -> PyResult<String> {
-    py.detach(|| {
-        finstack_quant_cashflows::validate_cashflow_schedule_json(schedule_json)
-            .map_err(crate::errors::core_to_py)
-    })
-}
-
 #[doc = pydoc!("finstack_quant.cashflows._schedule_json", "dated_flows")]
 #[pyfunction]
 #[pyo3(text_signature = "(schedule)")]

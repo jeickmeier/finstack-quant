@@ -232,14 +232,6 @@ impl PyFinancialModelSpec {
 
 #[pymethods]
 impl PyFinancialModelSpec {
-    #[doc = pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.to_builder")]
-    fn to_builder(&self) -> PyResult<super::super::builder::PyModelBuilder> {
-        self.inner
-            .to_builder()
-            .map(super::super::builder::PyModelBuilder::from_inner)
-            .map_err(statements_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.with_meta")]
     fn with_meta(&self, key: &str, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "value")?;

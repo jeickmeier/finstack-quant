@@ -12,7 +12,6 @@ import pytest
 from finstack_quant.cashflows import (
     build_cashflow_schedule,
     dated_flows,
-    validate_cashflow_schedule_json,
 )
 from finstack_quant.cashflows.accrual import AccrualConfig, accrued_interest_amount
 from finstack_quant.cashflows.builder import CashFlowSchedule
@@ -158,7 +157,7 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     schedule = json.loads(schedule_json)
     assert schedule["meta"]["issue_date"] == "2024-08-31"
 
-    assert json.loads(validate_cashflow_schedule_json(schedule_json)) == schedule
+    assert json.loads(CashFlowSchedule.from_json(schedule_json).to_json()) == schedule
     flows = dated_flows(CashFlowSchedule.from_json(schedule_json))
     assert len(flows) == len(schedule["flows"])
     assert accrued_interest(schedule_json, "2025-02-28") > 0.0
@@ -337,11 +336,11 @@ def test_cashflows_reject_malformed_json_and_invalid_dates() -> None:
 
     # Validation/parse failures map to ValueError per the binding error contract
     # (finstack-quant-py/src/errors.rs `core_to_py`).
-    with pytest.raises(ValueError, match="invalid cashflow schedule JSON"):
-        validate_cashflow_schedule_json("{not json")
+    with pytest.raises(ValueError, match="CashFlowSchedule"):
+        CashFlowSchedule.from_json("{not json")
 
-    with pytest.raises(ValueError, match="invalid cashflow schedule JSON"):
-        validate_cashflow_schedule_json(
+    with pytest.raises(ValueError, match="CashFlowSchedule"):
+        CashFlowSchedule.from_json(
             json.dumps({
                 "schema_version": "finstack_quant.cashflows.schedule/1",
                 "schedule": json.loads(schedule_json),
@@ -399,7 +398,7 @@ def test_cashflows_reject_amortization_over_notional() -> None:
     })
 
     with pytest.raises(ValueError, match="principal repayments exceed outstanding"):
-        validate_cashflow_schedule_json(json.dumps(schedule))
+        CashFlowSchedule.from_json(json.dumps(schedule))
 
 
 @pytest.mark.parametrize(
@@ -421,7 +420,7 @@ def test_accrual_retains_contractual_day_count_context(
         business_day_convention="unadjusted",
         stub="long_back",
     )
-    raw = validate_cashflow_schedule_json(_schedule_json(json.dumps(spec)))
+    raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
     cfg = json.dumps({
         "method": "linear",
         "ex_coupon": None,
@@ -441,7 +440,7 @@ def test_icma_long_back_stub_preserves_february_roll_day_accrual() -> None:
         business_day_convention="unadjusted",
         stub="long_back",
     )
-    raw = validate_cashflow_schedule_json(_schedule_json(json.dumps(spec)))
+    raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
     cfg = json.dumps({
         "method": "linear",
         "ex_coupon": None,

@@ -13,7 +13,6 @@ use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_met
 use crate::errors::core_to_py;
 use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
-use crate::errors::type_error;
 use crate::errors::value_error;
 use finstack_quant_portfolio::PortfolioBuilder;
 use finstack_quant_portfolio::position::Position;
@@ -26,7 +25,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyDict;
 use pyo3::types::PyModule;
-use pyo3::types::PyString;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -214,24 +212,6 @@ impl PyPortfolio {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.from_spec")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(spec)")]
-    fn from_spec(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if spec.is_instance_of::<PyString>() {
-            return Err(type_error(
-                "Portfolio.from_spec takes the spec dict that to_spec() returns; \
-                 load JSON text with Portfolio.from_json",
-            ));
-        }
-        let spec: finstack_quant_portfolio::PortfolioSpec =
-            py_to_serde(py, spec, "portfolio spec")?;
-        let inner = py
-            .detach(move || finstack_quant_portfolio::Portfolio::from_spec(spec))
-            .map_err(portfolio_to_py)?;
-        Ok(Self::from_inner(inner))
-    }
-
     // Foreign operands compare unequal immediately. Portfolios with distinct backing
     // allocations compare by canonical JSON and propagate serialization errors.
     fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
@@ -247,13 +227,6 @@ impl PyPortfolio {
 
     fn __len__(&self) -> usize {
         self.inner.positions().len()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.to_spec")]
-    #[allow(clippy::wrong_self_convention)]
-    #[pyo3(text_signature = "($self)")]
-    fn to_spec<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.to_spec())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.positions_table")]

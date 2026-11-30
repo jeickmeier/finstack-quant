@@ -71,7 +71,7 @@ def _portfolio_valuation() -> object:
             extrapolation="extend",
         )
     )
-    return value_portfolio(Portfolio.from_spec(portfolio_spec), market)
+    return value_portfolio(Portfolio.from_json(json.dumps(portfolio_spec)), market)
 
 
 def test_to_arrow_long_returns_arrow_table_with_stream_protocol() -> None:
