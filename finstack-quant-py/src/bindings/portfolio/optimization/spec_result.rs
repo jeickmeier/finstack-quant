@@ -1,4 +1,4 @@
-use indexmap::{IndexMap, IndexSet};
+use indexmap::IndexMap;
 use pyo3::prelude::*;
 
 use pyo3::types::{PyDict, PyType};
@@ -6,13 +6,11 @@ use pyo3::types::{PyDict, PyType};
 use finstack_quant_portfolio::optimization::{
     CandidatePosition, PortfolioOptimizationResult, PortfolioOptimizationSpec, TradeUniverse,
 };
-use finstack_quant_portfolio::types::PositionId;
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 
 use super::enums::{PyMissingMetricPolicy, PyWeightingScheme};
@@ -377,29 +375,7 @@ serde_repr!(PyPortfolioOptimizationResult, "PortfolioOptimizationResult");
 
 impl PyPortfolioOptimizationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut positions: IndexSet<&PositionId> = IndexSet::new();
-        for map in [
-            &self.inner.current_weights,
-            &self.inner.optimal_weights,
-            &self.inner.weight_deltas,
-            &self.inner.implied_quantities,
-        ] {
-            positions.extend(map.keys());
-        }
-        let column = |source: &indexmap::IndexMap<PositionId, f64>| -> Vec<Option<f64>> {
-            positions
-                .iter()
-                .map(|id| source.get(*id).copied())
-                .collect()
-        };
-        let position_ids: Vec<String> = positions.iter().map(|id| id.as_str().to_owned()).collect();
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .nullable_f64("current_weight", column(&self.inner.current_weights))?
-            .nullable_f64("optimal_weight", column(&self.inner.optimal_weights))?
-            .nullable_f64("weight_delta", column(&self.inner.weight_deltas))?
-            .nullable_f64("implied_quantity", column(&self.inner.implied_quantities))?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.weights_table().map_err(core_to_py)?)
     }
 }
 

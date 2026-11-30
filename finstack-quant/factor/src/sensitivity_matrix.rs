@@ -4,6 +4,7 @@
 //! delta-based and full-repricing factor sensitivity engines.
 
 use crate::FactorId;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -297,6 +298,50 @@ impl SensitivityMatrix {
     #[must_use]
     pub fn as_slice(&self) -> &[f64] {
         &self.data
+    }
+
+    /// Look up the zero-based row index for a position identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `position_id` - Exact position identifier to locate in [`Self::position_ids`].
+    #[must_use]
+    pub fn position_index(&self, position_id: &str) -> Option<usize> {
+        self.position_ids.iter().position(|id| id == position_id)
+    }
+
+    /// Look up the zero-based column index for a factor identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `factor_id` - Exact factor identifier string to locate in [`Self::factor_ids`].
+    #[must_use]
+    pub fn factor_index(&self, factor_id: &str) -> Option<usize> {
+        self.factor_ids
+            .iter()
+            .position(|id| id.as_str() == factor_id)
+    }
+
+    /// Export the sensitivity matrix as a wide table with `position_id` followed
+    /// by one `Float64` column per factor in [`Self::factor_ids`] order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] if factor names repeat
+    /// or column validation fails.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let mut columns = Vec::with_capacity(1 + self.n_factors());
+        columns.push(TableColumn::new(
+            "position_id",
+            TableColumnData::String(self.position_ids.clone()),
+        ));
+        for (factor_idx, factor_id) in self.factor_ids.iter().enumerate() {
+            columns.push(TableColumn::new(
+                factor_id.as_str(),
+                TableColumnData::Float64(self.factor_deltas(factor_idx)?),
+            ));
+        }
+        TableEnvelope::new(columns, Default::default())
     }
 }
 

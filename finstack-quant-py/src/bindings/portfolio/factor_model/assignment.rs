@@ -9,8 +9,7 @@ use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::display_to_py;
+use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment")]
 #[pyclass(
@@ -143,42 +142,13 @@ impl PyFactorAssignmentReport {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.to_unmatched_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_unmatched_table(&self) -> PyResult<PyArrowTable> {
-        let rows = &self.inner.unmatched;
-        let position_ids: Vec<String> = rows
-            .iter()
-            .map(|e| e.position_id.as_str().to_owned())
-            .collect();
-        let dependencies: Vec<String> = rows
-            .iter()
-            .map(|e| serde_json::to_string(&e.dependency).map_err(display_to_py))
-            .collect::<PyResult<Vec<_>>>()?;
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .utf8("dependency_json", dependencies)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_unmatched_table().map_err(core_to_py)?)
     }
 }
 
 impl PyFactorAssignmentReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut position_ids: Vec<String> = Vec::new();
-        let mut factor_ids: Vec<String> = Vec::new();
-        let mut betas: Vec<f64> = Vec::new();
-        let mut dependencies: Vec<String> = Vec::new();
-        for assignment in &self.inner.assignments {
-            for (dependency, factor_id, beta) in &assignment.mappings {
-                position_ids.push(assignment.position_id.as_str().to_owned());
-                factor_ids.push(factor_id.as_str().to_owned());
-                betas.push(*beta);
-                dependencies.push(serde_json::to_string(dependency).map_err(display_to_py)?);
-            }
-        }
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .utf8("factor_id", factor_ids)?
-            .f64("beta", betas)?
-            .utf8("dependency_json", dependencies)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

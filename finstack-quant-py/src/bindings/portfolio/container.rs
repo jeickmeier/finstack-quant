@@ -10,7 +10,7 @@ use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::extract_boxed_instrument;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
+use crate::errors::core_to_py;
 use crate::errors::display_to_py;
 use crate::errors::portfolio_to_py;
 use crate::errors::type_error;
@@ -259,41 +259,7 @@ impl PyPortfolio {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.positions_table")]
     #[pyo3(text_signature = "($self)")]
     fn positions_table(&self) -> PyResult<PyArrowTable> {
-        let positions = self.inner.positions();
-        let position_ids: Vec<String> = positions
-            .iter()
-            .map(|p| p.position_id.as_str().to_owned())
-            .collect();
-        let entity_ids: Vec<String> = positions
-            .iter()
-            .map(|p| p.entity_id.as_str().to_owned())
-            .collect();
-        let instrument_ids: Vec<String> = positions
-            .iter()
-            .map(|p| p.instrument_id.as_str().to_owned())
-            .collect();
-        let instrument_types: Vec<String> = positions
-            .iter()
-            .map(|p| p.instrument.key().to_string())
-            .collect();
-        let quantities: Vec<f64> = positions.iter().map(|p| p.quantity).collect();
-        let units: Vec<String> = positions
-            .iter()
-            .map(|p| unit_label(&p.unit))
-            .collect::<PyResult<_>>()?;
-        let book_ids: Vec<Option<String>> = positions
-            .iter()
-            .map(|p| p.book_id.as_ref().map(|b| b.to_string()))
-            .collect();
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .utf8("entity_id", entity_ids)?
-            .utf8("instrument_id", instrument_ids)?
-            .utf8("instrument_type", instrument_types)?
-            .f64("quantity", quantities)?
-            .utf8("unit", units)?
-            .nullable_utf8("book_id", book_ids)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.positions_table().map_err(core_to_py)?)
     }
 
     fn __repr__(&self) -> String {
@@ -305,16 +271,6 @@ impl PyPortfolio {
             self.inner.positions().len()
         )
     }
-}
-
-/// Serde label for a position unit (``"units"``, ``"face_value"``,
-/// ``"percentage"`` or ``{"notional": ...}`` rendered as JSON).
-fn unit_label(unit: &PositionUnit) -> PyResult<String> {
-    let value = serde_json::to_value(unit).map_err(display_to_py)?;
-    Ok(match value {
-        serde_json::Value::String(s) => s,
-        other => other.to_string(),
-    })
 }
 
 /// Parse a position unit from ``None`` (units), a serde name string

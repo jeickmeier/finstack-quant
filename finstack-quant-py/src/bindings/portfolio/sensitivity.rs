@@ -8,7 +8,6 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::portfolio::container::PyPortfolio;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, display_to_py};
 use pyo3::prelude::*;
 
@@ -61,18 +60,14 @@ impl PySensitivityMatrix {
     ) -> PyResult<f64> {
         let position_idx = if let Ok(id) = position_idx.extract::<String>() {
             self.inner
-                .position_ids()
-                .iter()
-                .position(|position| *position == id)
+                .position_index(&id)
                 .ok_or_else(|| crate::errors::key_error(id))?
         } else {
             position_idx.extract::<usize>()?
         };
         let factor_idx = if let Ok(id) = factor_idx.extract::<String>() {
             self.inner
-                .factor_ids()
-                .iter()
-                .position(|factor| factor.as_str() == id)
+                .factor_index(&id)
                 .ok_or_else(|| crate::errors::key_error(id))?
         } else {
             factor_idx.extract::<usize>()?
@@ -108,18 +103,7 @@ impl PySensitivityMatrix {
 
 impl PySensitivityMatrix {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let position_ids: Vec<String> = self
-            .inner
-            .position_ids()
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let mut builder = TableBuilder::new().utf8("position_id", position_ids)?;
-        for (fi, factor_id) in self.inner.factor_ids().iter().enumerate() {
-            let col = self.inner.factor_deltas(fi).map_err(core_to_py)?.to_vec();
-            builder = builder.f64(factor_id.as_str(), col)?;
-        }
-        builder.build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
@@ -165,13 +149,7 @@ impl PyFactorPnlProfile {
 
 impl PyFactorPnlProfile {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        self.inner.validate().map_err(core_to_py)?;
-        let mut builder = TableBuilder::new().f64("shift", self.inner.shifts.clone())?;
-        for (pi, pid) in self.inner.position_ids.iter().enumerate() {
-            let column: Vec<f64> = self.inner.position_pnls.iter().map(|row| row[pi]).collect();
-            builder = builder.f64(pid.as_str(), column)?;
-        }
-        builder.build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

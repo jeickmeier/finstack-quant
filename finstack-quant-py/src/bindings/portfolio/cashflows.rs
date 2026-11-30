@@ -8,11 +8,9 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::portfolio_to_py;
+use crate::errors::{core_to_py, portfolio_to_py};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::types::CurveId;
-use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyDict;
@@ -65,30 +63,6 @@ impl PyPortfolioCashflows {
     ) -> Self {
         Self { inner }
     }
-
-    fn collapse(
-        &self,
-        py: Python<'_>,
-        market: PyRef<'_, PyMarketContext>,
-        base_currency: &Bound<'_, PyAny>,
-        as_of: &Bound<'_, PyAny>,
-        discount_curves: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<
-        IndexMap<
-            finstack_quant_core::dates::Date,
-            IndexMap<finstack_quant_core::cashflow::CFKind, finstack_quant_core::money::Money>,
-        >,
-    > {
-        let market = &market.inner;
-        let ccy = extract_currency(base_currency)?;
-        let as_of_date = py_to_date(as_of)?;
-        let curves = extract_discount_curve_map(discount_curves)?;
-        let cashflows = &self.inner;
-        py.detach(|| {
-            cashflows.collapse_to_base_by_date_kind(market, ccy, as_of_date, curves.as_ref())
-        })
-        .map_err(portfolio_to_py)
-    }
 }
 
 wire_methods!(
@@ -138,26 +112,7 @@ impl PyPortfolioCashflows {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.to_issues_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_issues_table(&self) -> PyResult<PyArrowTable> {
-        let issues = &self.inner.issues;
-        let position_ids: Vec<String> = issues
-            .iter()
-            .map(|i| i.position_id.as_str().to_owned())
-            .collect();
-        let instrument_ids: Vec<String> = issues
-            .iter()
-            .map(|i| i.instrument_id.as_str().to_owned())
-            .collect();
-        let instrument_types: Vec<String> = issues
-            .iter()
-            .map(|i| i.instrument_type.to_string())
-            .collect();
-        let messages: Vec<String> = issues.iter().map(|i| i.message.clone()).collect();
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .utf8("instrument_id", instrument_ids)?
-            .utf8("instrument_type", instrument_types)?
-            .utf8("message", messages)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_issues_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.net_in_currency_by_date")]
@@ -184,69 +139,28 @@ impl PyPortfolioCashflows {
         as_of: &Bound<'py, PyAny>,
         discount_curves: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<PyArrowTable> {
-        let collapsed = self.collapse(py, market, base_currency, as_of, discount_curves)?;
-        let mut dates = Vec::new();
-        let mut kinds = Vec::new();
-        let mut amounts = Vec::new();
-        let mut currencies = Vec::new();
-        for (date, per_kind) in &collapsed {
-            for (kind, money) in per_kind {
-                dates.push(date.to_string());
-                kinds.push(kind.to_string());
-                amounts.push(money.amount());
-                currencies.push(money.currency().to_string());
-            }
-        }
-        TableBuilder::new()
-            .utf8("date", dates)?
-            .utf8("kind", kinds)?
-            .f64("amount", amounts)?
-            .utf8("currency", currencies)?
-            .build()
+        let market = &market.inner;
+        let ccy = extract_currency(base_currency)?;
+        let as_of_date = py_to_date(as_of)?;
+        let curves = extract_discount_curve_map(discount_curves)?;
+        let cashflows = &self.inner;
+        let table = py
+            .detach(|| {
+                cashflows.collapse_to_base_by_date_kind_table(
+                    market,
+                    ccy,
+                    as_of_date,
+                    curves.as_ref(),
+                )
+            })
+            .map_err(portfolio_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
 impl PyPortfolioCashflows {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let events = &self.inner.events;
-        let position_ids: Vec<String> = events
-            .iter()
-            .map(|e| e.position_id.as_str().to_owned())
-            .collect();
-        let instrument_ids: Vec<String> = events
-            .iter()
-            .map(|e| e.instrument_id.as_str().to_owned())
-            .collect();
-        let instrument_types: Vec<String> = events
-            .iter()
-            .map(|e| e.instrument_type.to_string())
-            .collect();
-        let dates: Vec<String> = events.iter().map(|e| e.date.to_string()).collect();
-        let amounts: Vec<f64> = events.iter().map(|e| e.amount.amount()).collect();
-        let currencies: Vec<String> = events
-            .iter()
-            .map(|e| e.amount.currency().to_string())
-            .collect();
-        let kinds: Vec<String> = events.iter().map(|e| e.kind.to_string()).collect();
-        let reset_dates: Vec<Option<String>> = events
-            .iter()
-            .map(|e| e.reset_date.map(|d| d.to_string()))
-            .collect();
-        let accrual_factors: Vec<f64> = events.iter().map(|e| e.accrual_factor).collect();
-        let rates: Vec<Option<f64>> = events.iter().map(|e| e.rate).collect();
-
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .utf8("instrument_id", instrument_ids)?
-            .utf8("instrument_type", instrument_types)?
-            .utf8("date", dates)?
-            .f64("amount", amounts)?
-            .utf8("currency", currencies)?
-            .utf8("kind", kinds)?
-            .nullable_utf8("reset_date", reset_dates)?
-            .f64("accrual_factor", accrual_factors)?
-            .nullable_f64("rate", rates)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 

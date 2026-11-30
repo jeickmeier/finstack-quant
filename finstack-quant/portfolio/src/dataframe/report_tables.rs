@@ -1,9 +1,13 @@
 //! Typed tables for portfolio reports.
 
+use crate::Portfolio;
 use crate::attribution::{PortfolioAttribution, ReconciliationReport};
 use crate::brinson::{BrinsonPeriodResult, CarinoLinkedAttribution, SectorEffect};
+use crate::cashflows::PortfolioCashflows;
 use crate::factor_brinson::FactorBrinsonResult;
-use crate::factor_model::{StressPnl, WhatIfResult};
+use crate::factor_model::{
+    CreditVolReport, FactorAssignmentReport, PositionVolContribution, StressPnl, WhatIfResult,
+};
 use crate::fi_attribution::{FiAttributionResult, FiCarinoLinkedResult};
 use crate::grid_attribution::{GridAttributionResult, GridCarinoLinkedResult};
 use crate::margin::{NettingSetMargin, PortfolioMarginResult};
@@ -11,21 +15,28 @@ use crate::materialization::MaterializationReport;
 use crate::metrics::PortfolioMetrics;
 use crate::optimization::{PortfolioOptimizationResult, TradeSpec};
 use crate::performance::LinkedReturn;
+use crate::position::PositionUnit;
 use crate::primitive::PortfolioPrimitiveExposureReport;
 use crate::replay::ReplayResult;
 use crate::scenarios::{ScenarioPnl, ScenarioPnlBatchItem};
+use crate::sensitivity::FactorPnlProfile;
 use crate::types::PositionId;
 use crate::{
     allocation::WeightAllocationResult,
     excess_return::{DurationCellTable, ExcessReturnResult},
 };
 use finstack_quant_attribution::PnlAttribution;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData as ColumnData, TableEnvelope};
+use finstack_quant_core::types::CurveId;
 use finstack_quant_core::wire::serde_label;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations::metrics::MetricId;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
+use std::collections::HashMap;
 use std::iter::repeat_n;
 
 // These reports have nullable column schemas. For floats, missing or
@@ -931,5 +942,415 @@ impl PortfolioOptimizationResult {
     /// columns fail table validation.
     pub fn to_trade_table(&self) -> Result<TableEnvelope> {
         trade_table(&self.trades)
+    }
+
+    /// Export position weights, weight deltas, and implied quantities joined
+    /// across all weight maps in first-appearance position order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn weights_table(&self) -> Result<TableEnvelope> {
+        let mut positions: IndexSet<&PositionId> = IndexSet::new();
+        for map in [
+            &self.current_weights,
+            &self.optimal_weights,
+            &self.weight_deltas,
+            &self.implied_quantities,
+        ] {
+            positions.extend(map.keys());
+        }
+        let lookup = |source: &IndexMap<PositionId, f64>| -> Vec<Option<f64>> {
+            positions
+                .iter()
+                .map(|id| source.get(*id).copied())
+                .collect()
+        };
+        let position_ids = positions.iter().map(|id| id.as_str().to_owned()).collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("position_id", ColumnData::String(position_ids)),
+                TableColumn::new(
+                    "current_weight",
+                    ColumnData::NullableFloat64(lookup(&self.current_weights)),
+                ),
+                TableColumn::new(
+                    "optimal_weight",
+                    ColumnData::NullableFloat64(lookup(&self.optimal_weights)),
+                ),
+                TableColumn::new(
+                    "weight_delta",
+                    ColumnData::NullableFloat64(lookup(&self.weight_deltas)),
+                ),
+                TableColumn::new(
+                    "implied_quantity",
+                    ColumnData::NullableFloat64(lookup(&self.implied_quantities)),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+fn position_unit_label(unit: &PositionUnit) -> Result<String> {
+    let value = serde_json::to_value(unit).map_err(|error| Error::Validation(error.to_string()))?;
+    Ok(match value {
+        serde_json::Value::String(label) => label,
+        other => other.to_string(),
+    })
+}
+
+impl Portfolio {
+    /// Export the portfolio's positions as a columnar table in portfolio order.
+    ///
+    /// Columns: `position_id`, `entity_id`, `instrument_id`, `instrument_type`,
+    /// `quantity`, `unit`, and nullable `book_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a position unit cannot be encoded or column
+    /// validation fails.
+    pub fn positions_table(&self) -> Result<TableEnvelope> {
+        let positions = self.positions();
+        let position_ids = positions
+            .iter()
+            .map(|p| p.position_id.as_str().to_owned())
+            .collect();
+        let entity_ids = positions
+            .iter()
+            .map(|p| p.entity_id.as_str().to_owned())
+            .collect();
+        let instrument_ids = positions
+            .iter()
+            .map(|p| p.instrument_id.as_str().to_owned())
+            .collect();
+        let instrument_types = positions
+            .iter()
+            .map(|p| p.instrument.key().to_string())
+            .collect();
+        let quantities = positions.iter().map(|p| p.quantity).collect();
+        let units = positions
+            .iter()
+            .map(|p| position_unit_label(&p.unit))
+            .collect::<Result<Vec<_>>>()?;
+        let book_ids = positions
+            .iter()
+            .map(|p| p.book_id.as_ref().map(ToString::to_string))
+            .collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("position_id", ColumnData::String(position_ids)),
+                TableColumn::new("entity_id", ColumnData::String(entity_ids)),
+                TableColumn::new("instrument_id", ColumnData::String(instrument_ids)),
+                TableColumn::new("instrument_type", ColumnData::String(instrument_types)),
+                TableColumn::new("quantity", ColumnData::Float64(quantities)),
+                TableColumn::new("unit", ColumnData::String(units)),
+                TableColumn::new("book_id", ColumnData::NullableString(book_ids)),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl PortfolioCashflows {
+    /// Export the flat cashflow events ladder in payment-date order.
+    ///
+    /// Uses native civil dates (`Date` / `NullableDate`) for `date` and
+    /// `reset_date`, and flattens `Money` into `amount` and `currency`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let events = &self.events;
+        let position_ids = events
+            .iter()
+            .map(|e| e.position_id.as_str().to_owned())
+            .collect();
+        let instrument_ids = events
+            .iter()
+            .map(|e| e.instrument_id.as_str().to_owned())
+            .collect();
+        let instrument_types = events
+            .iter()
+            .map(|e| e.instrument_type.to_string())
+            .collect();
+        let dates = events.iter().map(|e| e.date).collect();
+        let amounts = events.iter().map(|e| e.amount.amount()).collect();
+        let currencies = events
+            .iter()
+            .map(|e| e.amount.currency().to_string())
+            .collect();
+        let kinds = events.iter().map(|e| e.kind.to_string()).collect();
+        let reset_dates = events.iter().map(|e| e.reset_date).collect();
+        let accrual_factors = events.iter().map(|e| e.accrual_factor).collect();
+        let rates = events.iter().map(|e| e.rate).collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("position_id", ColumnData::String(position_ids)),
+                TableColumn::new("instrument_id", ColumnData::String(instrument_ids)),
+                TableColumn::new("instrument_type", ColumnData::String(instrument_types)),
+                TableColumn::new("date", ColumnData::Date(dates)),
+                TableColumn::new("amount", ColumnData::Float64(amounts)),
+                TableColumn::new("currency", ColumnData::String(currencies)),
+                TableColumn::new("kind", ColumnData::String(kinds)),
+                TableColumn::new("reset_date", ColumnData::NullableDate(reset_dates)),
+                TableColumn::new("accrual_factor", ColumnData::Float64(accrual_factors)),
+                TableColumn::new("rate", ColumnData::NullableFloat64(rates)),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export cashflow extraction issues in recorded order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_issues_table(&self) -> Result<TableEnvelope> {
+        let issues = &self.issues;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "position_id",
+                    ColumnData::String(
+                        issues
+                            .iter()
+                            .map(|i| i.position_id.as_str().to_owned())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "instrument_id",
+                    ColumnData::String(
+                        issues
+                            .iter()
+                            .map(|i| i.instrument_id.as_str().to_owned())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "instrument_type",
+                    ColumnData::String(
+                        issues
+                            .iter()
+                            .map(|i| i.instrument_type.to_string())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "message",
+                    ColumnData::String(issues.iter().map(|i| i.message.clone()).collect()),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Collapse the cashflow ladder to base currency by `(date, kind)` and
+    /// return the result as a columnar table with native `Date` values.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context supplying FX spot rates and discount curves.
+    /// * `base_currency` - Reporting currency into which flows are converted.
+    /// * `as_of` - Spot/forward split valuation date.
+    /// * `discount_curves` - Optional map from currency to discount-curve ID;
+    ///   when absent or missing a currency, the ISO currency code is used.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if base-currency collapse fails or table validation fails.
+    pub fn collapse_to_base_by_date_kind_table(
+        &self,
+        market: &MarketContext,
+        base_currency: Currency,
+        as_of: Date,
+        discount_curves: Option<&HashMap<Currency, CurveId>>,
+    ) -> crate::Result<TableEnvelope> {
+        let collapsed =
+            self.collapse_to_base_by_date_kind(market, base_currency, as_of, discount_curves)?;
+        let mut dates = Vec::new();
+        let mut kinds = Vec::new();
+        let mut amounts = Vec::new();
+        let mut currencies = Vec::new();
+        for (date, per_kind) in &collapsed {
+            for (kind, money) in per_kind {
+                dates.push(*date);
+                kinds.push(kind.to_string());
+                amounts.push(money.amount());
+                currencies.push(money.currency().to_string());
+            }
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("date", ColumnData::Date(dates)),
+                TableColumn::new("kind", ColumnData::String(kinds)),
+                TableColumn::new("amount", ColumnData::Float64(amounts)),
+                TableColumn::new("currency", ColumnData::String(currencies)),
+            ],
+            IndexMap::new(),
+        )
+        .map_err(crate::Error::Core)
+    }
+}
+
+impl FactorPnlProfile {
+    /// Export the factor P&L profile as a wide table with `shift` followed by
+    /// one `Float64` column per position in [`Self::position_ids`] order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if profile validation fails or column names collide.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
+        let mut columns = Vec::with_capacity(1 + self.position_ids.len());
+        columns.push(TableColumn::new(
+            "shift",
+            ColumnData::Float64(self.shifts.clone()),
+        ));
+        for (pi, position_id) in self.position_ids.iter().enumerate() {
+            let column = self.position_pnls.iter().map(|row| row[pi]).collect();
+            columns.push(TableColumn::new(
+                position_id.as_str(),
+                ColumnData::Float64(column),
+            ));
+        }
+        TableEnvelope::new(columns, IndexMap::new())
+    }
+}
+
+impl FactorAssignmentReport {
+    /// Export matched dependency-to-factor mappings in long format.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a dependency cannot be encoded as JSON or column
+    /// validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let mut position_ids = Vec::new();
+        let mut factor_ids = Vec::new();
+        let mut betas = Vec::new();
+        let mut dependencies = Vec::new();
+        for assignment in &self.assignments {
+            for (dependency, factor_id, beta) in &assignment.mappings {
+                position_ids.push(assignment.position_id.as_str().to_owned());
+                factor_ids.push(factor_id.as_str().to_owned());
+                betas.push(*beta);
+                dependencies.push(
+                    serde_json::to_string(dependency)
+                        .map_err(|error| Error::Validation(error.to_string()))?,
+                );
+            }
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("position_id", ColumnData::String(position_ids)),
+                TableColumn::new("factor_id", ColumnData::String(factor_ids)),
+                TableColumn::new("beta", ColumnData::Float64(betas)),
+                TableColumn::new("dependency_json", ColumnData::String(dependencies)),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export unmatched market dependencies in report order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a dependency cannot be encoded as JSON or column
+    /// validation fails.
+    pub fn to_unmatched_table(&self) -> Result<TableEnvelope> {
+        let position_ids = self
+            .unmatched
+            .iter()
+            .map(|e| e.position_id.as_str().to_owned())
+            .collect();
+        let dependencies = self
+            .unmatched
+            .iter()
+            .map(|e| {
+                serde_json::to_string(&e.dependency)
+                    .map_err(|error| Error::Validation(error.to_string()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("position_id", ColumnData::String(position_ids)),
+                TableColumn::new("dependency_json", ColumnData::String(dependencies)),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl CreditVolReport {
+    /// Export volatility contributions by hierarchy level in report order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if column validation fails.
+    pub fn to_level_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "level_name",
+                    ColumnData::String(
+                        self.by_level.iter().map(|l| l.level_name.clone()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "total",
+                    ColumnData::Float64(self.by_level.iter().map(|l| l.total).collect()),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export volatility contributions by position in report order.
+    ///
+    /// When [`Self::by_position`] is `None`, returns an empty table preserving
+    /// the full column schema.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if column validation fails.
+    pub fn to_position_table(&self) -> Result<TableEnvelope> {
+        let rows: &[PositionVolContribution] = self.by_position.as_deref().unwrap_or_default();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "position_id",
+                    ColumnData::String(
+                        rows.iter()
+                            .map(|p| p.position_id.as_str().to_owned())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "factor_total",
+                    ColumnData::Float64(rows.iter().map(|p| p.factor_total).collect()),
+                ),
+                TableColumn::new(
+                    "idiosyncratic",
+                    ColumnData::Float64(rows.iter().map(|p| p.idiosyncratic).collect()),
+                ),
+                TableColumn::new(
+                    "total",
+                    ColumnData::Float64(rows.iter().map(|p| p.total).collect()),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export the primary level-breakdown table (alias for [`Self::to_level_table`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if column validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.to_level_table()
     }
 }

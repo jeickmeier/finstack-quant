@@ -78,13 +78,8 @@ impl PyWeightAllocationSpec {
                 if let Some((flat, nrows, ncols)) =
                     crate::bindings::dataframe_utils::extract_2d_f64(cov, "covariance")?
                 {
-                    if nrows != ncols {
-                        return Err(crate::errors::value_error(format!(
-                            "covariance must be square, got {nrows} x {ncols}"
-                        )));
-                    }
                     Some(if ncols == 0 {
-                        Vec::new()
+                        vec![Vec::new(); nrows]
                     } else {
                         flat.chunks_exact(ncols).map(|row| row.to_vec()).collect()
                     })

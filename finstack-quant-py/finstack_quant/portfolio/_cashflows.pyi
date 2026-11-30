@@ -255,9 +255,11 @@ class PortfolioCashflows(_FactoryOnly):
         ladder stays currency-safe: group by ``currency`` before summing.
 
         Columns: ``position_id``, ``instrument_id``, ``instrument_type``,
-        ``date`` (ISO 8601 string), ``amount`` (position-scaled), ``currency``,
+        ``date`` (Arrow ``date32`` / ``datetime.date``), ``amount``
+        (position-scaled), ``currency``,
         ``kind`` (``"fixed"``, ``"floating"``, ``"notional"``, ...),
-        ``reset_date`` (ISO 8601 string, ``None`` outside floating coupons),
+        ``reset_date`` (nullable Arrow ``date32`` / ``datetime.date``, ``None``
+        outside floating coupons),
         ``accrual_factor``, ``rate`` (``None`` when the event carries no rate).
 
         Returns
@@ -484,8 +486,9 @@ class PortfolioCashflows(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Columns ``date`` (ISO 8601 string), ``kind``, ``amount`` (float in
-            ``base_currency``), ``currency``; one row per ``(date, kind)``.
+            Columns ``date`` (Arrow ``date32`` / ``datetime.date``), ``kind``,
+            ``amount`` (float in ``base_currency``), ``currency``; one row per
+            ``(date, kind)``.
 
         Raises
         ------

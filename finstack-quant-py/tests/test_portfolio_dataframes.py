@@ -1255,8 +1255,9 @@ def test_portfolio_cashflows_to_dataframe() -> None:
     assert len(df) == len(cashflows)
     if len(df) > 0:
         assert set(df["currency"]) == {"USD"}
-        # Dates are ISO strings, never Rust date objects.
-        assert date.fromisoformat(df.iloc[0]["date"]) >= date.fromisoformat(AS_OF)
+        # Dates are native civil dates (Arrow Date32 -> datetime.date).
+        assert isinstance(df.iloc[0]["date"], date)
+        assert df.iloc[0]["date"] >= date.fromisoformat(AS_OF)
 
 
 def _portfolio_metrics() -> PortfolioMetrics:

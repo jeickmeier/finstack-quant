@@ -217,7 +217,8 @@ class TestCashflows:
         frame = cfs.collapse_to_base_by_date_kind(_market(), "USD", AS_OF).to_pandas()
         assert list(frame.columns) == ["date", "kind", "amount", "currency"]
         assert str(frame["amount"].dtype) == "float64"
-        assert frame.groupby("date", sort=False)["amount"].sum().to_dict() == pytest.approx(dict(net))
+        by_iso_date = {d.isoformat(): amt for d, amt in frame.groupby("date", sort=False)["amount"].sum().items()}
+        assert by_iso_date == pytest.approx(dict(net))
 
     @pytest.mark.parametrize("payment_date", ["wrong-date", "2025-02-30"])
     def test_cashflow_wire_loader_rejects_invalid_payment_dates(self, payment_date: str) -> None:

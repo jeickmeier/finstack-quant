@@ -10,8 +10,7 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::portfolio_to_py;
+use crate::errors::{core_to_py, portfolio_to_py};
 
 use crate::bindings::models::factor::risk::PyRiskDecomposition;
 
@@ -144,39 +143,19 @@ impl PyCreditVolReport {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.to_level_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_level_table(&self) -> PyResult<PyArrowTable> {
-        let rows = &self.inner.by_level;
-        let level_names: Vec<String> = rows.iter().map(|l| l.level_name.clone()).collect();
-        let totals: Vec<f64> = rows.iter().map(|l| l.total).collect();
-        TableBuilder::new()
-            .utf8("level_name", level_names)?
-            .f64("total", totals)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_level_table().map_err(core_to_py)?)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.to_position_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_position_table(&self) -> PyResult<PyArrowTable> {
-        let rows: &[PositionVolContribution] =
-            self.inner.by_position.as_deref().unwrap_or_default();
-        let position_ids: Vec<String> = rows
-            .iter()
-            .map(|p| p.position_id.as_str().to_owned())
-            .collect();
-        let factor_totals: Vec<f64> = rows.iter().map(|p| p.factor_total).collect();
-        let idiosyncratic: Vec<f64> = rows.iter().map(|p| p.idiosyncratic).collect();
-        let totals: Vec<f64> = rows.iter().map(|p| p.total).collect();
-        TableBuilder::new()
-            .utf8("position_id", position_ids)?
-            .f64("factor_total", factor_totals)?
-            .f64("idiosyncratic", idiosyncratic)?
-            .f64("total", totals)?
-            .build()
+        PyArrowTable::from_envelope(&self.inner.to_position_table().map_err(core_to_py)?)
     }
 }
 
 impl PyCreditVolReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        self.to_level_table()
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
 }
 
