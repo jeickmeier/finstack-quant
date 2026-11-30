@@ -12,7 +12,6 @@ py_typed_instrument!(
     InterestRateFutureOption,
     PyInterestRateFutureOptionBuilder("InterestRateFutureOptionBuilder"),
     InterestRateFutureOptionBuilder,
-    InterestRateFutureOption,
     module = "finstack_quant.valuations.instruments._interest_rate_future_option",
     seed = InterestRateFutureOption::builder(),
     future_option,

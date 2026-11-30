@@ -18,7 +18,6 @@ py_typed_instrument!(
     CommoditySwaption,
     PyCommoditySwaptionBuilder("CommoditySwaptionBuilder"),
     CommoditySwaptionBuilder,
-    CommoditySwaption,
     module = "finstack_quant.valuations.instruments._commodity_swaption",
     seed = CommoditySwaption::builder(),
     example,
@@ -40,6 +39,8 @@ py_instrument_getters!(PyCommoditySwaption("CommoditySwaption", module = "finsta
     business_day_convention -> PyResult<String> = label(&s.inner.business_day_convention);
 
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", module = "finstack_quant.valuations.instruments._commodity_swaption") |slf| {
@@ -49,8 +50,8 @@ py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", modul
     underlying(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "underlying")?;
     } => |b| b.underlying(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -91,7 +92,6 @@ py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", modul
 
 py_py_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant.valuations.instruments._commodity_swaption") |s, py, 'py| {
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     underlying_start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.underlying_start_date);
     underlying_maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.underlying_maturity);

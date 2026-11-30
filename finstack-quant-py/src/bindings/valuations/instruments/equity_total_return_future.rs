@@ -15,7 +15,6 @@ py_typed_instrument!(
     EquityTotalReturnFuture,
     PyEquityTotalReturnFutureBuilder("EquityTotalReturnFutureBuilder"),
     EquityTotalReturnFutureBuilder,
-    EquityTotalReturnFuture,
     module = "finstack_quant.valuations.instruments._equity_total_return_future",
     seed = EquityTotalReturnFuture::builder(),
     instrument_expiry,

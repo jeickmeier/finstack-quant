@@ -16,7 +16,6 @@ py_typed_instrument!(
     CommodityFuture,
     PyCommodityFutureBuilder("CommodityFutureBuilder"),
     CommodityFutureBuilder,
-    CommodityFuture,
     module = "finstack_quant.valuations.instruments._commodity_future",
     seed = CommodityFuture::builder(),
     instrument_expiry,

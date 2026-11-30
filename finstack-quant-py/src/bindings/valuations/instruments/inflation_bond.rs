@@ -23,7 +23,6 @@ py_typed_instrument!(
     InflationLinkedBond,
     PyInflationLinkedBondBuilder("InflationLinkedBondBuilder"),
     InflationLinkedBondBuilder,
-    InflationLinkedBond,
     module = "finstack_quant.valuations.instruments._inflation_bond",
     seed = InflationLinkedBond::builder(),
     instrument_expiry,

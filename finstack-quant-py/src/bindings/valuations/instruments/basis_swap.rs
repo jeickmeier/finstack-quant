@@ -13,7 +13,6 @@ py_typed_instrument!(
     BasisSwap,
     PyBasisSwapBuilder("BasisSwapBuilder"),
     BasisSwapBuilder,
-    BasisSwap,
     module = "finstack_quant.valuations.instruments._basis_swap",
     seed = BasisSwap::builder(),
     instrument_expiry,

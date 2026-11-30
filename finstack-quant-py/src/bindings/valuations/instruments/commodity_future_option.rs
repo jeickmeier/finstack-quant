@@ -12,7 +12,6 @@ py_typed_instrument!(
     CommodityFutureOption,
     PyCommodityFutureOptionBuilder("CommodityFutureOptionBuilder"),
     CommodityFutureOptionBuilder,
-    CommodityFutureOption,
     module = "finstack_quant.valuations.instruments._commodity_future_option",
     seed = CommodityFutureOption::builder(),
     future_option,

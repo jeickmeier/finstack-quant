@@ -363,25 +363,6 @@ pub struct PyScenarioTable {
 
 #[pymethods]
 impl PyScenarioTable {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "ScenarioTable.cells")]
-    #[getter]
-    fn cells(&self) -> Vec<BTreeMap<String, f64>> {
-        self.inner
-            .cells
-            .iter()
-            .map(|cell| {
-                let mut map = BTreeMap::new();
-                map.insert("cpr".to_string(), cell.cpr);
-                map.insert("cdr".to_string(), cell.cdr);
-                map.insert("severity".to_string(), cell.severity);
-                map.insert("price".to_string(), cell.price);
-                map.insert("wal".to_string(), cell.wal);
-                map.insert("writedown".to_string(), cell.writedown);
-                map
-            })
-            .collect()
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "ScenarioTable(tranche_id={:?}, cells={})",
@@ -390,6 +371,16 @@ impl PyScenarioTable {
         )
     }
 }
+
+crate::bindings::macros::serde_getters!(
+    PyScenarioTable(
+        "ScenarioTable",
+        module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics"
+    ) | s
+        | {
+            cells = &s.inner.cells;
+        }
+);
 
 crate::bindings::macros::wire_methods!(
     PyScenarioTable,

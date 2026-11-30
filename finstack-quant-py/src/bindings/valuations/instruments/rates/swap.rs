@@ -21,7 +21,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::rates::irs::InterestRateSwap,
     PyInterestRateSwapBuilder("InterestRateSwapBuilder"),
     InterestRateSwapBuilder,
-    InterestRateSwap,
     module = "finstack_quant.valuations.instruments._rates.swap",
     seed = finstack_quant_valuations::instruments::rates::irs::InterestRateSwap::builder(),
     instrument_expiry,
@@ -60,29 +59,20 @@ py_instrument_getters!(PyInterestRateSwap("InterestRateSwap", module = "finstack
 });
 
 py_builder_setters!(PyInterestRateSwapBuilder("InterestRateSwapBuilder", module = "finstack_quant.valuations.instruments._rates.swap") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     side(value: &str) {
         let side = parse_label(value, "side")?;
     } => |b| b.side(side);
-    #[pyo3(text_signature = "($self, value)")]
     fixed_leg(value: PyRef<'_, PyFixedLegSpec>) => |b| b.fixed_leg(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     float_leg(value: PyRef<'_, PyFloatLegSpec>) => |b| b.float_leg(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     adjust_fixed_accrual_dates(value: bool) => |b| b.adjust_fixed_accrual_dates(value);
-    #[pyo3(text_signature = "($self, value)")]
     adjust_float_accrual_dates(value: bool) => |b| b.adjust_float_accrual_dates(value);
-    #[pyo3(text_signature = "($self, value)")]
     margin_spec(value: &Bound<'_, PyAny>) {
         let spec = crate::bindings::margin::types::extract_otc_margin_spec(value)?;
     } => |b| b.margin_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

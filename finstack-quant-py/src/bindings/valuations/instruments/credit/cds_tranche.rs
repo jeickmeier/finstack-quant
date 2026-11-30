@@ -152,7 +152,7 @@ crate::bindings::macros::py_getters!(PyCdsTrancheParams |s| {
 py_typed_instrument!(
     PyCdsTranche("CdsTranche"), finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche,
     PyCdsTrancheBuilder("CdsTrancheBuilder"), CdsTrancheBuilder,
-    CdsTranche, module = "finstack_quant.valuations.instruments._credit.cds_tranche", seed = finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche::builder(),
+    module = "finstack_quant.valuations.instruments._credit.cds_tranche", seed = finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche::builder(),
     instrument_expiry,
     example,
 );
@@ -224,70 +224,49 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     index_name(value: &str) => |b| b.index_name(value.to_string());
-    #[pyo3(text_signature = "($self, value)")]
     series(value: u16) => |b| b.series(value);
-    #[pyo3(text_signature = "($self, value)")]
     attach_pct(value: f64) => |b| b.attach_pct(value);
-    #[pyo3(text_signature = "($self, value)")]
     detach_pct(value: f64) => |b| b.detach_pct(value);
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let maturity = py_to_date(value)?;
     } => |b| b.maturity(maturity);
-    #[pyo3(text_signature = "($self, value)")]
     coupon_bp(value: &Bound<'_, PyAny>) {
         let bp = extract_basis_points(value, "coupon_bp")?;
     } => |b| b.coupon_bp(bp);
-    #[pyo3(text_signature = "($self, value)")]
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(tenor);
-    #[pyo3(text_signature = "($self, value)")]
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
-    #[pyo3(text_signature = "($self, value)")]
     business_day_convention(value: &Bound<'_, PyAny>) {
         let convention = extract_business_day_convention(value)?;
     } => |b| b.business_day_convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     calendar_id(value: &str) => |b| b.calendar_id(value.into());
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     credit_index_id(value: &str) => |b| b.credit_index_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     side(value: &str) {
         let side: PayReceive = parse_label(value, "side")?;
     } => |b| b.side(side);
-    #[pyo3(text_signature = "($self, value)")]
     start_date(value: &Bound<'_, PyAny>) {
         let start_date = py_to_date(value)?;
     } => |b| b.start_date(start_date);
-    #[pyo3(text_signature = "($self, value)")]
     realized_loss(value: f64) => |b| b.realized_loss(value);
-    #[pyo3(text_signature = "($self, value)")]
     date_regime(value: &str) {
         let regime: finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime =
             value.parse().map_err(crate::errors::core_to_py)?;
     } => |b| b.date_regime(regime);
-    #[pyo3(text_signature = "($self, value)")]
     stub(value: &Bound<'_, PyAny>) {
         let stub = extract_stub_kind_or(value, StubKind::ShortFront)?;
     } => |b| b.stub(stub);
-    #[pyo3(text_signature = "($self, value)")]
     upfront(value: &Bound<'_, PyAny>) {
         let (date, money) = dated_money_from_py(value, "upfront")?;
     } => |b| b.upfront((date, money));
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

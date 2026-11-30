@@ -33,7 +33,6 @@ py_typed_instrument!(
     StructuredCredit,
     PyStructuredCreditBuilder("StructuredCreditBuilder"),
     StructuredCreditBuilder,
-    StructuredCredit,
     module = "finstack_quant.valuations.instruments._structured_credit.deal",
     seed = StructuredCredit::builder(),
     instrument_expiry,
@@ -199,172 +198,133 @@ py_instrument_getters!(PyStructuredCredit("StructuredCredit", module = "finstack
 });
 
 py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module = "finstack_quant.valuations.instruments._structured_credit.deal") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     deal_type(value: &str) {
         let deal_type: DealType = parse_label(value, "deal_type")?;
     } => |b| b.deal_type(deal_type);
-    #[pyo3(text_signature = "($self, value)")]
     pool(value: PyRef<'_, PyAssetPool>) => |b| b.pool(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     tranches(value: PyRef<'_, PyTrancheStructure>) => |b| b.tranches(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     closing_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.closing_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     first_payment_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.first_payment_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     quote_settlement_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.quote_settlement_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.maturity(date);
-    #[pyo3(text_signature = "($self, value)")]
     frequency(value: &Bound<'_, PyAny>) {
         let frequency = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(frequency);
-    #[pyo3(text_signature = "($self, value)")]
     calendar_id(value: &str) => |b| b.calendar_id(value.into());
-    #[pyo3(text_signature = "($self, value)")]
     business_day_convention(value: &str) {
         let business_day_convention: BusinessDayConvention =
             value.parse().map_err(crate::errors::core_to_py)?;
     } => |b| b.business_day_convention(business_day_convention);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     market_conditions(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let market_conditions: MarketConditions =
             crate::bindings::module_utils::py_to_serde(py, value, "market_conditions")?;
     } => |b| b.market_conditions(market_conditions);
-    #[pyo3(text_signature = "($self, value)")]
     waterfall_rules(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let waterfall_rules: WaterfallRules =
             crate::bindings::module_utils::py_to_serde(py, value, "waterfall_rules")?;
     } => |b| b.waterfall_rules(waterfall_rules);
-    #[pyo3(text_signature = "($self, value)")]
     fees(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let fees: DealFees = crate::bindings::module_utils::py_to_serde(py, value, "fees")?;
     } => |b| b.fees(fees);
-    #[pyo3(text_signature = "($self, value)")]
     credit_model(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: CreditModelConfig =
             crate::bindings::module_utils::py_to_serde(py, value, "credit_model")?;
     } => |b| b.credit_model(converted);
-    #[pyo3(text_signature = "($self, value)")]
     prepayment_spec(value: &Bound<'_, PyAny>) {
         let spec =
             extract_typed_or_serde(value, "prepayment_spec", |spec: &PyPrepaymentModelSpec| {
                 spec.inner.clone()
             })?;
     } => |b| b.prepayment_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     default_spec(value: &Bound<'_, PyAny>) {
         let spec = extract_typed_or_serde(value, "default_spec", |spec: &PyDefaultModelSpec| {
             spec.inner.clone()
         })?;
     } => |b| b.default_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     recovery_spec(value: &Bound<'_, PyAny>) {
         let spec = extract_typed_or_serde(value, "recovery_spec", |spec: &PyRecoveryModelSpec| {
             spec.inner.clone()
         })?;
     } => |b| b.recovery_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     stochastic_prepay_spec(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
             crate::bindings::module_utils::py_to_serde(py, value, "stochastic_prepay_spec")?;
     } => |b| b.stochastic_prepay_spec(converted);
-    #[pyo3(text_signature = "($self, value)")]
     stochastic_default_spec(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
             crate::bindings::module_utils::py_to_serde(py, value, "stochastic_default_spec")?;
     } => |b| b.stochastic_default_spec(converted);
-    #[pyo3(text_signature = "($self, value)")]
     stochastic_recovery_spec(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
             crate::bindings::module_utils::py_to_serde(py, value, "stochastic_recovery_spec")?;
     } => |b| b.stochastic_recovery_spec(converted);
-    #[pyo3(text_signature = "($self, value)")]
     correlation_structure(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
             crate::bindings::module_utils::py_to_serde(py, value, "correlation_structure")?;
     } => |b| b.correlation_structure(converted);
-    #[pyo3(text_signature = "($self, value)")]
     delinquency(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::DelinquencyModel =
             crate::bindings::module_utils::py_to_serde(py, value, "delinquency")?;
     } => |b| b.delinquency(converted);
-    #[pyo3(text_signature = "($self, value)")]
     card(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::CardPortfolioSpec =
             crate::bindings::module_utils::py_to_serde(py, value, "card")?;
     } => |b| b.card(converted);
-    #[pyo3(text_signature = "($self, value)")]
     coverage_triggers(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: Vec<finstack_quant_valuations::instruments::fixed_income::structured_credit::CoverageTestSpec> =
             crate::bindings::module_utils::py_to_serde(py, value, "coverage_triggers")?;
     } => |b| b.coverage_triggers(converted);
-    #[pyo3(text_signature = "($self, value)")]
     coverage_rules(value: &Bound<'_, PyAny>) {
         let rules = extract_typed_or_serde(value, "coverage_rules", |rules: &PyCoverageRules| {
             rules.inner.clone()
         })?;
     } => |b| b.coverage_rules(rules);
-    #[pyo3(text_signature = "($self, value)")]
     call_assumption(value: &Bound<'_, PyAny>) {
         let assumption = extract_typed_or_serde(
             value, "call_assumption", |assumption: &PyCallAssumption| assumption.inner.clone(),
         )?;
     } => |b| b.call_assumption(assumption);
-    #[pyo3(text_signature = "($self, value)")]
     waterfall(value: &Bound<'_, PyAny>) {
         let waterfall = extract_typed_or_serde(value, "waterfall", |waterfall: &PyWaterfall| {
             waterfall.inner.clone()
         })?;
     } => |b| b.waterfall(waterfall);
-    #[pyo3(text_signature = "($self, value)")]
     hedge_swaps(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let hedges = typed_list_from_py(py, value, "hedge_swaps", |hedge: &PyHedgeSwap| {
             hedge.inner.clone()
         })?;
     } => |b| b.hedge_swaps(hedges);
-    #[pyo3(text_signature = "($self, value)")]
     cleanup_call_decimal(value: f64) => |b| b.cleanup_call_decimal(value);
-    #[pyo3(text_signature = "($self, value)")]
     liquidation_price_pct(value: f64) => |b| b.liquidation_price_pct(value);
-    #[pyo3(text_signature = "($self, value)")]
     loss_allocation(value: &str) {
         let policy: LossAllocationPolicy = parse_label(value, "loss_allocation")?;
     } => |b| b.loss_allocation(policy);
-    #[pyo3(text_signature = "($self, value)")]
     tranche_draws(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let draws: Vec<TrancheDraw> =
             crate::bindings::module_utils::py_to_serde(py, value, "tranche_draws")?;
     } => |b| b.tranche_draws(draws);
-    #[pyo3(text_signature = "($self, value)")]
     tranche_readvance(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let spec: TrancheReadvance =
             crate::bindings::module_utils::py_to_serde(py, value, "tranche_readvance")?;
     } => |b| b.tranche_readvance(spec);
-    #[pyo3(text_signature = "($self, value)")]
     loss_recognition(value: &str) {
         let timing: LossRecognition = parse_label(value, "loss_recognition")?;
     } => |b| b.loss_recognition(timing);
-    #[pyo3(text_signature = "($self, value)")]
     principal_covers_senior_interest(value: bool) => |b| b.principal_covers_senior_interest(value);
-    #[pyo3(text_signature = "($self, value)")]
     deal_metadata(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let metadata: Metadata =
             crate::bindings::module_utils::py_to_serde(py, value, "deal_metadata")?;
     } => |b| b.deal_metadata(metadata);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attributes = attributes_from_py(value)?;
     } => |b| b.attributes(attributes);

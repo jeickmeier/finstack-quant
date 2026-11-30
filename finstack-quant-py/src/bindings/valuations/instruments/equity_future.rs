@@ -17,7 +17,6 @@ py_typed_instrument!(
     EquityFuture,
     PyEquityFutureBuilder("EquityFutureBuilder"),
     EquityFutureBuilder,
-    EquityFuture,
     module = "finstack_quant.valuations.instruments._equity_future",
     seed = EquityFuture::builder(),
     instrument_expiry,

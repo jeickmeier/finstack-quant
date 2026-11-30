@@ -223,7 +223,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex,
     PyCdsIndexBuilder("CdsIndexBuilder"),
     CdsIndexBuilder,
-    CdsIndex,
     module = "finstack_quant.valuations.instruments._credit.cds_index",
     seed =
         finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex::builder(),
@@ -303,64 +302,46 @@ crate::bindings::macros::wire_methods!(
 );
 
 py_builder_setters!(PyCdsIndexBuilder("CdsIndexBuilder", module = "finstack_quant.valuations.instruments._credit.cds_index") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     index_name(value: &str) => |b| b.index_name(value.to_string());
-    #[pyo3(text_signature = "($self, value)")]
     series(value: u16) => |b| b.series(value);
-    #[pyo3(text_signature = "($self, value)")]
     version(value: u16) => |b| b.version(value);
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     index_factor(value: f64) => |b| b.index_factor(value);
-    #[pyo3(text_signature = "($self, value)")]
     side(value: &str) {
         let side = parse_label(value, "side")?;
     } => |b| b.side(side);
-    #[pyo3(text_signature = "($self, value)")]
     convention(value: &str) {
         let convention = parse_label::<CdsConvention>(value, "convention")?;
     } => |b| b.convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     premium_leg(value: PyRef<'_, PyPremiumLegSpec>) {
         let leg = value.inner.clone();
     } => |b| b.premium_leg(leg);
-    #[pyo3(text_signature = "($self, value)")]
     protection_leg(value: PyRef<'_, PyProtectionLegSpec>) {
         let leg = value.inner.clone();
     } => |b| b.protection_leg(leg);
-    #[pyo3(text_signature = "($self, value)")]
     pricing(value: &str) {
         let pricing: IndexPricing = parse_label(value, "pricing")?;
     } => |b| b.pricing(pricing);
-    #[pyo3(text_signature = "($self, value)")]
     constituents(py: Python<'py>, value: &Bound<'py, PyAny>) {
         let constituents =
             typed_list_from_py(py, value, "constituents", |row: &PyCdsIndexConstituent| {
                 row.inner.clone()
             })?;
     } => |b| b.constituents(constituents);
-    #[pyo3(text_signature = "($self, value)")]
     num_constituents(value: u32) => |b| b.num_constituents(value);
-    #[pyo3(text_signature = "($self, value)")]
     valuation_convention(value: &str) {
         let convention: CdsValuationConvention = parse_label(value, "valuation_convention")?;
     } => |b| b.valuation_convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     include_valuation_date_cashflows(value: bool) => |b| b.include_valuation_date_cashflows(value);
-    #[pyo3(text_signature = "($self, value)")]
     upfront(value: &Bound<'_, PyAny>) {
         let (date, money) = dated_money_from_py(value, "upfront")?;
     } => |b| b.upfront((date, money));
-    #[pyo3(text_signature = "($self, value)")]
     margin_spec(value: &Bound<'_, PyAny>) {
         let spec = crate::bindings::margin::types::extract_otc_margin_spec(value)?;
     } => |b| b.margin_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

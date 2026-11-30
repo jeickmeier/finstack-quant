@@ -12,7 +12,6 @@ py_typed_instrument!(
     FxFutureOption,
     PyFxFutureOptionBuilder("FxFutureOptionBuilder"),
     FxFutureOptionBuilder,
-    FxFutureOption,
     module = "finstack_quant.valuations.instruments._fx_future_option",
     seed = FxFutureOption::builder(),
     future_option,

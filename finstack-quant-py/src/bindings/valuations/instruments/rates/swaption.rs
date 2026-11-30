@@ -24,7 +24,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::rates::swaption::Swaption,
     PySwaptionBuilder("SwaptionBuilder"),
     SwaptionBuilder,
-    Swaption,
     module = "finstack_quant.valuations.instruments._rates.swaption",
     seed = finstack_quant_valuations::instruments::rates::swaption::Swaption::builder(),
     example,
@@ -87,44 +86,32 @@ py_instrument_getters!(PySwaption("Swaption", module = "finstack_quant.valuation
 });
 
 py_builder_setters!(PySwaptionBuilder("SwaptionBuilder", module = "finstack_quant.valuations.instruments._rates.swaption") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     option_type(value: &str) {
         let option_type = parse_label(value, "option_type")?;
     } => |b| b.option_type(option_type);
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     expiry(value: &Bound<'_, PyAny>) {
         let expiry = py_to_date(value)?;
     } => |b| b.expiry(expiry);
-    #[pyo3(text_signature = "($self, value)")]
     settlement(value: &str) {
         let settlement = parse_label(value, "settlement")?;
     } => |b| b.settlement(settlement);
-    #[pyo3(text_signature = "($self, value)")]
     cash_settlement_method(value: &str) {
         let method = parse_label(value, "cash_settlement_method")?;
     } => |b| b.cash_settlement_method(method);
-    #[pyo3(text_signature = "($self, value)")]
     vol_model(value: &str) {
         let vol_model = parse_label(value, "vol_model")?;
     } => |b| b.vol_model(vol_model);
-    #[pyo3(text_signature = "($self, value)")]
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     underlying_fixed_leg(value: PyRef<'_, PyFixedLegSpec>) => |b| b.underlying_fixed_leg(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     underlying_float_leg(value: PyRef<'_, PyFloatLegSpec>) => |b| b.underlying_float_leg(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     sabr_params(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let sabr_params: finstack_quant_models::volatility::sabr::SabrParameters =
             py_to_serde(py, value, "sabr_params")?;
     } => |b| b.sabr_params(sabr_params);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

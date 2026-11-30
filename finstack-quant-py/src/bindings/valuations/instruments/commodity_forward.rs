@@ -17,7 +17,6 @@ py_typed_instrument!(
     CommodityForward,
     PyCommodityForwardBuilder("CommodityForwardBuilder"),
     CommodityForwardBuilder,
-    CommodityForward,
     module = "finstack_quant.valuations.instruments._commodity_forward",
     seed = CommodityForward::builder(),
     instrument_expiry,
@@ -48,6 +47,10 @@ py_instrument_getters!(PyCommodityForward("CommodityForward", module = "finstack
     settlement_calendar_id -> Option<String> = s.inner .settlement_calendar_id .as_ref() .map(ToString::to_string);
 
     settlement_business_day_convention -> PyResult<Option<String>> = s.inner .settlement_business_day_convention .as_ref() .map(label) .transpose();
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
+    settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
+
 });
 
 py_builder_setters!(PyCommodityForwardBuilder("CommodityForwardBuilder", module = "finstack_quant.valuations.instruments._commodity_forward") |slf| {
@@ -62,11 +65,11 @@ py_builder_setters!(PyCommodityForwardBuilder("CommodityForwardBuilder", module 
     maturity(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
-    settlement(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "settlement")?;
+    settlement(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "settlement")?;
     } => |b| b.settlement(value);
-    position(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "position")?;
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
     } => |b| b.position(value);
     contract_price(value: Option<f64>) => |b| b.contract_price_opt(value);
     quoted_forward(value: Option<f64>) => |b| b.quoted_forward_opt(value);
@@ -105,7 +108,5 @@ py_builder_setters!(PyCommodityForwardBuilder("CommodityForwardBuilder", module 
 py_py_getters!(PyCommodityForward("CommodityForward", module = "finstack_quant.valuations.instruments._commodity_forward") |s, py, 'py| {
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
-    settlement -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.settlement);
-    position -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.position);
     convention -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.convention);
 });

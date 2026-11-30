@@ -36,7 +36,6 @@ py_typed_instrument!(
     AssetBackedFacility,
     PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder"),
     AssetBackedFacilityBuilder,
-    AssetBackedFacility,
     module = "finstack_quant.valuations.instruments._asset_backed_facility.facility",
     seed = AssetBackedFacility::builder(),
     example,
@@ -220,69 +219,53 @@ crate::bindings::macros::py_getters!(PyFacilityProjection |s| {
 });
 
 py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", module = "finstack_quant.valuations.instruments._asset_backed_facility.facility") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) {
         let converted = InstrumentId::new(value.to_string());
     } => |b| b.id(converted);
-    #[pyo3(text_signature = "($self, value)")]
     collateral(value: PyRef<'_, PyAssetPool>) => |b| b.collateral(value.inner.clone());
-    #[pyo3(text_signature = "($self, value)")]
     borrowing_base_rules(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let rules: BorrowingBaseRules =
             crate::bindings::module_utils::py_to_serde(py, value, "borrowing_base_rules")?;
     } => |b| b.borrowing_base_rules(rules);
-    #[pyo3(text_signature = "($self, value)")]
     commitment(value: &Bound<'_, PyAny>) {
         let money = money_from_py(value, "commitment")?;
     } => |b| b.commitment(money);
-    #[pyo3(text_signature = "($self, value)")]
     drawn(value: &Bound<'_, PyAny>) {
         let money = money_from_py(value, "drawn")?;
     } => |b| b.drawn(money);
-    #[pyo3(text_signature = "($self, value)")]
     rate(value: &Bound<'_, PyAny>) {
         let spec = crate::bindings::valuations::convert::extract_rate_spec(value)?;
     } => |b| b.rate(spec);
-    #[pyo3(text_signature = "($self, value)")]
     commitment_fee_bp(value: f64) {
         let converted =
             crate::bindings::valuations::convert::decimal_from_f64(value, "commitment_fee_bp")?;
     } => |b| b.commitment_fee_bp(converted);
-    #[pyo3(text_signature = "($self, value)")]
     closing_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.closing_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     revolving_end(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.revolving_end(date);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.maturity(date);
-    #[pyo3(text_signature = "($self, value)")]
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(tenor);
-    #[pyo3(text_signature = "($self, value)")]
     quote_compounding(value: &str) {
         let compounding: finstack_quant_core::math::Compounding =
             value.parse().map_err(core_to_py)?;
     } => |b| b.quote_compounding(compounding);
-    #[pyo3(text_signature = "($self, value)")]
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
-    #[pyo3(text_signature = "($self, value)")]
     calendar_id(value: &str) {
         let converted = value.to_string();
     } => |b| b.calendar_id(converted.into());
-    #[pyo3(text_signature = "($self, value)")]
     amortization_events(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let events: Vec<AmortizationEvent> =
             crate::bindings::module_utils::py_to_serde(py, value, "amortization_events")?;
     } => |b| b.amortization_events(events);
-    #[pyo3(text_signature = "($self, value)")]
     term_out(py: Python<'_>, value: &Bound<'_, PyAny>) {
         use super::facility_terms::PyTermOutSpec;
         let converted: TermOutSpec = if let Ok(spec) = value.cast::<PyTermOutSpec>() {
@@ -293,49 +276,39 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
             PyTermOutSpec::new(value)?.inner
         };
     } => |b| b.term_out(converted);
-    #[pyo3(text_signature = "($self, value)")]
     fees(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let fees: DealFees = crate::bindings::module_utils::py_to_serde(py, value, "fees")?;
     } => |b| b.fees(fees);
-    #[pyo3(text_signature = "($self, value)")]
     draws(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let draws: Vec<DrawEvent> = crate::bindings::module_utils::py_to_serde(py, value, "draws")?;
     } => |b| b.draws(draws);
-    #[pyo3(text_signature = "($self, value)")]
     readvance_to_borrowing_base(value: bool) => |b| b.readvance_to_borrowing_base(value);
-    #[pyo3(text_signature = "($self, value)")]
     liquidation_price_pct(value: f64) {
         let converted = value;
     } => |b| b.liquidation_price_pct(converted);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) {
         let converted = CurveId::new(value.to_string());
     } => |b| b.discount_curve_id(converted);
-    #[pyo3(text_signature = "($self, value)")]
     credit_model(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let model: CreditModelConfig =
             crate::bindings::module_utils::py_to_serde(py, value, "credit_model")?;
     } => |b| b.credit_model(model);
-    #[pyo3(text_signature = "($self, value)")]
     prepayment_spec(value: &Bound<'_, PyAny>) {
         let spec =
             extract_typed_or_serde(value, "prepayment_spec", |spec: &PyPrepaymentModelSpec| {
                 spec.inner.clone()
             })?;
     } => |b| b.prepayment_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     default_spec(value: &Bound<'_, PyAny>) {
         let spec = extract_typed_or_serde(value, "default_spec", |spec: &PyDefaultModelSpec| {
             spec.inner.clone()
         })?;
     } => |b| b.default_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     recovery_spec(value: &Bound<'_, PyAny>) {
         let spec = extract_typed_or_serde(value, "recovery_spec", |spec: &PyRecoveryModelSpec| {
             spec.inner.clone()
         })?;
     } => |b| b.recovery_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attributes = attributes_from_py(value)?;
     } => |b| b.attributes(attributes);

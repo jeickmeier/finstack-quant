@@ -19,7 +19,6 @@ py_typed_instrument!(
     VarianceSwap,
     PyVarianceSwapBuilder("VarianceSwapBuilder"),
     VarianceSwapBuilder,
-    VarianceSwap,
     module = "finstack_quant.valuations.instruments._variance_swap",
     seed = VarianceSwap::builder(),
     instrument_expiry,
@@ -58,6 +57,8 @@ py_instrument_getters!(PyVarianceSwap("VarianceSwap", module = "finstack_quant.v
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+    side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+
 });
 
 py_builder_setters!(PyVarianceSwapBuilder("VarianceSwapBuilder", module = "finstack_quant.valuations.instruments._variance_swap") |slf| {
@@ -125,8 +126,8 @@ py_builder_setters!(PyVarianceSwapBuilder("VarianceSwapBuilder", module = "finst
             .map(crate::bindings::date_utils::py_to_date)
             .transpose()?;
     } => |b| b.previous_close_date_opt(value);
-    side(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "side")?;
+    side(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     discount_curve_id(value: &str) {
         let value = value.into();
@@ -157,5 +158,4 @@ py_py_getters!(PyVarianceSwap("VarianceSwap", module = "finstack_quant.valuation
             .map(|value| crate::bindings::date_utils::date_to_py(py, value))
             .transpose()
     };
-    side -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.side);
 });

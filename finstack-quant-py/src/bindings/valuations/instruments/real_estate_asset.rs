@@ -21,7 +21,6 @@ py_typed_instrument!(
     RealEstateAsset,
     PyRealEstateAssetBuilder("RealEstateAssetBuilder"),
     RealEstateAssetBuilder,
-    RealEstateAsset,
     module = "finstack_quant.valuations.instruments._real_estate_asset",
     seed = RealEstateAsset::builder(),
     instrument_expiry,

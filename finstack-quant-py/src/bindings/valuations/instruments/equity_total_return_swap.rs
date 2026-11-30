@@ -17,7 +17,6 @@ py_typed_instrument!(
     EquityTotalReturnSwap,
     PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder"),
     EquityTotalReturnSwapBuilder,
-    EquityTotalReturnSwap,
     module = "finstack_quant.valuations.instruments._equity_total_return_swap",
     seed = EquityTotalReturnSwap::builder(),
     instrument_expiry,
@@ -28,6 +27,8 @@ py_instrument_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module =
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     initial_level -> Option<f64> = s.inner.initial_level;
     dividend_tax_rate -> f64 = s.inner.dividend_tax_rate;
+    side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+
 });
 
 py_builder_setters!(PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder", module = "finstack_quant.valuations.instruments._equity_total_return_swap") |slf| {
@@ -46,8 +47,8 @@ py_builder_setters!(PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder
     schedule(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "schedule")?;
     } => |b| b.schedule(value);
-    side(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "side")?;
+    side(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     initial_level(value: Option<f64>) => |b| b.initial_level_opt(value);
     past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
@@ -72,7 +73,6 @@ py_py_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module = "finsta
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
     financing_leg -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.financing_leg);
     schedule -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.schedule);
-    side -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.side);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
     margin_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.margin_spec);
     dividend_settlement -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.dividend_settlement);

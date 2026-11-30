@@ -23,7 +23,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap,
     PyCreditDefaultSwapBuilder("CreditDefaultSwapBuilder"),
     CreditDefaultSwapBuilder,
-    CreditDefaultSwap,
     module = "finstack_quant.valuations.instruments._credit.cds",
     seed =
         finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap::builder(
@@ -55,51 +54,38 @@ py_instrument_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finsta
 });
 
 py_builder_setters!(PyCreditDefaultSwapBuilder("CreditDefaultSwapBuilder", module = "finstack_quant.valuations.instruments._credit.cds") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     side(value: &str) {
         let side = parse_label(value, "side")?;
     } => |b| b.side(side);
-    #[pyo3(text_signature = "($self, value)")]
     convention(value: &str) {
         let convention = parse_label::<CdsConvention>(value, "convention")?;
     } => |b| b.convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     premium_leg(value: PyRef<'_, PyPremiumLegSpec>) {
         let leg = value.inner.clone();
     } => |b| b.premium_leg(leg);
-    #[pyo3(text_signature = "($self, value)")]
     protection_leg(value: PyRef<'_, PyProtectionLegSpec>) {
         let leg = value.inner.clone();
     } => |b| b.protection_leg(leg);
-    #[pyo3(text_signature = "($self, value)")]
     valuation_convention(value: &str) {
         let convention: CdsValuationConvention = parse_label(value, "valuation_convention")?;
     } => |b| b.valuation_convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     include_valuation_date_cashflows(value: bool) => |b| b.include_valuation_date_cashflows(value);
-    #[pyo3(text_signature = "($self, value)")]
     upfront(value: &Bound<'_, PyAny>) {
         let (date, money) = dated_money_from_py(value, "upfront")?;
     } => |b| b.upfront((date, money));
-    #[pyo3(text_signature = "($self, value)")]
     doc_clause(value: &str) {
         let clause: CdsDocClause = parse_label(value, "doc_clause")?;
     } => |b| b.doc_clause(clause);
-    #[pyo3(text_signature = "($self, value)")]
     protection_effective_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.protection_effective_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     margin_spec(value: &Bound<'_, PyAny>) {
         let spec = crate::bindings::margin::types::extract_otc_margin_spec(value)?;
     } => |b| b.margin_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

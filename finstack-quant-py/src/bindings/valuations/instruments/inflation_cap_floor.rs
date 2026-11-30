@@ -19,7 +19,6 @@ py_typed_instrument!(
     InflationCapFloor,
     PyInflationCapFloorBuilder("InflationCapFloorBuilder"),
     InflationCapFloorBuilder,
-    InflationCapFloor,
     module = "finstack_quant.valuations.instruments._inflation_cap_floor",
     seed = InflationCapFloor::builder(),
     instrument_expiry,
@@ -35,14 +34,16 @@ py_instrument_getters!(PyInflationCapFloor("InflationCapFloor", module = "finsta
     inflation_index_id -> String = s.inner.inflation_index_id.to_string();
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
+    rate_option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.rate_option_type);
+
 });
 
 py_builder_setters!(PyInflationCapFloorBuilder("InflationCapFloorBuilder", module = "finstack_quant.valuations.instruments._inflation_cap_floor") |slf| {
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
-    rate_option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "rate_option_type")?;
+    rate_option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "rate_option_type")?;
     } => |b| b.rate_option_type(value);
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
@@ -95,7 +96,6 @@ py_builder_setters!(PyInflationCapFloorBuilder("InflationCapFloorBuilder", modul
 });
 
 py_py_getters!(PyInflationCapFloor("InflationCapFloor", module = "finstack_quant.valuations.instruments._inflation_cap_floor") |s, py, 'py| {
-    rate_option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.rate_option_type);
     strike -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.strike);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);

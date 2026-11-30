@@ -6,7 +6,6 @@ use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 
 use crate::bindings::core::currency::PyCurrency;
 use crate::bindings::core::money::PyMoney;
@@ -26,7 +25,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::fx::fx_forward::FxForward,
     PyFxForwardBuilder("FxForwardBuilder"),
     FxForwardBuilder,
-    FxForward,
     module = "finstack_quant.valuations.instruments._fx",
     seed = finstack_quant_valuations::instruments::fx::fx_forward::FxForward::builder(),
     instrument_expiry,
@@ -113,7 +111,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::fx::fx_option::FxOption,
     PyFxOptionBuilder("FxOptionBuilder"),
     FxOptionBuilder,
-    FxOption,
     module = "finstack_quant.valuations.instruments._fx",
     seed = finstack_quant_valuations::instruments::fx::fx_option::FxOption::builder(),
     example,
@@ -171,99 +168,70 @@ py_instrument_getters!(PyFxOption("FxOption", module = "finstack_quant.valuation
 });
 
 py_builder_setters!(PyFxForwardBuilder("FxForwardBuilder", module = "finstack_quant.valuations.instruments._fx") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     spot_basis(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::FxSpotBasis =
             crate::bindings::module_utils::py_to_serde(value.py(), value, "FxSpotBasis")?;
     } => |b| b.spot_basis(spec);
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     base_currency(value: &Bound<'_, PyAny>) {
         let ccy = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.base_currency(ccy);
-    #[pyo3(text_signature = "($self, value)")]
     quote_currency(value: &Bound<'_, PyAny>) {
         let ccy = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.quote_currency(ccy);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let maturity = py_to_date(value)?;
     } => |b| b.maturity(maturity);
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     contract_rate(value: f64) => |b| b.contract_rate(value);
-    #[pyo3(text_signature = "($self, value)")]
     domestic_discount_curve_id(value: &str) => |b| b.domestic_discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     foreign_discount_curve_id(value: &str) => |b| b.foreign_discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     quoted_spot(value: f64) => |b| b.quoted_spot(value);
-    #[pyo3(text_signature = "($self, value)")]
     base_calendar_id(value: &str) => |b| b.base_calendar_id(value.into());
-    #[pyo3(text_signature = "($self, value)")]
     quote_calendar_id(value: &str) => |b| b.quote_calendar_id(value.into());
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);
 });
 
 py_builder_setters!(PyFxOptionBuilder("FxOptionBuilder", module = "finstack_quant.valuations.instruments._fx") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     delivery(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::fx_option::FxOptionDelivery =
             crate::bindings::module_utils::py_to_serde(value.py(), value, "FxOptionDelivery")?;
     } => |b| b.delivery(spec);
-    #[pyo3(text_signature = "($self, value)")]
     spot_basis(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::FxSpotBasis =
             crate::bindings::module_utils::py_to_serde(value.py(), value, "FxSpotBasis")?;
     } => |b| b.spot_basis(spec);
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     base_currency(value: &Bound<'_, PyAny>) {
         let ccy = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.base_currency(ccy);
-    #[pyo3(text_signature = "($self, value)")]
     quote_currency(value: &Bound<'_, PyAny>) {
         let ccy = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.quote_currency(ccy);
-    #[pyo3(text_signature = "($self, value)")]
     strike(value: f64) => |b| b.strike(value);
-    #[pyo3(text_signature = "($self, value)")]
     option_type(value: &str) {
         let option_type = parse_label(value, "option_type")?;
     } => |b| b.option_type(option_type);
-    #[pyo3(text_signature = "($self, value)")]
     delta_convention(value: &Bound<'_, PyAny>) {
         let convention: FxDeltaConvention =
             crate::bindings::module_utils::py_to_serde(value.py(), value, "FxDeltaConvention")?;
-        convention.validate().map_err(core_to_py)?;
     } => |b| b.delta_convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     expiry(value: &Bound<'_, PyAny>) {
         let expiry = py_to_date(value)?;
     } => |b| b.expiry(expiry);
-    #[pyo3(text_signature = "($self, value)")]
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     domestic_discount_curve_id(value: &str) => |b| b.domestic_discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     foreign_discount_curve_id(value: &str) => |b| b.foreign_discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);
@@ -277,15 +245,6 @@ py_py_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.inst
 py_py_getters!(PyFxOption("FxOption", module = "finstack_quant.valuations.instruments._fx") |s, py, 'py| {
     delivery -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.delivery);
     spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
-    delta_convention -> PyResult<Bound<'py, PyDict>> = {
-        let out = PyDict::new(py);
-        out.set_item("kind", s.inner.delta_convention.kind.to_string())?;
-        out.set_item(
-            "premium_currency",
-            s.inner.delta_convention.premium_currency.to_string(),
-        )?;
-        out.set_item("venue", s.inner.delta_convention.venue.clone())?;
-        Ok(out)
-    };
+    delta_convention -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.delta_convention);
     expiry -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.expiry);
 });

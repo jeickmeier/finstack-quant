@@ -24,7 +24,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption,
     PyCdsOptionBuilder("CdsOptionBuilder"),
     CdsOptionBuilder,
-    CdsOption,
     module = "finstack_quant.valuations.instruments._credit.cds_option",
     seed =
         finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption::builder(
@@ -72,71 +71,49 @@ py_instrument_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuati
 });
 
 py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_quant.valuations.instruments._credit.cds_option") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     strike(py: Python<'py>, value: &Bound<'py, PyAny>) {
         let strike: CdsOptionStrike = py_to_serde(py, value, "strike")?;
     } => |b| b.strike(strike);
-    #[pyo3(text_signature = "($self, value)")]
     option_type(value: &str) {
         let parsed = parse_label(value, "option_type")?;
     } => |b| b.option_type(parsed);
-    #[pyo3(text_signature = "($self, value)")]
     expiry(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.expiry(date);
-    #[pyo3(text_signature = "($self, value)")]
     underlying_maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.underlying_maturity(date);
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     settlement(value: &str) {
         let parsed = parse_label(value, "settlement")?;
     } => |b| b.settlement(parsed);
-    #[pyo3(text_signature = "($self, value)")]
     exercise_settlement_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.exercise_settlement_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     underlying_start_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.underlying_start_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     protection_start_convention(value: &str) {
         let parsed = parse_label(value, "protection_start_convention")?;
     } => |b| b.protection_start_convention(parsed);
-    #[pyo3(text_signature = "($self, value)")]
     knockout(value: bool) => |b| b.knockout(value);
-    #[pyo3(text_signature = "($self, value)")]
     recovery_rate(value: f64) => |b| b.recovery_rate(value);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value));
-    #[pyo3(text_signature = "($self, value)")]
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value));
-    #[pyo3(text_signature = "($self, value)")]
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value));
-    #[pyo3(text_signature = "($self, value)")]
     underlying_convention(value: &str) {
         let convention = parse_label::<CdsConvention>(value, "underlying_convention")?;
     } => |b| b.underlying_convention(convention);
-    #[pyo3(text_signature = "($self, value)")]
     underlying_is_index(value: bool) => |b| b.underlying_is_index(value);
-    #[pyo3(text_signature = "($self, value)")]
     index_factor(value: f64) => |b| b.index_factor(value);
-    #[pyo3(text_signature = "($self, value)")]
     strike_index_factor(value: f64) => |b| b.strike_index_factor(value);
-    #[pyo3(text_signature = "($self, value)")]
     realized_loss(value: f64) => |b| b.realized_loss(value);
-    #[pyo3(text_signature = "($self, value)")]
     coupon_bp(value: &Bound<'_, PyAny>) {
         let coupon = crate::bindings::cashflows::builder::specs::decimal_bps_from_any(value)?;
     } => |b| b.coupon_bp(coupon);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

@@ -19,7 +19,6 @@ py_typed_instrument!(
     FxDigitalOption,
     PyFxDigitalOptionBuilder("FxDigitalOptionBuilder"),
     FxDigitalOptionBuilder,
-    FxDigitalOption,
     module = "finstack_quant.valuations.instruments._fx_digital_option",
     seed = FxDigitalOption::builder(),
     example,
@@ -43,6 +42,8 @@ py_instrument_getters!(PyFxDigitalOption("FxDigitalOption", module = "finstack_q
     foreign_discount_curve_id -> String = s.inner.foreign_discount_curve_id.to_string();
 
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = "finstack_quant.valuations.instruments._fx_digital_option") |slf| {
@@ -56,8 +57,8 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.quote_currency(value);
     strike(value: f64) => |b| b.strike(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     payout_type(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "payout_type")?;
@@ -89,7 +90,6 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
 });
 
 py_py_getters!(PyFxDigitalOption("FxDigitalOption", module = "finstack_quant.valuations.instruments._fx_digital_option") |s, py, 'py| {
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
     payout_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payout_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
 });

@@ -20,7 +20,6 @@ py_typed_instrument!(
     ForwardRateAgreement,
     PyForwardRateAgreementBuilder("ForwardRateAgreementBuilder"),
     ForwardRateAgreementBuilder,
-    ForwardRateAgreement,
     module = "finstack_quant.valuations.instruments._fra",
     seed = ForwardRateAgreement::builder(),
     instrument_expiry,

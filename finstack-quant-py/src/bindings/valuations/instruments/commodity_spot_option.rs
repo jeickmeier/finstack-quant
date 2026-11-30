@@ -17,7 +17,6 @@ py_typed_instrument!(
     CommoditySpotOption,
     PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder"),
     CommoditySpotOptionBuilder,
-    CommoditySpotOption,
     module = "finstack_quant.valuations.instruments._commodity_spot_option",
     seed = CommoditySpotOption::builder(),
     example,
@@ -41,6 +40,12 @@ py_instrument_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "fi
     quoted_forward -> Option<f64> = s.inner.quoted_forward;
 
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+    exercise_style -> PyResult<String> = crate::bindings::extract::label(&s.inner.exercise_style);
+
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
+    settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
+
 });
 
 py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", module = "finstack_quant.valuations.instruments._commodity_spot_option") |slf| {
@@ -51,11 +56,11 @@ py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", m
         let value = py_to_serde(value.py(), value, "underlying")?;
     } => |b| b.underlying(value);
     strike(value: f64) => |b| b.strike(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
-    exercise_style(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "exercise_style")?;
+    exercise_style(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "exercise_style")?;
     } => |b| b.exercise_style(value);
     exercise_dates(value: Option<Vec<Bound<'_, PyAny>>>) {
         let value = value
@@ -68,8 +73,8 @@ py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", m
     } => |b| b.expiry(value);
     quantity(value: f64) => |b| b.quantity(value);
     multiplier(value: f64) => |b| b.multiplier(value);
-    settlement(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "settlement")?;
+    settlement(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "settlement")?;
     } => |b| b.settlement(value);
     exercise(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "exercise")?;
@@ -97,8 +102,6 @@ py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", m
 
 py_py_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_quant.valuations.instruments._commodity_spot_option") |s, py, 'py| {
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
-    exercise_style -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.exercise_style);
     exercise_dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = {
         s.inner
             .exercise_dates
@@ -112,6 +115,5 @@ py_py_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_q
             .transpose()
     };
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
-    settlement -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.settlement);
     exercise -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.exercise);
 });

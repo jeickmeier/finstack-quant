@@ -19,6 +19,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "PikMode",
     module = "finstack_quant.valuations.instruments",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone, Copy)]
@@ -95,6 +96,7 @@ crate::bindings::macros::wire_methods!(
 #[pyclass(
     name = "PikSchedule",
     module = "finstack_quant.valuations.instruments",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone)]
@@ -155,44 +157,34 @@ crate::bindings::macros::wire_methods!(
 #[pyclass(
     name = "BarrierCrossing",
     module = "finstack_quant.valuations.instruments",
+    frozen,
+    eq,
     skip_from_py_object
 )]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PyBarrierCrossing {
     pub(crate) inner: BarrierCrossing,
 }
 
-#[pymethods]
-impl PyBarrierCrossing {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "BarrierCrossing.discrete")]
-    #[staticmethod]
-    fn discrete() -> Self {
-        Self {
-            inner: BarrierCrossing::Discrete,
-        }
+crate::bindings::macros::label_enum!(
+    PyBarrierCrossing,
+    BarrierCrossing,
+    "BarrierCrossing",
+    module = "finstack_quant.valuations.instruments._merton_mc",
+    variants = static_methods,
+    repr = |_v, name| Ok(format!("BarrierCrossing.{name}()")),
+    {
+        discrete => Discrete,
+        brownian_bridge => BrownianBridge,
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "BarrierCrossing.brownian_bridge")]
-    #[staticmethod]
-    fn brownian_bridge() -> Self {
-        Self {
-            inner: BarrierCrossing::BrownianBridge,
-        }
-    }
-
-    fn __repr__(&self) -> String {
-        match self.inner {
-            BarrierCrossing::Discrete => "BarrierCrossing.discrete()".to_string(),
-            BarrierCrossing::BrownianBridge => "BarrierCrossing.brownian_bridge()".to_string(),
-        }
-    }
-}
+);
 
 crate::bindings::macros::wire_methods!(
     PyBarrierCrossing,
     BarrierCrossing,
     "BarrierCrossing",
-    module = "finstack_quant.valuations.instruments._merton_mc"
+    module = "finstack_quant.valuations.instruments._merton_mc",
+    json_only
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "PathStatistics")]
@@ -394,6 +386,7 @@ crate::bindings::macros::py_getters!(PyMertonMcCalibrationSpec |s| {
 #[pyclass(
     name = "MertonMcConfig",
     module = "finstack_quant.valuations.instruments",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone)]
@@ -491,7 +484,8 @@ impl PyMertonMcConfig {
             PyBarrierCrossing {
                 inner: self.inner.barrier_crossing
             }
-            .__repr__(),
+            .__repr__()
+            .unwrap_or_default(),
             self.inner.recovery_rate,
             PyPikSchedule {
                 inner: self.inner.pik_schedule.clone()

@@ -19,7 +19,6 @@ py_typed_instrument!(
     InflationSwap,
     PyInflationSwapBuilder("InflationSwapBuilder"),
     InflationSwapBuilder,
-    InflationSwap,
     module = "finstack_quant.valuations.instruments._inflation_swap",
     seed = InflationSwap::builder(),
     instrument_expiry,
@@ -35,6 +34,8 @@ py_instrument_getters!(PyInflationSwap("InflationSwap", module = "finstack_quant
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
     base_cpi -> Option<f64> = s.inner.base_cpi;
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
+    side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+
 });
 
 py_builder_setters!(PyInflationSwapBuilder("InflationSwapBuilder", module = "finstack_quant.valuations.instruments._inflation_swap") |slf| {
@@ -62,8 +63,8 @@ py_builder_setters!(PyInflationSwapBuilder("InflationSwapBuilder", module = "fin
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
-    side(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "side")?;
+    side(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     lag(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "lag")?;
@@ -87,7 +88,6 @@ py_py_getters!(PyInflationSwap("InflationSwap", module = "finstack_quant.valuati
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
     fixed_rate -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.fixed_rate);
-    side -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.side);
     lag -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.lag);
     interpolation -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.interpolation);
 });

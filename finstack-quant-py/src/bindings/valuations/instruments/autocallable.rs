@@ -18,7 +18,6 @@ py_typed_instrument!(
     Autocallable,
     PyAutocallableBuilder("AutocallableBuilder"),
     AutocallableBuilder,
-    Autocallable,
     module = "finstack_quant.valuations.instruments._autocallable",
     seed = Autocallable::builder(),
     example,

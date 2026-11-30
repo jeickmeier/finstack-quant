@@ -15,7 +15,6 @@ py_typed_instrument!(
     Basket,
     PyBasketBuilder("BasketBuilder"),
     BasketBuilder,
-    Basket,
     module = "finstack_quant.valuations.instruments._basket",
     seed = Basket::builder(),
     instrument_expiry,

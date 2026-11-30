@@ -17,7 +17,6 @@ py_typed_instrument!(
     LookbackOption,
     PyLookbackOptionBuilder("LookbackOptionBuilder"),
     LookbackOptionBuilder,
-    LookbackOption,
     module = "finstack_quant.valuations.instruments._lookback_option",
     seed = LookbackOption::builder(),
     example,
@@ -45,6 +44,8 @@ py_instrument_getters!(PyLookbackOption("LookbackOption", module = "finstack_qua
     observed_min -> Option<f64> = s.inner.observed_min;
 
     observed_max -> Option<f64> = s.inner.observed_max;
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "finstack_quant.valuations.instruments._lookback_option") |slf| {
@@ -57,8 +58,8 @@ py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "f
     strike(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "strike")?;
     } => |b| b.strike_opt(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     lookback_type(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "lookback_type")?;
@@ -98,7 +99,6 @@ py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "f
 
 py_py_getters!(PyLookbackOption("LookbackOption", module = "finstack_quant.valuations.instruments._lookback_option") |s, py, 'py| {
     strike -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.strike);
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
     lookback_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.lookback_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);

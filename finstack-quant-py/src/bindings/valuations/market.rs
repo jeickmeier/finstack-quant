@@ -475,11 +475,8 @@ impl PyConventionRegistry {
     fn resolve_cds(&self, currency: &str, doc_clause: &str) -> PyResult<PyCdsConventionSpec> {
         let registry = global_registry()?;
         let currency = crate::bindings::module_utils::parse_currency(currency)?;
-        let doc_clause: CdsDocClause = doc_clause.parse().map_err(|_| {
-            crate::errors::value_error(format!(
-                "unknown CDS doc clause '{doc_clause}'; expected one of cr14, mr14, mm14, xr14, isda_na, isda_eu, isda_as, isda_au, isda_nz, custom"
-            ))
-        })?;
+        let doc_clause: CdsDocClause =
+            crate::bindings::extract::parse_label(doc_clause, "CDS doc clause")?;
         let key = CdsConventionKey {
             currency,
             doc_clause,

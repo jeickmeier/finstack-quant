@@ -14,7 +14,6 @@ py_typed_instrument!(
     AgencyCmo,
     PyAgencyCmoBuilder("AgencyCmoBuilder"),
     AgencyCmoBuilder,
-    AgencyCmo,
     module = "finstack_quant.valuations.instruments._agency_cmo",
     seed = AgencyCmo::builder(),
     instrument_expiry,

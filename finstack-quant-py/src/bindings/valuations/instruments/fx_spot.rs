@@ -14,7 +14,6 @@ py_typed_instrument!(
     FxSpot,
     PyFxSpotBuilder("FxSpotBuilder"),
     FxSpotBuilder,
-    FxSpot,
     module = "finstack_quant.valuations.instruments._fx_spot",
     seed = FxSpot::builder(),
     instrument_expiry,

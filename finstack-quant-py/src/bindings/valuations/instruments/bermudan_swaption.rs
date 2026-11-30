@@ -17,7 +17,6 @@ py_typed_instrument!(
     BermudanSwaption,
     PyBermudanSwaptionBuilder("BermudanSwaptionBuilder"),
     BermudanSwaptionBuilder,
-    BermudanSwaption,
     module = "finstack_quant.valuations.instruments._bermudan_swaption",
     seed = BermudanSwaption::builder(),
     instrument_expiry,
@@ -29,20 +28,26 @@ py_instrument_getters!(PyBermudanSwaption("BermudanSwaption", module = "finstack
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
     underlying_fixed_leg -> super::legs::PyFixedLegSpec = super::legs::PyFixedLegSpec::from_inner(s.inner.underlying_fixed_leg.clone());
     underlying_float_leg -> super::legs::PyFloatLegSpec = super::legs::PyFloatLegSpec::from_inner(s.inner.underlying_float_leg.clone());
+    bermudan_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.bermudan_type);
+
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
+    settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
+
 });
 
 py_builder_setters!(PyBermudanSwaptionBuilder("BermudanSwaptionBuilder", module = "finstack_quant.valuations.instruments._bermudan_swaption") |slf| {
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    settlement(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "settlement")?;
+    settlement(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "settlement")?;
     } => |b| b.settlement(value);
     vol_surface_id(value: &str) {
         let value = value.into();
@@ -50,8 +55,8 @@ py_builder_setters!(PyBermudanSwaptionBuilder("BermudanSwaptionBuilder", module 
     exercise_schedule(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "exercise_schedule")?;
     } => |b| b.exercise_schedule(value);
-    bermudan_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "bermudan_type")?;
+    bermudan_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "bermudan_type")?;
     } => |b| b.bermudan_type(value);
     underlying_fixed_leg(value: &super::legs::PyFixedLegSpec) {
         let value = value.inner.clone();
@@ -65,8 +70,5 @@ py_builder_setters!(PyBermudanSwaptionBuilder("BermudanSwaptionBuilder", module 
 });
 
 py_py_getters!(PyBermudanSwaption("BermudanSwaption", module = "finstack_quant.valuations.instruments._bermudan_swaption") |s, py, 'py| {
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
-    settlement -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.settlement);
     exercise_schedule -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.exercise_schedule);
-    bermudan_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.bermudan_type);
 });

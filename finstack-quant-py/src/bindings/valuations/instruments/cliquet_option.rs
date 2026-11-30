@@ -18,7 +18,6 @@ py_typed_instrument!(
     CliquetOption,
     PyCliquetOptionBuilder("CliquetOptionBuilder"),
     CliquetOptionBuilder,
-    CliquetOption,
     module = "finstack_quant.valuations.instruments._cliquet_option",
     seed = CliquetOption::builder(),
     example,
@@ -48,6 +47,8 @@ py_instrument_getters!(PyCliquetOption("CliquetOption", module = "finstack_quant
     div_yield_id -> Option<String> = s.inner.div_yield_id.as_ref().map(ToString::to_string);
 
     initial_level -> Option<f64> = s.inner.initial_level;
+    payoff_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.payoff_type);
+
 });
 
 py_builder_setters!(PyCliquetOptionBuilder("CliquetOptionBuilder", module = "finstack_quant.valuations.instruments._cliquet_option") |slf| {
@@ -92,8 +93,8 @@ py_builder_setters!(PyCliquetOptionBuilder("CliquetOptionBuilder", module = "fin
     past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
-    payoff_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "payoff_type")?;
+    payoff_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "payoff_type")?;
     } => |b| b.payoff_type(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
@@ -105,5 +106,4 @@ py_py_getters!(PyCliquetOption("CliquetOption", module = "finstack_quant.valuati
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     path_model -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.path_model);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
-    payoff_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payoff_type);
 });

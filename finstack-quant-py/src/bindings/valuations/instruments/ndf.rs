@@ -17,7 +17,6 @@ py_typed_instrument!(
     Ndf,
     PyNdfBuilder("NdfBuilder"),
     NdfBuilder,
-    Ndf,
     module = "finstack_quant.valuations.instruments._ndf",
     seed = Ndf::builder(),
     instrument_expiry,

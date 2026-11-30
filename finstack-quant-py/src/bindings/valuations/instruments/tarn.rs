@@ -16,7 +16,6 @@ py_typed_instrument!(
     Tarn,
     PyTarnBuilder("TarnBuilder"),
     TarnBuilder,
-    Tarn,
     module = "finstack_quant.valuations.instruments._tarn",
     seed = Tarn::builder(),
     instrument_expiry,

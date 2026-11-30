@@ -14,7 +14,6 @@ py_typed_instrument!(
     XccySwap,
     PyXccySwapBuilder("XccySwapBuilder"),
     XccySwapBuilder,
-    XccySwap,
     module = "finstack_quant.valuations.instruments._xccy_swap",
     seed = XccySwap::builder(),
     instrument_expiry,

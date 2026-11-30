@@ -13,7 +13,6 @@ py_typed_instrument!(
     FxFuture,
     PyFxFutureBuilder("FxFutureBuilder"),
     FxFutureBuilder,
-    FxFuture,
     module = "finstack_quant.valuations.instruments._fx_future",
     seed = FxFuture::builder(),
     instrument_expiry,

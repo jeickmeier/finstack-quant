@@ -19,7 +19,6 @@ py_typed_instrument!(
     QuantoOption,
     PyQuantoOptionBuilder("QuantoOptionBuilder"),
     QuantoOptionBuilder,
-    QuantoOption,
     module = "finstack_quant.valuations.instruments._quanto_option",
     seed = QuantoOption::builder(),
     example,
@@ -59,6 +58,8 @@ py_instrument_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.v
         .fx_vol_surface_id
         .as_ref()
         .map(ToString::to_string);
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finstack_quant.valuations.instruments._quanto_option") |slf| {
@@ -69,8 +70,8 @@ py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finst
         let value = value.into();
     } => |b| b.underlying_ticker(value);
     strike(value: f64) => |b| b.strike(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -119,7 +120,6 @@ py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finst
 });
 
 py_py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.instruments._quanto_option") |s, py, 'py| {
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     correlation -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.correlation);
 });

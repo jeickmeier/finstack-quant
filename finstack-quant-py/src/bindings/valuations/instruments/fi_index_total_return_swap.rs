@@ -17,7 +17,6 @@ py_typed_instrument!(
     FiIndexTotalReturnSwap,
     PyFiIndexTotalReturnSwapBuilder("FiIndexTotalReturnSwapBuilder"),
     FiIndexTotalReturnSwapBuilder,
-    FiIndexTotalReturnSwap,
     module = "finstack_quant.valuations.instruments._fi_index_total_return_swap",
     seed = FiIndexTotalReturnSwap::builder(),
     instrument_expiry,
@@ -28,6 +27,8 @@ py_instrument_getters!(PyFiIndexTotalReturnSwap("FiIndexTotalReturnSwap", module
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     initial_level -> Option<f64> = s.inner.initial_level;
     fixing_series_id -> Option<String> = s.inner.fixing_series_id.as_ref().map(ToString::to_string);
+    side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+
 });
 
 py_builder_setters!(PyFiIndexTotalReturnSwapBuilder("FiIndexTotalReturnSwapBuilder", module = "finstack_quant.valuations.instruments._fi_index_total_return_swap") |slf| {
@@ -46,8 +47,8 @@ py_builder_setters!(PyFiIndexTotalReturnSwapBuilder("FiIndexTotalReturnSwapBuild
     schedule(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "schedule")?;
     } => |b| b.schedule(value);
-    side(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "side")?;
+    side(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     initial_level(value: Option<f64>) => |b| b.initial_level_opt(value);
     fixing_series_id(value: Option<&str>) {
@@ -65,6 +66,5 @@ py_py_getters!(PyFiIndexTotalReturnSwap("FiIndexTotalReturnSwap", module = "fins
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
     financing_leg -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.financing_leg);
     schedule -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.schedule);
-    side -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.side);
     margin_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.margin_spec);
 });

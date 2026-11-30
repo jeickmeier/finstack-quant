@@ -19,7 +19,6 @@ py_typed_instrument!(
     BondFuture,
     PyBondFutureBuilder("BondFutureBuilder"),
     BondFutureBuilder,
-    BondFuture,
     module = "finstack_quant.valuations.instruments._bond_future",
     seed = BondFuture::builder(),
     instrument_expiry,

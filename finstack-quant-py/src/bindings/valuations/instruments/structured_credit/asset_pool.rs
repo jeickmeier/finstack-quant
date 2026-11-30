@@ -60,7 +60,6 @@ impl PyAssetPool {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.with_assets")]
-    #[pyo3(text_signature = "($self, value)")]
     fn with_assets(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let assets = typed_list_from_py(py, value, "assets", |asset: &PyPoolAsset| {
             asset.inner.clone()
@@ -142,7 +141,6 @@ impl PyAssetPool {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.with_reinvestment_period")]
-    #[pyo3(text_signature = "($self, value)")]
     fn with_reinvestment_period(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let period: ReinvestmentPeriod =
             crate::bindings::module_utils::py_to_serde(py, value, "reinvestment_period")?;

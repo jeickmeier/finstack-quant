@@ -16,7 +16,6 @@ py_typed_instrument!(
     RangeAccrual,
     PyRangeAccrualBuilder("RangeAccrualBuilder"),
     RangeAccrualBuilder,
-    RangeAccrual,
     module = "finstack_quant.valuations.instruments._range_accrual",
     seed = RangeAccrual::builder(),
     instrument_expiry,

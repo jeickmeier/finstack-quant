@@ -1,14 +1,12 @@
 //! Macros shared by every typed instrument wrapper and builder.
 //!
 //! `instrument_trait_methods!` stamps the common `market_dependencies` /
-//! `default_model` / `attributes` / `to_dict` surface onto a wrapper,
+//! `default_model` / `attributes` / `to_dict` surface onto a wrapper, and
 //! `instrument_envelope_methods!` adds envelope serialization, pickle and
 //! the instrument identifier, plus builder methods when a builder exists.
-//! `builder_set!` is the
-//! body of one consuming builder setter. Each macro expands to
-//! `#[pymethods]` blocks (the crate enables `multiple-pymethods`), so the
-//! per-instrument constructors, accessors and typed helpers stay in a
-//! hand-written block beside the invocations.
+//! Each macro expands to `#[pymethods]` blocks (the crate enables
+//! `multiple-pymethods`), so per-instrument constructors, accessors and typed
+//! helpers stay in a hand-written block beside the invocations.
 
 /// Stamp the `Instrument` trait surface shared by every typed instrument wrapper.
 ///
@@ -68,12 +66,12 @@ pub(crate) use instrument_trait_methods;
 /// Docstrings come from the `module` stub under the Python class names.
 macro_rules! instrument_envelope_methods {
     (
-        $ty:ident($name:literal, module = $module:literal), $variant:ident,
-        builder = $builder:ident($builder_name:literal, no_fields),
+        $ty:ident($name:literal, module = $module:literal),
+        builder = $builder:ident($builder_name:literal),
         seed = $seed:expr_2021 $(,)?
     ) => {
         $crate::bindings::valuations::instruments::macros::instrument_envelope_methods!(
-            @envelope $ty, $name, $module, stringify!($variant)
+            @envelope $ty, $name, $module, $name
         );
         $crate::bindings::valuations::instruments::macros::instrument_envelope_methods!(
             @builder $ty, $name, $module, $builder, $builder_name, $seed
@@ -158,52 +156,18 @@ macro_rules! instrument_envelope_methods {
     };
     // Bind serde-backed pricing override getters and consuming builder setters.
     (
-        @pricing_overrides $instrument:ty, $name:literal, $builder:ty, $builder_name:literal,
+        @pricing_overrides $instrument:ident, $name:literal, $builder:ident, $builder_name:literal,
         module = $module:literal
     ) => {
-        #[pyo3::pymethods]
-        impl $instrument {
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".instrument_pricing_overrides"))]
-            #[getter]
-            fn instrument_pricing_overrides<'py>(
-                &self,
-                py: pyo3::Python<'py>,
-            ) -> pyo3::PyResult<pyo3::Bound<'py, pyo3::PyAny>> {
-                $crate::bindings::json_bridge::serde_to_py(
-                    py,
-                    &self.inner.instrument_pricing_overrides,
-                )
-            }
-
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".metric_pricing_overrides"))]
-            #[getter]
-            fn metric_pricing_overrides<'py>(
-                &self,
-                py: pyo3::Python<'py>,
-            ) -> pyo3::PyResult<pyo3::Bound<'py, pyo3::PyAny>> {
-                $crate::bindings::json_bridge::serde_to_py(
-                    py,
-                    &self.inner.metric_pricing_overrides,
-                )
-            }
-
-            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".scenario_pricing_overrides"))]
-            #[getter]
-            fn scenario_pricing_overrides<'py>(
-                &self,
-                py: pyo3::Python<'py>,
-            ) -> pyo3::PyResult<pyo3::Bound<'py, pyo3::PyAny>> {
-                $crate::bindings::json_bridge::serde_to_py(
-                    py,
-                    &self.inner.scenario_pricing_overrides,
-                )
-            }
-        }
+        $crate::bindings::macros::serde_getters!($instrument($name, module = $module) |s| {
+            instrument_pricing_overrides = &s.inner.instrument_pricing_overrides;
+            metric_pricing_overrides = &s.inner.metric_pricing_overrides;
+            scenario_pricing_overrides = &s.inner.scenario_pricing_overrides;
+        });
 
         #[pyo3::pymethods]
         impl $builder {
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($builder_name, ".instrument_pricing_overrides"))]
-            #[pyo3(text_signature = "($self, value)")]
             fn instrument_pricing_overrides<'py>(
                 mut slf: pyo3::PyRefMut<'py, Self>,
                 py: pyo3::Python<'py>,
@@ -221,7 +185,6 @@ macro_rules! instrument_envelope_methods {
             }
 
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($builder_name, ".metric_pricing_overrides"))]
-            #[pyo3(text_signature = "($self, value)")]
             fn metric_pricing_overrides<'py>(
                 mut slf: pyo3::PyRefMut<'py, Self>,
                 value: &pyo3::Bound<'py, pyo3::PyAny>,
@@ -236,7 +199,6 @@ macro_rules! instrument_envelope_methods {
             }
 
             #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($builder_name, ".scenario_pricing_overrides"))]
-            #[pyo3(text_signature = "($self, value)")]
             fn scenario_pricing_overrides<'py>(
                 mut slf: pyo3::PyRefMut<'py, Self>,
                 py: pyo3::Python<'py>,
@@ -256,20 +218,6 @@ macro_rules! instrument_envelope_methods {
     };
 }
 pub(crate) use instrument_envelope_methods;
-
-/// Apply one consuming Rust setter inside a Python builder method.
-///
-/// Takes the wrapped Rust builder out of `$slf.inner` (``ValueError`` once
-/// `build()` consumed it), stores `$apply(builder)` back and returns
-/// `Ok($slf)` for chaining.
-macro_rules! builder_set {
-    ($slf:ident, $apply:expr_2021) => {{
-        let b = $crate::bindings::valuations::convert::take_builder(&mut $slf.inner)?;
-        $slf.inner = Some($apply(b));
-        Ok($slf)
-    }};
-}
-pub(crate) use builder_set;
 
 /// Expose the Rust instrument's example with the Python class's stub docs.
 macro_rules! instrument_example {
@@ -299,7 +247,7 @@ macro_rules! py_typed_instrument {
     (
         $ty:ident($name:literal), $rust:ty,
         $builder:ident($builder_name:literal), $rust_builder:ty,
-        $variant:ident, module = $module:literal, seed = $seed:expr_2021
+        module = $module:literal, seed = $seed:expr_2021
         $(, $option:ident)* $(,)?
     ) => {
         #[doc = $crate::bindings::pydoc::pydoc!($module, $name)]
@@ -327,8 +275,7 @@ macro_rules! py_typed_instrument {
         $crate::bindings::macros::serde_repr!($ty, $name);
         $crate::bindings::valuations::instruments::macros::instrument_envelope_methods!(
             $ty($name, module = $module),
-            $variant,
-            builder = $builder($builder_name, no_fields),
+            builder = $builder($builder_name),
             seed = $seed,
         );
         $crate::bindings::valuations::instruments::macros::instrument_trait_methods!(

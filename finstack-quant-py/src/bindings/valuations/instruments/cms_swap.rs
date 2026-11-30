@@ -20,7 +20,6 @@ py_typed_instrument!(
     CmsSwap,
     PyCmsSwapBuilder("CmsSwapBuilder"),
     CmsSwapBuilder,
-    CmsSwap,
     module = "finstack_quant.valuations.instruments._cms_swap",
     seed = CmsSwap::builder(),
     instrument_expiry,
@@ -53,6 +52,8 @@ py_instrument_getters!(PyCmsSwap("CmsSwap", module = "finstack_quant.valuations.
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
     forward_curve_id -> String = s.inner.forward_curve_id.to_string();
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
+    side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+
 });
 
 py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.valuations.instruments._cms_swap") |slf| {
@@ -62,8 +63,8 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    side(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "side")?;
+    side(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     cms_tenor(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "cms_tenor")?;
@@ -121,7 +122,6 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
 });
 
 py_py_getters!(PyCmsSwap("CmsSwap", module = "finstack_quant.valuations.instruments._cms_swap") |s, py, 'py| {
-    side -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.side);
     cms_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.cms_tenor);
     fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.fixing_dates);
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.payment_dates);

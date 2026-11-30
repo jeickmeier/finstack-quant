@@ -19,7 +19,6 @@ py_typed_instrument!(
     FxTouchOption,
     PyFxTouchOptionBuilder("FxTouchOptionBuilder"),
     FxTouchOptionBuilder,
-    FxTouchOption,
     module = "finstack_quant.valuations.instruments._fx_touch_option",
     seed = FxTouchOption::builder(),
     example,

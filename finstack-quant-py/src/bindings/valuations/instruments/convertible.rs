@@ -55,18 +55,12 @@ impl PyConversionSpec {
         dividend_adjustment: &str,
         dilution_events: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let policy: ConversionPolicy = match policy.cast::<PyString>() {
-            Ok(label) => parse_label(label.to_str()?, "conversion policy")?,
-            _ => {
-                if policy.is_instance_of::<PyDict>() {
-                    py_to_serde(py, policy, "conversion policy")?
-                } else {
-                    return Err(crate::errors::type_error(
-                        "policy: expected a bare conversion-policy label or a tagged dict",
-                    ));
-                }
-            }
-        };
+        if !(policy.is_instance_of::<PyString>() || policy.is_instance_of::<PyDict>()) {
+            return Err(crate::errors::type_error(
+                "policy: expected a bare conversion-policy label or a tagged dict",
+            ));
+        }
+        let policy: ConversionPolicy = py_to_serde(py, policy, "conversion policy")?;
         let anti_dilution: AntiDilutionPolicy = parse_label(anti_dilution, "anti_dilution")?;
         let dividend_adjustment: DividendAdjustment =
             parse_label(dividend_adjustment, "dividend_adjustment")?;
@@ -180,7 +174,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleBond,
     PyConvertibleBondBuilder("ConvertibleBondBuilder"),
     ConvertibleBondBuilder,
-    ConvertibleBond,
     module = "finstack_quant.valuations.instruments._convertible",
     seed =
         finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleBond::builder(
@@ -287,60 +280,43 @@ crate::bindings::macros::wire_methods!(
 );
 
 py_builder_setters!(PyConvertibleBondBuilder("ConvertibleBondBuilder", module = "finstack_quant.valuations.instruments._convertible") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     issue_date(value: &Bound<'_, PyAny>) {
         let issue_date = py_to_date(value)?;
     } => |b| b.issue_date(issue_date);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let maturity = py_to_date(value)?;
     } => |b| b.maturity(maturity);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     conversion(value: &Bound<'_, PyAny>) {
         let conversion = extract_typed_or_serde(value, "conversion", |spec: &PyConversionSpec| {
             spec.inner.clone()
         })?;
     } => |b| b.conversion(conversion);
-    #[pyo3(text_signature = "($self, value)")]
     spot_id(value: &str) => |b| b.spot_id(PriceId::new(value));
-    #[pyo3(text_signature = "($self, value)")]
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value));
-    #[pyo3(text_signature = "($self, value)")]
     div_yield_id(value: &str) => |b| b.div_yield_id(PriceId::new(value));
-    #[pyo3(text_signature = "($self, value)")]
     call_put(value: &Bound<'_, PyAny>) {
         let call_put = extract_typed_or_serde(value, "call_put", |schedule: &PyCallPutSchedule| {
             schedule.inner.clone()
         })?;
     } => |b| b.call_put(call_put);
-    #[pyo3(text_signature = "($self, value)")]
     soft_call_trigger(py: Python<'py>, value: &Bound<'py, PyAny>) {
         let trigger: PriceTrigger = py_to_serde(py, value, "soft_call_trigger")?;
     } => |b| b.soft_call_trigger(trigger);
-    #[pyo3(text_signature = "($self, value)")]
     settlement_days(value: u32) => |b| b.settlement_days(value);
-    #[pyo3(text_signature = "($self, value)")]
     recovery_rate(value: f64) => |b| b.recovery_rate(value);
-    #[pyo3(text_signature = "($self, value)")]
     resolved_settlement(py: Python<'py>, value: &Bound<'py, PyAny>) {
         let claim = py_to_serde(py, value, "resolved_settlement")?;
     } => |b| b.resolved_settlement(claim);
-    #[pyo3(text_signature = "($self, value)")]
     cashflow_spec(py: Python<'py>, value: &Bound<'py, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec =
             py_to_serde(py, value, "cashflow_spec")?;
     } => |b| b.cashflow_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

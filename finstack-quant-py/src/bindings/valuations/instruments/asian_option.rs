@@ -3,7 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
-use crate::bindings::module_utils::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::asian_option::{
     AsianOption, AsianOptionBuilder,
@@ -17,7 +16,6 @@ py_typed_instrument!(
     AsianOption,
     PyAsianOptionBuilder("AsianOptionBuilder"),
     AsianOptionBuilder,
-    AsianOption,
     module = "finstack_quant.valuations.instruments._asian_option",
     seed = AsianOption::builder(),
     example,
@@ -41,6 +39,10 @@ py_instrument_getters!(PyAsianOption("AsianOption", module = "finstack_quant.val
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
 
     div_yield_id -> Option<String> = s.inner.div_yield_id.as_ref().map(ToString::to_string);
+    averaging_method -> PyResult<String> = crate::bindings::extract::label(&s.inner.averaging_method);
+
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstack_quant.valuations.instruments._asian_option") |slf| {
@@ -51,11 +53,11 @@ py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstac
         let value = value.into();
     } => |b| b.underlying_ticker(value);
     strike(value: f64) => |b| b.strike(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
-    averaging_method(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "averaging_method")?;
+    averaging_method(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "averaging_method")?;
     } => |b| b.averaging_method(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -91,8 +93,6 @@ py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstac
 });
 
 py_py_getters!(PyAsianOption("AsianOption", module = "finstack_quant.valuations.instruments._asian_option") |s, py, 'py| {
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
-    averaging_method -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.averaging_method);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.fixing_dates);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);

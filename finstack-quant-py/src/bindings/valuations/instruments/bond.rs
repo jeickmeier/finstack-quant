@@ -25,7 +25,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::fixed_income::bond::Bond,
     PyBondBuilder("BondBuilder"),
     BondBuilder,
-    Bond,
     module = "finstack_quant.valuations.instruments._bond",
     seed = finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder(),
     instrument_expiry,
@@ -262,61 +261,46 @@ py_instrument_getters!(PyBond("Bond", module = "finstack_quant.valuations.instru
 });
 
 py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuations.instruments._bond") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
     } => |b| b.notional(value);
-    #[pyo3(text_signature = "($self, value)")]
     issue_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.issue_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.maturity(date);
-    #[pyo3(text_signature = "($self, value)")]
     cashflow_spec(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec =
             py_to_serde(py, value, "cashflow_spec")?;
     } => |b| b.cashflow_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     quote_compounding(value: &str) {
         let compounding: finstack_quant_core::math::Compounding =
             value.parse().map_err(crate::errors::core_to_py)?;
     } => |b| b.quote_compounding(compounding);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     repo_curve_id(value: &str) => |b| b.repo_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     call_put(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::CallPutSchedule =
             py_to_serde(py, value, "call_put")?;
     } => |b| b.call_put(spec);
-    #[pyo3(text_signature = "($self, value)")]
     return_floor(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::ReturnFloorSpec =
             py_to_serde(py, value, "return_floor")?;
     } => |b| b.return_floor(spec);
-    #[pyo3(text_signature = "($self, value)")]
     custom_cashflows(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
             py_to_serde(py, value, "custom_cashflows")?;
     } => |b| b.custom_cashflows(schedule);
-    #[pyo3(text_signature = "($self, value)")]
     accrual_method(value: &str) {
         let method: finstack_quant_cashflows::accrual::AccrualMethod =
             parse_label(value, "accrual_method")?;
     } => |b| b.accrual_method(method);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);
-    #[pyo3(text_signature = "($self, value)")]
     settlement_convention(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let convention: finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention =
             py_to_serde(py, value, "settlement_convention")?;

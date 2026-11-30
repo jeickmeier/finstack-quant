@@ -16,7 +16,6 @@ py_typed_instrument!(
     CallableRangeAccrual,
     PyCallableRangeAccrualBuilder("CallableRangeAccrualBuilder"),
     CallableRangeAccrualBuilder,
-    CallableRangeAccrual,
     module = "finstack_quant.valuations.instruments._callable_range_accrual",
     seed = CallableRangeAccrual::builder(),
     instrument_expiry,

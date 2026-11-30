@@ -18,7 +18,6 @@ py_typed_instrument!(
     AgencyMbsPassthrough,
     PyAgencyMbsPassthroughBuilder("AgencyMbsPassthroughBuilder"),
     AgencyMbsPassthroughBuilder,
-    AgencyMbsPassthrough,
     module = "finstack_quant.valuations.instruments._agency_mbs_passthrough",
     seed = AgencyMbsPassthrough::builder(),
     instrument_expiry,

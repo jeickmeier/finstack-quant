@@ -18,7 +18,6 @@ py_typed_instrument!(
     BarrierOption,
     PyBarrierOptionBuilder("BarrierOptionBuilder"),
     BarrierOptionBuilder,
-    BarrierOption,
     module = "finstack_quant.valuations.instruments._barrier_option",
     seed = BarrierOption::builder(),
     example,
@@ -50,6 +49,10 @@ py_instrument_getters!(PyBarrierOption("BarrierOption", module = "finstack_quant
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
 
     div_yield_id -> Option<String> = s.inner.div_yield_id.as_ref().map(ToString::to_string);
+    barrier_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.barrier_type);
+
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyBarrierOptionBuilder("BarrierOptionBuilder", module = "finstack_quant.valuations.instruments._barrier_option") |slf| {
@@ -67,11 +70,11 @@ py_builder_setters!(PyBarrierOptionBuilder("BarrierOptionBuilder", module = "fin
     rebate_timing(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "rebate_timing")?;
     } => |b| b.rebate_timing_opt(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
-    barrier_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "barrier_type")?;
+    barrier_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "barrier_type")?;
     } => |b| b.barrier_type(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -107,8 +110,6 @@ py_builder_setters!(PyBarrierOptionBuilder("BarrierOptionBuilder", module = "fin
 
 py_py_getters!(PyBarrierOption("BarrierOption", module = "finstack_quant.valuations.instruments._barrier_option") |s, py, 'py| {
     rebate_timing -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.rebate_timing);
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
-    barrier_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.barrier_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);
 });

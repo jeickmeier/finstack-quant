@@ -17,7 +17,6 @@ py_typed_instrument!(
     PrivateMarketsFund,
     PyPrivateMarketsFundBuilder("PrivateMarketsFundBuilder"),
     PrivateMarketsFundBuilder,
-    PrivateMarketsFund,
     module = "finstack_quant.valuations.instruments._private_markets_fund",
     seed = PrivateMarketsFund::builder(),
     instrument_expiry,

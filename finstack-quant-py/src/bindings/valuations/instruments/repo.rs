@@ -20,7 +20,6 @@ py_typed_instrument!(
     Repo,
     PyRepoBuilder("RepoBuilder"),
     RepoBuilder,
-    Repo,
     module = "finstack_quant.valuations.instruments._repo",
     seed = Repo::builder(),
     instrument_expiry,

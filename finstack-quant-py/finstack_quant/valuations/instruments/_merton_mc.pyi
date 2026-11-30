@@ -124,18 +124,13 @@ class BarrierCrossing(_FactoryOnly):
         """
         ...
 
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """Support ``pickle`` through the ``to_json`` / ``from_json`` round-trip.
+    def __reduce__(self) -> tuple[Any, tuple[()]]:
+        """Support ``pickle`` through the variant factory method.
 
         Returns
         -------
-        tuple[Any, tuple[str]]
-            Reconstruction callable and canonical JSON arguments.
-
-        Raises
-        ------
-        ValueError
-            If serialization of the stored value fails.
+        tuple[Any, tuple[()]]
+            Reconstruction callable and empty argument tuple.
         """
         ...
 

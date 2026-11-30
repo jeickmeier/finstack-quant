@@ -15,7 +15,6 @@ py_typed_instrument!(
     AgencyTba,
     PyAgencyTbaBuilder("AgencyTbaBuilder"),
     AgencyTbaBuilder,
-    AgencyTba,
     module = "finstack_quant.valuations.instruments._agency_tba",
     seed = AgencyTba::builder(),
     instrument_expiry,

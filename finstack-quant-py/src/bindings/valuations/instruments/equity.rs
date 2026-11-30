@@ -23,7 +23,6 @@ py_typed_instrument!(
     finstack_quant_valuations::instruments::equity::equity_option::EquityOption,
     PyEquityOptionBuilder("EquityOptionBuilder"),
     EquityOptionBuilder,
-    EquityOption,
     module = "finstack_quant.valuations.instruments._equity",
     seed = finstack_quant_valuations::instruments::equity::equity_option::EquityOption::builder(),
     example,
@@ -100,29 +99,21 @@ py_instrument_getters!(PyEquityOption("EquityOption", module = "finstack_quant.v
 });
 
 py_builder_setters!(PyEquityOptionBuilder("EquityOptionBuilder", module = "finstack_quant.valuations.instruments._equity") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     underlying_ticker(value: &str) => |b| b.underlying_ticker(value.to_string());
-    #[pyo3(text_signature = "($self, value)")]
     strike(value: f64) => |b| b.strike(value);
-    #[pyo3(text_signature = "($self, value)")]
     option_type(value: &str) {
         let option_type = parse_label(value, "option_type")?;
     } => |b| b.option_type(option_type);
-    #[pyo3(text_signature = "($self, value)")]
     exercise_style(value: &str) {
         let exercise_style = parse_label(value, "exercise_style")?;
     } => |b| b.exercise_style(exercise_style);
-    #[pyo3(text_signature = "($self, value)")]
     expiry(value: &Bound<'_, PyAny>) {
         let expiry = py_to_date(value)?;
     } => |b| b.expiry(expiry);
-    #[pyo3(text_signature = "($self, value)")]
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
-    #[pyo3(text_signature = "($self, value)")]
     settlement(value: &str) {
         let settlement = parse_label(value, "settlement")?;
     } => |b| b.settlement(settlement);
@@ -135,29 +126,20 @@ py_builder_setters!(PyEquityOptionBuilder("EquityOptionBuilder", module = "finst
             exercised,
         );
     } => |b| b.exercise(exercise);
-    #[pyo3(text_signature = "($self, value)")]
     quantity(value: f64) => |b| b.quantity(value);
-    #[pyo3(text_signature = "($self, value)")]
     currency(value: &Bound<'_, PyAny>) {
         let ccy = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.currency(ccy);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     spot_id(value: &str) => |b| b.spot_id(PriceId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     div_yield_id(value: &str) => |b| b.div_yield_id(PriceId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     discrete_dividends(value: Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>) {
         let dividends = dated_values_from_py(&value)?;
     } => |b| b.discrete_dividends(dividends);
-    #[pyo3(text_signature = "($self, value)")]
     exercise_dates(value: Vec<Bound<'py, PyAny>>) {
         let value = dates_from_py(&value)?;
     } => |b| b.exercise_dates(value);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);

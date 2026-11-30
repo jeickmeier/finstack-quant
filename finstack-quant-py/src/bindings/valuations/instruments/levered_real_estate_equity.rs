@@ -16,7 +16,6 @@ py_typed_instrument!(
     LeveredRealEstateEquity,
     PyLeveredRealEstateEquityBuilder("LeveredRealEstateEquityBuilder"),
     LeveredRealEstateEquityBuilder,
-    LeveredRealEstateEquity,
     module = "finstack_quant.valuations.instruments._levered_real_estate_equity",
     seed = LeveredRealEstateEquity::builder(),
     instrument_expiry,

@@ -15,7 +15,6 @@ py_typed_instrument!(
     VolatilityIndexFuture,
     PyVolatilityIndexFutureBuilder("VolatilityIndexFutureBuilder"),
     VolatilityIndexFutureBuilder,
-    VolatilityIndexFuture,
     module = "finstack_quant.valuations.instruments._volatility_index_future",
     seed = VolatilityIndexFuture::builder(),
     instrument_expiry,

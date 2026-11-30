@@ -18,7 +18,6 @@ py_typed_instrument!(
     Deposit,
     PyDepositBuilder("DepositBuilder"),
     DepositBuilder,
-    Deposit,
     module = "finstack_quant.valuations.instruments._deposit",
     seed = Deposit::builder(),
     instrument_expiry,

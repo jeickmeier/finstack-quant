@@ -3,7 +3,6 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
-use crate::bindings::module_utils::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_spread_option::{
     CommoditySpreadOption, CommoditySpreadOptionBuilder,
@@ -17,7 +16,6 @@ py_typed_instrument!(
     CommoditySpreadOption,
     PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder"),
     CommoditySpreadOptionBuilder,
-    CommoditySpreadOption,
     module = "finstack_quant.valuations.instruments._commodity_spread_option",
     seed = CommoditySpreadOption::builder(),
     example,
@@ -43,6 +41,8 @@ py_instrument_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module =
     correlation -> f64 = s.inner.correlation;
 
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder", module = "finstack_quant.valuations.instruments._commodity_spread_option") |slf| {
@@ -52,8 +52,8 @@ py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder
     currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.currency(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -85,6 +85,5 @@ py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder
 });
 
 py_py_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_quant.valuations.instruments._commodity_spread_option") |s, py, 'py| {
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
 });

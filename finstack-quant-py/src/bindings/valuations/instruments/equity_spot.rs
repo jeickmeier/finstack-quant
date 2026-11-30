@@ -13,7 +13,6 @@ py_typed_instrument!(
     Equity,
     PyEquityBuilder("EquityBuilder"),
     EquityBuilder,
-    Equity,
     module = "finstack_quant.valuations.instruments._equity_spot",
     seed = Equity::builder(),
     instrument_expiry,

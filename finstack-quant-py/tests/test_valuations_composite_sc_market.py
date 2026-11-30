@@ -407,7 +407,7 @@ def test_convention_registry_errors() -> None:
         registry.require_rate_index("NOPE")
     with pytest.raises(KeyError):
         registry.require_xccy("NOPE")
-    with pytest.raises(ValueError, match=r"unknown CDS doc clause"):
+    with pytest.raises(ValueError, match=r"CDS doc clause"):
         registry.resolve_cds("USD", "snac")
     with pytest.raises(ValueError, match=r'Invalid currency code "XXX"'):
         registry.primary_cds_family("XXX")

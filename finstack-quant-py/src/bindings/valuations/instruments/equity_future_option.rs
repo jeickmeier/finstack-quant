@@ -12,7 +12,6 @@ py_typed_instrument!(
     EquityFutureOption,
     PyEquityFutureOptionBuilder("EquityFutureOptionBuilder"),
     EquityFutureOptionBuilder,
-    EquityFutureOption,
     module = "finstack_quant.valuations.instruments._equity_future_option",
     seed = EquityFutureOption::builder(),
     future_option,

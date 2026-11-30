@@ -16,7 +16,6 @@ py_typed_instrument!(
     Snowball,
     PySnowballBuilder("SnowballBuilder"),
     SnowballBuilder,
-    Snowball,
     module = "finstack_quant.valuations.instruments._snowball",
     seed = Snowball::builder(),
     instrument_expiry,

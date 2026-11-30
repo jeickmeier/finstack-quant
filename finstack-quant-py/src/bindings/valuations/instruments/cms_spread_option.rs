@@ -18,7 +18,6 @@ py_typed_instrument!(
     CmsSpreadOption,
     PyCmsSpreadOptionBuilder("CmsSpreadOptionBuilder"),
     CmsSpreadOptionBuilder,
-    CmsSpreadOption,
     module = "finstack_quant.valuations.instruments._cms_spread_option",
     seed = CmsSpreadOption::builder(),
     example,
@@ -37,6 +36,8 @@ py_instrument_getters!(PyCmsSpreadOption("CmsSpreadOption", module = "finstack_q
     short_cms_fixing_index_id -> Option<String> = s.inner.short_cms_fixing_index_id.as_ref().map(ToString::to_string);
     swap_fixed_day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = s.inner.swap_fixed_day_count.map(crate::bindings::core::dates::daycount::PyDayCount::from_inner);
     swap_float_day_count -> Option<crate::bindings::core::dates::daycount::PyDayCount> = s.inner.swap_float_day_count.map(crate::bindings::core::dates::daycount::PyDayCount::from_inner);
+    option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
+
 });
 
 py_builder_setters!(PyCmsSpreadOptionBuilder("CmsSpreadOptionBuilder", module = "finstack_quant.valuations.instruments._cms_spread_option") |slf| {
@@ -52,8 +53,8 @@ py_builder_setters!(PyCmsSpreadOptionBuilder("CmsSpreadOptionBuilder", module = 
     strike(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::money::decimal_from_py(value)?;
     } => |b| b.strike(value);
-    option_type(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "option_type")?;
+    option_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "option_type")?;
     } => |b| b.option_type(value);
     notional(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
@@ -110,7 +111,6 @@ py_py_getters!(PyCmsSpreadOption("CmsSpreadOption", module = "finstack_quant.val
     long_cms_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.long_cms_tenor);
     short_cms_tenor -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.short_cms_tenor);
     strike -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.strike);
-    option_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.option_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     payment_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.payment_date);
     swap_fixed_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.swap_fixed_frequency);

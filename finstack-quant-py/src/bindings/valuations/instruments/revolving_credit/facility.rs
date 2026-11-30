@@ -36,7 +36,6 @@ py_typed_instrument!(
     RevolvingCredit,
     PyRevolvingCreditBuilder("RevolvingCreditBuilder"),
     RevolvingCreditBuilder,
-    RevolvingCredit,
     module = "finstack_quant.valuations.instruments._revolving_credit.facility",
     seed = RevolvingCredit::builder(),
     instrument_expiry,
@@ -116,56 +115,43 @@ py_instrument_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_q
 });
 
 py_builder_setters!(PyRevolvingCreditBuilder("RevolvingCreditBuilder", module = "finstack_quant.valuations.instruments._revolving_credit.facility") |slf| {
-    #[pyo3(text_signature = "($self, value)")]
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    #[pyo3(text_signature = "($self, value)")]
     commitment(value: &Bound<'_, PyAny>) {
         let money = money_from_py(value, "commitment")?;
     } => |b| b.commitment(money);
-    #[pyo3(text_signature = "($self, value)")]
     drawn(value: &Bound<'_, PyAny>) {
         let money = money_from_py(value, "drawn")?;
     } => |b| b.drawn(money);
-    #[pyo3(text_signature = "($self, value)")]
     issue_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.issue_date(date);
-    #[pyo3(text_signature = "($self, value)")]
     maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.maturity(date);
-    #[pyo3(text_signature = "($self, value)")]
     rate(value: &Bound<'_, PyAny>) {
         let spec = crate::bindings::valuations::convert::extract_rate_spec(value)?;
     } => |b| b.rate(spec);
-    #[pyo3(text_signature = "($self, value)")]
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
-    #[pyo3(text_signature = "($self, value)")]
     yield_basis(value: &str) {
         let basis = parse_label(value, "yield_basis")?;
     } => |b| b.yield_basis(basis);
-    #[pyo3(text_signature = "($self, value)")]
     quote_compounding(value: &str) {
         let compounding: finstack_quant_core::math::Compounding =
             value.parse().map_err(crate::errors::core_to_py)?;
     } => |b| b.quote_compounding(compounding);
-    #[pyo3(text_signature = "($self, value)")]
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(tenor);
-    #[pyo3(text_signature = "($self, value)")]
     fees(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let fees: RevolvingCreditFees = py_to_serde(py, value, "fees")?;
     } => |b| b.fees(fees);
-    #[pyo3(text_signature = "($self, value)")]
     commitment_steps(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let steps: Vec<
             finstack_quant_valuations::instruments::fixed_income::loan_terms::CommitmentStep,
         > = py_to_serde(py, value, "commitment_steps")?;
     } => |b| b.commitment_steps(steps);
-    #[pyo3(text_signature = "($self, value)")]
     scheduled_fees(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let fees: Vec<
             finstack_quant_valuations::instruments::fixed_income::loan_terms::ScheduledFee,
@@ -183,39 +169,29 @@ py_builder_setters!(PyRevolvingCreditBuilder("RevolvingCreditBuilder", module = 
             finstack_quant_valuations::instruments::fixed_income::loan_terms::LetterOfCreditSpec,
         > = opt_py_to_serde(py, value, "lc")?;
     } => |b| b.lc_opt(lc);
-    #[pyo3(text_signature = "($self, value)")]
     margin_steps(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let steps: Vec<
             finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep,
         > = py_to_serde(py, value, "margin_steps")?;
     } => |b| b.margin_steps(steps);
-    #[pyo3(text_signature = "($self, value)")]
     draw_repay_spec(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let spec: DrawRepaySpec = py_to_serde(py, value, "draw_repay_spec")?;
     } => |b| b.draw_repay_spec(spec);
-    #[pyo3(text_signature = "($self, value)")]
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     #[pyo3(signature = (value))]
     credit_curve_id(value: Option<&str>) => |b| b.credit_curve_id_opt(value.map(|v| CurveId::new(v.to_string())));
-    #[pyo3(text_signature = "($self, value)")]
     recovery_rate(value: f64) => |b| b.recovery_rate(value);
-    #[pyo3(text_signature = "($self, value)")]
     leq(value: f64) => |b| b.leq(value);
-    #[pyo3(text_signature = "($self, value)")]
     stub(value: &Bound<'_, PyAny>) {
         let stub = extract_stub_kind_or(value, StubKind::ShortFront)?;
     } => |b| b.stub(stub);
-    #[pyo3(text_signature = "($self, value)")]
     business_day_convention(value: &Bound<'_, PyAny>) {
         let convention = extract_business_day_convention(value)?;
     } => |b| b.business_day_convention(convention);
     #[pyo3(signature = (value))]
     calendar_id(value: Option<String>) => |b| b.calendar_id_opt(value.map(Into::into));
-    #[pyo3(text_signature = "($self, value)")]
     payment_lag_days(value: u32) => |b| b.payment_lag_days(value);
-    #[pyo3(text_signature = "($self, value)")]
     settlement_days(value: u32) => |b| b.settlement_days(value);
-    #[pyo3(text_signature = "($self, value)")]
     attributes(value: &Bound<'_, PyAny>) {
         let attributes = attributes_from_py(value)?;
     } => |b| b.attributes(attributes);

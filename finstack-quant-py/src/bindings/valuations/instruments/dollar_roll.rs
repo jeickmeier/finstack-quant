@@ -17,7 +17,6 @@ py_typed_instrument!(
     DollarRoll,
     PyDollarRollBuilder("DollarRollBuilder"),
     DollarRollBuilder,
-    DollarRoll,
     module = "finstack_quant.valuations.instruments._dollar_roll",
     seed = DollarRoll::builder(),
     instrument_expiry,

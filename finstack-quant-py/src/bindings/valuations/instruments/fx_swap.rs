@@ -18,7 +18,6 @@ py_typed_instrument!(
     FxSwap,
     PyFxSwapBuilder("FxSwapBuilder"),
     FxSwapBuilder,
-    FxSwap,
     module = "finstack_quant.valuations.instruments._fx_swap",
     seed = FxSwap::builder(),
     instrument_expiry,

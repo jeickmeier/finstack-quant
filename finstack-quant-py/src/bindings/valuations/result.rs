@@ -12,6 +12,7 @@ use pyo3::types::PyDict;
 #[pyclass(
     name = "ValuationResult",
     module = "finstack_quant.valuations",
+    frozen,
     skip_from_py_object
 )]
 #[derive(Clone)]

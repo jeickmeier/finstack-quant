@@ -17,7 +17,6 @@ py_typed_instrument!(
     CommoditySwap,
     PyCommoditySwapBuilder("CommoditySwapBuilder"),
     CommoditySwapBuilder,
-    CommoditySwap,
     module = "finstack_quant.valuations.instruments._commodity_swap",
     seed = CommoditySwap::builder(),
     instrument_expiry,
@@ -38,6 +37,8 @@ py_instrument_getters!(PyCommoditySwap("CommoditySwap", module = "finstack_quant
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     index_lag_days -> Option<i32> = s.inner.index_lag_days;
+    side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+
 });
 
 py_builder_setters!(PyCommoditySwapBuilder("CommoditySwapBuilder", module = "finstack_quant.valuations.instruments._commodity_swap") |slf| {
@@ -52,8 +53,8 @@ py_builder_setters!(PyCommoditySwapBuilder("CommoditySwapBuilder", module = "fin
     forward_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.forward_curve_id(value);
-    side(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "side")?;
+    side(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);
     start_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -84,7 +85,6 @@ py_builder_setters!(PyCommoditySwapBuilder("CommoditySwapBuilder", module = "fin
 
 py_py_getters!(PyCommoditySwap("CommoditySwap", module = "finstack_quant.valuations.instruments._commodity_swap") |s, py, 'py| {
     underlying -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.underlying);
-    side -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.side);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
     frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.frequency);
