@@ -845,6 +845,55 @@ impl PortfolioAttribution {
         .collect()
     }
 
+    /// Signed share of `total_pnl` represented by `amount`, in percentage points (`amount / total_pnl * 100`).
+    ///
+    /// Returns `None` when `total_pnl` is effectively zero under the default
+    /// [`RoundingContext`] because a percentage share of zero is undefined.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - Signed P&L amount in the base currency of [`Self::total_pnl`].
+    #[must_use]
+    pub fn pct_of_total(&self, amount: f64) -> Option<f64> {
+        (!self.total_is_effectively_zero()).then(|| amount / self.total_pnl.amount() * 100.0)
+    }
+
+    /// Share of `total_pnl` accounted for by the sum of all twelve buckets, in percentage points.
+    ///
+    /// Sums the same eleven factor buckets and `residual` reconciled by
+    /// [`Self::reconciliation_check`] with Neumaier summation, returning `None`
+    /// when [`Self::result_invalid`] is set, `total_pnl` is effectively zero,
+    /// or any bucket amount is non-finite.
+    #[must_use]
+    pub fn explained_pct_of_total(&self) -> Option<f64> {
+        if self.result_invalid || self.total_is_effectively_zero() {
+            return None;
+        }
+        let explained = self.sum_buckets()?;
+        Some(explained / self.total_pnl.amount() * 100.0)
+    }
+
+    fn sum_buckets(&self) -> Option<f64> {
+        let mut acc = NeumaierAccumulator::new();
+        for term in [
+            self.carry.amount(),
+            self.rates_curves_pnl.amount(),
+            self.credit_curves_pnl.amount(),
+            self.inflation_curves_pnl.amount(),
+            self.correlations_pnl.amount(),
+            self.fx_pnl.amount(),
+            self.cross_factor_pnl.amount(),
+            self.vol_pnl.amount(),
+            self.model_params_pnl.amount(),
+            self.market_scalars_pnl.amount(),
+            self.residual.amount(),
+            self.fx_translation_pnl.amount(),
+        ] {
+            acc.add(term).ok()?;
+        }
+        acc.get_total().ok()
+    }
+
     /// Check that the sum of all factor P&L buckets plus FX translation
     /// reconciles against `total_pnl` within the given tolerance.
     ///
@@ -860,32 +909,7 @@ impl PortfolioAttribution {
     /// * `tolerance` - Absolute tolerance in base-currency units (e.g. 0.01
     ///   for one-cent precision).
     pub fn reconciliation_check(&self, tolerance: f64) -> ReconciliationReport {
-        let mut acc = NeumaierAccumulator::new();
-        let mut valid = true;
-        for term in [
-            self.carry.amount(),
-            self.rates_curves_pnl.amount(),
-            self.credit_curves_pnl.amount(),
-            self.inflation_curves_pnl.amount(),
-            self.correlations_pnl.amount(),
-            self.fx_pnl.amount(),
-            self.cross_factor_pnl.amount(),
-            self.vol_pnl.amount(),
-            self.model_params_pnl.amount(),
-            self.market_scalars_pnl.amount(),
-            self.residual.amount(),
-            self.fx_translation_pnl.amount(),
-        ] {
-            if acc.add(term).is_err() {
-                valid = false;
-            }
-        }
-
-        let explained = if valid {
-            acc.get_total().unwrap_or(f64::NAN)
-        } else {
-            f64::NAN
-        };
+        let explained = self.sum_buckets().unwrap_or(f64::NAN);
         let total_residual = self.total_pnl.amount() - explained;
         // A portfolio aggregated from an invalid constituent cannot be trusted
         // to reconcile, even if the (equally corrupted) buckets happen to net

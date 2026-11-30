@@ -56,6 +56,36 @@ impl CalibrationValidationReport {
     pub fn is_valid(&self) -> bool {
         self.errors.is_empty()
     }
+
+    /// Export validation errors as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `kind`, nullable `step_id`, and `message`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let n = self.errors.len();
+        let mut kinds = Vec::with_capacity(n);
+        let mut steps = Vec::with_capacity(n);
+        let mut messages = Vec::with_capacity(n);
+        for error in &self.errors {
+            kinds.push(error.kind_str().to_string());
+            steps.push(error.step_id().map(str::to_string));
+            messages.push(error.to_string());
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("kind", TableColumnData::String(kinds)),
+                TableColumn::new("step_id", TableColumnData::NullableString(steps)),
+                TableColumn::new("message", TableColumnData::String(messages)),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Static dependency graph derived from a [`CalibrationEnvelope`].

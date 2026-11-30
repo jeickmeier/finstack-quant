@@ -1358,6 +1358,38 @@ def vanilla_expiry_payoff(spot: float, strike: float, is_call: bool) -> float:
     """
     ...
 
+def vanilla_expiry_payoff_curve(strike: float, is_call: bool) -> list[tuple[float, float]]:
+    """
+    Vanilla option expiry payoff across the canonical 21-point spot grid ``0.6K..1.4K``.
+
+    Parameters
+    ----------
+    strike : float
+        Exercise price; must be finite and strictly positive.
+    is_call : bool
+        ``True`` for a call (``max(spot - strike, 0)``), ``False`` for a put
+        (``max(strike - spot, 0)``).
+
+    Returns
+    -------
+    list[tuple[float, float]]
+        Twenty-one ``(spot, payoff)`` pairs spanning ``0.6 * strike`` to
+        ``1.4 * strike`` in steps of ``0.04 * strike``.
+
+    Raises
+    ------
+    ValueError
+        If ``strike`` is non-finite or not strictly positive.
+
+    Examples
+    --------
+    >>> from finstack_quant.models import vanilla_expiry_payoff_curve
+    >>> curve = vanilla_expiry_payoff_curve(100.0, True)
+    >>> len(curve), curve[0], curve[-1]
+    (21, (60.0, 0.0), (140.0, 40.0))
+    """
+    ...
+
 def bs_greeks(
     market: OptionMarketParams | dict[str, Any],
     theta_days_per_year: float = 365.0,

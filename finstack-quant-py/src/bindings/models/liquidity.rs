@@ -12,7 +12,6 @@
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::liquidity::{
     self, AlmgrenChrissModel, ExecutionTrajectory, ImpactEstimate, KyleLambdaModel,
@@ -138,14 +137,6 @@ wire_methods!(
     module = "finstack_quant.models.liquidity"
 );
 
-const IMPACT_ESTIMATE_COLUMNS: [&str; 5] = [
-    "permanent_impact",
-    "temporary_impact",
-    "total_cost",
-    "cost_bp",
-    "execution_risk",
-];
-
 #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate")]
 #[pyclass(
     name = "ImpactEstimate",
@@ -169,22 +160,8 @@ impl PyImpactEstimate {
 impl PyImpactEstimate {
     #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
-        let labels: Vec<String> = IMPACT_ESTIMATE_COLUMNS
-            .iter()
-            .map(|label| (*label).to_string())
-            .collect();
-        Ok(PyLabeledSeries::from_f64(
-            "impact",
-            labels,
-            vec![
-                self.inner.permanent_impact,
-                self.inner.temporary_impact,
-                self.inner.total_cost,
-                self.inner.cost_bp,
-                self.inner.execution_risk,
-            ],
-        )?
-        .with_index_name("metric"))
+        let table = self.inner.to_series_table().map_err(core_to_py)?;
+        PyLabeledSeries::from_envelope(&table)
     }
 }
 
@@ -200,13 +177,8 @@ py_getters!(PyImpactEstimate("ImpactEstimate", module = "finstack_quant.models.l
 
 impl PyImpactEstimate {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("permanent_impact", vec![self.inner.permanent_impact])?
-            .f64("temporary_impact", vec![self.inner.temporary_impact])?
-            .f64("total_cost", vec![self.inner.total_cost])?
-            .f64("cost_bp", vec![self.inner.cost_bp])?
-            .f64("execution_risk", vec![self.inner.execution_risk])?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -252,14 +224,8 @@ py_getters!(PyExecutionTrajectory("ExecutionTrajectory", module = "finstack_quan
 
 impl PyExecutionTrajectory {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut trade = Vec::with_capacity(self.inner.remaining.len());
-        trade.push(0.0);
-        trade.extend(self.inner.quantities.iter().copied());
-        TableBuilder::new()
-            .f64("t", self.inner.time_points.clone())?
-            .f64("holdings", self.inner.remaining.clone())?
-            .f64("trade", trade)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -274,8 +240,6 @@ wire_methods!(
     "ExecutionTrajectory",
     module = "finstack_quant.models.liquidity"
 );
-
-const LVAR_COLUMNS: [&str; 4] = ["var", "spread_cost", "lvar", "lvar_ratio"];
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar")]
 #[pyclass(
@@ -300,21 +264,8 @@ impl PyLvarBangiaScalar {
 impl PyLvarBangiaScalar {
     #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
-        let labels: Vec<String> = LVAR_COLUMNS
-            .iter()
-            .map(|label| (*label).to_string())
-            .collect();
-        Ok(PyLabeledSeries::from_f64(
-            "lvar",
-            labels,
-            vec![
-                self.inner.var,
-                self.inner.spread_cost,
-                self.inner.lvar,
-                self.inner.lvar_ratio,
-            ],
-        )?
-        .with_index_name("metric"))
+        let table = self.inner.to_series_table().map_err(core_to_py)?;
+        PyLabeledSeries::from_envelope(&table)
     }
 }
 
@@ -329,12 +280,8 @@ py_getters!(PyLvarBangiaScalar("LvarBangiaScalar", module = "finstack_quant.mode
 
 impl PyLvarBangiaScalar {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("var", vec![self.inner.var])?
-            .f64("spread_cost", vec![self.inner.spread_cost])?
-            .f64("lvar", vec![self.inner.lvar])?
-            .f64("lvar_ratio", vec![self.inner.lvar_ratio])?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

@@ -155,4 +155,60 @@ impl ArbitrageReport {
             counts_by_severity,
         }
     }
+
+    /// Export arbitrage violations as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `violation_type`, `severity`, `strike`, `expiry`, nullable
+    /// `adjacent_expiry`, `magnitude`, nullable `suggested_fix`, and `description`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a violation label or table cannot be represented.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::wire::serde_label;
+
+        let n = self.violations.len();
+        let mut violation_type = Vec::with_capacity(n);
+        let mut severity = Vec::with_capacity(n);
+        let mut strike = Vec::with_capacity(n);
+        let mut expiry = Vec::with_capacity(n);
+        let mut adjacent_expiry = Vec::with_capacity(n);
+        let mut magnitude = Vec::with_capacity(n);
+        let mut suggested_fix = Vec::with_capacity(n);
+        let mut description = Vec::with_capacity(n);
+
+        for v in &self.violations {
+            violation_type.push(serde_label(&v.violation_type)?);
+            severity.push(serde_label(&v.severity)?);
+            strike.push(v.location.strike);
+            expiry.push(v.location.expiry);
+            adjacent_expiry.push(v.location.adjacent_expiry);
+            magnitude.push(v.magnitude);
+            suggested_fix.push(v.suggested_fix);
+            description.push(v.description.clone());
+        }
+
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("violation_type", TableColumnData::String(violation_type)),
+                TableColumn::new("severity", TableColumnData::String(severity)),
+                TableColumn::new("strike", TableColumnData::Float64(strike)),
+                TableColumn::new("expiry", TableColumnData::Float64(expiry)),
+                TableColumn::new(
+                    "adjacent_expiry",
+                    TableColumnData::NullableFloat64(adjacent_expiry),
+                ),
+                TableColumn::new("magnitude", TableColumnData::Float64(magnitude)),
+                TableColumn::new(
+                    "suggested_fix",
+                    TableColumnData::NullableFloat64(suggested_fix),
+                ),
+                TableColumn::new("description", TableColumnData::String(description)),
+            ],
+            Default::default(),
+        )
+    }
 }

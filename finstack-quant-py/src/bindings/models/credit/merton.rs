@@ -8,7 +8,6 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::{
     AssetDynamics, MertonBarrierType, MertonModel, MertonReport, MertonReportRequest,
@@ -465,34 +464,8 @@ py_getters!(PyMertonReport("MertonReport", module = "finstack_quant.models.credi
 
 impl PyMertonReport {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let per_horizon = |measure: &Option<Vec<f64>>| -> Vec<Option<f64>> {
-            match measure {
-                Some(values) => values.iter().copied().map(Some).collect(),
-                None => vec![None; self.inner.horizons.len()],
-            }
-        };
-        let grades: Vec<String> = self
-            .inner
-            .grades
-            .iter()
-            .map(|row| row.grade.clone())
-            .collect();
-        let central_pds: Vec<f64> = self.inner.grades.iter().map(|row| row.central_pd).collect();
-        TableBuilder::new()
-            .f64("horizon", self.inner.horizons.clone())?
-            .f64(
-                "default_probability",
-                self.inner.default_probabilities.clone(),
-            )?
-            .f64(
-                "distance_to_default",
-                self.inner.distance_to_default.clone(),
-            )?
-            .nullable_f64("implied_spread", per_horizon(&self.inner.implied_spread))?
-            .nullable_f64("debt_spread", per_horizon(&self.inner.debt_spread))?
-            .utf8("grade", grades)?
-            .f64("central_pd", central_pds)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

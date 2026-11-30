@@ -92,6 +92,7 @@ pub(crate) mod returns;
 pub(crate) mod risk_metrics;
 #[cfg(feature = "json-schema")]
 pub mod schema;
+mod table;
 
 pub use aggregation::{LookbackSample, PeriodStats, PeriodicReturn};
 pub use benchmark::regression::{BetaResult, GreeksResult, RollingGreeks, beta};

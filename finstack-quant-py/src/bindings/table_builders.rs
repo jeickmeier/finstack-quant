@@ -105,17 +105,6 @@ impl TableBuilder {
         Ok(self)
     }
 
-    /// Append a nullable UTF-8 string column.
-    pub(crate) fn nullable_utf8(
-        mut self,
-        name: &str,
-        values: Vec<Option<String>>,
-    ) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(StringArray::from(values));
-        self.push_column(name, DataType::Utf8, true, array)?;
-        Ok(self)
-    }
-
     /// Append a non-nullable `Float64` column.
     pub(crate) fn f64(mut self, name: &str, values: Vec<f64>) -> PyResult<Self> {
         let array: ArrayRef = Arc::new(Float64Array::from(values));

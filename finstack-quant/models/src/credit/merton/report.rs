@@ -141,6 +141,52 @@ pub struct MertonReport {
     pub errors: BTreeMap<MertonReportMeasure, String>,
 }
 
+impl MertonReport {
+    /// Export the horizon-indexed Merton credit term structure as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `horizon` (years), `default_probability`, `distance_to_default`,
+    /// nullable `implied_spread` and `debt_spread`, `grade`, and `central_pd`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if horizon-aligned vectors disagree in length.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let per_horizon = |measure: &Option<Vec<f64>>| -> Vec<Option<f64>> {
+            match measure {
+                Some(values) => values.iter().copied().map(Some).collect(),
+                None => vec![None; self.horizons.len()],
+            }
+        };
+        let grades: Vec<String> = self.grades.iter().map(|row| row.grade.clone()).collect();
+        let central_pds: Vec<f64> = self.grades.iter().map(|row| row.central_pd).collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("horizon", TableColumnData::Float64(self.horizons.clone())),
+                TableColumn::new(
+                    "default_probability",
+                    TableColumnData::Float64(self.default_probabilities.clone()),
+                ),
+                TableColumn::new(
+                    "distance_to_default",
+                    TableColumnData::Float64(self.distance_to_default.clone()),
+                ),
+                TableColumn::new(
+                    "implied_spread",
+                    TableColumnData::NullableFloat64(per_horizon(&self.implied_spread)),
+                ),
+                TableColumn::new(
+                    "debt_spread",
+                    TableColumnData::NullableFloat64(per_horizon(&self.debt_spread)),
+                ),
+                TableColumn::new("grade", TableColumnData::String(grades)),
+                TableColumn::new("central_pd", TableColumnData::Float64(central_pds)),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// The measure's value, or `None` with its message recorded under `measure`.
 fn recorded<T>(
     errors: &mut BTreeMap<MertonReportMeasure, String>,

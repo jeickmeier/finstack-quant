@@ -65,6 +65,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "quanto_option_price",
             "rates",
             "vanilla_expiry_payoff",
+            "vanilla_expiry_payoff_curve",
             "vg_cos_price",
             "volatility",
         ],

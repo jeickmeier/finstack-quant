@@ -30,11 +30,11 @@ class CreditState:
 
     def __init__(
         self,
-        hazard_rate: float = 0.0,
+        hazard_rate: float | None = None,
         distance_to_default: float | None = None,
-        leverage: float = 0.0,
-        accreted_notional: float = 0.0,
-        coupon_due: float = 0.0,
+        leverage: float | None = None,
+        accreted_notional: float | None = None,
+        coupon_due: float | None = None,
         asset_value: float | None = None,
     ) -> None:
         """
@@ -43,15 +43,15 @@ class CreditState:
         Parameters
         ----------
         hazard_rate : float, optional
-            Instantaneous hazard rate as a decimal. Default ``0.0``.
+            Instantaneous hazard rate as a decimal. Defaults to Rust ``CreditState::default()`` (``0.0``).
         distance_to_default : float, optional
             Structural distance-to-default if available.
         leverage : float, optional
-            Leverage ratio for endogenous hazard models. Default ``0.0``.
+            Leverage ratio for endogenous hazard models. Defaults to Rust ``CreditState::default()`` (``0.0``).
         accreted_notional : float, optional
-            PIK-accreted notional. Default ``0.0``.
+            PIK-accreted notional. Defaults to Rust ``CreditState::default()`` (``0.0``).
         coupon_due : float, optional
-            Coupon amount due at the decision date. Default ``0.0``.
+            Coupon amount due at the decision date. Defaults to Rust ``CreditState::default()`` (``0.0``).
         asset_value : float, optional
             Firm asset value for structural/toggle models.
 

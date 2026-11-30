@@ -15,7 +15,6 @@ ValueError: attribution_tearsheet requires a precomputed PnlAttribution
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from . import charts, format as fmt, tables
@@ -87,8 +86,7 @@ def _factors_section(attribution: Any, *, portfolio: bool) -> Section | None:
     if portfolio:
         cur = str(attribution.total_pnl.currency)
         shares = {row["field"]: row["pct_of_total"] for row in attribution.pct_of_total_by_bucket()}
-        reported = [value for value in shares.values() if value is not None]
-        total_share = math.fsum(reported) if reported and not attribution.result_invalid else None
+        total_share = attribution.explained_pct_of_total()
     else:
         cur = attribution.currency
         shares = {field: attribution.pct_of_total(value) for field, _, value in rows}

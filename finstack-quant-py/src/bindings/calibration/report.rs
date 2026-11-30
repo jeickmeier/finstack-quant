@@ -5,7 +5,7 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
+use crate::errors::core_to_py;
 use finstack_quant_calibration::api::validate::CalibrationValidationReport;
 use finstack_quant_calibration::{CalibrationDiagnostics, CalibrationReport, QuoteQuality};
 use pyo3::prelude::*;
@@ -81,7 +81,8 @@ serde_repr!(PyCalibrationDiagnostics, "CalibrationDiagnostics");
 
 impl PyCalibrationDiagnostics {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        quote_quality_table(&self.inner.per_quote)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -96,27 +97,6 @@ wire_methods!(
     "CalibrationDiagnostics",
     module = "finstack_quant.calibration._report"
 );
-
-/// Build the per-quote quality table shared by diagnostics and residual exports.
-fn quote_quality_table(rows: &[QuoteQuality]) -> PyResult<PyArrowTable> {
-    let n = rows.len();
-    let mut ids = Vec::with_capacity(n);
-    let mut quote_values = Vec::with_capacity(n);
-    let mut residuals = Vec::with_capacity(n);
-    let mut sensitivities = Vec::with_capacity(n);
-    for row in rows {
-        ids.push(row.quote_label.clone());
-        quote_values.push(row.quote_value.unwrap_or(f64::NAN));
-        residuals.push(row.residual);
-        sensitivities.push(row.sensitivity);
-    }
-    TableBuilder::new()
-        .utf8("quote_id", ids)?
-        .f64("quote_value", quote_values)?
-        .f64("residual", residuals)?
-        .f64("sensitivity", sensitivities)?
-        .build()
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport")]
 #[pyclass(
@@ -193,7 +173,8 @@ serde_repr!(PyCalibrationReport, "CalibrationReport");
 
 impl PyCalibrationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        quote_quality_table(&self.inner.quote_rows())
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -246,19 +227,8 @@ serde_repr!(PyCalibrationValidationReport, "CalibrationValidationReport");
 
 impl PyCalibrationValidationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut kinds = Vec::with_capacity(self.inner.errors.len());
-        let mut steps: Vec<Option<String>> = Vec::with_capacity(self.inner.errors.len());
-        let mut messages = Vec::with_capacity(self.inner.errors.len());
-        for error in &self.inner.errors {
-            kinds.push(error.kind_str().to_string());
-            steps.push(error.step_id().map(str::to_string));
-            messages.push(error.to_string());
-        }
-        TableBuilder::new()
-            .utf8("kind", kinds)?
-            .nullable_utf8("step_id", steps)?
-            .utf8("message", messages)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

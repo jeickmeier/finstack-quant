@@ -107,6 +107,78 @@ pub struct ImpactEstimate {
 }
 
 impl ImpactEstimate {
+    /// Export the five impact cost metrics as a single-row [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `permanent_impact`, `temporary_impact`, `total_cost`,
+    /// `cost_bp`, and `execution_risk`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "permanent_impact",
+                    TableColumnData::Float64(vec![self.permanent_impact]),
+                ),
+                TableColumn::new(
+                    "temporary_impact",
+                    TableColumnData::Float64(vec![self.temporary_impact]),
+                ),
+                TableColumn::new(
+                    "total_cost",
+                    TableColumnData::Float64(vec![self.total_cost]),
+                ),
+                TableColumn::new("cost_bp", TableColumnData::Float64(vec![self.cost_bp])),
+                TableColumn::new(
+                    "execution_risk",
+                    TableColumnData::Float64(vec![self.execution_risk]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
+    /// Export the five impact cost metrics as a two-column `(metric, impact)` series table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_series_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "metric",
+                    TableColumnData::String(vec![
+                        "permanent_impact".into(),
+                        "temporary_impact".into(),
+                        "total_cost".into(),
+                        "cost_bp".into(),
+                        "execution_risk".into(),
+                    ]),
+                ),
+                TableColumn::new(
+                    "impact",
+                    TableColumnData::Float64(vec![
+                        self.permanent_impact,
+                        self.temporary_impact,
+                        self.total_cost,
+                        self.cost_bp,
+                        self.execution_risk,
+                    ]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
     pub(crate) fn from_components(
         params: &TradeParams,
         permanent_impact: f64,
@@ -155,6 +227,34 @@ pub struct ExecutionTrajectory {
 }
 
 impl ExecutionTrajectory {
+    /// Export the trajectory schedule as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `t` (trading-day grid boundaries), `holdings` (remaining
+    /// position at each boundary), and `trade` (quantity traded over each
+    /// interval, starting with `0.0` at `t = 0`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if trajectory vector lengths disagree.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let mut trade = Vec::with_capacity(self.remaining.len());
+        if !self.remaining.is_empty() {
+            trade.push(0.0);
+        }
+        trade.extend(self.quantities.iter().copied());
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("t", TableColumnData::Float64(self.time_points.clone())),
+                TableColumn::new("holdings", TableColumnData::Float64(self.remaining.clone())),
+                TableColumn::new("trade", TableColumnData::Float64(trade)),
+            ],
+            Default::default(),
+        )
+    }
+
     pub(crate) fn uniform_steps(
         quantity: f64,
         horizon_days: f64,

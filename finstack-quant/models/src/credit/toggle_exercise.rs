@@ -100,6 +100,44 @@ impl CreditState {
             asset_value,
         })
     }
+
+    /// Export this credit state observation as a single-row [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `hazard_rate`, nullable `distance_to_default`, `leverage`,
+    /// `accreted_notional`, `coupon_due`, and nullable `asset_value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "hazard_rate",
+                    TableColumnData::Float64(vec![self.hazard_rate]),
+                ),
+                TableColumn::new(
+                    "distance_to_default",
+                    TableColumnData::NullableFloat64(vec![self.distance_to_default]),
+                ),
+                TableColumn::new("leverage", TableColumnData::Float64(vec![self.leverage])),
+                TableColumn::new(
+                    "accreted_notional",
+                    TableColumnData::Float64(vec![self.accreted_notional]),
+                ),
+                TableColumn::new(
+                    "coupon_due",
+                    TableColumnData::Float64(vec![self.coupon_due]),
+                ),
+                TableColumn::new(
+                    "asset_value",
+                    TableColumnData::NullableFloat64(vec![self.asset_value]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Reject a non-finite model parameter, naming its owner and field.

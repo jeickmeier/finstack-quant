@@ -131,6 +131,18 @@ impl PyPortfolioAttribution {
         )
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.pct_of_total")]
+    #[pyo3(text_signature = "($self, amount)")]
+    fn pct_of_total(&self, amount: f64) -> Option<f64> {
+        self.inner.pct_of_total(amount)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.explained_pct_of_total")]
+    #[pyo3(text_signature = "($self)")]
+    fn explained_pct_of_total(&self) -> Option<f64> {
+        self.inner.explained_pct_of_total()
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.pct_of_total_by_bucket")]
     #[pyo3(text_signature = "($self)")]
     fn pct_of_total_by_bucket<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {

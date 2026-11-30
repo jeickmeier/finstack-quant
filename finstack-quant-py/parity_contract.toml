@@ -452,6 +452,7 @@ public = [
     "option_calculation",
     "quanto_option_price",
     "vanilla_expiry_payoff",
+    "vanilla_expiry_payoff_curve",
     "vg_cos_price",
 ]
 
@@ -3059,7 +3060,7 @@ wasm_only = { numPositions = "Rust position count; twin of Python len(portfolio)
 
 [parity.members."finstack_quant.portfolio.PortfolioAttribution"]
 excluded = { to_position_table = "arrow" }
-renames = { explain = { js = "portfolio.portfolioAttributionExplainText", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explain method is a free function taking the object" }, pct_of_total_by_bucket = { js = "portfolio.portfolioAttributionPctOfTotalByBucket", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total_by_bucket method is a free function taking the object" }, reconciliation_check = { js = "portfolio.portfolioAttributionReconciliationCheck", reason = "WASM results are plain objects; the Rust PortfolioAttribution::reconciliation_check method is a free function taking the object" } }
+renames = { explain = { js = "portfolio.portfolioAttributionExplainText", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explain method is a free function taking the object" }, explained_pct_of_total = { js = "portfolio.portfolioAttributionExplainedPctOfTotal", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explained_pct_of_total method is a free function taking the object" }, pct_of_total = { js = "portfolio.portfolioAttributionPctOfTotal", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total method is a free function taking the object" }, pct_of_total_by_bucket = { js = "portfolio.portfolioAttributionPctOfTotalByBucket", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total_by_bucket method is a free function taking the object" }, reconciliation_check = { js = "portfolio.portfolioAttributionReconciliationCheck", reason = "WASM results are plain objects; the Rust PortfolioAttribution::reconciliation_check method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioCashflows"]
 excluded = { to_issues_table = "arrow" }

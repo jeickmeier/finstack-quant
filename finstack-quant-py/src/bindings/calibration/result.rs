@@ -4,7 +4,6 @@ use super::report::PyCalibrationReport;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{contract_to_py, core_to_py};
 use finstack_quant_calibration::api::schema::CalibrationResultEnvelope;
 use finstack_quant_core::contract::LoadLimits;
@@ -72,34 +71,8 @@ serde_repr!(PyCalibrationResult, "CalibrationResultEnvelope");
 
 impl PyCalibrationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let n = self.inner.result.step_reports.len();
-        let mut ids: Vec<String> = Vec::with_capacity(n);
-        let mut successes: Vec<bool> = Vec::with_capacity(n);
-        let mut iters: Vec<i64> = Vec::with_capacity(n);
-        let mut max_res: Vec<f64> = Vec::with_capacity(n);
-        let mut rmses: Vec<f64> = Vec::with_capacity(n);
-        let mut worst: Vec<Option<String>> = Vec::with_capacity(n);
-        let mut reasons: Vec<String> = Vec::with_capacity(n);
-
-        for (id, report) in &self.inner.result.step_reports {
-            ids.push(id.clone());
-            successes.push(report.success);
-            iters.push(i64::try_from(report.iterations).unwrap_or(i64::MAX));
-            max_res.push(report.max_residual);
-            rmses.push(report.rmse);
-            worst.push(report.worst_quote_id.clone());
-            reasons.push(report.convergence_reason.clone());
-        }
-
-        TableBuilder::new()
-            .utf8("step_id", ids)?
-            .bool("success", successes)?
-            .i64("iterations", iters)?
-            .f64("max_residual", max_res)?
-            .f64("rmse", rmses)?
-            .nullable_utf8("worst_quote_id", worst)?
-            .utf8("convergence_reason", reasons)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

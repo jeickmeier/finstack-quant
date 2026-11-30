@@ -36,7 +36,7 @@ use finstack_quant_models::closed_form::{
     asian_option_price, bachelier_greeks, bachelier_price, barrier_option_price,
     black_shifted_price, black_shifted_vega, black76_greeks, black76_price, bs_greeks,
     bs_implied_vol, bs_price, heston_price, lookback_option_price, option_calculation,
-    quanto_option_price, vanilla_expiry_payoff,
+    quanto_option_price, vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
 };
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
@@ -472,6 +472,13 @@ fn vanilla_expiry_payoff_wrapper(spot: f64, strike: f64, is_call: bool) -> PyRes
     vanilla_expiry_payoff(spot, strike, OptionType::from(is_call)).map_err(core_to_py)
 }
 
+#[doc = pydoc!("finstack_quant.models._closed_form", "vanilla_expiry_payoff_curve")]
+#[pyfunction(name = "vanilla_expiry_payoff_curve")]
+#[pyo3(signature = (strike, is_call))]
+fn vanilla_expiry_payoff_curve_wrapper(strike: f64, is_call: bool) -> PyResult<Vec<(f64, f64)>> {
+    vanilla_expiry_payoff_curve(strike, OptionType::from(is_call)).map_err(core_to_py)
+}
+
 // bs_greeks
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "bs_greeks")]
@@ -762,6 +769,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bs_price_many, m)?)?;
     m.add_function(wrap_pyfunction!(bs_greeks_many, m)?)?;
     m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_wrapper, m)?)?;
+    m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_curve_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_greeks_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_implied_vol_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(black76_price_wrapper, m)?)?;

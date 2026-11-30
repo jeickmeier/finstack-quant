@@ -11,6 +11,7 @@ mod position;
 mod report;
 mod residual;
 mod stress;
+mod table;
 mod types;
 
 pub use budget::{

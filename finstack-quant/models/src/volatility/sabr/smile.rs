@@ -52,6 +52,29 @@ impl SabrSmile {
         &self.params
     }
 
+    /// Evaluate the SABR smile on `strikes` and export `(strike, vol, log_moneyness)` columns.
+    ///
+    /// # Arguments
+    ///
+    /// * `strikes` - Strike levels in the same price/rate units as the smile forward.
+    ///
+    /// # Errors
+    ///
+    /// Propagates implied-volatility evaluation errors from [`Self::generate_smile`].
+    pub fn to_table(&self, strikes: &[f64]) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let vols = self.generate_smile(strikes)?;
+        let log_moneyness: Vec<f64> = strikes.iter().map(|&k| self.log_moneyness(k)).collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("strike", TableColumnData::Float64(strikes.to_vec())),
+                TableColumn::new("vol", TableColumnData::Float64(vols)),
+                TableColumn::new("log_moneyness", TableColumnData::Float64(log_moneyness)),
+            ],
+            Default::default(),
+        )
+    }
+
     /// ATM implied volatility (strike = forward).
     ///
     /// # Returns

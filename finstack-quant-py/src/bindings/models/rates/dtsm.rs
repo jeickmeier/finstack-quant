@@ -18,7 +18,6 @@ use crate::bindings::macros::{
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, value_error};
-use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::math::linalg::rows_of;
 use finstack_quant_models::rates::dtsm::{
     self, DieboldLi, FactorTimeSeries, YieldForecast, YieldPanel, YieldPca, YieldPcaView,
@@ -82,9 +81,7 @@ fn parse_tenor_labels(py: Python<'_>, columns: &[Bound<'_, PyAny>]) -> PyResult<
                     "YieldPanel.from_dataframe: invalid tenor column {label}"
                 ))
             })?;
-            Tenor::parse(label)
-                .map(|tenor| tenor.to_years_approx())
-                .map_err(core_to_py)
+            YieldPanel::parse_tenor_label(label).map_err(core_to_py)
         })
         .collect()
 }
@@ -92,27 +89,19 @@ fn parse_tenor_labels(py: Python<'_>, columns: &[Bound<'_, PyAny>]) -> PyResult<
 fn parse_tenor_strings(columns: &[String]) -> PyResult<Vec<f64>> {
     columns
         .iter()
-        .map(|label| {
-            if let Ok(value) = label.parse::<f64>() {
-                return Ok(value);
-            }
-            Tenor::parse(label)
-                .map(|tenor| tenor.to_years_approx())
-                .map_err(core_to_py)
-        })
+        .map(|label| YieldPanel::parse_tenor_label(label).map_err(core_to_py))
         .collect()
 }
 
 fn panel_to_yield_panel(
     panel: crate::bindings::dataframe_utils::DataFramePanel,
 ) -> PyResult<PyYieldPanel> {
-    let tenors = parse_tenor_strings(&panel.ticker_names)?;
     let ncols = panel.columns.len();
     let nrows = panel.dates.len();
     let yields: Vec<Vec<f64>> = (0..nrows)
         .map(|r| (0..ncols).map(|c| panel.columns[c][r]).collect())
         .collect();
-    YieldPanel::from_rows(tenors, yields, Some(panel.dates))
+    YieldPanel::from_labeled_rows(&panel.ticker_names, yields, Some(panel.dates))
         .map(PyYieldPanel::from_inner)
         .map_err(core_to_py)
 }

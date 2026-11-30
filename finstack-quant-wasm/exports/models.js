@@ -35,6 +35,7 @@ export const models = {
   optionMarketParamsContract: wasm.optionMarketParamsContract,
   optionContractParamsWithVolatility: wasm.optionContractParamsWithVolatility,
   vanillaExpiryPayoff: wasm.vanillaExpiryPayoff,
+  vanillaExpiryPayoffCurve: wasm.vanillaExpiryPayoffCurve,
   bsGreeks: wasm.bsGreeks,
   bsGreeksMany: wasm.bsGreeksMany,
   bsGreeksIsValid: wasm.bsGreeksIsValid,

@@ -32,7 +32,6 @@ use crate::bindings::core::market_data::curves::{
 };
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::volatility as vol;
 use finstack_quant_models::volatility::VolatilityConvention;
@@ -277,16 +276,8 @@ py_getters!(PySabrSmile("SabrSmile", module = "finstack_quant.models.volatility"
 
 impl PySabrSmile {
     fn sabr_smile_table(&self, strikes: Vec<f64>) -> PyResult<PyArrowTable> {
-        let vols = self.inner.generate_smile(&strikes).map_err(core_to_py)?;
-        let log_moneyness: Vec<f64> = strikes
-            .iter()
-            .map(|&k| self.inner.log_moneyness(k))
-            .collect();
-        TableBuilder::new()
-            .f64("strike", strikes)?
-            .f64("vol", vols)?
-            .f64("log_moneyness", log_moneyness)?
-            .build()
+        let table = self.inner.to_table(&strikes).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -719,31 +710,8 @@ py_getters!(PyLocalVolSurface("LocalVolSurface", module = "finstack_quant.models
 
 impl PyLocalVolSurface {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let expiries = self.inner.expiries();
-        let strikes = self.inner.strikes();
-        let vols = self.inner.local_vols();
-        let expected = expiries.len() * strikes.len();
-        if vols.len() != expected {
-            return Err(crate::errors::value_error(format!(
-                "local vol grid has {} values but {} expiries x {} strikes",
-                vols.len(),
-                expiries.len(),
-                strikes.len()
-            )));
-        }
-        let mut exp_col = Vec::with_capacity(expected);
-        let mut strike_col = Vec::with_capacity(expected);
-        for &expiry in expiries {
-            for &strike in strikes {
-                exp_col.push(expiry);
-                strike_col.push(strike);
-            }
-        }
-        TableBuilder::new()
-            .f64("expiry", exp_col)?
-            .f64("strike", strike_col)?
-            .f64("local_vol", vols.to_vec())?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

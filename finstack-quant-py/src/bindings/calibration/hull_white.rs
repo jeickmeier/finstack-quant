@@ -156,20 +156,25 @@ pub struct PyCapFloorCalibrationConfig {
 impl PyCapFloorCalibrationConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.__init__")]
     #[new]
-    #[pyo3(signature = (fit_tolerance, frequency = "semi_annual", fixed_kappa = None, initial_guess = None))]
+    #[pyo3(signature = (fit_tolerance, frequency = None, fixed_kappa = None, initial_guess = None))]
     #[pyo3(
-        text_signature = "(fit_tolerance, frequency='semi_annual', fixed_kappa=None, initial_guess=None)"
+        text_signature = "(fit_tolerance, frequency=None, fixed_kappa=None, initial_guess=None)"
     )]
     fn new(
         fit_tolerance: f64,
-        frequency: &str,
+        frequency: Option<&str>,
         fixed_kappa: Option<f64>,
         initial_guess: Option<PyRef<'_, PyHullWhiteCalibrationParams>>,
     ) -> PyResult<Self> {
+        let frequency = frequency
+            .map(str::parse::<rust_hw::SwapFrequency>)
+            .transpose()
+            .map_err(core_to_py)?
+            .unwrap_or_default();
         Ok(Self {
             inner: CapFloorCalibrationConfig {
                 fit_tolerance,
-                frequency: frequency.parse().map_err(core_to_py)?,
+                frequency,
                 fixed_kappa,
                 initial_guess: initial_guess.map(|p| p.inner),
             },
@@ -212,24 +217,27 @@ pub struct PyPiecewiseSigmaCalibrationConfig {
 impl PyPiecewiseSigmaCalibrationConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.__init__")]
     #[new]
-    #[pyo3(signature = (fixed_kappa, sigma_min, sigma_max, fit_tolerance, frequency = "semi_annual"))]
-    #[pyo3(
-        text_signature = "(fixed_kappa, sigma_min, sigma_max, fit_tolerance, frequency='semi_annual')"
-    )]
+    #[pyo3(signature = (fixed_kappa, sigma_min, sigma_max, fit_tolerance, frequency = None))]
+    #[pyo3(text_signature = "(fixed_kappa, sigma_min, sigma_max, fit_tolerance, frequency=None)")]
     fn new(
         fixed_kappa: f64,
         sigma_min: f64,
         sigma_max: f64,
         fit_tolerance: f64,
-        frequency: &str,
+        frequency: Option<&str>,
     ) -> PyResult<Self> {
+        let frequency = frequency
+            .map(str::parse::<rust_hw::SwapFrequency>)
+            .transpose()
+            .map_err(core_to_py)?
+            .unwrap_or_default();
         Ok(Self {
             inner: PiecewiseSigmaCalibrationConfig {
                 fit_tolerance,
                 fixed_kappa,
                 sigma_min,
                 sigma_max,
-                frequency: frequency.parse().map_err(core_to_py)?,
+                frequency,
             },
         })
     }

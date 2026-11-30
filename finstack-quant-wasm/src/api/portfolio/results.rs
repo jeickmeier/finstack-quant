@@ -38,6 +38,39 @@ pub fn portfolio_attribution_explain_text(
     Ok(attribution.explain())
 }
 
+/// Signed share of `total_pnl` represented by `amount`, in percentage points.
+///
+/// Free-function twin of Python `PortfolioAttribution.pct_of_total` (Rust
+/// `PortfolioAttribution::pct_of_total`): `amount / total_pnl * 100`.
+/// @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
+/// @param amount - Signed P&L amount in the base currency of `total_pnl`.
+/// @returns Signed percentage points, or `undefined` when `total_pnl` is effectively zero.
+/// @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object or `amount` is not a number, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
+#[wasm_bindgen(js_name = portfolioAttributionPctOfTotal)]
+pub fn portfolio_attribution_pct_of_total(
+    #[wasm_bindgen(unchecked_param_type = "PortfolioAttribution | string")] attribution: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] amount: JsValue,
+) -> Result<Option<f64>, JsValue> {
+    let attribution: PortfolioAttribution = from_js_json(&attribution, "attribution")?;
+    let amount = js_f64(&amount, "amount")?;
+    Ok(attribution.pct_of_total(amount))
+}
+
+/// Share of `total_pnl` accounted for by the sum of all twelve buckets, in percentage points.
+///
+/// Free-function twin of Python `PortfolioAttribution.explained_pct_of_total`
+/// (Rust `PortfolioAttribution::explained_pct_of_total`).
+/// @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
+/// @returns Signed percentage of `total_pnl` explained by the twelve buckets, or `undefined` when `result_invalid` is true, `total_pnl` is effectively zero, or any bucket is non-finite.
+/// @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
+#[wasm_bindgen(js_name = portfolioAttributionExplainedPctOfTotal)]
+pub fn portfolio_attribution_explained_pct_of_total(
+    #[wasm_bindgen(unchecked_param_type = "PortfolioAttribution | string")] attribution: JsValue,
+) -> Result<Option<f64>, JsValue> {
+    let attribution: PortfolioAttribution = from_js_json(&attribution, "attribution")?;
+    Ok(attribution.explained_pct_of_total())
+}
+
 /// Every base-currency money bucket of a portfolio attribution with its share of total P&L.
 ///
 /// Free-function twin of Python `PortfolioAttribution.pct_of_total_by_bucket`

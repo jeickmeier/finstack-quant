@@ -101,6 +101,53 @@ impl TryFrom<RawYieldPanel> for YieldPanel {
 }
 
 impl YieldPanel {
+    /// Parse a numeric or tenor column label (such as `"2.0"` or `"5Y"`) into years.
+    ///
+    /// Accepts decimal year strings directly, falling back to
+    /// [`finstack_quant_core::dates::Tenor::parse`] converted via
+    /// [`finstack_quant_core::dates::Tenor::to_years_approx`].
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - Column header representing a tenor in years or standard tenor notation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `label` is neither a finite number nor a valid tenor.
+    pub fn parse_tenor_label(label: &str) -> finstack_quant_core::Result<f64> {
+        if let Ok(value) = label.parse::<f64>() {
+            return Ok(value);
+        }
+        finstack_quant_core::dates::Tenor::parse(label).map(|tenor| tenor.to_years_approx())
+    }
+
+    /// Construct a yield panel from tenor labels and row-major yield observations.
+    ///
+    /// Each entry in `tenor_labels` is converted to year-fraction coordinates via
+    /// [`Self::parse_tenor_label`] and validated through [`Self::from_rows`].
+    ///
+    /// # Arguments
+    ///
+    /// * `tenor_labels` - Column labels in years (e.g. `"2.0"`) or tenor strings (e.g. `"5Y"`).
+    /// * `yield_rows` - Row-major yield observations (`yield_rows[date_idx][tenor_idx]`).
+    /// * `dates` - Optional observation dates aligned with `yield_rows`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if any tenor label cannot be parsed or any
+    /// invariant enforced by [`Self::from_rows`] fails.
+    pub fn from_labeled_rows(
+        tenor_labels: &[String],
+        yield_rows: Vec<Vec<f64>>,
+        dates: Option<Vec<finstack_quant_core::dates::Date>>,
+    ) -> finstack_quant_core::Result<Self> {
+        let tenors: Vec<f64> = tenor_labels
+            .iter()
+            .map(|label| Self::parse_tenor_label(label))
+            .collect::<finstack_quant_core::Result<_>>()?;
+        Self::from_rows(tenors, yield_rows, dates)
+    }
+
     /// Construct a yield panel from row-major yield observations.
     ///
     /// `yield_rows[date_idx][tenor_idx]` is converted into a matrix

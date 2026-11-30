@@ -2,28 +2,9 @@ use super::contributions::PyPositionRiskDecomposition;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{self as model_risk, PositionBudgetEntry, RiskBudgetResult};
 use pyo3::prelude::*;
-
-fn position_budget_entries_table(rows: &[PositionBudgetEntry]) -> PyResult<PyArrowTable> {
-    let position_ids: Vec<String> = rows
-        .iter()
-        .map(|e| e.position_id.as_str().to_owned())
-        .collect();
-    let actual: Vec<f64> = rows.iter().map(|e| e.actual_component_var).collect();
-    let target: Vec<f64> = rows.iter().map(|e| e.target_component_var).collect();
-    let utilization: Vec<f64> = rows.iter().map(|e| e.utilization).collect();
-    let excess: Vec<f64> = rows.iter().map(|e| e.excess).collect();
-    TableBuilder::new()
-        .utf8("position_id", position_ids)?
-        .f64("actual_component_var", actual)?
-        .f64("target_component_var", target)?
-        .f64("utilization", utilization)?
-        .f64("excess", excess)?
-        .build()
-}
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry")]
 #[pyclass(
@@ -67,7 +48,8 @@ serde_repr!(
 
 impl PyPositionBudgetEntry {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        position_budget_entries_table(std::slice::from_ref(&self.inner))
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -122,7 +104,8 @@ serde_repr!(
 
 impl PyRiskBudgetResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        position_budget_entries_table(&self.inner.positions)
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

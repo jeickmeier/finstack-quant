@@ -158,6 +158,39 @@ pub fn vanilla_expiry_payoff(spot: f64, strike: f64, option_type: OptionType) ->
     Ok(option_type.intrinsic(spot, strike))
 }
 
+/// Evaluate the vanilla option expiry payoff across the standard 21-point spot
+/// grid spanning `0.6 × strike` through `1.4 × strike` in steps of `0.04 × strike`.
+///
+/// # Arguments
+///
+/// * `strike` - Option strike price in underlying price units; must be finite and strictly positive.
+/// * `option_type` - [`OptionType::Call`] or [`OptionType::Put`].
+///
+/// # Returns
+///
+/// Twenty-one `(spot, payoff)` pairs ordered from `0.6 * strike` to `1.4 * strike`.
+///
+/// # Errors
+///
+/// Returns a validation error if `strike` is non-finite or not strictly positive.
+pub fn vanilla_expiry_payoff_curve(
+    strike: f64,
+    option_type: OptionType,
+) -> Result<Vec<(f64, f64)>> {
+    if !strike.is_finite() || strike <= 0.0 {
+        return Err(Error::Validation(format!(
+            "vanilla expiry payoff strike must be finite and positive, got {strike}"
+        )));
+    }
+    let mut curve = Vec::with_capacity(21);
+    for i in 0..21 {
+        let spot = strike * (0.6 + 0.04 * i as f64);
+        let payoff = vanilla_expiry_payoff(spot, strike, option_type)?;
+        curve.push((spot, payoff));
+    }
+    Ok(curve)
+}
+
 /// Return a closed-form value when finite, otherwise report a validation error.
 ///
 /// # Arguments

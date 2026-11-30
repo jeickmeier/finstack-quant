@@ -15,7 +15,7 @@ use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
+use crate::errors::core_to_py;
 use finstack_quant_models::volatility::arbitrage::{
     self as model_arbitrage, ArbitrageCheckConfig, ArbitrageReport,
 };
@@ -23,7 +23,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
 use crate::bindings::json_bridge::serde_to_py;
-use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport")]
 #[pyclass(
@@ -59,36 +58,8 @@ serde_getters!(
 
 impl PyArbitrageReport {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let mut violation_type = Vec::with_capacity(self.inner.violations.len());
-        let mut severity = Vec::with_capacity(self.inner.violations.len());
-        let mut strike = Vec::with_capacity(self.inner.violations.len());
-        let mut expiry = Vec::with_capacity(self.inner.violations.len());
-        let mut adjacent_expiry = Vec::with_capacity(self.inner.violations.len());
-        let mut magnitude = Vec::with_capacity(self.inner.violations.len());
-        let mut suggested_fix = Vec::with_capacity(self.inner.violations.len());
-        let mut description = Vec::with_capacity(self.inner.violations.len());
-
-        for v in &self.inner.violations {
-            violation_type.push(crate::bindings::extract::label(&v.violation_type)?);
-            severity.push(crate::bindings::extract::label(&v.severity)?);
-            strike.push(v.location.strike);
-            expiry.push(v.location.expiry);
-            adjacent_expiry.push(v.location.adjacent_expiry);
-            magnitude.push(v.magnitude);
-            suggested_fix.push(v.suggested_fix);
-            description.push(v.description.clone());
-        }
-
-        TableBuilder::new()
-            .utf8("violation_type", violation_type)?
-            .utf8("severity", severity)?
-            .f64("strike", strike)?
-            .f64("expiry", expiry)?
-            .nullable_f64("adjacent_expiry", adjacent_expiry)?
-            .f64("magnitude", magnitude)?
-            .nullable_f64("suggested_fix", suggested_fix)?
-            .utf8("description", description)?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

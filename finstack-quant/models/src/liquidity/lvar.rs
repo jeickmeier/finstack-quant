@@ -48,6 +48,70 @@ pub struct LvarBangiaScalar {
     pub lvar_ratio: f64,
 }
 
+impl LvarBangiaScalar {
+    /// Export Bangia LVaR components as a single-row [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `var`, `spread_cost`, `lvar`, and `lvar_ratio`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("var", TableColumnData::Float64(vec![self.var])),
+                TableColumn::new(
+                    "spread_cost",
+                    TableColumnData::Float64(vec![self.spread_cost]),
+                ),
+                TableColumn::new("lvar", TableColumnData::Float64(vec![self.lvar])),
+                TableColumn::new(
+                    "lvar_ratio",
+                    TableColumnData::Float64(vec![self.lvar_ratio]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
+    /// Export Bangia LVaR components as a two-column `(metric, lvar)` series table.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_series_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "metric",
+                    TableColumnData::String(vec![
+                        "var".into(),
+                        "spread_cost".into(),
+                        "lvar".into(),
+                        "lvar_ratio".into(),
+                    ]),
+                ),
+                TableColumn::new(
+                    "lvar",
+                    TableColumnData::Float64(vec![
+                        self.var,
+                        self.spread_cost,
+                        self.lvar,
+                        self.lvar_ratio,
+                    ]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// Bangia, Diebold, Schuermann & Stroughair (1999) LVaR from scalar spread
 /// statistics, for an isolated position where the caller already has
 /// `spread_mean` and `spread_vol` in relative (fraction-of-mid) terms.

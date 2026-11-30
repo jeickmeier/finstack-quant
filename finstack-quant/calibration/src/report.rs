@@ -469,7 +469,66 @@ pub struct CalibrationReport {
     pub fitted_slices: Vec<FittedSlice>,
 }
 
+fn quote_quality_table(
+    rows: &[QuoteQuality],
+) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    let n = rows.len();
+    let mut ids = Vec::with_capacity(n);
+    let mut quote_values = Vec::with_capacity(n);
+    let mut residuals = Vec::with_capacity(n);
+    let mut sensitivities = Vec::with_capacity(n);
+    for row in rows {
+        ids.push(row.quote_label.clone());
+        quote_values.push(row.quote_value);
+        residuals.push(row.residual);
+        sensitivities.push(row.sensitivity);
+    }
+    TableEnvelope::new(
+        vec![
+            TableColumn::new("quote_id", TableColumnData::String(ids)),
+            TableColumn::new(
+                "quote_value",
+                TableColumnData::NullableFloat64(quote_values),
+            ),
+            TableColumn::new("residual", TableColumnData::Float64(residuals)),
+            TableColumn::new("sensitivity", TableColumnData::Float64(sensitivities)),
+        ],
+        Default::default(),
+    )
+}
+
+impl CalibrationDiagnostics {
+    /// Export per-quote calibration diagnostics as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `quote_id`, nullable `quote_value` (`None` becomes Arrow null
+    /// rather than `NaN`), `residual`, and `sensitivity`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        quote_quality_table(&self.per_quote)
+    }
+}
+
 impl CalibrationReport {
+    /// Export per-quote calibration residuals and diagnostics as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Uses [`Self::quote_rows`] and represents missing quote values as Arrow nulls
+    /// (`NullableFloat64`) rather than `NaN`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        quote_quality_table(&self.quote_rows())
+    }
+
     /// Per-quote fit rows of this report.
     ///
     /// Returns the diagnostic rows (`quote_value`, `residual`, `sensitivity`)

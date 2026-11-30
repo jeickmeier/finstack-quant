@@ -283,6 +283,49 @@ impl CalibrationResultEnvelope {
         finstack_quant_core::canonical::content_hash(self)
     }
 
+    /// Export per-step calibration summaries as a columnar [`finstack_quant_core::table::TableEnvelope`].
+    ///
+    /// Columns are `step_id`, `success`, `iterations`, `max_residual`, `rmse`,
+    /// nullable `worst_quote_id`, and `convergence_reason`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let n = self.result.step_reports.len();
+        let mut ids = Vec::with_capacity(n);
+        let mut successes = Vec::with_capacity(n);
+        let mut iters = Vec::with_capacity(n);
+        let mut max_res = Vec::with_capacity(n);
+        let mut rmses = Vec::with_capacity(n);
+        let mut worst = Vec::with_capacity(n);
+        let mut reasons = Vec::with_capacity(n);
+        for (id, report) in &self.result.step_reports {
+            ids.push(id.clone());
+            successes.push(report.success);
+            iters.push(i64::try_from(report.iterations).unwrap_or(i64::MAX));
+            max_res.push(report.max_residual);
+            rmses.push(report.rmse);
+            worst.push(report.worst_quote_id.clone());
+            reasons.push(report.convergence_reason.clone());
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("step_id", TableColumnData::String(ids)),
+                TableColumn::new("success", TableColumnData::Boolean(successes)),
+                TableColumn::new("iterations", TableColumnData::Int64(iters)),
+                TableColumn::new("max_residual", TableColumnData::Float64(max_res)),
+                TableColumn::new("rmse", TableColumnData::Float64(rmses)),
+                TableColumn::new("worst_quote_id", TableColumnData::NullableString(worst)),
+                TableColumn::new("convergence_reason", TableColumnData::String(reasons)),
+            ],
+            Default::default(),
+        )
+    }
+
     /// Strictly load a persisted calibration result envelope.
     ///
     /// This persistence entry point requires the exact v1 schema marker,

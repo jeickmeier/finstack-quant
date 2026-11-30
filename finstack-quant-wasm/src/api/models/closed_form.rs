@@ -34,6 +34,7 @@ use finstack_quant_models::closed_form::{
     heston_price as heston_price_core, lookback_option_price as lookback_option_price_core,
     option_calculation as option_calculation_core, quanto_option_price as quanto_option_price_core,
     vanilla_expiry_payoff as vanilla_expiry_payoff_core,
+    vanilla_expiry_payoff_curve as vanilla_expiry_payoff_curve_core,
 };
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
@@ -258,6 +259,36 @@ pub fn vanilla_expiry_payoff(
     let strike = js_f64(&strike, "strike")?;
     let is_call = js_bool(&is_call, "isCall")?;
     vanilla_expiry_payoff_core(spot, strike, OptionType::from(is_call)).map_err(to_js_err)
+}
+
+/// Vanilla option expiry payoff across the canonical 21-point spot grid `0.6K..1.4K`.
+///
+/// @param strike - Exercise price; must be finite and strictly positive.
+/// @param isCall - `true` for a call (`max(spot - strike, 0)`), `false` for a
+/// put (`max(strike - spot, 0)`).
+/// @returns Twenty-one `[spot, payoff]` pairs spanning `0.6 * strike` to
+/// `1.4 * strike` in steps of `0.04 * strike`.
+/// @throws `FinstackError` (kind `validation`) if `strike` is non-finite or
+/// not strictly positive, or `TypeError` (kind `invalid_type`) if an input has
+/// the wrong type.
+///
+/// @example
+/// ```javascript
+/// import init, { models } from "finstack-quant-wasm";
+/// await init();
+/// const curve = models.vanillaExpiryPayoffCurve(100, true);
+/// // curve.length === 21, curve[20] === [140, 40]
+/// ```
+#[wasm_bindgen(js_name = vanillaExpiryPayoffCurve, unchecked_return_type = "[number, number][]")]
+pub fn vanilla_expiry_payoff_curve(
+    #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
+    #[wasm_bindgen(js_name = "isCall", unchecked_param_type = "boolean")] is_call: JsValue,
+) -> Result<JsValue, JsValue> {
+    let strike = js_f64(&strike, "strike")?;
+    let is_call = js_bool(&is_call, "isCall")?;
+    let curve =
+        vanilla_expiry_payoff_curve_core(strike, OptionType::from(is_call)).map_err(to_js_err)?;
+    crate::utils::to_js_value(&curve)
 }
 
 /// Black-Scholes / Garman-Kohlhagen Greeks as a `{delta, gamma, vega, theta, rho_r, rho_q}` object.

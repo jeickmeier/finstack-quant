@@ -55,6 +55,7 @@ from finstack_quant.models._closed_form import (
     option_calculation as option_calculation,
     quanto_option_price as quanto_option_price,
     vanilla_expiry_payoff as vanilla_expiry_payoff,
+    vanilla_expiry_payoff_curve as vanilla_expiry_payoff_curve,
 )
 from finstack_quant.models._fourier import (
     bs_cos_price as bs_cos_price,
@@ -95,6 +96,7 @@ __all__ = [
     "quanto_option_price",
     "rates",
     "vanilla_expiry_payoff",
+    "vanilla_expiry_payoff_curve",
     "vg_cos_price",
     "volatility",
 ]

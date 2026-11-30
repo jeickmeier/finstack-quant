@@ -249,7 +249,8 @@ def test_result_step_report_and_residuals_match_the_shared_golden() -> None:
     frame = table.to_pandas()
     assert list(frame["quote_id"]) == expected["residual_ids"]
     assert all(abs(value) < 1e-8 for value in frame["residual"])
-    assert all(math.isnan(value) for value in frame["quote_value"])
+    assert frame["quote_value"].isna().all()
+    assert table.to_dict()["quote_value"] == [None] * len(expected["residual_ids"])
     assert table.to_polars().height == len(frame)
     with pytest.raises(KeyError) as missing:
         result.step_report("nope")

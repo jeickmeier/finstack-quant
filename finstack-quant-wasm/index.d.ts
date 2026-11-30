@@ -6031,6 +6031,27 @@ export interface ModelsNamespace {
    */
   readonly vanillaExpiryPayoff: typeof wasm.vanillaExpiryPayoff;
   /**
+   * Vanilla option expiry payoff across the canonical 21-point spot grid `0.6K..1.4K`.
+   *
+   * @param strike - Exercise price; must be finite and strictly positive.
+   * @param isCall - `true` for a call (`max(spot - strike, 0)`), `false` for a
+   * put (`max(strike - spot, 0)`).
+   * @returns Twenty-one `[spot, payoff]` pairs spanning `0.6 * strike` to
+   * `1.4 * strike` in steps of `0.04 * strike`.
+   * @throws `FinstackError` (kind `validation`) if `strike` is non-finite or
+   * not strictly positive, or `TypeError` (kind `invalid_type`) if an input has
+   * the wrong type.
+   *
+   * @example
+   * ```javascript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const curve = models.vanillaExpiryPayoffCurve(100, true);
+   * // curve.length === 21, curve[20] === [140, 40]
+   * ```
+   */
+  readonly vanillaExpiryPayoffCurve: typeof wasm.vanillaExpiryPayoffCurve;
+  /**
    * Black-Scholes / Garman-Kohlhagen Greeks as a `{delta, gamma, vega, theta, rho_r, rho_q}` object.
    *
    * Black-Scholes (1973): see docs/REFERENCES.md#black-scholes-1973.
@@ -11668,6 +11689,27 @@ export interface PortfolioNamespace {
    * does not match the `PortfolioAttribution` schema.
    */
   readonly portfolioAttributionExplainText: typeof wasm.portfolioAttributionExplainText;
+  /**
+   * Signed share of `total_pnl` represented by `amount`, in percentage points.
+   *
+   * Free-function twin of Python `PortfolioAttribution.pct_of_total` (Rust
+   * `PortfolioAttribution::pct_of_total`): `amount / total_pnl * 100`.
+   * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
+   * @param amount - Signed P&L amount in the base currency of `total_pnl`.
+   * @returns Signed percentage points, or `undefined` when `total_pnl` is effectively zero.
+   * @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object or `amount` is not a number, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
+   */
+  readonly portfolioAttributionPctOfTotal: typeof wasm.portfolioAttributionPctOfTotal;
+  /**
+   * Share of `total_pnl` accounted for by the sum of all twelve buckets, in percentage points.
+   *
+   * Free-function twin of Python `PortfolioAttribution.explained_pct_of_total`
+   * (Rust `PortfolioAttribution::explained_pct_of_total`).
+   * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
+   * @returns Signed percentage of `total_pnl` explained by the twelve buckets, or `undefined` when `result_invalid` is true, `total_pnl` is effectively zero, or any bucket is non-finite.
+   * @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
+   */
+  readonly portfolioAttributionExplainedPctOfTotal: typeof wasm.portfolioAttributionExplainedPctOfTotal;
   /**
    * Every base-currency money bucket of a portfolio attribution with its share of total P&L.
    *

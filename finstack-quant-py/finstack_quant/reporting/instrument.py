@@ -480,10 +480,11 @@ def _payoff_section(definition: Any, theme: Theme) -> Section | None:
     if kind not in {"call", "put"}:
         raise ValueError("expiry payoff requires an option type of call or put")
 
-    from finstack_quant.models import vanilla_expiry_payoff
+    from finstack_quant.models import vanilla_expiry_payoff_curve
 
-    spots = [strike * (0.6 + 0.04 * i) for i in range(21)]  # 0.6K .. 1.4K
-    payoff = [vanilla_expiry_payoff(s, strike, kind == "call") for s in spots]
+    curve = vanilla_expiry_payoff_curve(strike, kind == "call")
+    spots = [spot for spot, _ in curve]
+    payoff = [value for _, value in curve]
     return Section(
         "Payoff at Expiry",
         charts.line_chart(

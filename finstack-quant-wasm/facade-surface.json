@@ -2369,6 +2369,7 @@
       "quantoOptionPrice",
       "rates",
       "vanillaExpiryPayoff",
+      "vanillaExpiryPayoffCurve",
       "vgCosPrice",
       "volatility"
     ]
@@ -3423,6 +3424,9 @@
   "models.vanillaExpiryPayoff": {
     "kind": "function"
   },
+  "models.vanillaExpiryPayoffCurve": {
+    "kind": "function"
+  },
   "models.bsGreeks": {
     "kind": "function"
   },
@@ -3519,6 +3523,8 @@
       "optimizationStatusIsFeasible",
       "optimizePortfolio",
       "portfolioAttributionExplainText",
+      "portfolioAttributionExplainedPctOfTotal",
+      "portfolioAttributionPctOfTotal",
       "portfolioAttributionPctOfTotalByBucket",
       "portfolioAttributionReconciliationCheck",
       "portfolioExposureProfile",
@@ -3734,6 +3740,12 @@
     "kind": "function"
   },
   "portfolio.portfolioAttributionExplainText": {
+    "kind": "function"
+  },
+  "portfolio.portfolioAttributionPctOfTotal": {
+    "kind": "function"
+  },
+  "portfolio.portfolioAttributionExplainedPctOfTotal": {
     "kind": "function"
   },
   "portfolio.portfolioAttributionPctOfTotalByBucket": {

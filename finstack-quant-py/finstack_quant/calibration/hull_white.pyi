@@ -459,7 +459,7 @@ class CapFloorCalibrationConfig:
     def __init__(
         self,
         fit_tolerance: float,
-        frequency: Literal["annual", "semi_annual", "quarterly"] = "semi_annual",
+        frequency: Literal["annual", "semi_annual", "quarterly"] | None = None,
         fixed_kappa: float | None = None,
         initial_guess: HullWhiteCalibrationParams | None = None,
     ) -> None:
@@ -471,9 +471,9 @@ class CapFloorCalibrationConfig:
             Required positive maximum absolute implied normal-vol error, in
             decimal rate units (0.0001 is one normal-vol basis point). This
             acceptance budget is independent of numerical solver tolerance.
-        frequency : str, default "semi_annual"
+        frequency : str | None, default None
             Caplet payment frequency: ``"annual"``, ``"semi_annual"`` or
-            ``"quarterly"``.
+            ``"quarterly"``; defaults to Rust ``SwapFrequency::default()`` (``"semi_annual"``).
         fixed_kappa : float | None, default None
             Mean reversion held fixed during the fit, per annum. Required when
             only one quote is supplied.
@@ -610,7 +610,7 @@ class PiecewiseSigmaCalibrationConfig:
         sigma_min: float,
         sigma_max: float,
         fit_tolerance: float,
-        frequency: Literal["annual", "semi_annual", "quarterly"] = "semi_annual",
+        frequency: Literal["annual", "semi_annual", "quarterly"] | None = None,
     ) -> None:
         """Build a piecewise-sigma bootstrap configuration.
 
@@ -626,9 +626,9 @@ class PiecewiseSigmaCalibrationConfig:
             Required positive maximum absolute implied normal-vol error, in
             decimal rate units (0.0001 is one normal-vol basis point). This
             acceptance budget is independent of numerical solver tolerance.
-        frequency : str, default "semi_annual"
+        frequency : str | None, default None
             Caplet payment frequency: ``"annual"``, ``"semi_annual"`` or
-            ``"quarterly"``.
+            ``"quarterly"``; defaults to Rust ``SwapFrequency::default()`` (``"semi_annual"``).
 
         Raises
         ------

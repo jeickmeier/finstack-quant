@@ -67,6 +67,8 @@ const EXPORTED_KEYS = [
   'optimizationStatusIsFeasible',
   'optimizePortfolio',
   'portfolioAttributionExplainText',
+  'portfolioAttributionExplainedPctOfTotal',
+  'portfolioAttributionPctOfTotal',
   'portfolioAttributionPctOfTotalByBucket',
   'portfolioAttributionReconciliationCheck',
   'portfolioExposureProfile',

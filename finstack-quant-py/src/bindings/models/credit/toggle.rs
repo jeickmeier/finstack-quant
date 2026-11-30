@@ -7,7 +7,6 @@ use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::{
     CreditState, CreditStateVariable, ThresholdDirection, ToggleExerciseModel,
@@ -30,25 +29,26 @@ pub(crate) struct PyCreditState {
 impl PyCreditState {
     #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.__init__")]
     #[new]
-    #[pyo3(signature = (hazard_rate=0.0, distance_to_default=None, leverage=0.0, accreted_notional=0.0, coupon_due=0.0, asset_value=None))]
+    #[pyo3(signature = (hazard_rate=None, distance_to_default=None, leverage=None, accreted_notional=None, coupon_due=None, asset_value=None))]
     #[pyo3(
-        text_signature = "(hazard_rate=0.0, distance_to_default=None, leverage=0.0, accreted_notional=0.0, coupon_due=0.0, asset_value=None)"
+        text_signature = "(hazard_rate=None, distance_to_default=None, leverage=None, accreted_notional=None, coupon_due=None, asset_value=None)"
     )]
     fn new(
-        hazard_rate: f64,
+        hazard_rate: Option<f64>,
         distance_to_default: Option<f64>,
-        leverage: f64,
-        accreted_notional: f64,
-        coupon_due: f64,
+        leverage: Option<f64>,
+        accreted_notional: Option<f64>,
+        coupon_due: Option<f64>,
         asset_value: Option<f64>,
     ) -> PyResult<Self> {
+        let defaults = CreditState::default();
         CreditState::new(
-            hazard_rate,
-            distance_to_default,
-            leverage,
-            accreted_notional,
-            coupon_due,
-            asset_value,
+            hazard_rate.unwrap_or(defaults.hazard_rate),
+            distance_to_default.or(defaults.distance_to_default),
+            leverage.unwrap_or(defaults.leverage),
+            accreted_notional.unwrap_or(defaults.accreted_notional),
+            coupon_due.unwrap_or(defaults.coupon_due),
+            asset_value.or(defaults.asset_value),
         )
         .map(|inner| Self { inner })
         .map_err(core_to_py)
@@ -68,14 +68,8 @@ py_getters!(PyCreditState("CreditState", module = "finstack_quant.models.credit.
 
 impl PyCreditState {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("hazard_rate", vec![self.inner.hazard_rate])?
-            .nullable_f64("distance_to_default", vec![self.inner.distance_to_default])?
-            .f64("leverage", vec![self.inner.leverage])?
-            .f64("accreted_notional", vec![self.inner.accreted_notional])?
-            .f64("coupon_due", vec![self.inner.coupon_due])?
-            .nullable_f64("asset_value", vec![self.inner.asset_value])?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

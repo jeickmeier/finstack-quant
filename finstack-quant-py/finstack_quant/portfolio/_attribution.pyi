@@ -340,6 +340,48 @@ class PortfolioAttribution(_FactoryOnly):
         """
         ...
 
+    def pct_of_total(self, amount: float) -> float | None:
+        """
+        Signed share of ``total_pnl`` represented by ``amount``, in percentage points.
+
+        Parameters
+        ----------
+        amount : float
+            Signed P&L amount in the base currency of ``total_pnl``.
+
+        Returns
+        -------
+        float or None
+            ``amount / total_pnl * 100.0`` in signed percentage points, or
+            ``None`` when ``total_pnl`` is effectively zero (within half a unit
+            of the base currency's default output scale).
+
+        Notes
+        -----
+        This method does not raise.
+        """
+        ...
+
+    def explained_pct_of_total(self) -> float | None:
+        """
+        Share of ``total_pnl`` accounted for by the sum of all twelve buckets, in percentage points.
+
+        Sums the eleven factor buckets (including ``fx_translation_pnl``) and
+        ``residual`` with Neumaier summation in Rust.
+
+        Returns
+        -------
+        float or None
+            Signed percentage of ``total_pnl`` explained by the twelve buckets,
+            or ``None`` when ``result_invalid`` is ``True``, ``total_pnl`` is
+            effectively zero, or any bucket amount is non-finite.
+
+        Notes
+        -----
+        This method does not raise.
+        """
+        ...
+
     def pct_of_total_by_bucket(self) -> list[dict[str, Any]]:
         """
         Every base-currency money bucket with its share of total P&L, in field order.
