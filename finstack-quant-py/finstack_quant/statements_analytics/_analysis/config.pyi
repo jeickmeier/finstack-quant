@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/statements_analytics/typed/config.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/statements_analytics/analysis/config.rs``."""
 
 from __future__ import annotations
 

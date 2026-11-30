@@ -10,12 +10,19 @@
 //! `KeyError` for missing nodes, `RuntimeError` for capital-structure
 //! failures and `ValueError` otherwise.
 
+mod config;
 mod explain;
+mod results;
 mod runners;
 
+pub use config::{PyParameterSpec, PyScenarioSet, PySensitivityConfig, PyVarianceConfig};
 use explain::{PyDependencyTracer, explain_formula};
 pub use explain::{PyDependencyTree, PyExplanation, PyExplanationStep};
 use pyo3::prelude::*;
+pub use results::{
+    PyBridgeChart, PyBridgeStep, PyScenarioDiff, PyScenarioResults, PySensitivityResult,
+    PyTornadoEntry, PyVarianceReport, PyVarianceRow,
+};
 pub use runners::{PyForecastMetrics, PyGoalSeekResult};
 use runners::{
     PyGoalSeekSpec, backtest_forecast, evaluate_scenario_set, generate_tornado_entries, goal_seek,
@@ -24,6 +31,18 @@ use runners::{
 
 /// Register analysis functions and classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyParameterSpec>()?;
+    m.add_class::<PySensitivityConfig>()?;
+    m.add_class::<PyVarianceConfig>()?;
+    m.add_class::<PyScenarioSet>()?;
+    m.add_class::<PySensitivityResult>()?;
+    m.add_class::<PyTornadoEntry>()?;
+    m.add_class::<PyVarianceRow>()?;
+    m.add_class::<PyVarianceReport>()?;
+    m.add_class::<PyScenarioResults>()?;
+    m.add_class::<PyScenarioDiff>()?;
+    m.add_class::<PyBridgeStep>()?;
+    m.add_class::<PyBridgeChart>()?;
     m.add_class::<PyDependencyTracer>()?;
     m.add_class::<PyDependencyTree>()?;
     m.add_class::<PyForecastMetrics>()?;

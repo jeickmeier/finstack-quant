@@ -50,9 +50,9 @@ from finstack_quant.statements_analytics._corkscrew import (
     CorkscrewExtension as CorkscrewExtension,
     CorkscrewReport as CorkscrewReport,
 )
-from finstack_quant.statements_analytics._templates_vintage import add_vintage_buildup as add_vintage_buildup
-from finstack_quant.statements_analytics._templates_roll_forward import (
+from finstack_quant.statements_analytics._templates import (
     add_roll_forward as add_roll_forward,
+    add_vintage_buildup as add_vintage_buildup,
 )
 from finstack_quant.statements_analytics._templates_real_estate import (
     FreeRentWindowSpec as FreeRentWindowSpec,
@@ -69,13 +69,13 @@ from finstack_quant.statements_analytics._templates_real_estate import (
     add_property_operating_statement as add_property_operating_statement,
     add_rent_roll as add_rent_roll,
 )
-from finstack_quant.statements_analytics._typed.config import (
+from finstack_quant.statements_analytics._analysis.config import (
     ParameterSpec as ParameterSpec,
     ScenarioSet as ScenarioSet,
     SensitivityConfig as SensitivityConfig,
     VarianceConfig as VarianceConfig,
 )
-from finstack_quant.statements_analytics._typed.results import (
+from finstack_quant.statements_analytics._analysis.results import (
     BridgeChart as BridgeChart,
     BridgeStep as BridgeStep,
     ScenarioDiff as ScenarioDiff,

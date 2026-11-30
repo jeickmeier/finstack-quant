@@ -13,7 +13,7 @@ use finstack_quant_statements_analytics::analysis::{
 };
 use pyo3::prelude::*;
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "TornadoEntry")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "TornadoEntry")]
 #[pyclass(
     name = "TornadoEntry",
     module = "finstack_quant.statements_analytics",
@@ -31,7 +31,7 @@ impl PyTornadoEntry {
     }
 }
 
-py_getters!(PyTornadoEntry("TornadoEntry", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyTornadoEntry("TornadoEntry", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     parameter_id -> &str = &s.inner.parameter_id;
     downside -> f64 = s.inner.downside;
     upside -> f64 = s.inner.upside;
@@ -44,10 +44,10 @@ wire_methods!(
     PyTornadoEntry,
     RustTornadoEntry,
     "TornadoEntry",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "SensitivityResult")]
 #[pyclass(
     name = "SensitivityResult",
     module = "finstack_quant.statements_analytics",
@@ -66,14 +66,14 @@ impl PySensitivityResult {
         self.inner.len()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.get_parameter_value")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "SensitivityResult.get_parameter_value")]
     fn get_parameter_value(&self, scenario_index: usize, parameter: &str) -> PyResult<Option<f64>> {
         self.inner
             .get_parameter_value(scenario_index, parameter)
             .map_err(statements_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "SensitivityResult.get_value")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "SensitivityResult.get_value")]
     fn get_value(
         &self,
         scenario_index: usize,
@@ -86,7 +86,7 @@ impl PySensitivityResult {
     }
 }
 
-py_getters!(PySensitivityResult("SensitivityResult", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PySensitivityResult("SensitivityResult", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     target_metrics -> Vec<String> = s.inner.config.target_metrics.clone();
     config -> PySensitivityConfig = PySensitivityConfig {
         inner: s.inner.config.clone(),
@@ -118,7 +118,7 @@ py_getters!(PySensitivityResult("SensitivityResult", module = "finstack_quant.st
 tabular_methods!(
     PySensitivityResult,
     "SensitivityResult",
-    module = "finstack_quant.statements_analytics._typed.results",
+    module = "finstack_quant.statements_analytics._analysis.results",
     builder = to_arrow_table,
     arg = (metrics: Option<Vec<String>> = None)
 );
@@ -137,10 +137,10 @@ wire_methods!(
     PySensitivityResult,
     RustSensitivityResult,
     "SensitivityResult",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceRow")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "VarianceRow")]
 #[pyclass(
     name = "VarianceRow",
     module = "finstack_quant.statements_analytics",
@@ -156,10 +156,10 @@ wire_methods!(
     PyVarianceRow,
     RustVarianceRow,
     "VarianceRow",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-py_getters!(PyVarianceRow("VarianceRow", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyVarianceRow("VarianceRow", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     period -> String = s.inner.period.to_string();
     metric -> &str = &s.inner.metric;
     baseline -> f64 = s.inner.baseline;
@@ -168,7 +168,7 @@ py_getters!(PyVarianceRow("VarianceRow", module = "finstack_quant.statements_ana
     pct_var -> Option<f64> = s.inner.pct_var;
 });
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "VarianceReport")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "VarianceReport")]
 #[pyclass(
     name = "VarianceReport",
     module = "finstack_quant.statements_analytics",
@@ -181,7 +181,7 @@ pub struct PyVarianceReport {
 
 serde_repr!(PyVarianceReport, "VarianceReport", field_order);
 
-py_getters!(PyVarianceReport("VarianceReport", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyVarianceReport("VarianceReport", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     baseline_label -> &str = &s.inner.baseline_label;
     comparison_label -> &str = &s.inner.comparison_label;
     rows -> Vec<PyVarianceRow> = s
@@ -197,7 +197,7 @@ wire_methods!(
     PyVarianceReport,
     RustVarianceReport,
     "VarianceReport",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
 impl PyVarianceReport {
@@ -210,10 +210,10 @@ impl PyVarianceReport {
 tabular_methods!(
     PyVarianceReport,
     "VarianceReport",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "ScenarioResults")]
 #[pyclass(
     name = "ScenarioResults",
     module = "finstack_quant.statements_analytics",
@@ -226,7 +226,7 @@ pub struct PyScenarioResults {
 
 #[pymethods]
 impl PyScenarioResults {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioResults.get")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "ScenarioResults.get")]
     fn get(&self, name: &str) -> Option<PyStatementResult> {
         self.inner
             .get(name)
@@ -235,7 +235,7 @@ impl PyScenarioResults {
     }
 }
 
-py_getters!(PyScenarioResults("ScenarioResults", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyScenarioResults("ScenarioResults", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     names -> Vec<String> = s.inner.names();
 });
 
@@ -255,7 +255,7 @@ impl PyScenarioResults {
 tabular_methods!(
     PyScenarioResults,
     "ScenarioResults",
-    module = "finstack_quant.statements_analytics._typed.results",
+    module = "finstack_quant.statements_analytics._analysis.results",
     builder = to_arrow_table,
     required_arg = (metrics: Vec<String>)
 );
@@ -264,10 +264,10 @@ wire_methods!(
     PyScenarioResults,
     ScenarioResults,
     "ScenarioResults",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "ScenarioDiff")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "ScenarioDiff")]
 #[pyclass(
     name = "ScenarioDiff",
     module = "finstack_quant.statements_analytics",
@@ -280,7 +280,7 @@ pub struct PyScenarioDiff {
 
 serde_repr!(PyScenarioDiff, "ScenarioDiff", field_order);
 
-py_getters!(PyScenarioDiff("ScenarioDiff", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyScenarioDiff("ScenarioDiff", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     baseline -> &str = &s.inner.baseline;
     comparison -> &str = &s.inner.comparison;
     variance -> PyVarianceReport = PyVarianceReport {
@@ -292,7 +292,7 @@ wire_methods!(
     PyScenarioDiff,
     RustScenarioDiff,
     "ScenarioDiff",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
 impl PyScenarioDiff {
@@ -309,10 +309,10 @@ impl PyScenarioDiff {
 tabular_methods!(
     PyScenarioDiff,
     "ScenarioDiff",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeStep")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "BridgeStep")]
 #[pyclass(
     name = "BridgeStep",
     module = "finstack_quant.statements_analytics",
@@ -329,15 +329,15 @@ wire_methods!(
     PyBridgeStep,
     RustBridgeStep,
     "BridgeStep",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
-py_getters!(PyBridgeStep("BridgeStep", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyBridgeStep("BridgeStep", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     driver -> &str = &s.inner.driver;
     contribution -> f64 = s.inner.contribution;
 });
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.results", "BridgeChart")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.results", "BridgeChart")]
 #[pyclass(
     name = "BridgeChart",
     module = "finstack_quant.statements_analytics",
@@ -350,7 +350,7 @@ pub struct PyBridgeChart {
 
 serde_repr!(PyBridgeChart, "BridgeChart", field_order);
 
-py_getters!(PyBridgeChart("BridgeChart", module = "finstack_quant.statements_analytics._typed.results") |s| {
+py_getters!(PyBridgeChart("BridgeChart", module = "finstack_quant.statements_analytics._analysis.results") |s| {
     target_metric -> &str = &s.inner.target_metric;
     period -> String = s.inner.period.to_string();
     baseline_label -> &str = &s.inner.baseline_label;
@@ -372,7 +372,7 @@ wire_methods!(
     PyBridgeChart,
     RustBridgeChart,
     "BridgeChart",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );
 
 impl PyBridgeChart {
@@ -385,5 +385,5 @@ impl PyBridgeChart {
 tabular_methods!(
     PyBridgeChart,
     "BridgeChart",
-    module = "finstack_quant.statements_analytics._typed.results"
+    module = "finstack_quant.statements_analytics._analysis.results"
 );

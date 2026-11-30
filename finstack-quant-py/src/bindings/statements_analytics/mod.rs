@@ -19,10 +19,8 @@ mod relative_value;
 mod reports;
 mod scorecards;
 mod scoring;
+mod templates;
 pub(crate) mod templates_real_estate;
-mod templates_roll_forward;
-mod templates_vintage;
-mod typed;
 pub(crate) mod valuation;
 
 use pyo3::prelude::*;
@@ -37,7 +35,6 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
 
     analysis::register(py, &m)?;
-    typed::register(py, &m)?;
     lbo::register(&m)?;
     valuation::register(py, &m)?;
     checks::register(py, &m)?;
@@ -51,8 +48,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     scorecards::register(py, &m)?;
     scoring::register(&m)?;
     corkscrew::register(py, &m)?;
-    templates_vintage::register(py, &m)?;
-    templates_roll_forward::register(py, &m)?;
+    templates::register(py, &m)?;
     templates_real_estate::register(py, &m)?;
 
     let all = PyList::new(

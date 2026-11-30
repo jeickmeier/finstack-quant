@@ -41,7 +41,7 @@ mod standard_deal_params;
 mod stochastic_result;
 mod structured_credit_tranche;
 mod tranche;
-pub(crate) mod tranche_analytics;
+mod tranche_analytics;
 mod tranche_cashflows;
 mod tranche_structure;
 mod waterfall;
@@ -101,6 +101,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyAdvanceRate>()?;
     m.add_class::<PyConcentrationLimit>()?;
     m.add_class::<PyBorrowingBaseRules>()?;
+    tranche_analytics::register(m)?;
     Ok(())
 }
 
@@ -120,12 +121,14 @@ pub(crate) const EXPORTS: &[&str] = &[
     "EquityMetrics",
     "HedgeSwap",
     "LiquidationSpec",
+    "OasResult",
     "PoolAsset",
     "PoolConcentrationEntry",
     "PoolReport",
     "PoolStats",
     "PrepaymentPenalty",
     "RepLine",
+    "ScenarioTable",
     "SimulationDiagnostics",
     "SimulationRun",
     "SpecialServicingSpec",
@@ -134,8 +137,14 @@ pub(crate) const EXPORTS: &[&str] = &[
     "Tranche",
     "TrancheBuilder",
     "TrancheCashflows",
+    "TrancheMetrics",
     "TrancheStructure",
     "Waterfall",
     "calculate_pool_stats",
     "pool_report",
+    "tranche_breakeven_cdr",
+    "tranche_discount_margin",
+    "tranche_metrics",
+    "tranche_oas",
+    "tranche_scenario_table",
 ];

@@ -16,7 +16,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._checks import CreditMapping, ThreeStatementMapping
 from finstack_quant.statements_analytics._credit_context import CreditContextReport
-from finstack_quant.statements_analytics._typed.results import TornadoEntry
+from finstack_quant.statements_analytics._analysis.results import TornadoEntry
 from finstack_quant.statements_analytics._valuation.inputs import (
     DcfInputs,
     DcfOptions,

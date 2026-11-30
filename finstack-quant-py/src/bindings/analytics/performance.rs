@@ -281,6 +281,7 @@ impl PyPerformance {
     #[pyo3(signature = (day_count = None, ctx = None))]
     fn cagr(
         &self,
+        py: Python<'_>,
         day_count: Option<&Bound<'_, PyAny>>,
         ctx: Option<&PyDayCountContext>,
     ) -> PyResult<PyLabeledSeries> {
@@ -290,18 +291,16 @@ impl PyPerformance {
             .transpose()
             .map_err(analytics_to_py)?
             .unwrap_or_else(DayCountContext::default);
-        let values = self
-            .inner
-            .cagr(day_count, context)
+        let values = py
+            .detach(|| self.inner.cagr(day_count, context))
             .map_err(analytics_to_py)?;
         self.metric_series("cagr", values)
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.max_drawdown_duration")]
-    fn max_drawdown_duration(&self) -> PyResult<PyLabeledSeries> {
-        let values = self
-            .inner
-            .max_drawdown_duration()
+    fn max_drawdown_duration(&self, py: Python<'_>) -> PyResult<PyLabeledSeries> {
+        let values = py
+            .detach(|| self.inner.max_drawdown_duration())
             .map_err(analytics_to_py)?;
         Ok(PyLabeledSeries::from_opt_i64(
             "max_drawdown_duration",
@@ -327,8 +326,9 @@ impl PyPerformance {
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.cumulative_returns")]
-    fn cumulative_returns(&self) -> PyResult<Vec<Vec<f64>>> {
-        self.inner.cumulative_returns().map_err(analytics_to_py)
+    fn cumulative_returns(&self, py: Python<'_>) -> PyResult<Vec<Vec<f64>>> {
+        py.detach(|| self.inner.cumulative_returns())
+            .map_err(analytics_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.periodic_returns")]
@@ -339,7 +339,9 @@ impl PyPerformance {
         frequency: &str,
     ) -> PyResult<PyPeriodicReturnPanel<'py>> {
         let kind = parse_period_kind(frequency)?;
-        let panel = self.inner.periodic_returns(kind).map_err(analytics_to_py)?;
+        let panel = py
+            .detach(|| self.inner.periodic_returns(kind))
+            .map_err(analytics_to_py)?;
         panel
             .into_iter()
             .map(|series| {
@@ -352,8 +354,8 @@ impl PyPerformance {
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.get_drawdown_series")]
-    fn get_drawdown_series(&self) -> Vec<Vec<f64>> {
-        self.inner.get_drawdown_series()
+    fn get_drawdown_series(&self, py: Python<'_>) -> Vec<Vec<f64>> {
+        py.detach(|| self.inner.get_drawdown_series())
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.correlation_matrix")]
@@ -365,30 +367,30 @@ impl PyPerformance {
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.cumulative_returns_outperformance")]
-    fn cumulative_returns_outperformance(&self) -> PyResult<Vec<Vec<f64>>> {
-        self.inner
-            .cumulative_returns_outperformance()
+    fn cumulative_returns_outperformance(&self, py: Python<'_>) -> PyResult<Vec<Vec<f64>>> {
+        py.detach(|| self.inner.cumulative_returns_outperformance())
             .map_err(analytics_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.drawdown_difference")]
-    fn drawdown_difference(&self) -> PyResult<Vec<Vec<f64>>> {
-        self.inner.drawdown_difference().map_err(analytics_to_py)
+    fn drawdown_difference(&self, py: Python<'_>) -> PyResult<Vec<Vec<f64>>> {
+        py.detach(|| self.inner.drawdown_difference())
+            .map_err(analytics_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.excess_returns")]
-    fn excess_returns(&self, rf: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
+    fn excess_returns(&self, py: Python<'_>, rf: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
         let rf = extract_f64_vec(rf, "rf")?;
-        self.inner.excess_returns(&rf).map_err(analytics_to_py)
+        py.detach(|| self.inner.excess_returns(&rf))
+            .map_err(analytics_to_py)
     }
 
     // -- Per-ticker indexed methods --
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.beta")]
-    fn beta(&self) -> PyResult<Vec<PyBetaResult>> {
-        Ok(self
-            .inner
-            .beta()
+    fn beta(&self, py: Python<'_>) -> PyResult<Vec<PyBetaResult>> {
+        Ok(py
+            .detach(|| self.inner.beta())
             .map_err(analytics_to_py)?
             .into_iter()
             .map(|b| PyBetaResult { inner: b })
@@ -397,10 +399,9 @@ impl PyPerformance {
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.greeks")]
     #[pyo3(signature = (risk_free_rate))]
-    fn greeks(&self, risk_free_rate: f64) -> PyResult<Vec<PyGreeksResult>> {
-        Ok(self
-            .inner
-            .greeks(risk_free_rate)
+    fn greeks(&self, py: Python<'_>, risk_free_rate: f64) -> PyResult<Vec<PyGreeksResult>> {
+        Ok(py
+            .detach(|| self.inner.greeks(risk_free_rate))
             .map_err(analytics_to_py)?
             .into_iter()
             .map(|g| PyGreeksResult { inner: g })
@@ -430,13 +431,13 @@ impl PyPerformance {
     #[pyo3(signature = (ticker_idx, n))]
     fn drawdown_details(
         &self,
+        py: Python<'_>,
         ticker_idx: &Bound<'_, PyAny>,
         n: usize,
     ) -> PyResult<Vec<PyDrawdownEpisode>> {
         let ticker_idx = self.resolve_ticker(ticker_idx)?;
-        Ok(self
-            .inner
-            .drawdown_details(ticker_idx, n)
+        Ok(py
+            .detach(|| self.inner.drawdown_details(ticker_idx, n))
             .map_err(analytics_to_py)?
             .into_iter()
             .map(|e| PyDrawdownEpisode { inner: e })
@@ -478,13 +479,14 @@ impl PyPerformance {
     #[pyo3(signature = (ref_date = None, fiscal_config = None))]
     fn lookback_returns(
         &self,
+        py: Python<'_>,
         ref_date: Option<Bound<'_, PyAny>>,
         fiscal_config: Option<&PyFiscalConfig>,
     ) -> PyResult<PyLookbackReturns> {
         let ref_date = crate::bindings::date_utils::opt_py_to_date(ref_date.as_ref())?;
-        let inner = self
-            .inner
-            .lookback_returns(ref_date, fiscal_config.map(|config| config.inner))
+        let fiscal_config = fiscal_config.map(|config| config.inner);
+        let inner = py
+            .detach(|| self.inner.lookback_returns(ref_date, fiscal_config))
             .map_err(analytics_to_py)?;
         Ok(PyLookbackReturns { inner })
     }
@@ -493,18 +495,18 @@ impl PyPerformance {
     #[pyo3(signature = (ticker_idx, aggregation_frequency, fiscal_config = None))]
     fn period_stats(
         &self,
+        py: Python<'_>,
         ticker_idx: &Bound<'_, PyAny>,
         aggregation_frequency: &str,
         fiscal_config: Option<&PyFiscalConfig>,
     ) -> PyResult<PyPeriodStats> {
         let ticker_idx = self.resolve_ticker(ticker_idx)?;
         let pk = parse_period_kind(aggregation_frequency)?;
-        Ok(PyPeriodStats {
-            inner: self
-                .inner
-                .period_stats(ticker_idx, pk, fiscal_config.map(|config| config.inner))
-                .map_err(analytics_to_py)?,
-        })
+        let fiscal_config = fiscal_config.map(|config| config.inner);
+        let inner = py
+            .detach(|| self.inner.period_stats(ticker_idx, pk, fiscal_config))
+            .map_err(analytics_to_py)?;
+        Ok(PyPeriodStats { inner })
     }
 
     // -- DataFrame / TableEnvelope export --

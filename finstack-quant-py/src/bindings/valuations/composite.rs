@@ -365,15 +365,16 @@ impl PyCompositeSpec {
         let market = market.inner.clone();
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let history = observations_from_py(py, history, "composite market history")?;
-        self.inner
-            .initialize(
+        py.detach(|| {
+            self.inner.initialize(
                 &market,
                 as_of,
                 &history,
                 finstack_quant_calibration::recalibration::pricing_options(),
             )
-            .map(PyCompositeRebalanceResult::from_inner)
-            .map_err(core_to_py)
+        })
+        .map(PyCompositeRebalanceResult::from_inner)
+        .map_err(core_to_py)
     }
 }
 

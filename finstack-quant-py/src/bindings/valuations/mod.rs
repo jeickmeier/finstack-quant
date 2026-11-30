@@ -8,7 +8,6 @@ pub(crate) mod convert;
 pub(crate) mod instruments;
 mod margin;
 pub(crate) mod market;
-mod metadata;
 mod schema;
 
 mod result;
@@ -29,7 +28,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     composite::register(py, &m)?;
     schema::register(py, &m)?;
     instruments::register(py, &m)?;
-    register_market(py, &m)?;
+    market::register(py, &m)?;
 
     let all = PyList::new(
         py,
@@ -47,21 +46,5 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr("__all__", all)?;
     crate::bindings::module_utils::attach_submodule(parent, &m)?;
 
-    Ok(())
-}
-
-fn register_market(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "market")?;
-    m.setattr(
-        "__doc__",
-        pydoc!("finstack_quant.valuations.market", "__module__"),
-    )?;
-
-    market::register(py, &m)?;
-    let mut exports = market::EXPORTS.to_vec();
-    exports.sort_unstable();
-    let all = PyList::new(py, exports)?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }

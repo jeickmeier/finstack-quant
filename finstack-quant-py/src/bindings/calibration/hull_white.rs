@@ -4,12 +4,11 @@ use super::report::PyCalibrationReport;
 use crate::bindings::core::market_data::curves::PyDiscountCurve;
 use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::models::rates::hull_white::PyHullWhiteParams;
-use crate::errors::{core_to_py, value_error};
+use crate::errors::core_to_py;
 use finstack_quant_calibration::hull_white::{
     self as rust_hw, CapFloorCalibrationConfig, CapFloorQuote, PiecewiseSigmaCalibrationConfig,
     SwaptionQuote,
 };
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -256,26 +255,19 @@ wire_methods!(
     module = "finstack_quant.calibration.hull_white"
 );
 
-fn curve_of(curve: &Bound<'_, PyAny>, label: &str) -> PyResult<Arc<DiscountCurve>> {
-    curve
-        .cast::<PyDiscountCurve>()
-        .map(|c| Arc::clone(&c.borrow().inner))
-        .map_err(|_| value_error(format!("{label} must be a core.market_data.DiscountCurve")))
-}
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "calibrate_hull_white_to_swaptions")]
 #[pyfunction]
 #[pyo3(signature = (discount, quotes, fit_tolerance, frequency = None, initial_guess = None))]
 #[pyo3(text_signature = "(discount, quotes, fit_tolerance, frequency=None, initial_guess=None)")]
 fn calibrate_hull_white_to_swaptions(
     py: Python<'_>,
-    discount: &Bound<'_, PyAny>,
+    discount: PyRef<'_, PyDiscountCurve>,
     quotes: Vec<PyRef<'_, PySwaptionQuote>>,
     fit_tolerance: f64,
     frequency: Option<&str>,
     initial_guess: Option<PyRef<'_, PyHullWhiteCalibrationParams>>,
 ) -> PyResult<(PyHullWhiteCalibrationParams, PyCalibrationReport)> {
-    let curve = curve_of(discount, "discount")?;
+    let curve = Arc::clone(&discount.inner);
     let quotes: Vec<SwaptionQuote> = quotes.into_iter().map(|q| q.inner).collect();
     let frequency = frequency
         .map(str::parse::<rust_hw::SwapFrequency>)
@@ -306,15 +298,13 @@ fn calibrate_hull_white_to_swaptions(
 #[pyo3(text_signature = "(discount, quotes, config, forward=None)")]
 fn calibrate_hull_white_to_cap_floors(
     py: Python<'_>,
-    discount: &Bound<'_, PyAny>,
+    discount: PyRef<'_, PyDiscountCurve>,
     quotes: Vec<PyRef<'_, PyCapFloorQuote>>,
     config: PyRef<'_, PyCapFloorCalibrationConfig>,
-    forward: Option<&Bound<'_, PyAny>>,
+    forward: Option<PyRef<'_, PyDiscountCurve>>,
 ) -> PyResult<(PyHullWhiteCalibrationParams, PyCalibrationReport)> {
-    let discount = curve_of(discount, "discount")?;
-    let forward = forward
-        .map(|curve| curve_of(curve, "forward"))
-        .transpose()?;
+    let discount = Arc::clone(&discount.inner);
+    let forward = forward.map(|curve| Arc::clone(&curve.inner));
     let quotes: Vec<CapFloorQuote> = quotes.into_iter().map(|q| q.inner).collect();
     let config = config.inner;
     let (params, report) = py
@@ -339,15 +329,13 @@ fn calibrate_hull_white_to_cap_floors(
 #[pyo3(text_signature = "(discount, quotes, config, forward=None)")]
 fn bootstrap_hull_white_sigma_schedule_to_cap_floors(
     py: Python<'_>,
-    discount: &Bound<'_, PyAny>,
+    discount: PyRef<'_, PyDiscountCurve>,
     quotes: Vec<PyRef<'_, PyCapFloorQuote>>,
     config: PyRef<'_, PyPiecewiseSigmaCalibrationConfig>,
-    forward: Option<&Bound<'_, PyAny>>,
+    forward: Option<PyRef<'_, PyDiscountCurve>>,
 ) -> PyResult<(PyHullWhiteParams, PyCalibrationReport)> {
-    let discount = curve_of(discount, "discount")?;
-    let forward = forward
-        .map(|curve| curve_of(curve, "forward"))
-        .transpose()?;
+    let discount = Arc::clone(&discount.inner);
+    let forward = forward.map(|curve| Arc::clone(&curve.inner));
     let quotes: Vec<CapFloorQuote> = quotes.into_iter().map(|q| q.inner).collect();
     let config = config.inner;
     let (params, report) = py

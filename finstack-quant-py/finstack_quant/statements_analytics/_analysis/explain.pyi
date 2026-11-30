@@ -12,7 +12,7 @@ from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable, LabeledSeries
-from finstack_quant.statements_analytics._typed.results import (
+from finstack_quant.statements_analytics._analysis.results import (
     BridgeChart,
     ScenarioDiff,
     ScenarioResults,

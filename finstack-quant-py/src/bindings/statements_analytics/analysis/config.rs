@@ -47,7 +47,7 @@ fn extract_overrides(value: &Bound<'_, PyAny>) -> PyResult<ScenarioDefinition> {
     Ok(definition)
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "ParameterSpec")]
 #[pyclass(
     name = "ParameterSpec",
     module = "finstack_quant.statements_analytics",
@@ -81,7 +81,7 @@ impl PyParameterSpec {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.with_percentages")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "ParameterSpec.with_percentages")]
     #[staticmethod]
     #[pyo3(text_signature = "(node_id, period, base_value, pct_range)")]
     fn with_percentages(
@@ -102,7 +102,7 @@ impl PyParameterSpec {
     }
 }
 
-py_getters!(PyParameterSpec("ParameterSpec", module = "finstack_quant.statements_analytics._typed.config") |s| {
+py_getters!(PyParameterSpec("ParameterSpec", module = "finstack_quant.statements_analytics._analysis.config") |s| {
     node_id -> &str = &s.inner.node_id;
     period -> String = s.inner.period_id.to_string();
     base_value -> f64 = s.inner.base_value;
@@ -113,7 +113,7 @@ wire_methods!(
     PyParameterSpec,
     RustParameterSpec,
     "ParameterSpec",
-    module = "finstack_quant.statements_analytics._typed.config"
+    module = "finstack_quant.statements_analytics._analysis.config"
 );
 
 fn extract_parameter_spec(value: &Bound<'_, PyAny>) -> PyResult<RustParameterSpec> {
@@ -134,7 +134,7 @@ fn extract_parameter_spec(value: &Bound<'_, PyAny>) -> PyResult<RustParameterSpe
     ))
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "SensitivityConfig")]
 #[pyclass(
     name = "SensitivityConfig",
     module = "finstack_quant.statements_analytics",
@@ -169,7 +169,7 @@ impl PySensitivityConfig {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.add_parameter")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "SensitivityConfig.add_parameter")]
     #[pyo3(signature = (node_id, period, base_value, perturbations=None, pct=None))]
     fn add_parameter(
         &mut self,
@@ -201,7 +201,7 @@ impl PySensitivityConfig {
     }
 }
 
-py_getters!(PySensitivityConfig("SensitivityConfig", module = "finstack_quant.statements_analytics._typed.config") |s| {
+py_getters!(PySensitivityConfig("SensitivityConfig", module = "finstack_quant.statements_analytics._analysis.config") |s| {
     parameters -> Vec<PyParameterSpec> = s
         .inner
         .parameters
@@ -218,10 +218,10 @@ wire_methods!(
     PySensitivityConfig,
     RustSensitivityConfig,
     "SensitivityConfig",
-    module = "finstack_quant.statements_analytics._typed.config"
+    module = "finstack_quant.statements_analytics._analysis.config"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "VarianceConfig")]
 #[pyclass(
     name = "VarianceConfig",
     module = "finstack_quant.statements_analytics",
@@ -253,7 +253,7 @@ impl PyVarianceConfig {
     }
 }
 
-py_getters!(PyVarianceConfig("VarianceConfig", module = "finstack_quant.statements_analytics._typed.config") |s| {
+py_getters!(PyVarianceConfig("VarianceConfig", module = "finstack_quant.statements_analytics._analysis.config") |s| {
     baseline_label -> &str = &s.inner.baseline_label;
     comparison_label -> &str = &s.inner.comparison_label;
     metrics -> Vec<String> = s.inner.metrics.clone();
@@ -264,10 +264,10 @@ wire_methods!(
     PyVarianceConfig,
     RustVarianceConfig,
     "VarianceConfig",
-    module = "finstack_quant.statements_analytics._typed.config"
+    module = "finstack_quant.statements_analytics._analysis.config"
 );
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "ScenarioSet")]
 #[pyclass(
     name = "ScenarioSet",
     module = "finstack_quant.statements_analytics",
@@ -313,7 +313,7 @@ impl PyScenarioSet {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet.trace")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "ScenarioSet.trace")]
     fn trace(&self, scenario: &str) -> PyResult<Vec<String>> {
         self.inner
             .trace(scenario)
@@ -321,7 +321,7 @@ impl PyScenarioSet {
     }
 }
 
-py_getters!(PyScenarioSet("ScenarioSet", module = "finstack_quant.statements_analytics._typed.config") |s| {
+py_getters!(PyScenarioSet("ScenarioSet", module = "finstack_quant.statements_analytics._analysis.config") |s| {
     names -> Vec<String> = s.inner.names();
 });
 
@@ -329,5 +329,5 @@ wire_methods!(
     PyScenarioSet,
     RustScenarioSet,
     "ScenarioSet",
-    module = "finstack_quant.statements_analytics._typed.config"
+    module = "finstack_quant.statements_analytics._analysis.config"
 );

@@ -10,7 +10,7 @@
 use crate::bindings::extract::label;
 use crate::bindings::repr_support::opt_repr;
 use pyo3::prelude::*;
-use pyo3::types::PyModule;
+use pyo3::types::{PyList, PyModule};
 
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
@@ -25,8 +25,7 @@ use finstack_quant_valuations::market::conventions::{
 };
 
 /// Names this module contributes to `finstack_quant.valuations.market.__all__`.
-pub(crate) const EXPORTS: &[&str] = &[
-    "listed_product_catalog",
+const EXPORTS: &[&str] = &[
     "CdsConventionSpec",
     "ConventionRegistry",
     "InflationSwapConventions",
@@ -34,6 +33,7 @@ pub(crate) const EXPORTS: &[&str] = &[
     "RateIndexConventions",
     "SwaptionConventions",
     "XccyConventions",
+    "listed_product_catalog",
 ];
 
 #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions")]
@@ -545,14 +545,14 @@ impl PyConventionRegistry {
     }
 }
 
-/// Register convention lookups on the `market` submodule.
-///
-/// # Arguments
-///
-/// * `_py` - Interpreter token.
-/// * `m` - The `finstack_quant.valuations.market` module under construction.
-pub(crate) fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(pyo3::wrap_pyfunction!(listed_product_catalog, m)?)?;
+/// Register the `finstack_quant.valuations.market` submodule on `parent`.
+pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    let m = crate::bindings::module_utils::new_submodule(parent, "market")?;
+    m.setattr(
+        "__doc__",
+        pydoc!("finstack_quant.valuations.market", "__module__"),
+    )?;
+    m.add_function(pyo3::wrap_pyfunction!(listed_product_catalog, &m)?)?;
     m.add_class::<PyConventionRegistry>()?;
     m.add_class::<PyRateIndexConventions>()?;
     m.add_class::<PyCdsConventionSpec>()?;
@@ -560,6 +560,9 @@ pub(crate) fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()>
     m.add_class::<PyInflationSwapConventions>()?;
     m.add_class::<PyXccyConventions>()?;
     m.add_class::<PyIrFutureConventions>()?;
+    let all = PyList::new(py, EXPORTS)?;
+    m.setattr("__all__", all)?;
+    crate::bindings::module_utils::attach_submodule(parent, &m)?;
     Ok(())
 }
 

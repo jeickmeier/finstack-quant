@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/statements_analytics/typed/results.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/statements_analytics/analysis/results.rs``."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements import StatementResult
-from finstack_quant.statements_analytics._typed.config import ParameterSpec, ScenarioSet, SensitivityConfig
+from finstack_quant.statements_analytics._analysis.config import ParameterSpec, ScenarioSet, SensitivityConfig
 
 class TornadoEntry(_FactoryOnly):
     """One parameter's downside and upside impact in a tornado chart.

@@ -409,20 +409,8 @@ crate::bindings::macros::py_getters!(PyScenarioTable |s| {
     currency -> String = s.inner.currency.to_string();
 });
 
-/// Names registered by this module, in the order they appear in `__all__`.
-pub(crate) const EXPORTS: &[&str] = &[
-    "OasResult",
-    "ScenarioTable",
-    "TrancheMetrics",
-    "tranche_breakeven_cdr",
-    "tranche_discount_margin",
-    "tranche_metrics",
-    "tranche_oas",
-    "tranche_scenario_table",
-];
-
 /// Register the structured-credit tranche analytics on the instruments module.
-pub(crate) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+pub(super) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     parent.add_function(wrap_pyfunction!(tranche_discount_margin, parent)?)?;
     parent.add_function(wrap_pyfunction!(tranche_breakeven_cdr, parent)?)?;
     parent.add_function(wrap_pyfunction!(tranche_oas, parent)?)?;

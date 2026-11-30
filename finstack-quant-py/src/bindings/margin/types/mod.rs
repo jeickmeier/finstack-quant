@@ -7,11 +7,11 @@ pub use csa::{PyCsaSpec, PyEligibleCollateralSchedule};
 pub(crate) use csa::{
     PyCsaSpecBuilder, PyOtcMarginSpec, PySimmCreditClassification, extract_otc_margin_spec,
 };
+pub(crate) use enums::extract_asset_class;
 pub use enums::{
     PyClearingStatus, PyCollateralAssetClass, PyImCollateralResult, PyImMethodology,
     PyMarginCallType, PyMarginTenor, PyNettingSetId,
 };
-pub(crate) use enums::{extract_asset_class, extract_netting_set_id};
 use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 

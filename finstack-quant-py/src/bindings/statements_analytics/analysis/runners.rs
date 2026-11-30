@@ -1,15 +1,15 @@
 //! Sensitivity, variance, scenario, backtest, and goal-seek Python runners.
 
+use super::{
+    PyBridgeChart, PyScenarioDiff, PyScenarioResults, PyScenarioSet, PySensitivityConfig,
+    PySensitivityResult, PyTornadoEntry, PyVarianceConfig, PyVarianceReport,
+};
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyLabeledSeries;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::bindings::statements_analytics::typed::{
-    PyBridgeChart, PyScenarioDiff, PyScenarioResults, PyScenarioSet, PySensitivityConfig,
-    PySensitivityResult, PyTornadoEntry, PyVarianceConfig, PyVarianceReport,
-};
 use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis::{self, ForecastMetrics, GoalSeekResult};
 use pyo3::prelude::*;

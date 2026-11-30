@@ -793,10 +793,11 @@ def calibrate_hull_white_to_swaptions(
 
     Raises
     ------
+    TypeError
+        If ``discount`` is not a ``DiscountCurve``.
     ValueError
         If fewer than two quotes are supplied, ``frequency`` is invalid, or
-        ``discount`` is not a ``DiscountCurve``, or ``fit_tolerance`` is not
-        finite and positive.
+        ``fit_tolerance`` is not finite and positive.
     RuntimeError
         If the solver fails to converge.
 
@@ -853,9 +854,11 @@ def calibrate_hull_white_to_cap_floors(
 
     Raises
     ------
+    TypeError
+        If ``discount`` or ``forward`` is not a ``DiscountCurve``.
     ValueError
-        If no quotes are supplied, a single quote is given without
-        ``fixed_kappa``, or a curve argument is not a ``DiscountCurve``.
+        If no quotes are supplied or a single quote is given without
+        ``fixed_kappa``.
     RuntimeError
         If the solver fails to converge.
 
@@ -915,11 +918,13 @@ def bootstrap_hull_white_sigma_schedule_to_cap_floors(
 
     Raises
     ------
+    TypeError
+        If ``discount`` or ``forward`` is not a ``DiscountCurve``.
     ValueError
         If quotes are empty or invalid, maturities or live fixing horizons are
-        not distinct and increasing, numeric configuration is invalid, or curve
-        arguments or discount factors are invalid. Also raised when an interval
-        cannot be bracketed within the sigma bounds or reaches the upper bound.
+        not distinct and increasing, numeric configuration is invalid, or
+        discount factors are invalid. Also raised when an interval cannot be
+        bracketed within the sigma bounds or reaches the upper bound.
     RuntimeError
         If an interval's sigma solve or implied normal-vol inversion fails to converge.
 

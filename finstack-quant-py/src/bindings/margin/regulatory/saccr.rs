@@ -1,7 +1,7 @@
 //! SA-CCR counterparty credit risk EAD Python bindings.
 
 use super::super::frame::records;
-use super::super::types::{PyNettingSetId, extract_netting_set_id};
+use super::super::types::PyNettingSetId;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::is_missing_cell;
 use crate::bindings::date_utils::{date_to_py, extract_date_iso, py_to_date};
@@ -160,12 +160,12 @@ impl PySaCcrNettingSetConfig {
     #[staticmethod]
     #[pyo3(signature = (netting_set_id, collateral, as_of))]
     fn unmargined(
-        netting_set_id: &Bound<'_, PyAny>,
+        netting_set_id: &PyNettingSetId,
         collateral: f64,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let inner = SaCcrNettingSetConfig::unmargined(
-            extract_netting_set_id(netting_set_id)?,
+            netting_set_id.inner.clone(),
             collateral,
             py_to_date(as_of)?,
         );
@@ -177,7 +177,7 @@ impl PySaCcrNettingSetConfig {
     #[staticmethod]
     #[pyo3(signature = (netting_set_id, collateral, threshold, mta, nica, mpor_days, as_of))]
     fn margined(
-        netting_set_id: &Bound<'_, PyAny>,
+        netting_set_id: &PyNettingSetId,
         collateral: f64,
         threshold: f64,
         mta: f64,
@@ -186,7 +186,7 @@ impl PySaCcrNettingSetConfig {
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let inner = SaCcrNettingSetConfig::margined(
-            extract_netting_set_id(netting_set_id)?,
+            netting_set_id.inner.clone(),
             collateral,
             threshold,
             mta,

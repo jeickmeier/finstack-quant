@@ -172,6 +172,7 @@ impl PyMertonModel {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_equity")]
     #[staticmethod]
     fn from_equity(
+        py: Python<'_>,
         equity_value: f64,
         equity_vol: f64,
         total_debt: f64,
@@ -179,17 +180,19 @@ impl PyMertonModel {
         payout_rate: f64,
         maturity: f64,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: MertonModel::from_equity(
-                equity_value,
-                equity_vol,
-                total_debt,
-                risk_free_rate,
-                payout_rate,
-                maturity,
-            )
-            .map_err(core_to_py)?,
-        })
+        let inner = py
+            .detach(|| {
+                MertonModel::from_equity(
+                    equity_value,
+                    equity_vol,
+                    total_debt,
+                    risk_free_rate,
+                    payout_rate,
+                    maturity,
+                )
+            })
+            .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_cds_spread")]
@@ -203,23 +206,27 @@ impl PyMertonModel {
         asset_value: f64,
         payout_rate: f64,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: MertonModel::from_cds_spread(
-                cds_spread_bp,
-                recovery,
-                total_debt,
-                risk_free_rate,
-                maturity,
-                asset_value,
-                payout_rate,
-            )
-            .map_err(core_to_py)?,
+        let inner = Python::attach(|py| {
+            py.detach(|| {
+                MertonModel::from_cds_spread(
+                    cds_spread_bp,
+                    recovery,
+                    total_debt,
+                    risk_free_rate,
+                    maturity,
+                    asset_value,
+                    payout_rate,
+                )
+            })
         })
+        .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_target_pd")]
     #[staticmethod]
     fn from_target_pd(
+        py: Python<'_>,
         asset_value: f64,
         asset_vol: f64,
         risk_free_rate: f64,
@@ -227,17 +234,19 @@ impl PyMertonModel {
         target_pd: f64,
         maturity: f64,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: MertonModel::from_target_pd(
-                asset_value,
-                asset_vol,
-                risk_free_rate,
-                payout_rate,
-                target_pd,
-                maturity,
-            )
-            .map_err(core_to_py)?,
-        })
+        let inner = py
+            .detach(|| {
+                MertonModel::from_target_pd(
+                    asset_value,
+                    asset_vol,
+                    risk_free_rate,
+                    payout_rate,
+                    target_pd,
+                    maturity,
+                )
+            })
+            .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.kmv_default_point")]
@@ -249,6 +258,7 @@ impl PyMertonModel {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.credit_grades")]
     #[staticmethod]
     fn credit_grades(
+        py: Python<'_>,
         equity_value: f64,
         equity_vol: f64,
         total_debt: f64,
@@ -256,17 +266,19 @@ impl PyMertonModel {
         barrier_uncertainty: f64,
         mean_recovery: f64,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: MertonModel::credit_grades(
-                equity_value,
-                equity_vol,
-                total_debt,
-                risk_free_rate,
-                barrier_uncertainty,
-                mean_recovery,
-            )
-            .map_err(core_to_py)?,
-        })
+        let inner = py
+            .detach(|| {
+                MertonModel::credit_grades(
+                    equity_value,
+                    equity_vol,
+                    total_debt,
+                    risk_free_rate,
+                    barrier_uncertainty,
+                    mean_recovery,
+                )
+            })
+            .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.distance_to_default")]
@@ -500,9 +512,11 @@ wire_methods!(
 #[pyfunction]
 #[pyo3(text_signature = "(request)")]
 pub(super) fn merton_report(request: &Bound<'_, PyAny>) -> PyResult<PyMertonReport> {
+    let py = request.py();
     let request: MertonReportRequest =
-        crate::bindings::json_bridge::py_to_serde(request.py(), request, "MertonReportRequest")?;
-    Ok(PyMertonReport {
-        inner: rust_merton_report(&request).map_err(core_to_py)?,
-    })
+        crate::bindings::json_bridge::py_to_serde(py, request, "MertonReportRequest")?;
+    let inner = py
+        .detach(|| rust_merton_report(&request))
+        .map_err(core_to_py)?;
+    Ok(PyMertonReport { inner })
 }

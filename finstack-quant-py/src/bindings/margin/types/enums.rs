@@ -292,19 +292,3 @@ impl PyNettingSetId {
         self.inner.to_string()
     }
 }
-
-/// Parse a ``NettingSetId`` argument.
-pub(crate) fn extract_netting_set_id(obj: &Bound<'_, PyAny>) -> PyResult<fm::types::NettingSetId> {
-    obj.cast::<PyNettingSetId>()
-        .map(|wrapped| wrapped.borrow().inner.clone())
-        .map_err(|_| {
-            crate::errors::type_error(format!(
-                "expected a NettingSetId (NettingSetId.bilateral(...) or \
-                 NettingSetId.cleared(...)), got {}",
-                obj.get_type()
-                    .name()
-                    .map(|n| n.to_string())
-                    .unwrap_or_default()
-            ))
-        })
-}

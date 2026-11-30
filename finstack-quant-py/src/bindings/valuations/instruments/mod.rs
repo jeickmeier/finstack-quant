@@ -62,6 +62,7 @@ pub(crate) mod listed;
 pub(crate) mod lookback_option;
 pub(crate) mod macros;
 mod merton_mc;
+mod metadata;
 pub(crate) mod ndf;
 pub(crate) mod pricing;
 pub(crate) mod private_markets_fund;
@@ -107,8 +108,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     bond_breakeven::register(&m)?;
     bond_workout::register(&m)?;
     legs::register(py, &m)?;
-    m.add_class::<listed::PyListedFutureTerms>()?;
-    m.add_class::<listed::PyFutureOptionTerms>()?;
+    listed::register(&m)?;
 
     credit::register(py, &m)?;
     convertible::register(py, &m)?;
@@ -117,16 +117,14 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     revolving_credit::register(py, &m)?;
     asset_backed_facility::register(py, &m)?;
     pricing::register(py, &m)?;
-    super::metadata::register(&m)?;
-    structured_credit::tranche_analytics::register(&m)?;
+    metadata::register(&m)?;
     let mut exports = vec!["validate_instrument_json", "instrument_envelope_from_spec"];
     exports.extend_from_slice(merton_mc::EXPORTS);
     exports.extend_from_slice(bond_quotes::EXPORTS);
     exports.extend_from_slice(bond_breakeven::EXPORTS);
     exports.extend_from_slice(bond_workout::EXPORTS);
-    exports.extend_from_slice(structured_credit::tranche_analytics::EXPORTS);
     exports.extend_from_slice(legs::EXPORTS);
-    exports.extend(["ListedFutureTerms", "FutureOptionTerms"]);
+    exports.extend_from_slice(listed::EXPORTS);
     exports.extend_from_slice(credit::EXPORTS);
     exports.extend_from_slice(convertible::EXPORTS);
     exports.extend_from_slice(convertible_spot_ladder::EXPORTS);
@@ -134,7 +132,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     exports.extend_from_slice(revolving_credit::EXPORTS);
     exports.extend_from_slice(asset_backed_facility::EXPORTS);
     exports.extend_from_slice(pricing::EXPORTS);
-    exports.extend_from_slice(super::metadata::EXPORTS);
+    exports.extend_from_slice(metadata::EXPORTS);
     register_typed_instruments(&m, &mut exports)?;
     exports.sort_unstable();
     let all = PyList::new(py, exports)?;

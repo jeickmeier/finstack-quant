@@ -377,11 +377,13 @@ wire_methods!(
 #[pyfunction(name = "option_calculation")]
 #[pyo3(text_signature = "(request)")]
 fn option_calculation_wrapper(request: &Bound<'_, PyAny>) -> PyResult<PyOptionCalculationResult> {
+    let py = request.py();
     let request: OptionCalculation =
-        crate::bindings::json_bridge::py_to_serde(request.py(), request, "OptionCalculation")?;
-    Ok(PyOptionCalculationResult {
-        inner: option_calculation(&request).map_err(core_to_py)?,
-    })
+        crate::bindings::json_bridge::py_to_serde(py, request, "OptionCalculation")?;
+    let inner = py
+        .detach(|| option_calculation(&request))
+        .map_err(core_to_py)?;
+    Ok(PyOptionCalculationResult { inner })
 }
 
 fn option_axis(obj: Option<&Bound<'_, PyAny>>, label: &str) -> PyResult<Option<Vec<f64>>> {

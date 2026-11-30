@@ -128,3 +128,11 @@ crate::bindings::macros::wire_methods!(
     validate,
     to_dict
 );
+
+pub(super) const EXPORTS: &[&str] = &["FutureOptionTerms", "ListedFutureTerms"];
+
+pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyListedFutureTerms>()?;
+    m.add_class::<PyFutureOptionTerms>()?;
+    Ok(())
+}

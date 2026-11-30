@@ -676,8 +676,8 @@ wire_methods!(
 #[doc = pydoc!("finstack_quant.models.credit.migration", "project")]
 #[pyfunction]
 #[pyo3(text_signature = "(generator, t)")]
-fn project(generator: &PyGeneratorMatrix, t: f64) -> PyResult<PyTransitionMatrix> {
-    migration::project(&generator.inner, t)
+fn project(py: Python<'_>, generator: &PyGeneratorMatrix, t: f64) -> PyResult<PyTransitionMatrix> {
+    py.detach(|| migration::project(&generator.inner, t))
         .map(PyTransitionMatrix::from_inner)
         .map_err(kinded_to_py)
 }

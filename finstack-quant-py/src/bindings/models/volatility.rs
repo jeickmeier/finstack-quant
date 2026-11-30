@@ -234,12 +234,12 @@ impl PySabrSmile {
     #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.repair_arbitrage")]
     fn repair_arbitrage(
         &self,
+        py: Python<'_>,
         strikes: Vec<f64>,
         r: f64,
         max_iterations: usize,
     ) -> PyResult<Vec<f64>> {
-        self.inner
-            .repair_arbitrage(&strikes, r, max_iterations)
+        py.detach(|| self.inner.repair_arbitrage(&strikes, r, max_iterations))
             .map_err(core_to_py)
     }
 
@@ -478,7 +478,7 @@ fn materialize_cube_tenor_slice(
 ) -> PyResult<PyVolSurface> {
     let convention: VolatilityConvention = py_to_serde(py, convention, "convention")?;
     let mode = crate::bindings::extract::parse_label(interpolation_mode, "interpolation_mode")?;
-    vol::materialize_cube_tenor_slice(&cube.inner, tenor, &strikes, convention, mode)
+    py.detach(|| vol::materialize_cube_tenor_slice(&cube.inner, tenor, &strikes, convention, mode))
         .map(|surface| PyVolSurface::from_inner(Arc::new(surface)))
         .map_err(core_to_py)
 }
@@ -493,7 +493,7 @@ fn materialize_cube_expiry_slice(
     convention: &Bound<'_, PyAny>,
 ) -> PyResult<PyVolCubeExpirySlice> {
     let convention: VolatilityConvention = py_to_serde(py, convention, "convention")?;
-    vol::materialize_cube_expiry_slice(&cube.inner, expiry, &strikes, convention)
+    py.detach(|| vol::materialize_cube_expiry_slice(&cube.inner, expiry, &strikes, convention))
         .map(|surface| PyVolCubeExpirySlice::from_inner(Arc::new(surface)))
         .map_err(core_to_py)
 }
@@ -539,12 +539,13 @@ fn get_fx_delta_vol(
 #[doc = pydoc!("finstack_quant.models.volatility", "materialize_fx_delta_surface")]
 #[pyfunction]
 fn materialize_fx_delta_surface(
+    py: Python<'_>,
     surface: &PyFxDeltaVolSurface,
     delivery_forwards: Vec<f64>,
     interpolation_mode: &str,
 ) -> PyResult<PyVolSurface> {
     let mode = crate::bindings::extract::parse_label(interpolation_mode, "interpolation_mode")?;
-    vol::materialize_fx_delta_surface(&surface.inner, &delivery_forwards, mode)
+    py.detach(|| vol::materialize_fx_delta_surface(&surface.inner, &delivery_forwards, mode))
         .map(|surface| PyVolSurface::from_inner(Arc::new(surface)))
         .map_err(core_to_py)
 }
