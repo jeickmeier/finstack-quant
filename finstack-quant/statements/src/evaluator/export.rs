@@ -116,6 +116,42 @@ impl StatementResult {
         .map_err(Into::into)
     }
 
+    /// Export one node's numeric period series as a two-column table.
+    ///
+    /// Schema: `period_id` (`String`, index) and `<node_id>` (`NullableFloat64`,
+    /// measure), ordered as stored in [`Self::cells`]. Non-numeric or value-less
+    /// cells appear as nulls.
+    ///
+    /// # Arguments
+    ///
+    /// * `node_id` - Exact statement node identifier to extract from [`Self::cells`].
+    ///
+    /// # Returns
+    ///
+    /// `Ok(None)` when `node_id` is absent from [`Self::cells`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a table-construction error if the envelope fails validation.
+    pub fn to_series_table(&self, node_id: &str) -> Result<Option<TableEnvelope>> {
+        let Some(period_map) = self.get_node(node_id) else {
+            return Ok(None);
+        };
+        let periods = period_map.keys().map(ToString::to_string).collect();
+        let values = period_map.values().map(|cell| cell.numeric()).collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("period_id", TableColumnData::String(periods))
+                    .with_role(TableColumnRole::Index),
+                TableColumn::new(node_id, TableColumnData::NullableFloat64(values))
+                    .with_role(TableColumnRole::Measure),
+            ],
+            table_metadata("series"),
+        )
+        .map(Some)
+        .map_err(Into::into)
+    }
+
     /// Export the approximate wide-format numeric view.
     ///
     /// Schema: `(period_id, <node1>, <node2>, ...)`. One row is emitted per

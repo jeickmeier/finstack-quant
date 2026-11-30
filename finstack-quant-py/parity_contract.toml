@@ -3270,11 +3270,9 @@ trailing_additive = "literal"
 [parity.members."finstack_quant.statements_analytics.DcfDistributionResult".excluded]
 quantiles_to_table = "arrow"
 
-[parity.members."finstack_quant.statements_analytics.EclScenarioOutcome".excluded]
-status = "literal"
-result = "literal"
-weighted_allowance = "literal"
-reason = "literal"
+[parity.members."finstack_quant.statements_analytics.EclScenarioOutcome"]
+renames = { weighted_allowance = { js = "statements_analytics.eclScenarioOutcomeWeightedAllowance", reason = "WASM decodes the wire object and calls Rust EclScenarioOutcome::weighted_allowance" } }
+excluded = { status = "literal", result = "literal", reason = "literal" }
 
 [parity.members."finstack_quant.statements_analytics.DcfSensitivityEndpoint".excluded]
 # These fields are available on the corresponding discriminated wire variant.

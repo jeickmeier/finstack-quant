@@ -37,6 +37,7 @@ def _statement_analytics() -> tuple[object, ...]:
         model, sa.SensitivityConfig("diagonal", [("revenue", "2025Q2", 110.0, [100.0, 120.0])], ["profit"])
     )
     corporate = sa.run_corporate_analysis(model)
+    pl_report = sa.pl_summary_report(baseline, ["revenue", "cost", "profit"], ["2025Q1", "2025Q2"])
     explanation = sa.explain_formula(model, corporate.statement, "profit", "2025Q2")
     solve = sa.goal_seek(
         model,
@@ -62,6 +63,7 @@ def _statement_analytics() -> tuple[object, ...]:
         bridge.steps[0],
         sensitivity,
         corporate,
+        pl_report,
         explanation.breakdown[0],
         solve,
     )

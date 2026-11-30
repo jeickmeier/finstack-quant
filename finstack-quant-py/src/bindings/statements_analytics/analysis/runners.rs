@@ -176,22 +176,8 @@ impl PyForecastMetrics {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
-        let labels: Vec<String> = ["mae", "mape", "mape_effective_n", "smape", "rmse", "n"]
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let values = vec![
-            Some(self.inner.mae),
-            self.inner.mape,
-            Some(self.inner.mape_effective_n as f64),
-            self.inner.smape,
-            Some(self.inner.rmse),
-            Some(self.inner.n as f64),
-        ];
-        Ok(
-            PyLabeledSeries::from_opt_f64("forecast_metrics", labels, values)?
-                .with_index_name("metric"),
-        )
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyLabeledSeries::from_envelope(&table)
     }
 }
 

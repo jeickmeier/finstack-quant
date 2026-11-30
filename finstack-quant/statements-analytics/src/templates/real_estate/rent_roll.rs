@@ -65,6 +65,23 @@ fn default_rent_factor() -> f64 {
 }
 
 impl RenewalSpec {
+    /// Build a renewal specification with Rust defaults for downtime (`0`),
+    /// rent factor (`1.0`), and free rent (`0`).
+    ///
+    /// # Arguments
+    ///
+    /// * `term_periods` - Renewal term length in model periods.
+    /// * `probability` - Renewal probability as a decimal fraction in `[0, 1]`.
+    pub fn new(term_periods: u32, probability: f64) -> Self {
+        Self {
+            downtime_periods: 0,
+            term_periods,
+            probability,
+            rent_factor: default_rent_factor(),
+            free_rent_periods: 0,
+        }
+    }
+
     /// Export this renewal's lease terms as one table row. Nonfinite rates are null.
     ///
     /// # Errors

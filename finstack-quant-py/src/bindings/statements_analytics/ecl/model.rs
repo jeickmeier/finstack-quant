@@ -404,13 +404,7 @@ py_getters!(PyEclScenarioOutcome("EclScenarioOutcome", module = "finstack_quant.
         }),
         _ => None,
     };
-    weighted_allowance -> Option<f64> = match &s.inner.measurement {
-        rust_ecl::EclScenarioMeasurement::Measured {
-            weighted_allowance, ..
-        } => Some(*weighted_allowance),
-        rust_ecl::EclScenarioMeasurement::ZeroWeight => Some(0.0),
-        rust_ecl::EclScenarioMeasurement::Unavailable { .. } => None,
-    };
+    weighted_allowance -> Option<f64> = s.inner.weighted_allowance();
     reason -> Option<&str> = match &s.inner.measurement {
         rust_ecl::EclScenarioMeasurement::Unavailable { reason } => Some(reason),
         _ => None,

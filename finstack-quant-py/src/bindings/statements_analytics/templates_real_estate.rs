@@ -113,23 +113,25 @@ serde_repr!(PyRenewalSpec, "RenewalSpec", field_order);
 impl PyRenewalSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.__init__")]
     #[new]
-    #[pyo3(signature = (term_periods, probability, downtime_periods=0, rent_factor=1.0, free_rent_periods=0))]
+    #[pyo3(signature = (term_periods, probability, downtime_periods=None, rent_factor=None, free_rent_periods=None))]
     fn new(
         term_periods: u32,
         probability: f64,
-        downtime_periods: u32,
-        rent_factor: f64,
-        free_rent_periods: u32,
+        downtime_periods: Option<u32>,
+        rent_factor: Option<f64>,
+        free_rent_periods: Option<u32>,
     ) -> Self {
-        Self {
-            inner: rust_re::RenewalSpec {
-                downtime_periods,
-                term_periods,
-                probability,
-                rent_factor,
-                free_rent_periods,
-            },
+        let mut inner = rust_re::RenewalSpec::new(term_periods, probability);
+        if let Some(downtime_periods) = downtime_periods {
+            inner.downtime_periods = downtime_periods;
         }
+        if let Some(rent_factor) = rent_factor {
+            inner.rent_factor = rent_factor;
+        }
+        if let Some(free_rent_periods) = free_rent_periods {
+            inner.free_rent_periods = free_rent_periods;
+        }
+        Self { inner }
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.validate")]
@@ -291,25 +293,31 @@ impl PyRentRollOutputNodes {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentRollOutputNodes.__init__")]
     #[new]
     #[pyo3(signature = (
-        rent_pgi_node="rent_pgi",
-        free_rent_node="free_rent",
-        vacancy_loss_node="vacancy_loss",
-        rent_effective_node="rent_effective",
+        rent_pgi_node=None,
+        free_rent_node=None,
+        vacancy_loss_node=None,
+        rent_effective_node=None,
     ))]
     fn new(
-        rent_pgi_node: &str,
-        free_rent_node: &str,
-        vacancy_loss_node: &str,
-        rent_effective_node: &str,
+        rent_pgi_node: Option<String>,
+        free_rent_node: Option<String>,
+        vacancy_loss_node: Option<String>,
+        rent_effective_node: Option<String>,
     ) -> Self {
-        Self {
-            inner: rust_re::RentRollOutputNodes {
-                rent_pgi_node: rent_pgi_node.to_string(),
-                free_rent_node: free_rent_node.to_string(),
-                vacancy_loss_node: vacancy_loss_node.to_string(),
-                rent_effective_node: rent_effective_node.to_string(),
-            },
+        let mut inner = rust_re::RentRollOutputNodes::default();
+        if let Some(rent_pgi_node) = rent_pgi_node {
+            inner.rent_pgi_node = rent_pgi_node;
         }
+        if let Some(free_rent_node) = free_rent_node {
+            inner.free_rent_node = free_rent_node;
+        }
+        if let Some(vacancy_loss_node) = vacancy_loss_node {
+            inner.vacancy_loss_node = vacancy_loss_node;
+        }
+        if let Some(rent_effective_node) = rent_effective_node {
+            inner.rent_effective_node = rent_effective_node;
+        }
+        Self { inner }
     }
 }
 
@@ -389,12 +397,12 @@ serde_repr!(PyManagementFeeSpec, "ManagementFeeSpec", field_order);
 impl PyManagementFeeSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "ManagementFeeSpec.__init__")]
     #[new]
-    #[pyo3(signature = (rate, base=PyManagementFeeBase::EGI))]
-    fn new(rate: f64, base: PyManagementFeeBase) -> Self {
+    #[pyo3(signature = (rate, base=None))]
+    fn new(rate: f64, base: Option<PyManagementFeeBase>) -> Self {
         Self {
             inner: rust_re::ManagementFeeSpec {
                 rate,
-                base: base.inner,
+                base: base.map(|b| b.inner).unwrap_or_default(),
             },
         }
     }

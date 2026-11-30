@@ -175,13 +175,17 @@ class DcfSensitivityGridResult(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            Requested row and column order. Values are decimal currency amounts
-            with missing cells for levels outside the admitted DCF domain.
+            Indexed by ``wacc`` with one nullable float column per terminal
+            level (string labels matching :meth:`to_arrow`). Values are decimal
+            currency amounts with missing cells for levels outside the admitted
+            DCF domain.
 
         Raises
         ------
         ImportError
             If pandas is unavailable.
+        ValueError
+            If the Arrow table cannot be constructed.
         """
         ...
 

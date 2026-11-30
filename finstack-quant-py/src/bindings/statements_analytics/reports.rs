@@ -131,7 +131,7 @@ pub struct PyPLSummaryReport {
 
 impl PyPLSummaryReport {
     fn report(&self) -> PLSummaryReport<'_> {
-        PLSummaryReport::new(&self.results, self.line_items.clone(), self.periods.clone())
+        PLSummaryReport::from_slices(&self.results, &self.line_items, &self.periods)
     }
 
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -140,11 +140,33 @@ impl PyPLSummaryReport {
     }
 }
 
+type PlSummaryReduce<'py> = (
+    Bound<'py, PyAny>,
+    (PyStatementResult, Vec<String>, Vec<String>),
+);
+
 #[pymethods]
 impl PyPLSummaryReport {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.to_text")]
     fn to_text(&self) -> String {
         self.report().to_string()
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.__reduce__")]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<PlSummaryReduce<'py>> {
+        let factory = py
+            .import("finstack_quant.statements_analytics")?
+            .getattr("pl_summary_report")?;
+        Ok((
+            factory,
+            (
+                PyStatementResult {
+                    inner: self.results.clone(),
+                },
+                self.line_items.clone(),
+                self.periods.iter().map(ToString::to_string).collect(),
+            ),
+        ))
     }
 
     fn __str__(&self) -> String {

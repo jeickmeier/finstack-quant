@@ -308,21 +308,24 @@ class CorkscrewConfig:
 
     def __init__(
         self,
-        accounts: list[CorkscrewAccount] = ...,
-        tolerance: float = 0.01,
-        fail_on_error: bool = False,
+        accounts: list[CorkscrewAccount] | None = None,
+        tolerance: float | None = None,
+        fail_on_error: bool | None = None,
     ) -> None:
         """
         Configure account roll-forwards and reconciliation failure policy.
 
         Parameters
         ----------
-        accounts : list[CorkscrewAccount]
-            Balance-sheet accounts and their change-node mappings.
-        tolerance : float, default 0.01
-            Maximum absolute reconciliation difference in model currency units.
-        fail_on_error : bool, default False
-            Whether any failed account reconciliation makes execution fail.
+        accounts : list[CorkscrewAccount] | None, optional
+            Balance-sheet accounts and their change-node mappings; ``None``
+            uses the Rust default (empty list).
+        tolerance : float | None, optional
+            Maximum absolute reconciliation difference in model currency units;
+            ``None`` uses the Rust default (``0.01``).
+        fail_on_error : bool | None, optional
+            Whether any failed account reconciliation makes execution fail;
+            ``None`` uses the Rust default (``False``).
 
         Notes
         -----

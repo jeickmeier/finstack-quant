@@ -416,6 +416,23 @@ pub struct EclScenarioOutcome {
     pub measurement: EclScenarioMeasurement,
 }
 
+impl EclScenarioOutcome {
+    /// Probability-weighted allowance contribution of this scenario.
+    ///
+    /// Returns the measured weighted allowance when measured, `Some(0.0)` when
+    /// the scenario carried an exact zero weight, and `None` when a
+    /// positive-weight scenario's evidence was unavailable.
+    pub fn weighted_allowance(&self) -> Option<f64> {
+        match &self.measurement {
+            EclScenarioMeasurement::Measured {
+                weighted_allowance, ..
+            } => Some(*weighted_allowance),
+            EclScenarioMeasurement::ZeroWeight => Some(0.0),
+            EclScenarioMeasurement::Unavailable { .. } => None,
+        }
+    }
+}
+
 /// Availability of one scenario allowance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

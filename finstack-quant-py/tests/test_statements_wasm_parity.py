@@ -567,10 +567,10 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     assert grid_res.to_polars().height == 2
     assert grid.shape == (2, 3)
     assert grid.index.to_list() == [0.09, 0.10]
-    assert grid.index.name is None
-    assert grid.columns.to_list() == [0.015, 0.02, 0.095]
+    assert grid.index.name == "wacc"
+    assert grid.columns.to_list() == ["0.015", "0.02", "0.095"]
     assert grid.iloc[1, 1] == pytest.approx(base)
-    assert grid.iloc[:, 2].to_list() == [None, None]
+    assert grid.iloc[:, 2].isna().all()
     config = st.MonteCarloConfig(3, 7, ["ufcf"], [0.5], include_path_data=True)
     paths = evaluation.evaluate_monte_carlo(model, config, market, day, day)
     dist = sa.evaluate_dcf_monte_carlo(model, results, paths, request)

@@ -144,13 +144,6 @@ impl TableBuilder {
         Ok(self)
     }
 
-    /// Append a nullable `UInt32` column.
-    pub(crate) fn nullable_u32(mut self, name: &str, values: Vec<Option<u32>>) -> PyResult<Self> {
-        let array: ArrayRef = Arc::new(UInt32Array::from(values));
-        self.push_column(name, DataType::UInt32, true, array)?;
-        Ok(self)
-    }
-
     /// Append a non-nullable `Boolean` column.
     pub(crate) fn bool(mut self, name: &str, values: Vec<bool>) -> PyResult<Self> {
         let array: ArrayRef = Arc::new(BooleanArray::from(values));

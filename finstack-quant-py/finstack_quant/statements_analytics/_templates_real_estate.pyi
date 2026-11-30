@@ -293,9 +293,9 @@ class RenewalSpec:
         self,
         term_periods: int,
         probability: float,
-        downtime_periods: int = 0,
-        rent_factor: float = 1.0,
-        free_rent_periods: int = 0,
+        downtime_periods: int | None = None,
+        rent_factor: float | None = None,
+        free_rent_periods: int | None = None,
     ) -> None:
         """
         Define expected-value assumptions for a lease renewal term.
@@ -306,12 +306,15 @@ class RenewalSpec:
             Number of modeled periods in the renewal term when renewal occurs.
         probability : float
             Decimal renewal probability from zero through one.
-        downtime_periods : int, default 0
-            Vacancy periods between the original lease and renewal.
-        rent_factor : float, default 1.0
-            Multiplier applied to ending scheduled rent for the renewal term.
-        free_rent_periods : int, default 0
-            Initial renewal periods with rent set to zero.
+        downtime_periods : int | None, optional
+            Vacancy periods between the original lease and renewal; ``None``
+            uses the Rust default (``0``).
+        rent_factor : float | None, optional
+            Multiplier applied to ending scheduled rent for the renewal term;
+            ``None`` uses the Rust default (``1.0``).
+        free_rent_periods : int | None, optional
+            Initial renewal periods with rent set to zero; ``None`` uses the
+            Rust default (``0``).
 
         Notes
         -----
@@ -1040,24 +1043,28 @@ class RentRollOutputNodes:
 
     def __init__(
         self,
-        rent_pgi_node: str = "rent_pgi",
-        free_rent_node: str = "free_rent",
-        vacancy_loss_node: str = "vacancy_loss",
-        rent_effective_node: str = "rent_effective",
+        rent_pgi_node: str | None = None,
+        free_rent_node: str | None = None,
+        vacancy_loss_node: str | None = None,
+        rent_effective_node: str | None = None,
     ) -> None:
         """
         Name the four aggregate statement nodes produced by a rent roll.
 
         Parameters
         ----------
-        rent_pgi_node : str, default "rent_pgi"
-            Node ID for potential gross rent before concessions and vacancy.
-        free_rent_node : str, default "free_rent"
-            Node ID for rent waived through free-rent concessions.
-        vacancy_loss_node : str, default "vacancy_loss"
-            Node ID for the revenue reduction caused by vacancy or occupancy.
-        rent_effective_node : str, default "rent_effective"
-            Node ID for effective rent after concessions and vacancy adjustments.
+        rent_pgi_node : str | None, optional
+            Node ID for potential gross rent before concessions and vacancy;
+            ``None`` uses the Rust default (``"rent_pgi"``).
+        free_rent_node : str | None, optional
+            Node ID for rent waived through free-rent concessions; ``None``
+            uses the Rust default (``"free_rent"``).
+        vacancy_loss_node : str | None, optional
+            Node ID for the revenue reduction caused by vacancy or occupancy;
+            ``None`` uses the Rust default (``"vacancy_loss"``).
+        rent_effective_node : str | None, optional
+            Node ID for effective rent after concessions and vacancy
+            adjustments; ``None`` uses the Rust default (``"rent_effective"``).
 
         Notes
         -----
@@ -1353,7 +1360,7 @@ class ManagementFeeSpec:
 
     """
 
-    def __init__(self, rate: float, base: ManagementFeeBase = ...) -> None:
+    def __init__(self, rate: float, base: ManagementFeeBase | None = None) -> None:
         """
         Define a percentage management fee and its revenue base.
 
@@ -1361,8 +1368,9 @@ class ManagementFeeSpec:
         ----------
         rate : float
             Decimal fee rate, such as ``0.03`` for a 3% management fee.
-        base : ManagementFeeBase
-            Effective-rent or EGI base used to calculate the fee.
+        base : ManagementFeeBase | None, optional
+            Effective-rent or EGI base used to calculate the fee; ``None`` uses
+            the Rust default (``ManagementFeeBase.Egi``).
 
         Notes
         -----

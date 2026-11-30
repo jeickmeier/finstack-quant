@@ -4,6 +4,7 @@
 //! predicted values against actual outcomes using standard error metrics.
 
 use finstack_quant_core::math::ZERO_TOLERANCE;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use finstack_quant_statements::{Error, Result};
 
 /// Forecast accuracy metrics.
@@ -119,6 +120,38 @@ impl ForecastMetrics {
         format!(
             "MAE: {:.2}, MAPE: {} (eff_n={}), sMAPE: {}, RMSE: {:.2} (n={})",
             self.mae, mape_str, self.mape_effective_n, smape_str, self.rmse, self.n
+        )
+    }
+
+    /// Export all forecast metrics as a two-column `(metric, forecast_metrics)` table.
+    ///
+    /// Rows are ordered `mae`, `mape`, `mape_effective_n`, `smape`, `rmse`, `n`.
+    /// Unavailable percentage metrics (`None`) are exported as nulls.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table-construction error if envelope validation fails.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let metrics = ["mae", "mape", "mape_effective_n", "smape", "rmse", "n"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let values = vec![
+            Some(self.mae),
+            self.mape,
+            Some(self.mape_effective_n as f64),
+            self.smape,
+            Some(self.rmse),
+            Some(self.n as f64),
+        ];
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("metric", TableColumnData::String(metrics))
+                    .with_role(TableColumnRole::Index),
+                TableColumn::new("forecast_metrics", TableColumnData::NullableFloat64(values))
+                    .with_role(TableColumnRole::Measure),
+            ],
+            Default::default(),
         )
     }
 }

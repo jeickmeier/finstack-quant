@@ -20,6 +20,7 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, 
 use finstack_quant_statements::evaluator::StatementResult;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -183,8 +184,8 @@ impl Default for TableBuilder {
 /// ```
 pub struct PLSummaryReport<'a> {
     results: &'a StatementResult,
-    line_items: Vec<String>,
-    periods: Vec<PeriodId>,
+    line_items: Cow<'a, [String]>,
+    periods: Cow<'a, [PeriodId]>,
 }
 
 impl<'a> PLSummaryReport<'a> {
@@ -202,8 +203,27 @@ impl<'a> PLSummaryReport<'a> {
     ) -> Self {
         Self {
             results,
-            line_items: line_items.into_iter().map(|s| s.into()).collect(),
-            periods,
+            line_items: Cow::Owned(line_items.into_iter().map(|s| s.into()).collect()),
+            periods: Cow::Owned(periods),
+        }
+    }
+
+    /// Create a P&L summary report borrowing existing line-item and period slices.
+    ///
+    /// # Arguments
+    ///
+    /// * `results` - Evaluated statement results to read values from.
+    /// * `line_items` - Ordered statement node IDs to display as report rows.
+    /// * `periods` - Ordered period identifiers to display as report columns.
+    pub fn from_slices(
+        results: &'a StatementResult,
+        line_items: &'a [String],
+        periods: &'a [PeriodId],
+    ) -> Self {
+        Self {
+            results,
+            line_items: Cow::Borrowed(line_items),
+            periods: Cow::Borrowed(periods),
         }
     }
 }
@@ -225,8 +245,8 @@ impl PLSummaryReport<'_> {
         let mut line_items = Vec::with_capacity(capacity);
         let mut periods = Vec::with_capacity(capacity);
         let mut values = Vec::with_capacity(capacity);
-        for line_item in &self.line_items {
-            for period in &self.periods {
+        for line_item in self.line_items.iter() {
+            for period in self.periods.iter() {
                 line_items.push(line_item.clone());
                 periods.push(period.to_string());
                 values.push(crate::cell_value(self.results, line_item, period));
@@ -252,13 +272,13 @@ impl fmt::Display for PLSummaryReport<'_> {
         let mut table = TableBuilder::new();
 
         table.add_header("Line Item");
-        for period in &self.periods {
+        for period in self.periods.iter() {
             table.add_header_with_alignment(period.to_string(), Alignment::Right);
         }
 
-        for line_item in &self.line_items {
+        for line_item in self.line_items.iter() {
             let mut row = vec![line_item.clone()];
-            for period in &self.periods {
+            for period in self.periods.iter() {
                 // Render missing line items as "-" rather than a misleading
                 // 0.00 (zero is a legitimate value, absence is not).
                 let cell = match crate::cell_value(self.results, line_item, period) {

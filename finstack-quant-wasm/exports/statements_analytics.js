@@ -61,6 +61,7 @@ export const statements_analytics = {
   impairedEclResultTable: wasm.impairedEclResultTable,
   computeEcl: wasm.computeEcl,
   computeEclWeighted: wasm.computeEclWeighted,
+  eclScenarioOutcomeWeightedAllowance: wasm.eclScenarioOutcomeWeightedAllowance,
   addVintageBuildup: wasm.addVintageBuildup,
   addRollForward: wasm.addRollForward,
   addNoiBuildup: wasm.addNoiBuildup,

@@ -10243,6 +10243,18 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly computeEclWeighted: typeof wasm.computeEclWeighted;
   /**
+   * Return the probability-weighted allowance contribution of a single ECL scenario outcome.
+   *
+   * Returns the measured weighted allowance when the scenario was measured, `0`
+   * for an exact zero-weight scenario, and `undefined` when a positive-weight
+   * scenario's measurement evidence was unavailable.
+   *
+   * @param outcome - Scenario outcome record from `WeightedEclResult.scenario_breakdown` (object or JSON).
+   * @returns Probability-weighted allowance in the exposure's currency units, or `undefined` when unavailable.
+   * @throws If `outcome` cannot be decoded as `EclScenarioOutcome`.
+   */
+  readonly eclScenarioOutcomeWeightedAllowance: typeof wasm.eclScenarioOutcomeWeightedAllowance;
+  /**
    * Add a vintage buildup to an active builder.
    * @param builder - ModelBuilder receiving the generated cohort total.
    * @param name - Identifier of the outstanding-balance node to create.

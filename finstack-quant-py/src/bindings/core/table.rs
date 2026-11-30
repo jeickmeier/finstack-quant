@@ -16,7 +16,7 @@ use arrow::ffi_stream::FFI_ArrowArrayStream;
 use arrow::ipc::reader::StreamReader;
 use arrow::ipc::writer::StreamWriter;
 use arrow::record_batch::{RecordBatch, RecordBatchIterator};
-use finstack_quant_core::table::TableEnvelope;
+use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use numpy::PyArray1;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyCapsule, PyDict, PyList, PyString};
@@ -373,6 +373,44 @@ impl PyLabeledSeries {
     pub(crate) fn with_index_name(mut self, index_name: impl Into<String>) -> Self {
         self.index_name = index_name.into();
         self
+    }
+
+    /// Construct a [`PyLabeledSeries`] from a two-column Rust [`TableEnvelope`].
+    ///
+    /// Column 0 must be a string column (its name becomes `index_name`); column 1
+    /// must be `Float64`, `NullableFloat64`, or `NullableInt64` (its name becomes
+    /// `name`).
+    pub(crate) fn from_envelope(table: &TableEnvelope) -> PyResult<Self> {
+        let [index_col, value_col] = table.columns.as_slice() else {
+            return Err(value_error(format!(
+                "expected a 2-column series table, got {} columns",
+                table.columns.len()
+            )));
+        };
+        let TableColumnData::String(labels) = &index_col.data else {
+            return Err(value_error(format!(
+                "series index column '{}' must be a string column",
+                index_col.name
+            )));
+        };
+        let series = match &value_col.data {
+            TableColumnData::Float64(vals) => {
+                Self::from_f64(value_col.name.clone(), labels.clone(), vals.clone())?
+            }
+            TableColumnData::NullableFloat64(vals) => {
+                Self::from_opt_f64(value_col.name.clone(), labels.clone(), vals.clone())?
+            }
+            TableColumnData::NullableInt64(vals) => {
+                Self::from_opt_i64(value_col.name.clone(), labels.clone(), vals.clone())?
+            }
+            _ => {
+                return Err(value_error(format!(
+                    "series value column '{}' has unsupported column type",
+                    value_col.name
+                )));
+            }
+        };
+        Ok(series.with_index_name(index_col.name.clone()))
     }
 
     /// Materialize this labeled series as a two-column [`PyArrowTable`].

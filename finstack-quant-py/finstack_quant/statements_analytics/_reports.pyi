@@ -468,6 +468,15 @@ class PLSummaryReport(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def __reduce__(self) -> tuple[object, tuple[StatementResult, list[str], list[str]]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[StatementResult, list[str], list[str]]]
+            The ``pl_summary_report`` factory and its ``(results, line_items, periods)`` arguments.
+        """
+        ...
 
 def credit_assessment(results: StatementResult, period: str) -> CreditAssessment:
     """Compute a structured credit assessment (leverage, interest coverage, FCF).

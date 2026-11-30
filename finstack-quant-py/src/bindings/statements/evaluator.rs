@@ -144,13 +144,12 @@ impl PyStatementResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_series")]
     #[pyo3(text_signature = "($self, node_id)")]
     fn to_series(&self, node_id: &str) -> PyResult<PyLabeledSeries> {
-        let period_map = self
+        let table = self
             .inner
-            .get_node(node_id)
+            .to_series_table(node_id)
+            .map_err(statements_to_py)?
             .ok_or_else(|| crate::errors::key_error(format!("unknown node: {node_id:?}")))?;
-        let labels: Vec<String> = period_map.keys().map(ToString::to_string).collect();
-        let values: Vec<Option<f64>> = period_map.values().map(|cell| cell.numeric()).collect();
-        Ok(PyLabeledSeries::from_opt_f64(node_id, labels, values)?.with_index_name("period_id"))
+        PyLabeledSeries::from_envelope(&table)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_dated_schedule")]

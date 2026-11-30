@@ -8,7 +8,7 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::json_bridge::py_to_serde;
+use crate::bindings::json_bridge::opt_py_to_serde;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -253,14 +253,13 @@ impl PyWaterfallSpec {
         if let Some(classes) = payment_classes {
             inner.payment_classes = classes.iter().map(|c| c.borrow().inner.clone()).collect();
         }
-        inner.mandatory_prepayment = mandatory_prepayment
-            .filter(|v| !v.is_none())
-            .map(|v| py_to_serde(v.py(), v, "mandatory prepayment spec"))
-            .transpose()?;
-        inner.voluntary_prepayment = voluntary_prepayment
-            .filter(|v| !v.is_none())
-            .map(|v| py_to_serde(v.py(), v, "voluntary prepayment spec"))
-            .transpose()?;
+        Python::attach(|py| -> PyResult<()> {
+            inner.mandatory_prepayment =
+                opt_py_to_serde(py, mandatory_prepayment, "mandatory prepayment spec")?;
+            inner.voluntary_prepayment =
+                opt_py_to_serde(py, voluntary_prepayment, "voluntary prepayment spec")?;
+            Ok(())
+        })?;
         Ok(Self { inner })
     }
 

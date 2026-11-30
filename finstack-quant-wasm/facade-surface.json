@@ -4295,6 +4295,7 @@
       "dcfSensitivityGridSpec",
       "dcfSensitivityOnResults",
       "dcfShockReportToTable",
+      "eclScenarioOutcomeWeightedAllowance",
       "equityBridgeNetAdjustment",
       "evaluateCreditContext",
       "evaluateDcf",
@@ -4517,6 +4518,9 @@
     "kind": "function"
   },
   "statements_analytics.computeEclWeighted": {
+    "kind": "function"
+  },
+  "statements_analytics.eclScenarioOutcomeWeightedAllowance": {
     "kind": "function"
   },
   "statements_analytics.addVintageBuildup": {

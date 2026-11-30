@@ -803,6 +803,24 @@ test('computed statement analytics properties use the canonical Rust operations'
     83
   );
   assert.equal(
+    sa.eclScenarioOutcomeWeightedAllowance({
+      id: 'zero',
+      weight: '0',
+      lgd_override: null,
+      measurement: { status: 'zero_weight' },
+    }),
+    0
+  );
+  assert.equal(
+    sa.eclScenarioOutcomeWeightedAllowance({
+      id: 'missing',
+      weight: '0.5',
+      lgd_override: null,
+      measurement: { status: 'unavailable', reason: 'missing PD' },
+    }),
+    undefined
+  );
+  assert.equal(
     sa.peerSetPeerCount({
       subject: { id: 'subject' },
       peers: [{ id: 'first' }, { id: 'second' }],

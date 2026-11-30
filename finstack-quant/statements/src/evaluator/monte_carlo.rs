@@ -210,7 +210,54 @@ fn percentile_label(percentile: f64) -> String {
     }
 }
 
+/// Assemble the canonical long-format Monte Carlo paths table.
+fn build_paths_table(
+    path_ids: Vec<u32>,
+    periods: Vec<String>,
+    metrics: Vec<String>,
+    values: Vec<f64>,
+) -> Result<TableEnvelope> {
+    let mut metadata = IndexMap::new();
+    metadata.insert("layout".to_string(), json!("long"));
+    metadata.insert("source".to_string(), json!("statement_monte_carlo_paths"));
+    TableEnvelope::new(
+        vec![
+            TableColumn::new("path_id", TableColumnData::UInt32(path_ids))
+                .with_role(TableColumnRole::Dimension),
+            TableColumn::new("period", TableColumnData::String(periods))
+                .with_role(TableColumnRole::Index),
+            TableColumn::new("metric", TableColumnData::String(metrics))
+                .with_role(TableColumnRole::Dimension),
+            TableColumn::new("value", TableColumnData::Float64(values))
+                .with_role(TableColumnRole::Measure),
+        ],
+        metadata,
+    )
+    .map_err(Into::into)
+}
+
 impl MonteCarloResults {
+    /// Export retained Monte Carlo path samples as a long-format table.
+    ///
+    /// Columns: `path_id` (`UInt32`, dimension), `period` (`String`, index),
+    /// `metric` (`String`, dimension), and `value` (`Float64`, measure), with
+    /// metadata `layout = "long"` and `source = "statement_monte_carlo_paths"`.
+    /// When `path_data` was not retained (`None`), returns an empty table with
+    /// the identical schema, column roles, and metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a retained path table fails envelope validation.
+    pub fn paths_table(&self) -> Result<TableEnvelope> {
+        match &self.path_data {
+            Some(table) => {
+                table.validate()?;
+                Ok(table.clone())
+            }
+            None => build_paths_table(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        }
+    }
+
     /// Recover one selected monetary series from complete retained Monte Carlo paths.
     ///
     /// # Arguments
@@ -935,22 +982,7 @@ impl MonteCarloAccumulator {
                 metrics.push(metric.to_string());
                 values.push(value);
             }
-            let mut metadata = IndexMap::new();
-            metadata.insert("layout".to_string(), json!("long"));
-            metadata.insert("source".to_string(), json!("statement_monte_carlo_paths"));
-            Some(TableEnvelope::new(
-                vec![
-                    TableColumn::new("path_id", TableColumnData::UInt32(path_ids))
-                        .with_role(TableColumnRole::Dimension),
-                    TableColumn::new("period", TableColumnData::String(periods))
-                        .with_role(TableColumnRole::Index),
-                    TableColumn::new("metric", TableColumnData::String(metrics))
-                        .with_role(TableColumnRole::Dimension),
-                    TableColumn::new("value", TableColumnData::Float64(values))
-                        .with_role(TableColumnRole::Measure),
-                ],
-                metadata,
-            )?)
+            Some(build_paths_table(path_ids, periods, metrics, values)?)
         };
 
         Ok(MonteCarloResults {
@@ -1463,6 +1495,43 @@ mod tests {
                 .evaluate_monte_carlo(&model, &config, None)
                 .expect_err("failing paths must fail the run");
             assert_eq!(error.to_string(), serial_error);
+        }
+    }
+
+    #[test]
+    fn paths_table_empty_schema_matches_populated_schema() {
+        use crate::evaluator::Evaluator;
+
+        let spec = model();
+        let populated = Evaluator::new()
+            .evaluate_monte_carlo(
+                &spec,
+                &MonteCarloConfig::new(4, 7, ["ratio"]).with_path_data(true),
+                None,
+            )
+            .expect("populated evaluation");
+        let omitted = Evaluator::new()
+            .evaluate_monte_carlo(
+                &spec,
+                &MonteCarloConfig::new(4, 7, ["ratio"]).with_path_data(false),
+                None,
+            )
+            .expect("omitted evaluation");
+
+        let full = populated.paths_table().expect("populated paths table");
+        let empty = omitted.paths_table().expect("empty paths table");
+
+        assert!(full.row_count > 0);
+        assert_eq!(empty.row_count, 0);
+        assert_eq!(empty.metadata, full.metadata);
+        assert_eq!(empty.columns.len(), full.columns.len());
+        for (e_col, f_col) in empty.columns.iter().zip(&full.columns) {
+            assert_eq!(e_col.name, f_col.name);
+            assert_eq!(e_col.role, f_col.role);
+            assert_eq!(
+                std::mem::discriminant(&e_col.data),
+                std::mem::discriminant(&f_col.data)
+            );
         }
     }
 }

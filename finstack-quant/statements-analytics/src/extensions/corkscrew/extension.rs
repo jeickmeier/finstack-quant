@@ -39,6 +39,16 @@ pub struct CorkscrewConfig {
     pub fail_on_error: bool,
 }
 
+impl Default for CorkscrewConfig {
+    fn default() -> Self {
+        Self {
+            accounts: Vec::new(),
+            tolerance: DEFAULT_CORKSCREW_TOLERANCE,
+            fail_on_error: false,
+        }
+    }
+}
+
 /// Configuration for a single corkscrew account.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

@@ -121,15 +121,23 @@ pub struct PyCorkscrewConfig {
 impl PyCorkscrewConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.__init__")]
     #[new]
-    #[pyo3(signature = (accounts=Vec::new(), tolerance=0.01, fail_on_error=false))]
-    fn new(accounts: Vec<PyCorkscrewAccount>, tolerance: f64, fail_on_error: bool) -> Self {
-        Self {
-            inner: rust_corkscrew::CorkscrewConfig {
-                accounts: accounts.into_iter().map(|a| a.inner).collect(),
-                tolerance,
-                fail_on_error,
-            },
+    #[pyo3(signature = (accounts=None, tolerance=None, fail_on_error=None))]
+    fn new(
+        accounts: Option<Vec<PyCorkscrewAccount>>,
+        tolerance: Option<f64>,
+        fail_on_error: Option<bool>,
+    ) -> Self {
+        let mut inner = rust_corkscrew::CorkscrewConfig::default();
+        if let Some(accounts) = accounts {
+            inner.accounts = accounts.into_iter().map(|a| a.inner).collect();
         }
+        if let Some(tolerance) = tolerance {
+            inner.tolerance = tolerance;
+        }
+        if let Some(fail_on_error) = fail_on_error {
+            inner.fail_on_error = fail_on_error;
+        }
+        Self { inner }
     }
 }
 

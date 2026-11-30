@@ -8,8 +8,7 @@ use crate::bindings::macros::{
 };
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
-use crate::errors::{core_to_py, statements_to_py, value_error};
-use finstack_quant_core::table::TableColumnData;
+use crate::errors::{core_to_py, statements_to_py};
 use finstack_quant_statements_analytics::analysis::DcfDistributionResult;
 use finstack_quant_statements_analytics::analysis::{
     CorporateValuationResult, DcfSensitivityEndpoint, DcfSensitivityPair, DcfShockReport,
@@ -79,35 +78,6 @@ wire_methods!(
     module = "finstack_quant.statements_analytics._valuation.sensitivity"
 );
 
-#[pymethods]
-impl PyDcfSensitivityGridResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridResult.to_pandas")]
-    fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        let columns = pyo3::types::PyDict::new(py);
-        for (level, column) in self
-            .inner
-            .axes
-            .terminal_values
-            .iter()
-            .zip(table.columns.into_iter().skip(1))
-        {
-            let TableColumnData::NullableFloat64(values) = column.data else {
-                return Err(value_error(
-                    "expected nullable enterprise values in DCF grid",
-                ));
-            };
-            columns.set_item(*level, values)?;
-        }
-        let kwargs = pyo3::types::PyDict::new(py);
-        kwargs.set_item("index", &self.inner.axes.wacc_values)?;
-        kwargs.set_item("columns", &self.inner.axes.terminal_values)?;
-        py.import("pandas")?
-            .getattr("DataFrame")?
-            .call((columns,), Some(&kwargs))
-    }
-}
-
 py_getters!(PyDcfSensitivityGridResult("DcfSensitivityGridResult", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
     baseline_enterprise_value -> PyMoney = PyMoney::from_inner(s.inner.baseline_enterprise_value);
 });
@@ -123,7 +93,7 @@ tabular_methods!(
     PyDcfSensitivityGridResult,
     "DcfSensitivityGridResult",
     module = "finstack_quant.statements_analytics._valuation.sensitivity",
-    custom_pandas
+    index = "wacc"
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "dcf_sensitivity_on_results")]

@@ -6,7 +6,6 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::evaluator::{
     MonteCarloConfig as RustMonteCarloConfig, MonteCarloResults as RustMonteCarloResults,
@@ -116,15 +115,8 @@ impl PyMonteCarloResults {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.to_paths_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_paths_table(&self) -> PyResult<PyArrowTable> {
-        match &self.inner.path_data {
-            Some(table) => PyArrowTable::from_envelope(table),
-            None => TableBuilder::new()
-                .nullable_u32("path_id", Vec::new())?
-                .utf8("period", Vec::new())?
-                .utf8("metric", Vec::new())?
-                .f64("value", Vec::new())?
-                .build(),
-        }
+        let table = self.inner.paths_table().map_err(statements_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

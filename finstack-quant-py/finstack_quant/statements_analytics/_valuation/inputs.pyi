@@ -221,12 +221,12 @@ class EquityBridge:
     """
     def __init__(
         self,
-        total_debt: float = 0.0,
-        cash: float = 0.0,
-        preferred_equity: float = 0.0,
-        minority_interest: float = 0.0,
-        non_operating_assets: float = 0.0,
-        other_adjustments: list[tuple[str, float]] = ...,
+        total_debt: float | None = None,
+        cash: float | None = None,
+        preferred_equity: float | None = None,
+        minority_interest: float | None = None,
+        non_operating_assets: float | None = None,
+        other_adjustments: list[tuple[str, float]] | None = None,
     ) -> None: ...
     @property
     def total_debt(self) -> float:

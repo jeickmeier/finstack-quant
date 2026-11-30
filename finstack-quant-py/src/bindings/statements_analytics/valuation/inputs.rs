@@ -116,31 +116,41 @@ crate::bindings::macros::serde_repr!(PyEquityBridge, "EquityBridge", field_order
 impl PyEquityBridge {
     #[new]
     #[pyo3(signature = (
-        total_debt=0.0,
-        cash=0.0,
-        preferred_equity=0.0,
-        minority_interest=0.0,
-        non_operating_assets=0.0,
-        other_adjustments=Vec::new(),
+        total_debt=None,
+        cash=None,
+        preferred_equity=None,
+        minority_interest=None,
+        non_operating_assets=None,
+        other_adjustments=None,
     ))]
     fn new(
-        total_debt: f64,
-        cash: f64,
-        preferred_equity: f64,
-        minority_interest: f64,
-        non_operating_assets: f64,
-        other_adjustments: Vec<(String, f64)>,
+        total_debt: Option<f64>,
+        cash: Option<f64>,
+        preferred_equity: Option<f64>,
+        minority_interest: Option<f64>,
+        non_operating_assets: Option<f64>,
+        other_adjustments: Option<Vec<(String, f64)>>,
     ) -> Self {
-        Self {
-            inner: EquityBridge {
-                total_debt,
-                cash,
-                preferred_equity,
-                minority_interest,
-                non_operating_assets,
-                other_adjustments,
-            },
+        let mut inner = EquityBridge::default();
+        if let Some(total_debt) = total_debt {
+            inner.total_debt = total_debt;
         }
+        if let Some(cash) = cash {
+            inner.cash = cash;
+        }
+        if let Some(preferred_equity) = preferred_equity {
+            inner.preferred_equity = preferred_equity;
+        }
+        if let Some(minority_interest) = minority_interest {
+            inner.minority_interest = minority_interest;
+        }
+        if let Some(non_operating_assets) = non_operating_assets {
+            inner.non_operating_assets = non_operating_assets;
+        }
+        if let Some(other_adjustments) = other_adjustments {
+            inner.other_adjustments = other_adjustments;
+        }
+        Self { inner }
     }
 }
 
