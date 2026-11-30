@@ -379,6 +379,12 @@ impl PyCashFlowSchedule {
         self.inner.wal(py_to_date(as_of)?).map_err(core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.dated_flows")]
+    #[pyo3(text_signature = "($self)")]
+    fn dated_flows<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
+        date_money_to_py(py, &self.inner.dated_flows().map_err(core_to_py)?)
+    }
+
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.outstanding_by_date")]
     #[pyo3(text_signature = "($self)")]
     fn outstanding_by_date<'py>(

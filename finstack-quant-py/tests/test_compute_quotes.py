@@ -48,9 +48,8 @@ def test_each_field_is_the_priced_metric(bond: Bond, clean: float) -> None:
 
 def test_a_quote_as_text_is_refused_and_its_loaded_dict_equals_the_dict() -> None:
     bond = Bond.example()
-    assert (
-        compute_quotes(bond, MARKET, AS_OF, json.loads('{"ytm": 0.05}')).to_dict()
-        == compute_quotes(bond, MARKET, AS_OF, {"ytm": 0.05}).to_dict()
+    assert json.loads(compute_quotes(bond, MARKET, AS_OF, json.loads('{"ytm": 0.05}')).to_json()) == json.loads(
+        compute_quotes(bond, MARKET, AS_OF, {"ytm": 0.05}).to_json()
     )
     with pytest.raises(ValueError, match="invalid BondQuoteInput: unknown variant"):
         compute_quotes(bond, MARKET, AS_OF, '{"ytm": 0.05}')
@@ -68,7 +67,7 @@ def test_what_does_not_apply_is_none_and_round_trips() -> None:
     quotes = compute_quotes(Bond.example(), MARKET, AS_OF, {"clean_price_pct": 98.5})
     assert quotes.discount_margin is None
     assert json.loads(quotes.to_json())["discount_margin"] is None
-    assert BondQuoteSet.from_json(quotes.to_json()).to_dict() == quotes.to_dict()
+    assert json.loads(BondQuoteSet.from_json(quotes.to_json()).to_json()) == json.loads(quotes.to_json())
     frame = quotes.to_pandas()
     assert len(frame) == 1
     assert frame["ytm"].iloc[0] == quotes.ytm

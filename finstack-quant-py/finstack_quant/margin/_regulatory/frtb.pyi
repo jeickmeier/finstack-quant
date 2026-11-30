@@ -28,6 +28,7 @@ class DrcPosition:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.margin import DrcPosition
     >>> trade = DrcPosition(
     ...     issuer="ACME",
@@ -37,7 +38,7 @@ class DrcPosition:
     ...     sector="corporate",
     ...     seniority="senior_unsecured",
     ... )
-    >>> trade.to_dict()["issuer"]
+    >>> json.loads(trade.to_json())["issuer"]
     'ACME'
     """
 
@@ -64,6 +65,7 @@ class DrcPosition:
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import DrcPosition
         >>> trade = DrcPosition(
         ...     issuer="ACME",
@@ -73,7 +75,7 @@ class DrcPosition:
         ...     sector="corporate",
         ...     seniority="senior_unsecured",
         ... )
-        >>> DrcPosition.from_json(trade.to_json()).to_dict()["issuer"]
+        >>> json.loads(DrcPosition.from_json(trade.to_json()).to_json())["issuer"]
         'ACME'
         """
         ...
@@ -123,21 +125,6 @@ class DrcPosition:
         ------
         ValueError
             If fields are unknown, malformed or violate the native domains.
-        """
-        ...
-
-    def to_dict(self) -> _DrcPositionFields:
-        """Return the native position fields and the effective P&L adjustment.
-
-        Returns
-        -------
-        _DrcPositionFields
-            Independent copy using regulatory wire names.
-
-        Raises
-        ------
-        ValueError
-            If the native position cannot be exported.
         """
         ...
 

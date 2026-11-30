@@ -413,10 +413,10 @@ def test_listed_options_use_native_typed_terms_and_preserve_price() -> None:
 
     for instrument in (EquityFutureOption, FxFutureOption, InterestRateFutureOption, VolatilityIndexFutureOption):
         option = instrument.example()
-        terms = FutureOptionTerms(**option.terms.to_dict())
+        terms = FutureOptionTerms(**json.loads(option.terms.to_json()))
         edited = option.to_builder().id("EDITED").terms(terms).build()
         assert option.id != edited.id
-        assert option.terms.to_dict() == edited.terms.to_dict()
+        assert json.loads(option.terms.to_json()) == json.loads(edited.terms.to_json())
         price = price_instrument(edited, market, as_of).value
         wire_price = price_instrument(json.loads(edited.to_json()), market, as_of).value
         assert price == wire_price == price_instrument(option, market, as_of).value
@@ -429,7 +429,7 @@ def test_future_option_terms_json_validates_contract_economics() -> None:
 
     terms = FutureOptionTerms.example()
     restored = pickle.loads(pickle.dumps(terms))  # noqa: S301
-    assert restored.to_dict() == terms.to_dict()
+    assert restored.to_json() == terms.to_json()
     fields = json.loads(terms.to_json())
     fields["contracts"] = 0.0
     with pytest.raises(ValueError, match="contracts and multiplier must be positive"):

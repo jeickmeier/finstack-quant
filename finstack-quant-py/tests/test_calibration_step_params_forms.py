@@ -133,10 +133,12 @@ def test_typed_step_parameters_roundtrip(kind: str, class_name: str, fields: dic
     cls = getattr(calibration, class_name)
     params = cls(**fields)
     step = CalibrationStep("step", params)
-    assert _wire(step) == {"id": "step", "quote_set": "step", "kind": kind, **params.to_dict()}
+    params_wire = json.loads(params.to_json())
+    assert _wire(step) == {"id": "step", "quote_set": "step", "kind": kind, **params_wire}
+    assert _wire(CalibrationStep("step", step.params)) == _wire(step)
     assert _wire(CalibrationStep("step", params, "other-quotes"))["quote_set"] == "other-quotes"
-    assert cls.from_json(params.to_json()).to_dict() == params.to_dict()
-    assert pickle.loads(pickle.dumps(params)).to_dict() == params.to_dict()  # noqa: S301
+    assert json.loads(cls.from_json(params.to_json()).to_json()) == params_wire
+    assert json.loads(pickle.loads(pickle.dumps(params)).to_json()) == params_wire  # noqa: S301
 
 
 def test_omitted_output_identifier_uses_step_id_but_remains_required_on_wire() -> None:
@@ -144,8 +146,10 @@ def test_omitted_output_identifier_uses_step_id_but_remains_required_on_wire() -
 
     wire = _wire(CalibrationStep("USD-OIS", params))
     assert wire.pop("curve_id") == "USD-OIS"
-    assert params.to_dict()["curve_id"] == ""
+    assert json.loads(params.to_json())["curve_id"] == ""
     with pytest.raises(ValueError, match="missing field `curve_id`"):
         CalibrationStep.from_json(json.dumps(wire))
-    with pytest.raises(TypeError, match="native calibration step"):
+    with pytest.raises(ValueError, match="missing field `kind`"):
         CalibrationStep("USD-OIS", {"currency": "USD", "base_date": BASE_DATE})
+    with pytest.raises(TypeError, match="native calibration step"):
+        CalibrationStep("USD-OIS", "not-params")

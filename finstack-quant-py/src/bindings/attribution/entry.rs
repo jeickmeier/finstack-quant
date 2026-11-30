@@ -62,8 +62,7 @@ wire_methods!(
     PyAttributionInputs,
     AttributionInputs,
     "AttributionInputs",
-    module = "finstack_quant.attribution._entry",
-    to_dict
+    module = "finstack_quant.attribution._entry"
 );
 
 #[pymethods]

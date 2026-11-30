@@ -192,16 +192,13 @@ def test_discount_curve_requires_explicit_conventions_and_rejects_obsolete_flags
         )
 
 
-def test_fx_matrix_from_dict_uses_the_rust_currency_pair_parser() -> None:
-    matrix = FxMatrix.from_dict({"EURUSD": 1.1, "GBP/USD": 1.25}, None)
+def test_fx_matrix_set_quotes_uses_the_rust_currency_parser() -> None:
+    matrix = FxMatrix(None)
+    matrix.set_quotes([("EUR", "USD", 1.1), ("GBP", "USD", 1.25)])
     assert matrix.rate("GBP", "USD", dt.date(2025, 1, 2), "cashflow_date").rate == 1.25
     assert matrix.rate("EUR", "USD", dt.date(2025, 1, 2), "cashflow_date").rate == 1.1
-    # Six bytes but not six characters: a ValueError, never a PanicException.
-    for key in ["é€x", "EURUS"]:
-        with _raises_exactly(f'Validation error: invalid FX pair "{key}": expected "EURUSD" or "EUR/USD"'):
-            FxMatrix.from_dict({key: 1.0}, None)
     with _raises_exactly(_unknown_currency("XYZ")):
-        FxMatrix.from_dict({"EUR/XYZ": 1.0}, None)
+        matrix.set_quotes([("EUR", "XYZ", 1.0)])
 
 
 def test_realized_variance_defaults_are_rust_owned() -> None:

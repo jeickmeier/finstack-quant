@@ -203,20 +203,6 @@ class StandardDealParams:
         This accessor does not raise; it returns an owned view of the stored input.
         """
         ...
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize inputs to their canonical Rust field mapping.
-
-        Returns
-        -------
-        dict[str, Any]
-            Canonical fields, including null calendar when absent.
-
-        Raises
-        ------
-        ValueError
-            If the input record cannot be serialized to a Python mapping.
-        """
-        ...
     def to_json(self) -> str:
         """Serialize canonical inputs as JSON.
 

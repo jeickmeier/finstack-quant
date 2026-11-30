@@ -712,6 +712,27 @@ class CashFlowSchedule(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
     def _repr_html_(self) -> str | None: ...
+    def dated_flows(self) -> list[tuple[datetime.date, Money]]:
+        """
+        Settlement cash entries of this schedule.
+
+        Returns
+        -------
+        list[tuple[datetime.date, Money]]
+            Cash-settling rows in schedule order; PIK capitalizations and
+            default write-downs are omitted, as are zero-cash principal markers.
+            Native currencies are retained without conversion or netting.
+
+        Raises
+        ------
+        ValueError
+            If schedule amounts, accrual metadata, row currencies, or dates are
+            invalid. Single-currency principal paths must reconcile with the
+            opening notional. Composite principal paths in multiple currencies
+            receive structural validation without scalar balance reconciliation.
+        """
+        ...
+
     def calendar_year_ladder(self, pvs: list[float]) -> ArrowTable:
         """
         Calendar-year non-principal / principal / PV ladder of this schedule.

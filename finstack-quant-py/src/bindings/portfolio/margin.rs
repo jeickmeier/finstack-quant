@@ -252,8 +252,7 @@ macro_rules! quote_delta_wrapper {
             $py_type,
             $rust_type,
             $name,
-            module = "finstack_quant.portfolio._margin",
-            to_dict
+            module = "finstack_quant.portfolio._margin"
         );
 
         py_getters!($py_type($name, module = "finstack_quant.portfolio._margin") |s| {
@@ -283,8 +282,7 @@ wire_methods!(
     PyGirrQuoteTarget,
     GirrQuoteTarget,
     "GirrQuoteTarget",
-    module = "finstack_quant.portfolio._margin",
-    to_dict
+    module = "finstack_quant.portfolio._margin"
 );
 
 #[pymethods]
@@ -398,8 +396,7 @@ wire_methods!(
     PyCsrQuoteSource,
     CsrQuoteSource,
     "CsrQuoteSource",
-    module = "finstack_quant.portfolio._margin",
-    to_dict
+    module = "finstack_quant.portfolio._margin"
 );
 
 #[pymethods]

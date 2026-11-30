@@ -106,14 +106,13 @@ wire_methods!(
 impl PyFormulaCheckSpec {
     #[doc = pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.__init__")]
     #[new]
-    #[pyo3(signature = (spec), text_signature = "(spec)")]
-    fn new(spec: &Bound<'_, PyAny>) -> PyResult<Self> {
+    #[pyo3(
+        signature = (**fields),
+        text_signature = "(*, id, name, category, severity, mode, scope, formula, message_template, eligibility=None, tolerance=None)"
+    )]
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::json_bridge::py_to_serde(
-                spec.py(),
-                spec,
-                "formula check spec",
-            )?,
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "FormulaCheckSpec")?,
         })
     }
 }

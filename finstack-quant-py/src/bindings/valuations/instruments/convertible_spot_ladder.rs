@@ -30,8 +30,7 @@ crate::bindings::macros::wire_methods!(
     PyConvertibleSpotRow,
     ConvertibleSpotRow,
     "ConvertibleSpotRow",
-    module = "finstack_quant.valuations.instruments._convertible_spot_ladder",
-    to_dict
+    module = "finstack_quant.valuations.instruments._convertible_spot_ladder"
 );
 
 #[pymethods]
@@ -96,8 +95,7 @@ crate::bindings::macros::wire_methods!(
     PyConvertibleSpotLadder,
     ConvertibleSpotLadder,
     "ConvertibleSpotLadder",
-    module = "finstack_quant.valuations.instruments._convertible_spot_ladder",
-    to_dict
+    module = "finstack_quant.valuations.instruments._convertible_spot_ladder"
 );
 
 #[pymethods]

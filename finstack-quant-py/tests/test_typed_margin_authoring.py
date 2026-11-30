@@ -1,3 +1,4 @@
+import json
 import pickle
 
 import pytest
@@ -93,7 +94,7 @@ def test_typed_otc_spec_attaches_to_existing_rates_trade() -> None:
         .margin_spec(spec)
         .build()
     )
-    assert result.margin_spec == spec.to_dict()
+    assert result.margin_spec == json.loads(spec.to_json())
 
 
 def test_native_drc_position_validates_before_aggregation() -> None:

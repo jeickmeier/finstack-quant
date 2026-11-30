@@ -31,8 +31,7 @@ crate::bindings::macros::wire_methods!(
     PyBondWorkoutRow,
     BondWorkoutRow,
     "BondWorkoutRow",
-    module = "finstack_quant.valuations.instruments._bond_workout",
-    to_dict
+    module = "finstack_quant.valuations.instruments._bond_workout"
 );
 
 #[pymethods]
@@ -91,8 +90,7 @@ crate::bindings::macros::wire_methods!(
     PyBondWorkoutLadder,
     BondWorkoutLadder,
     "BondWorkoutLadder",
-    module = "finstack_quant.valuations.instruments._bond_workout",
-    to_dict
+    module = "finstack_quant.valuations.instruments._bond_workout"
 );
 
 #[pymethods]

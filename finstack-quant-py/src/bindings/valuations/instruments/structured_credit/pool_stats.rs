@@ -22,8 +22,7 @@ crate::bindings::macros::wire_methods!(
     PyPoolStats,
     PoolStats,
     "PoolStats",
-    module = "finstack_quant.valuations.instruments._structured_credit.pool_stats",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.pool_stats"
 );
 
 #[pymethods]

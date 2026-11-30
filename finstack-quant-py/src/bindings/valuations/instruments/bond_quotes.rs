@@ -29,8 +29,7 @@ crate::bindings::macros::wire_methods!(
     PyBondQuoteSet,
     BondQuoteSet,
     "BondQuoteSet",
-    module = "finstack_quant.valuations.instruments._bond_quotes",
-    to_dict
+    module = "finstack_quant.valuations.instruments._bond_quotes"
 );
 
 #[pymethods]

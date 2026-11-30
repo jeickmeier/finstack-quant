@@ -22,8 +22,7 @@ crate::bindings::macros::wire_methods!(
     PySimulationRun,
     SimulationRun,
     "SimulationRun",
-    module = "finstack_quant.valuations.instruments._structured_credit.simulation_run",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.simulation_run"
 );
 #[pymethods]
 impl PySimulationRun {

@@ -386,8 +386,8 @@ def test_check_specs_have_no_python_only_defaults_or_grammar() -> None:
     }
     for required in ("category", "severity", "mode", "scope"):
         with pytest.raises(ValueError, match=required):
-            FormulaCheckSpec({key: value for key, value in fields.items() if key != required})
-    spec = FormulaCheckSpec(fields)
+            FormulaCheckSpec(**{key: value for key, value in fields.items() if key != required})
+    spec = FormulaCheckSpec(**fields)
     assert json.loads(spec.to_json()) == fields
     assert (spec.mode, spec.scope, spec.eligibility, spec.tolerance) == ("predicate", "all_periods", None, None)
     with pytest.raises(ValueError, match="dict"):

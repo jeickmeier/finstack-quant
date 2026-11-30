@@ -24,8 +24,7 @@ crate::bindings::macros::wire_methods!(
     PyWaterfall,
     Waterfall,
     "Waterfall",
-    module = "finstack_quant.valuations.instruments._structured_credit.waterfall",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.waterfall"
 );
 
 #[pymethods]

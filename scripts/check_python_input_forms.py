@@ -107,10 +107,6 @@ _JSON_FORM_NAMES = frozenset({"to_json", "from_json"})
 _INSTRUMENTS = "valuations/instruments"
 # Public parameters annotated as a dict of unnamed shape: (stub path under the package, qualified name, parameter).
 UNTYPED_DICTS: dict[tuple[str, str, str], str] = {
-    ("statements/_types/forecast.pyi", "ForecastSpec.__init__", "params"): (
-        "the parameters of the forecast method named by `method`: the keys differ by method, and the binding "
-        "rewrites `seed` before serde"
-    ),
     ("statements/_types/model.pyi", "NodeSpec.__init__", "meta"): (
         "free-form metadata: any JSON object is stored as given"
     ),

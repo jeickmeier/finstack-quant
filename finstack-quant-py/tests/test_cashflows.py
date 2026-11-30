@@ -9,10 +9,7 @@ import math
 
 import pytest
 
-from finstack_quant.cashflows import (
-    build_cashflow_schedule,
-    dated_flows,
-)
+from finstack_quant.cashflows import build_cashflow_schedule
 from finstack_quant.cashflows.accrual import AccrualConfig, accrued_interest_amount
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.market_data import MarketContext
@@ -158,7 +155,7 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     assert schedule["meta"]["issue_date"] == "2024-08-31"
 
     assert json.loads(CashFlowSchedule.from_json(schedule_json).to_json()) == schedule
-    flows = dated_flows(CashFlowSchedule.from_json(schedule_json))
+    flows = CashFlowSchedule.from_json(schedule_json).dated_flows()
     assert len(flows) == len(schedule["flows"])
     assert accrued_interest(schedule_json, "2025-02-28") > 0.0
 

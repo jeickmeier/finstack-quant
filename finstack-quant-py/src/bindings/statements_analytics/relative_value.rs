@@ -37,8 +37,7 @@ wire_methods!(
     PyRelativeValueCompany,
     RelativeValueCompany,
     "RelativeValueCompany",
-    module = "finstack_quant.statements_analytics._relative_value",
-    to_dict
+    module = "finstack_quant.statements_analytics._relative_value"
 );
 
 py_getters!(PyRelativeValueCompany("RelativeValueCompany", module = "finstack_quant.statements_analytics._relative_value") |s| {
@@ -66,8 +65,7 @@ wire_methods!(
     PyRelativeValueMultiple,
     RelativeValueMultiple,
     "RelativeValueMultiple",
-    module = "finstack_quant.statements_analytics._relative_value",
-    to_dict
+    module = "finstack_quant.statements_analytics._relative_value"
 );
 
 py_getters!(PyRelativeValueMultiple("RelativeValueMultiple", module = "finstack_quant.statements_analytics._relative_value") |s| {
@@ -97,8 +95,7 @@ wire_methods!(
     PyRelativeValuePoint,
     RelativeValuePoint,
     "RelativeValuePoint",
-    module = "finstack_quant.statements_analytics._relative_value",
-    to_dict
+    module = "finstack_quant.statements_analytics._relative_value"
 );
 
 py_getters!(PyRelativeValuePoint("RelativeValuePoint", module = "finstack_quant.statements_analytics._relative_value") |s| {
@@ -128,8 +125,7 @@ wire_methods!(
     PyRelativeValueDimension,
     RelativeValueDimension,
     "RelativeValueDimension",
-    module = "finstack_quant.statements_analytics._relative_value",
-    to_dict
+    module = "finstack_quant.statements_analytics._relative_value"
 );
 
 py_getters!(PyRelativeValueDimension("RelativeValueDimension", module = "finstack_quant.statements_analytics._relative_value") |s| {
@@ -188,8 +184,7 @@ wire_methods!(
     PyRelativeValueReport,
     RelativeValueReport,
     "RelativeValueReport",
-    module = "finstack_quant.statements_analytics._relative_value",
-    to_dict
+    module = "finstack_quant.statements_analytics._relative_value"
 );
 
 serde_repr!(PyRelativeValueReport, "RelativeValueReport");

@@ -52,31 +52,13 @@ impl PyCovenantForecastConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.__init__")]
     #[new]
     #[pyo3(
-        signature = (stochastic=None, num_paths=None, volatility=None, random_seed=None, antithetic=None, reference_date=None, breach_probability_threshold=None),
-        text_signature = "(stochastic=None, num_paths=None, volatility=None, random_seed=None, antithetic=None, reference_date=None, breach_probability_threshold=None)"
+        signature = (**fields),
+        text_signature = "(*, scope='maintenance', stochastic=False, num_paths=0, volatility=None, random_seed=None, antithetic=False, reference_date=None, breach_probability_threshold=0.05)"
     )]
-    fn new(
-        stochastic: Option<bool>,
-        num_paths: Option<usize>,
-        volatility: Option<f64>,
-        random_seed: Option<u64>,
-        antithetic: Option<bool>,
-        reference_date: Option<&Bound<'_, PyAny>>,
-        breach_probability_threshold: Option<f64>,
-    ) -> PyResult<Self> {
-        let defaults = CovenantForecastConfig::default();
-        let reference_date = crate::bindings::date_utils::opt_py_to_date(reference_date)?;
-        Ok(Self::from_inner(CovenantForecastConfig {
-            stochastic: stochastic.unwrap_or(defaults.stochastic),
-            num_paths: num_paths.unwrap_or(defaults.num_paths),
-            volatility: volatility.or(defaults.volatility),
-            random_seed: random_seed.or(defaults.random_seed),
-            antithetic: antithetic.unwrap_or(defaults.antithetic),
-            reference_date: reference_date.or(defaults.reference_date),
-            breach_probability_threshold: breach_probability_threshold
-                .unwrap_or(defaults.breach_probability_threshold),
-            ..defaults
-        }))
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
+        Ok(Self::from_inner(
+            crate::bindings::json_bridge::fields_from_py(py, fields, "CovenantForecastConfig")?,
+        ))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.with_scope")]

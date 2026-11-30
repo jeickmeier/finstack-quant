@@ -189,7 +189,7 @@ def test_deterministic_pool_prices_and_reports_the_reserve_path() -> None:
     again = SimulationDiagnostics.from_json(diagnostics.to_json())
     assert again.draws_from_reserve == diagnostics.draws_from_reserve
     restored = pickle.loads(pickle.dumps(diagnostics))  # noqa: S301 - trusted in-process round trip
-    assert restored.to_dict() == diagnostics.to_dict()
+    assert restored.to_json() == diagnostics.to_json()
     assert "SimulationDiagnostics" in repr(diagnostics)
 
 

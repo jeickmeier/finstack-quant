@@ -342,7 +342,7 @@ def analytics_cases() -> dict[str, Any]:
     sensitivity_config = sa.SensitivityConfig.from_json(json.dumps(INPUTS["sensitivity_config"]))
     sensitivity = sa.run_sensitivity(MODEL, sensitivity_config)
     extended = sa.SensitivityConfig.from_json(json.dumps(INPUTS["sensitivity_config"]))
-    extended.add_parameter("cogs", Q2, 50.0, perturbations=[45.0, 55.0])
+    extended.add_parameter(sa.ParameterSpec("cogs", Q2, 50.0, [45.0, 55.0]))
     with pytest.raises(ValueError, match="scenario index 9 out of range"):
         sensitivity.get_value(9, "profit", Q2)
 

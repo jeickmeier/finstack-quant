@@ -56,7 +56,7 @@ from finstack_quant.calibration import (
     dry_run,
     validate_calibration,
 )
-from finstack_quant.cashflows import build_cashflow_schedule, dated_flows
+from finstack_quant.cashflows import build_cashflow_schedule
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core import dates as core_dates
 from finstack_quant.core.config import FinstackConfig
@@ -123,6 +123,7 @@ from finstack_quant.statements_analytics import (
     DcfInputs,
     DcfOptions,
     DcfProjection,
+    ParameterSpec,
     PeerSet,
     ScenarioSet,
     ScorecardMetric,
@@ -440,7 +441,7 @@ def _analysis_model(revenue_q1: float = 100.0) -> FinancialModelSpec:
 
 
 def _sensitivity_config() -> SensitivityConfig:
-    return SensitivityConfig("diagonal", [("revenue", "2025Q2", 110.0, [100.0, 110.0, 120.0])], ["profit"])
+    return SensitivityConfig("diagonal", [ParameterSpec("revenue", "2025Q2", 110.0, [100.0, 110.0, 120.0])], ["profit"])
 
 
 def _variance(config: Any) -> Any:
@@ -1222,7 +1223,7 @@ CASES = [
         "dict_otc_margin_spec",
         _swap_with_margin,
         json.loads,
-        lambda: json.dumps(OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()).to_dict()),
+        lambda: OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()).to_json(),
         rejects_text=ValueError,
     ),
     Case(
@@ -1288,7 +1289,7 @@ CASES = [
         "dict_list_pool_assets",
         lambda rows: _asset_pool().with_assets(rows),
         json.loads,
-        lambda: json.dumps([asset.to_dict() for asset in StructuredCredit.example().pool.assets]),
+        lambda: json.dumps([json.loads(asset.to_json()) for asset in StructuredCredit.example().pool.assets]),
         # No rows is a valid list.
         accepted=frozenset({"empty-array"}),
         rejects_text=ValueError,
@@ -1297,7 +1298,9 @@ CASES = [
         "dict_list_hedge_swaps",
         _deal_with_hedges,
         json.loads,
-        lambda: json.dumps([HedgeSwap(InterestRateSwap.example(), notional={"tranche_par": TRANCHE_ID}).to_dict()]),
+        lambda: json.dumps([
+            json.loads(HedgeSwap(InterestRateSwap.example(), notional={"tranche_par": TRANCHE_ID}).to_json())
+        ]),
         # No rows is a valid list.
         accepted=frozenset({"empty-array"}),
         rejects_text=ValueError,
@@ -1794,7 +1797,7 @@ REPLACEMENTS = [
         (cashflows, "dated_flows_json"),
         lambda: [
             (date.isoformat(), json.loads(amount.to_json()))
-            for date, amount in dated_flows(CashFlowSchedule.from_json(_fixed_schedule_text()))
+            for date, amount in CashFlowSchedule.from_json(_fixed_schedule_text()).dated_flows()
         ],
         lambda: [
             ("2024-08-31", {"amount": "-1000000", "currency": "USD"}),
@@ -1802,8 +1805,8 @@ REPLACEMENTS = [
             ("2025-09-01", {"amount": "1000000", "currency": "USD"}),
         ],
         bad={
-            "not-json": (lambda: dated_flows(CashFlowSchedule.from_json("{not json")), ValueError),
-            "not-a-schedule": (lambda: dated_flows(CashFlowSchedule.from_json('{"zzz": 1}')), ValueError),
+            "not-json": (lambda: CashFlowSchedule.from_json("{not json").dated_flows(), ValueError),
+            "not-a-schedule": (lambda: CashFlowSchedule.from_json('{"zzz": 1}').dated_flows(), ValueError),
         },
     ),
     Replacement(

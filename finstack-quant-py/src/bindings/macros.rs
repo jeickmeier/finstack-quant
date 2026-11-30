@@ -15,8 +15,6 @@
 ///   validation error.
 /// - Pass `module = "finstack_quant.domain"` to take the `to_json`, `from_json`
 ///   and `__reduce__` docstrings from that module's stubs.
-/// - Append `to_dict` with `module = "finstack_quant.domain"` to also
-///   generate `to_dict`, returning the canonical serde shape as a plain `dict`.
 /// - Append `arc` when the wrapper holds `inner: Arc<T>`. Such types (curves,
 ///   surfaces) do not derive `PartialEq` in Rust, so this arm also emits
 ///   `__eq__` comparing the canonical JSON wire form.
@@ -44,14 +42,6 @@ macro_rules! wire_methods {
         $crate::bindings::macros::wire_methods!(@reduce $py_type, $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__")));
     };
 
-    ($py_type:ident, $rust_type:ty, $name:literal, module = $module:literal, to_dict) => {
-        $crate::bindings::macros::wire_methods!($py_type, $rust_type, $name, module = $module);
-        $crate::bindings::macros::wire_methods!(
-            @documented_to_dict $py_type,
-            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_dict"))
-        );
-    };
-
     ($py_type:ident, $rust_type:ty, $name:literal, module = $module:literal, validate) => {
         $crate::bindings::macros::wire_methods!(
             $py_type, $rust_type, $name, module = $module, validate_with = $crate::errors::core_to_py
@@ -75,32 +65,6 @@ macro_rules! wire_methods {
             $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_json")),
             $crate::bindings::pydoc::pydoc!($module, concat!($name, ".from_json")));
         $crate::bindings::macros::wire_methods!(@reduce $py_type, $crate::bindings::pydoc::pydoc!($module, concat!($name, ".__reduce__")));
-    };
-    ($py_type:ident, $rust_type:ty, $name:literal, module = $module:literal, validate, to_dict) => {
-        $crate::bindings::macros::wire_methods!(
-            $py_type,
-            $rust_type,
-            $name,
-            module = $module,
-            validate
-        );
-        $crate::bindings::macros::wire_methods!(
-            @documented_to_dict $py_type,
-            $crate::bindings::pydoc::pydoc!($module, concat!($name, ".to_dict"))
-        );
-    };
-    (@documented_to_dict $py_type:ident, $doc:expr_2021) => {
-        #[::pyo3::pymethods]
-        impl $py_type {
-            #[doc = $doc]
-            #[pyo3(text_signature = "($self)")]
-            fn to_dict<'py>(
-                &self,
-                py: ::pyo3::Python<'py>,
-            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
-                $crate::bindings::json_bridge::serde_to_py(py, &self.inner)
-            }
-        }
     };
     ($py_type:ident, $rust_type:ty, $name:literal, module = $module:literal, arc) => {
         $crate::bindings::macros::wire_methods!(@documented_json $py_type, $rust_type, $name, [*], |inner| {

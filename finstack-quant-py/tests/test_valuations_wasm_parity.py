@@ -104,7 +104,7 @@ def _pool_report_case(pool: ins.AssetPool, close: datetime.date) -> dict[str, An
     pool_json = json.dumps(spec)
     return {
         "pool": pool_json,
-        "report": ins.pool_report(ins.AssetPool.from_json(pool_json), close).to_dict(),
+        "report": json.loads(ins.pool_report(ins.AssetPool.from_json(pool_json), close).to_json()),
     }
 
 
@@ -122,7 +122,10 @@ def _bond_workout_ladder_case() -> dict[str, Any]:
         "market": market.to_json(),
         "as_of": as_of.isoformat(),
         "cases": [
-            {"bond": bond, "ladder": ins.bond_workout_ladder(ins.Bond.from_json(bond), market, as_of).to_dict()}
+            {
+                "bond": bond,
+                "ladder": json.loads(ins.bond_workout_ladder(ins.Bond.from_json(bond), market, as_of).to_json()),
+            }
             for bond in (callable_json, quote_date_call_json)
         ],
     }
@@ -151,7 +154,9 @@ def _compute_quotes_case() -> dict[str, Any]:
             {
                 "bond": bond,
                 "quote_input": quote_input,
-                "quotes": ins.compute_quotes(ins.Bond.from_json(bond), market, as_of, quote_input).to_dict(),
+                "quotes": json.loads(
+                    ins.compute_quotes(ins.Bond.from_json(bond), market, as_of, quote_input).to_json()
+                ),
             }
             for bond, quote_input in (
                 (bullet_json, {"clean_price_pct": 98.5}),
@@ -245,8 +250,8 @@ def _convertible_spot_ladder_case() -> dict[str, Any]:
         "as_of": as_of.isoformat(),
         "bond": bond_json,
         "spots": [50.0, 100.0, 300.0],
-        "supplied": ins.convertible_spot_ladder(bond, market, as_of, [50.0, 100.0, 300.0]).to_dict(),
-        "default": ins.convertible_spot_ladder(bond, market, as_of).to_dict(),
+        "supplied": json.loads(ins.convertible_spot_ladder(bond, market, as_of, [50.0, 100.0, 300.0]).to_json()),
+        "default": json.loads(ins.convertible_spot_ladder(bond, market, as_of).to_json()),
     }
 
 
@@ -446,9 +451,9 @@ def build_cases() -> dict[str, Any]:
             "weighted_avg_spread_bp": deal.pool.weighted_avg_spread_bp(),
             "weighted_avg_maturity": deal.pool.weighted_avg_maturity(close),
             "diversity_score": deal.pool.diversity_score(),
-            "assets_by_obligor": [asset.to_dict() for asset in deal.pool.assets_by_obligor("NOBODY")],
-            "assets_by_industry": [asset.to_dict() for asset in deal.pool.assets_by_industry("NOBODY")],
-            "pool_stats": ins.calculate_pool_stats(deal.pool, close).to_dict(),
+            "assets_by_obligor": [json.loads(asset.to_json()) for asset in deal.pool.assets_by_obligor("NOBODY")],
+            "assets_by_industry": [json.loads(asset.to_json()) for asset in deal.pool.assets_by_industry("NOBODY")],
+            "pool_stats": json.loads(ins.calculate_pool_stats(deal.pool, close).to_json()),
         },
         "pool_report": _pool_report_case(deal.pool, close),
         "standard_deal_families": ins.standard_deal_families(),
@@ -479,10 +484,12 @@ def build_cases() -> dict[str, Any]:
         "expected_loss": merton_result.expected_loss,
         "num_paths": merton_result.num_paths,
         "default_rate": merton_result.path_statistics.default_rate,
-        "calibrated_config": config
-        .calibration(ins.MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500))
-        .cashflow_dfs([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
-        .to_dict(),
+        "calibrated_config": json.loads(
+            config
+            .calibration(ins.MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500))
+            .cashflow_dfs([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
+            .to_json()
+        ),
     }
 
     # -- data-type constructors ---------------------------------------------
@@ -622,13 +629,13 @@ def build_cases() -> dict[str, Any]:
     # -- conventions and schemas ----------------------------------------------
     registry = conventions.ConventionRegistry()
     cases["conventions"] = {
-        "rate_index": registry.require_rate_index("USD-SOFR-OIS").to_dict(),
-        "cds": registry.resolve_cds("USD", "isda_na").to_dict(),
+        "rate_index": json.loads(registry.require_rate_index("USD-SOFR-OIS").to_json()),
+        "cds": json.loads(registry.resolve_cds("USD", "isda_na").to_json()),
         "primary_cds_family": registry.primary_cds_family("EUR"),
-        "swaption": registry.require_swaption("USD").to_dict(),
-        "inflation_swap": registry.require_inflation_swap("USD-CPI").to_dict(),
-        "ir_future": registry.require_ir_future("CME:SR3").to_dict(),
-        "xccy": registry.require_xccy("EUR/USD-XCCY").to_dict(),
+        "swaption": json.loads(registry.require_swaption("USD").to_json()),
+        "inflation_swap": json.loads(registry.require_inflation_swap("USD-CPI").to_json()),
+        "ir_future": json.loads(registry.require_ir_future("CME:SR3").to_json()),
+        "xccy": json.loads(registry.require_xccy("EUR/USD-XCCY").to_json()),
     }
     cases["schema"] = {
         "instrument_types": schema.instrument_types(),

@@ -14,7 +14,7 @@ use finstack_quant_cashflows::builder::{
     FixedCouponSpec, FloatingCouponSpec, Notional,
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
-use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson, ScheduleBuildOpts};
+use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson};
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::dates::{Date, DayCount, Period};
 use finstack_quant_core::money::Money;
@@ -254,6 +254,19 @@ impl JsCashFlowSchedule {
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     ) -> Result<f64, JsValue> {
         self.inner.wal(js_date(&as_of, "asOf")?).map_err(to_js_err)
+    }
+
+    /// Settlement cash flows of this schedule as dated amounts.
+    ///
+    /// Validates the schedule and keeps only cash-settling rows (`pik` and
+    /// `defaulted_notional` state rows are excluded), so the result is safe to
+    /// sum per currency. Typed twin of `datedFlowsJson`.
+    ///
+    /// @returns `{ date, amount }` entries in schedule order. (Python returns `(date, Money)` tuples.)
+    /// @throws If the schedule fails validation (kind `validation`).
+    #[wasm_bindgen(js_name = datedFlows, unchecked_return_type = "DatedFlowJson[]")]
+    pub fn dated_flows(&self) -> Result<JsValue, JsValue> {
+        dated_flows_wire(self.inner.dated_flows().map_err(to_js_err)?)
     }
 
     /// Outstanding principal balance after each unique balance date.
@@ -773,73 +786,6 @@ pub fn build_cashflow_schedule_with_market(
     as_of: Option<JsValue>,
 ) -> Result<JsCashFlowSchedule, JsValue> {
     build_cashflow_schedule_inner(&spec, Some(market), as_of.as_ref())
-}
-
-/// Settlement cash flows of a schedule as dated amounts.
-///
-/// Validates the schedule and keeps only cash-settling rows (`pik` and
-/// `defaulted_notional` state rows are excluded), so the result is safe to
-/// sum per currency. Typed twin of `datedFlowsJson`.
-///
-/// @param schedule - `CashFlowSchedule` handle.
-/// @returns `{ date, amount }` entries in schedule order. (Python returns `(date, Money)` tuples.)
-/// @throws If the schedule fails validation (kind `validation`).
-#[wasm_bindgen(js_name = datedFlows, unchecked_return_type = "DatedFlowJson[]")]
-pub fn dated_flows(schedule: &JsCashFlowSchedule) -> Result<JsValue, JsValue> {
-    dated_flows_wire(schedule.inner.dated_flows().map_err(to_js_err)?)
-}
-
-/// Build a schedule from dated amounts that all share one cashflow kind.
-///
-/// @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow.
-/// @param kind - `CFKind` wire string stamped on every flow, for example `"fixed"`.
-/// @param dayCount - `DayCount` wire string attached to the schedule for downstream accrual and yield calculations.
-/// @param opts - Optional `ScheduleBuildOpts` wire object (`{ notional_hint?, meta? }`); omitted means a zero notional in the first flow's currency and default metadata.
-/// @returns The `CashFlowSchedule` handle, flows in canonical order.
-/// @throws If an argument does not match its wire type, or a flow is invalid (kind `validation`).
-#[wasm_bindgen(js_name = scheduleFromDatedFlows)]
-pub fn schedule_from_dated_flows(
-    #[wasm_bindgen(unchecked_param_type = "readonly DatedFlowJson[]")] flows: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CFKind")] kind: JsValue,
-    #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "generated.core.DayCount")]
-    day_count: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "generated.cashflows.ScheduleBuildOpts | null")]
-    opts: Option<JsValue>,
-) -> Result<JsCashFlowSchedule, JsValue> {
-    Ok(JsCashFlowSchedule::from_inner(
-        finstack_quant_cashflows::schedule_from_dated_flows(
-            dated_flows_arg(&flows, "flows")?,
-            js_wire::<CFKind>(&kind, "kind")?,
-            js_wire::<DayCount>(&day_count, "dayCount")?,
-            js_opt_wire::<ScheduleBuildOpts>(opts.as_ref(), "opts")?.unwrap_or_default(),
-        )
-        .map_err(to_js_err)?,
-    ))
-}
-
-/// Build a schedule from flows that already carry their cashflow kind.
-///
-/// @param flows - `CashFlow` wire objects; each flow's kind is kept as is.
-/// @param dayCount - `DayCount` wire string attached to the schedule for downstream accrual and yield calculations.
-/// @param opts - Optional `ScheduleBuildOpts` wire object (`{ notional_hint?, meta? }`); omitted means a zero notional in the first flow's currency and default metadata.
-/// @returns The `CashFlowSchedule` handle, flows in canonical order.
-/// @throws If an argument does not match its wire type, or a flow is invalid (kind `validation`).
-#[wasm_bindgen(js_name = scheduleFromClassifiedFlows)]
-pub fn schedule_from_classified_flows(
-    #[wasm_bindgen(unchecked_param_type = "readonly generated.cashflows.CashFlow[]")]
-    flows: JsValue,
-    #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "generated.core.DayCount")]
-    day_count: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "generated.cashflows.ScheduleBuildOpts | null")]
-    opts: Option<JsValue>,
-) -> Result<JsCashFlowSchedule, JsValue> {
-    Ok(JsCashFlowSchedule::from_inner(
-        finstack_quant_cashflows::schedule_from_classified_flows(
-            js_wire::<Vec<CashFlow>>(&flows, "flows")?,
-            js_wire::<DayCount>(&day_count, "dayCount")?,
-            js_opt_wire::<ScheduleBuildOpts>(opts.as_ref(), "opts")?.unwrap_or_default(),
-        ),
-    ))
 }
 
 thread_local! {

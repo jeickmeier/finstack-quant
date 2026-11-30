@@ -400,7 +400,7 @@ def test_numpy_bool_rejected_and_numpy_scalars_accepted_on_curve_time_points() -
         with pytest.raises(TypeError):
             Bps(flag)  # type: ignore[arg-type]
         with pytest.raises(TypeError):
-            FxMatrix.from_dict({"EUR/USD": flag}, "USD")
+            FxMatrix("USD").set_quotes([("EUR", "USD", flag)])
         with pytest.raises(ValueError, match="must be a number"):
             CompanyMetrics("ACME", {"ebitda": flag})
         with pytest.raises(TypeError):

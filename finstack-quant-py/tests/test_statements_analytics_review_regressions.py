@@ -19,6 +19,7 @@ from finstack_quant.statements_analytics import (
     DcfProjection,
     Exposure,
     ForecastMetrics,
+    ParameterSpec,
     PeerSet,
     SensitivityConfig,
     SensitivityResult,
@@ -247,8 +248,8 @@ def test_tornado_rejects_joint_scenarios_mislabeled_as_diagonal_json() -> None:
         SensitivityConfig(
             "full_grid",
             [
-                ("revenue", "2025Q1", 100.0, [90.0, 110.0]),
-                ("cost", "2025Q1", 20.0, [10.0, 30.0]),
+                ParameterSpec("revenue", "2025Q1", 100.0, [90.0, 110.0]),
+                ParameterSpec("cost", "2025Q1", 20.0, [10.0, 30.0]),
             ],
             ["profit"],
         ),

@@ -154,21 +154,6 @@ class AttributionInputs:
         """
         ...
 
-    def to_dict(self) -> AttributionInputsDict:
-        """Convert the request to canonical plain Python wire values.
-
-        Returns
-        -------
-        AttributionInputsDict
-            The shared attribution request, with ISO dates and decimal money strings.
-
-        Raises
-        ------
-        ValueError
-            If the request cannot be represented as wire data.
-        """
-        ...
-
     @property
     def market_t0(self) -> MarketContext:
         """Reconstruct the opening market.

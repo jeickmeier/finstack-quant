@@ -279,8 +279,9 @@ class ValidationConfig:
 
     Examples:
     --------
+    >>> import json
     >>> from finstack_quant.calibration import ValidationConfig
-    >>> isinstance(ValidationConfig().to_dict(), dict)
+    >>> isinstance(json.loads(ValidationConfig().to_json()), dict)
     True
 
     """
@@ -299,21 +300,6 @@ class ValidationConfig:
         ------
         ValueError
             If an override names an unknown field or has the wrong type.
-
-        """
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return the thresholds as a plain dictionary.
-
-        Returns
-        -------
-        dict[str, Any]
-            Serde field names mapped to their current values.
-
-        Raises
-        ------
-        ValueError
-            If the configuration cannot be serialized to its wire form.
 
         """
 
@@ -507,21 +493,6 @@ class CalibrationConfig:
         -------
         ValidationConfig
             Post-solve acceptance thresholds.
-        """
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return the settings as a plain dictionary.
-
-        Returns
-        -------
-        dict[str, Any]
-            Serde field names mapped to their current values.
-
-        Raises
-        ------
-        ValueError
-            If the configuration cannot be serialized to its wire form.
-
         """
 
     def to_json(self) -> str:

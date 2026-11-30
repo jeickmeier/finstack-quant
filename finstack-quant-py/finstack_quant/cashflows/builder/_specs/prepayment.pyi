@@ -15,8 +15,9 @@ class PrepaymentModelSpec(_FactoryOnly):
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-    >>> PrepaymentModelSpec.constant_cpr(0.06).to_dict()["cpr"]
+    >>> json.loads(PrepaymentModelSpec.constant_cpr(0.06).to_json())["cpr"]
     0.06
     """
 
@@ -41,8 +42,9 @@ class PrepaymentModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-        >>> PrepaymentModelSpec.constant_cpr(0.06).to_dict()["cpr"]
+        >>> json.loads(PrepaymentModelSpec.constant_cpr(0.06).to_json())["cpr"]
         0.06
         """
         ...
@@ -128,8 +130,9 @@ class PrepaymentModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-        >>> PrepaymentModelSpec.abs(0.015).to_dict()["speed"]
+        >>> json.loads(PrepaymentModelSpec.abs(0.015).to_json())["speed"]
         0.015
         """
         ...
@@ -157,8 +160,9 @@ class PrepaymentModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-        >>> PrepaymentModelSpec.vector([0.05, 0.10]).to_dict()["monthly_cpr"]
+        >>> json.loads(PrepaymentModelSpec.vector([0.05, 0.10]).to_json())["monthly_cpr"]
         [0.05, 0.1]
         """
         ...
@@ -195,27 +199,6 @@ class PrepaymentModelSpec(_FactoryOnly):
         ValueError
             If ``seasoning_months`` is ``0`` or the underlying curve parameters
             are invalid, such as a negative PSA speed multiplier.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Active prepayment model and its parameters as a dict in the canonical wire form.
-
-        Returns
-        -------
-        dict
-            The serde wire form, for example ``{"curve": "constant", "cpr": 0.06}``.
-
-        Notes
-        -----
-        This method does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-        >>> PrepaymentModelSpec.constant_cpr(0.06).to_dict()["cpr"]
-        0.06
         """
         ...
 

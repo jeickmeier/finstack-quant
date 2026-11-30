@@ -137,7 +137,7 @@ def test_reset_lag_days_defaults_to_zero_and_round_trips() -> None:
     leg = _float_leg()
     assert leg.reset_lag_days == 0
     assert FloatLegSpec.from_json(leg.to_json()).reset_lag_days == 0
-    assert "reset_lag_days" in leg.to_dict()
+    assert "reset_lag_days" in json.loads(leg.to_json())
     lagged = _float_leg(reset_lag_days=2)
     assert lagged.reset_lag_days == 2
 
@@ -150,7 +150,7 @@ def test_compounding_keyword_accepts_string_and_dict() -> None:
         compounding={"compounded_in_arrears": {"lookback_days": 0}},
     )
     assert ois.compounding == {"compounded_in_arrears": {"lookback_days": 0}}
-    assert ois.to_dict()["compounding"] == {"compounded_in_arrears": {"lookback_days": 0}}
+    assert json.loads(ois.to_json())["compounding"] == {"compounded_in_arrears": {"lookback_days": 0}}
     with pytest.raises(ValueError, match=r"unknown variant `not_a_variant`"):
         _float_leg(compounding="not_a_variant")
 

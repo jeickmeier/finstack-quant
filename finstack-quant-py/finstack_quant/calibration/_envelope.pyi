@@ -15,12 +15,14 @@ from finstack_quant.calibration._quotes.rates_vol import (
     VolQuote,
 )
 
+from finstack_quant._wire.calibration import StepParams as StepParamsWire
 from finstack_quant.calibration._step_params import StepParams
 
 class CalibrationStep:
     """One calibration step: a target kind, parameters, and a named quote set.
 
-    Use ``CalibrationStep(id, params)`` with native step parameters. The
+    Use ``CalibrationStep(id, params)`` with native step parameters or the
+    tagged ``StepParams`` dictionary returned by :attr:`params`. The
     constructor supplies default output identifiers for curve and surface steps.
     Quote payloads belong to
     ``CalibrationEnvelope.market_data`` and their IDs to ``plan.quote_sets``.
@@ -34,27 +36,29 @@ class CalibrationStep:
 
     """
 
-    def __init__(self, id: str, params: StepParams, quote_set: str | None = None) -> None:
-        """Construct a step from a typed calibration parameter object.
+    def __init__(self, id: str, params: StepParams | StepParamsWire, quote_set: str | None = None) -> None:
+        """Construct a step from a typed calibration parameter object or tagged dict.
 
         Parameters
         ----------
         id : str
             Nonempty stable step and fit-report identifier.
-        params : StepParams
-            Native kind-specific parameters. The parameter class selects the solver.
-            An omitted output curve or surface identifier uses the step ID.
-            A hazard step defaults to senior unsecured debt, and a parametric
-            step defaults to Nelson–Siegel.
+        params : StepParams | StepParamsWire
+            Native kind-specific parameters or a tagged ``StepParams`` dict
+            (such as :attr:`params`). The parameter class or ``"kind"`` tag
+            selects the solver. An omitted output curve or surface identifier
+            uses the step ID. A hazard step defaults to senior unsecured debt,
+            and a parametric step defaults to Nelson–Siegel.
         quote_set : str or None
             Name of the quotes in the parent plan. Omit to use the step ID.
 
         Raises
         ------
         TypeError
-            If params is not a typed calibration parameter object.
+            If ``params`` is neither a typed calibration parameter object nor a dict.
         ValueError
-            If the step or quote-set identifier is blank.
+            If the step or quote-set identifier is blank, or a dict ``params``
+            fails ``StepParams`` schema validation.
         """
         ...
 

@@ -50,7 +50,7 @@ def _model() -> object:
 def test_typed_configs_round_trip_structured_fields() -> None:
     sensitivity = SensitivityConfig(
         mode="diagonal",
-        parameters=[("revenue", "2025Q2", 110.0, [100.0, 110.0, 120.0])],
+        parameters=[ParameterSpec("revenue", "2025Q2", 110.0, [100.0, 110.0, 120.0])],
         target_metrics=["profit"],
     )
     sensitivity_doc = json.loads(sensitivity.to_json())
@@ -98,7 +98,7 @@ def test_analysis_functions_accept_typed_configs_and_return_typed_results() -> N
         model,
         SensitivityConfig(
             "diagonal",
-            [("revenue", "2025Q2", 110.0, [100.0, 110.0, 120.0])],
+            [ParameterSpec("revenue", "2025Q2", 110.0, [100.0, 110.0, 120.0])],
             ["profit"],
         ),
     )
@@ -148,7 +148,7 @@ def test_analysis_functions_take_json_config_through_the_loader() -> None:
     model = _model()
     config_json = SensitivityConfig(
         "diagonal",
-        [("revenue", "2025Q2", 110.0, [100.0, 120.0])],
+        [ParameterSpec("revenue", "2025Q2", 110.0, [100.0, 120.0])],
         ["profit"],
     ).to_json()
     result = run_sensitivity(FinancialModelSpec.from_json(model.to_json()), SensitivityConfig.from_json(config_json))
@@ -297,8 +297,8 @@ def test_percentage_parameter_spec_rejects_non_finite_base(base_value: float) ->
     with pytest.raises(ValueError, match="must be finite"):
         ParameterSpec.with_percentages("revenue", "2025Q2", base_value, [-10.0, 10.0])
     config = SensitivityConfig("diagonal", [], [])
-    with pytest.raises(ValueError, match="must be finite"):
-        config.add_parameter("revenue", "2025Q2", base_value, pct=[-10.0, 10.0])
+    config.add_parameter(ParameterSpec("revenue", "2025Q2", 100.0, [90.0, 110.0]))
+    assert len(json.loads(config.to_json())["parameters"]) == 1
 
 
 @pytest.mark.parametrize(

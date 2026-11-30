@@ -162,7 +162,9 @@ def _index() -> InflationIndex:
 
 
 def _fx() -> FxMatrix:
-    return FxMatrix.from_dict({"EUR/USD": 1.1, "GBPUSD": 1.27}, None)
+    matrix = FxMatrix(None)
+    matrix.set_quotes([("EUR", "USD", 1.1), ("GBP", "USD", 1.27)])
+    return matrix
 
 
 def _market() -> MarketContext:
@@ -546,12 +548,10 @@ def test_python_matches_the_cross_host_golden(name: str) -> None:
     _close(CASES[name](), json.loads(GOLDEN.read_text())[name], name)
 
 
-def test_fx_pair_keys_are_parsed_by_rust() -> None:
-    """F350: a multi-byte pair key is a ``ValueError``, never a panic."""
-    with pytest.raises(ValueError, match="invalid FX pair"):
-        FxMatrix.from_dict({"é€x": 1.0}, None)
+def test_fx_matrix_rejects_unknown_currency_in_set_quotes() -> None:
+    """Rust currency validation rejects unknown codes cleanly."""
     with pytest.raises(ValueError, match="Invalid currency code"):
-        FxMatrix.from_dict({"EUR/XYZ": 1.0}, None)
+        FxMatrix(None).set_quotes([("EUR", "XYZ", 1.0)])
 
 
 def test_unknown_names_raise_the_rust_error_kind() -> None:

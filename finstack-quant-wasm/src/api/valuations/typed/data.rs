@@ -227,14 +227,6 @@ impl JsMertonMcConfig {
             inner: self.inner.clone().cashflow_dfs(dfs),
         })
     }
-
-    /// Every configuration field as a plain object.
-    /// @returns The `MertonMcConfig` serde form (`merton`, `pik_schedule`, `steps_per_year`, `barrier_crossing`, `recovery_rate`, `calibration`, `cashflow_dfs`, ...).
-    /// @throws Error - Throws if the configuration cannot be serialized.
-    #[wasm_bindgen(js_name = toDict, unchecked_return_type = "generated.valuations.MertonMcConfig")]
-    pub fn to_dict(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner)
-    }
 }
 
 json_round_trip!(JsMertonMcConfig, MertonMcConfig);

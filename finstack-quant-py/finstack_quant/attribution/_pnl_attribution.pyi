@@ -80,21 +80,6 @@ class PnlAttribution(_FactoryOnly):
         """
         ...
 
-    def to_dict(self) -> dict[str, object]:
-        """
-        Export the canonical serde-shaped attribution payload as a dict.
-
-        Returns
-        -------
-        dict[str, object]
-            Attribution payload as a Python dict.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-
     @property
     def total_pnl(self) -> float:
         """

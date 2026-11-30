@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use finstack_quant_core::money::fx::{
-    CurrencyPair, FxConversionPolicy, FxMatrix, FxPairConvention, FxQuery, FxRateResult,
+    FxConversionPolicy, FxMatrix, FxPairConvention, FxQuery, FxRateResult,
     invert_fx_rate as rust_invert_fx_rate,
 };
 use pyo3::prelude::*;
@@ -222,26 +222,6 @@ impl PyFxMatrix {
             })
             .collect::<PyResult<Vec<_>>>()?;
         self.inner.set_quotes(&quotes).map_err(core_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.from_dict")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(quotes, pivot_currency)")]
-    fn from_dict(
-        quotes: &Bound<'_, pyo3::types::PyDict>,
-        pivot_currency: &Bound<'_, PyAny>,
-    ) -> PyResult<Self> {
-        let mut parsed = Vec::with_capacity(quotes.len());
-        for (key, value) in quotes.iter() {
-            let pair: String = key.extract()?;
-            let pair: CurrencyPair = pair.parse().map_err(core_to_py)?;
-            parsed.push((pair.base, pair.quote, extract_real_f64(&value, "rate")?));
-        }
-        FxMatrix::from_quotes(&parsed, optional_pivot(pivot_currency)?)
-            .map(|matrix| Self {
-                inner: Arc::new(matrix),
-            })
-            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.quotes")]

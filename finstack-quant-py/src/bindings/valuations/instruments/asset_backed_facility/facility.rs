@@ -177,8 +177,7 @@ crate::bindings::macros::wire_methods!(
     PyFacilityProjection,
     FacilityProjection,
     "FacilityProjection",
-    module = "finstack_quant.valuations.instruments._asset_backed_facility.facility",
-    to_dict
+    module = "finstack_quant.valuations.instruments._asset_backed_facility.facility"
 );
 
 impl PyFacilityProjection {

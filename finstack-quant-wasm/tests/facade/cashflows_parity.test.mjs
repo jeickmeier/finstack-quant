@@ -231,26 +231,14 @@ const cases = {
       };
       return json(cashflows.buildCashflowSchedule(spec, market));
     }),
-  dated_flows: () => withBond((schedule) => cashflows.datedFlows(schedule)),
-  schedule_from_flows: () => {
-    const flows = [
-      { date: '2025-06-30', amount: usd('1500') },
-      { date: '2025-03-31', amount: usd('1000') },
-    ];
-    const opts = { notional_hint: usd('100000') };
-    return withBond((schedule) => [
-      json(cashflows.scheduleFromDatedFlows(flows, 'fee', 'act_360', opts)),
-      json(cashflows.scheduleFromDatedFlows(flows, 'fixed', 'act_360')),
-      json(cashflows.scheduleFromClassifiedFlows(schedule.getFlows().slice(0, 3), '30_360', opts)),
-    ]);
-  },
+  dated_flows: () => withBond((schedule) => schedule.datedFlows()),
   merge_cashflow_schedules: () =>
     withBond((first) =>
       withHandles(
         () => [
-          cashflows.scheduleFromDatedFlows(
-            [{ date: '2025-06-30', amount: usd('1500') }],
-            'fee',
+          cashflows.CashFlowSchedule.fromFlows(
+            [{ date: '2025-06-30', amount: usd('1500'), kind: 'fee', accrual_factor: 0.0 }],
+            cashflows.notionalPar(1_000_000, 'USD'),
             'act_360'
           ),
         ],
@@ -553,7 +541,7 @@ test('typed and JSON schedule builders agree', () => {
     assert.deepEqual(json(cashflows.CashFlowSchedule.fromJson(schedule.toJson())), fromJson);
     assert.deepEqual(json(cashflows.CashFlowSchedule.fromJson(fromJson)), fromJson);
     assert.deepEqual(
-      cashflows.datedFlows(schedule),
+      schedule.datedFlows(),
       JSON.parse(cashflows.datedFlowsJson(schedule.toJson()))
     );
     assert.equal(schedule.validate(), undefined);

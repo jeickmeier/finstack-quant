@@ -392,22 +392,6 @@ class MertonMcCalibrationSpec:
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Serde form of the Rust value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-        ...
-
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """
         Support ``pickle`` through the ``to_json`` / ``from_json`` round-trip.
@@ -663,25 +647,6 @@ class MertonMcConfig:
         ------
         TypeError
             If ``dfs`` is not a sequence of float pairs.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every configuration field as a plain ``dict``.
-
-        Returns
-        -------
-        dict[str, Any]
-            Canonical serde shape: ``merton``, ``pik_schedule``,
-            ``steps_per_year``, ``barrier_crossing``, ``recovery_rate``,
-            ``calibration``, ``cashflow_dfs`` and the optional hazard,
-            recovery and toggle models.
-
-        Raises
-        ------
-        ValueError
-            If the configuration cannot be serialized.
         """
         ...
 

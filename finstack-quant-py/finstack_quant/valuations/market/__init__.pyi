@@ -99,22 +99,6 @@ class RateIndexConventions(_FactoryOnly):
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool:
         """
         Structural equality on every field.
@@ -387,22 +371,6 @@ class CdsConventionSpec(_FactoryOnly):
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool:
         """
         Structural equality on every field.
@@ -591,22 +559,6 @@ class SwaptionConventions(_FactoryOnly):
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool:
         """
         Structural equality on every field.
@@ -785,22 +737,6 @@ class InflationSwapConventions(_FactoryOnly):
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
     def __eq__(self, other: object) -> bool:
         """
         Structural equality on every field.
@@ -971,22 +907,6 @@ class XccyConventions(_FactoryOnly):
         -------
         str
             Strict JSON accepted by :meth:`from_json`.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
 
         Raises
         ------
@@ -1240,22 +1160,6 @@ class IrFutureConventions(_FactoryOnly):
         -------
         str
             Strict JSON accepted by :meth:`from_json`.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
 
         Raises
         ------

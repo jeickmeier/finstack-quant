@@ -19,11 +19,11 @@ def test_solver_config_rejects_unused_bracket_controls(field: str) -> None:
 
 
 def test_calibration_config_merges_nested_wire_fields() -> None:
-    defaults = CalibrationConfig().to_dict()
+    defaults = json.loads(CalibrationConfig().to_json())
     config = CalibrationConfig(solver={"max_iterations": 64}, use_parallel=False)
     assert config.solver.max_iterations == 64
     assert config.solver.tolerance == defaults["solver"]["tolerance"]
-    assert config.to_dict()["validation"] == defaults["validation"]
+    assert json.loads(config.to_json())["validation"] == defaults["validation"]
     assert not config.use_parallel
     assert not hasattr(config, "tolerance")
     assert not hasattr(config, "max_iterations")
@@ -38,11 +38,11 @@ def test_calibration_config_accepts_typed_nested_values() -> None:
         solver=json.loads(solver.to_json()),
         rate_bounds=json.loads(bounds.to_json()),
         rate_bounds_policy="explicit",
-        validation=validation.to_dict(),
+        validation=json.loads(validation.to_json()),
     )
-    assert typed.to_dict() == wire.to_dict()
-    assert typed.to_dict()["rate_bounds_policy"] == "explicit"
-    assert CalibrationConfig(rate_bounds=bounds).to_dict()["rate_bounds_policy"] == "auto_currency"
+    assert json.loads(typed.to_json()) == json.loads(wire.to_json())
+    assert json.loads(typed.to_json())["rate_bounds_policy"] == "explicit"
+    assert json.loads(CalibrationConfig(rate_bounds=bounds).to_json())["rate_bounds_policy"] == "auto_currency"
 
 
 @pytest.mark.parametrize("field", ["tolerance", "max_iterations", "unknown_field"])
@@ -62,7 +62,7 @@ def test_calibration_config_rejects_unknown_nested_fields() -> None:
     "options", [{}, {"enabled": True}, {"enabled": True, "max_entries": 2}, {"enabled": True, "max_entries": None}]
 )
 def test_calibration_config_explanation_overrides(options: dict) -> None:
-    config = CalibrationConfig(explain=options).to_dict()
+    config = json.loads(CalibrationConfig(explain=options).to_json())
     if options.get("enabled", False):
         assert config["explain"]["enabled"] is True
         assert config["explain"].get("max_entries") == options.get("max_entries")

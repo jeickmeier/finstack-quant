@@ -303,8 +303,7 @@ crate::bindings::macros::wire_methods!(
     PyAssetPool,
     AssetPool,
     "AssetPool",
-    module = "finstack_quant.valuations.instruments._structured_credit.asset_pool",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.asset_pool"
 );
 
 crate::bindings::macros::py_getters!(PyAssetPool |s| {

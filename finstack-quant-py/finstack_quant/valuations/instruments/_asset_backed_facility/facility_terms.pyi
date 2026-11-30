@@ -84,22 +84,6 @@ class TermOutSpec:
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Serde form of the Rust value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-        ...
-
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """
         Support ``pickle`` through the ``to_json`` / ``from_json`` round-trip.
@@ -290,22 +274,6 @@ class AmortizationEvent(_FactoryOnly):
         -------
         str
             Canonical JSON.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Serde form of the Rust value.
 
         Raises
         ------

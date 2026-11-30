@@ -610,7 +610,7 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
       [1.0, 0.96],
       [5.0, 0.8],
     ]);
-  same(plain(calibrated.toDict()), merton.calibrated_config, 'calibrated config');
+  same(JSON.parse(calibrated.toJson()), merton.calibrated_config, 'calibrated config');
   assert.throws(
     () => config.calibration({ target: { z_spread: 0.03 }, parameter: 'leverage' }),
     (error) => error.kind === 'validation'

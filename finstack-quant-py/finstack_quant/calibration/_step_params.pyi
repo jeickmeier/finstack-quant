@@ -27,13 +27,14 @@ class DiscountCurveParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import DiscountCurveParams
     >>> params = DiscountCurveParams(
     ...     curve_id="USD-OIS",
     ...     currency="USD",
     ...     base_date="2026-05-08",
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'USD-OIS'
     """
 
@@ -57,21 +58,6 @@ class DiscountCurveParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _DiscountCurveParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _DiscountCurveParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -151,6 +137,7 @@ class ForwardCurveParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import ForwardCurveParams
     >>> params = ForwardCurveParams(
     ...     curve_id="USD-SOFR-3M",
@@ -158,7 +145,7 @@ class ForwardCurveParams:
     ...     currency="USD",
     ...     discount_curve_id="USD-OIS",
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'USD-SOFR-3M'
     """
 
@@ -182,21 +169,6 @@ class ForwardCurveParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _ForwardCurveParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _ForwardCurveParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -280,6 +252,7 @@ class HazardCurveParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import HazardCurveParams
     >>> params = HazardCurveParams(
     ...     curve_id="ACME",
@@ -290,7 +263,7 @@ class HazardCurveParams:
     ...     seniority="senior",
     ...     recovery_rate=0.4,
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'ACME'
     """
 
@@ -316,21 +289,6 @@ class HazardCurveParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _HazardCurveParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _HazardCurveParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -418,6 +376,7 @@ class InflationCurveParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import InflationCurveParams
     >>> params = InflationCurveParams(
     ...     curve_id="USA-CPI",
@@ -433,7 +392,7 @@ class InflationCurveParams:
     ...     interpolation="linear",
     ...     extrapolation="extend",
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'USA-CPI'
     """
 
@@ -463,21 +422,6 @@ class InflationCurveParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _InflationCurveParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _InflationCurveParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -560,13 +504,14 @@ class VolSurfaceParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import VolSurfaceParams
     >>> params = VolSurfaceParams(
     ...     vol_surface_id="AAPL-VOL",
     ...     base_date="2026-05-08",
     ...     underlying_ticker="AAPL",
     ... )
-    >>> params.to_dict()["vol_surface_id"]
+    >>> json.loads(params.to_json())["vol_surface_id"]
     'AAPL-VOL'
     """
 
@@ -591,21 +536,6 @@ class VolSurfaceParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _VolSurfaceParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _VolSurfaceParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -693,6 +623,7 @@ class SwaptionVolParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import SwaptionVolParams
     >>> params = SwaptionVolParams(
     ...     vol_surface_id="SWPT",
@@ -700,7 +631,7 @@ class SwaptionVolParams:
     ...     currency="USD",
     ...     discount_curve_id="USD-OIS",
     ... )
-    >>> params.to_dict()["vol_surface_id"]
+    >>> json.loads(params.to_json())["vol_surface_id"]
     'SWPT'
     """
 
@@ -730,21 +661,6 @@ class SwaptionVolParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _SwaptionVolParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _SwaptionVolParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -830,6 +746,7 @@ class BaseCorrelationParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import BaseCorrelationParams
     >>> params = BaseCorrelationParams(
     ...     index_id="CDX.NA.IG",
@@ -840,7 +757,7 @@ class BaseCorrelationParams:
     ...     discount_curve_id="USD-OIS",
     ...     date_regime="bespoke",
     ... )
-    >>> params.to_dict()["index_id"]
+    >>> json.loads(params.to_json())["index_id"]
     'CDX.NA.IG'
     """
 
@@ -868,21 +785,6 @@ class BaseCorrelationParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _BaseCorrelationParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _BaseCorrelationParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -961,12 +863,13 @@ class StudentTParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import StudentTParams
     >>> params = StudentTParams(
     ...     tranche_instrument_id="TRANCHE-1",
     ...     base_correlation_curve_id="CDX.NA.IG_CORR",
     ... )
-    >>> params.to_dict()["tranche_instrument_id"]
+    >>> json.loads(params.to_json())["tranche_instrument_id"]
     'TRANCHE-1'
     """
 
@@ -987,21 +890,6 @@ class StudentTParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _StudentTParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _StudentTParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -1080,6 +968,7 @@ class HullWhiteStepParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import HullWhiteStepParams
     >>> params = HullWhiteStepParams(
     ...     curve_id="USD-OIS",
@@ -1087,7 +976,7 @@ class HullWhiteStepParams:
     ...     base_date="2026-05-08",
     ...     fit_tolerance=0.0001,
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'USD-OIS'
     """
 
@@ -1108,21 +997,6 @@ class HullWhiteStepParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _HullWhiteStepParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _HullWhiteStepParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -1205,6 +1079,7 @@ class CapFloorHullWhiteStepParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import CapFloorHullWhiteStepParams
     >>> params = CapFloorHullWhiteStepParams(
     ...     discount_curve_id="USD-OIS",
@@ -1214,7 +1089,7 @@ class CapFloorHullWhiteStepParams:
     ...     index_id="USD-SOFR-3M",
     ...     fit_tolerance=0.0001,
     ... )
-    >>> params.to_dict()["discount_curve_id"]
+    >>> json.loads(params.to_json())["discount_curve_id"]
     'USD-OIS'
     """
 
@@ -1239,21 +1114,6 @@ class CapFloorHullWhiteStepParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _CapFloorHullWhiteStepParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _CapFloorHullWhiteStepParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -1334,13 +1194,14 @@ class SviSurfaceParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import SviSurfaceParams
     >>> params = SviSurfaceParams(
     ...     vol_surface_id="AAPL-SVI",
     ...     base_date="2026-05-08",
     ...     underlying_ticker="AAPL",
     ... )
-    >>> params.to_dict()["vol_surface_id"]
+    >>> json.loads(params.to_json())["vol_surface_id"]
     'AAPL-SVI'
     """
 
@@ -1363,21 +1224,6 @@ class SviSurfaceParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _SviSurfaceParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _SviSurfaceParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -1459,6 +1305,7 @@ class XccyBasisParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import XccyBasisParams
     >>> params = XccyBasisParams(
     ...     curve_id="EUR-XCCY",
@@ -1467,7 +1314,7 @@ class XccyBasisParams:
     ...     fx_spot=1.1,
     ...     domestic_discount_id="USD-OIS",
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'EUR-XCCY'
     """
 
@@ -1491,21 +1338,6 @@ class XccyBasisParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _XccyBasisParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _XccyBasisParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 
@@ -1582,13 +1414,14 @@ class ParametricCurveParams:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.calibration import ParametricCurveParams
     >>> params = ParametricCurveParams(
     ...     curve_id="USD-NS",
     ...     base_date="2026-05-08",
     ...     model="ns",
     ... )
-    >>> params.to_dict()["curve_id"]
+    >>> json.loads(params.to_json())["curve_id"]
     'USD-NS'
     """
 
@@ -1607,21 +1440,6 @@ class ParametricCurveParams:
         ------
         ValueError
             If a field is unknown, missing, or has an invalid type or wire value.
-        """
-        ...
-
-    def to_dict(self) -> _ParametricCurveParamsFields:
-        """Export an independent snapshot of the native parameters.
-
-        Returns
-        -------
-        _ParametricCurveParamsFields
-            Effective parameter values as a plain mapping, including defaults.
-
-        Raises
-        ------
-        ValueError
-            If a native parameter cannot be exported.
         """
         ...
 

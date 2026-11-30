@@ -634,35 +634,39 @@ class WaterfallSpec:
 
     def __init__(
         self,
-        priority_of_payments: list[str] | None = None,
-        available_cash_node: str | None = None,
+        *,
+        priority_of_payments: list[str] = ...,
+        available_cash_node: str = "cash",
         ecf_sweep: EcfSweepSpec | None = None,
         pik_toggle: PikToggleSpec | None = None,
-        payment_classes: list[PaymentClassSpec] | None = None,
+        payment_classes: list[PaymentClassSpec] = ...,
         mandatory_prepayment: PrepaymentSpec | None = None,
         voluntary_prepayment: PrepaymentSpec | None = None,
     ) -> None:
         """
         Configure dynamic cash allocation for a financial-model waterfall.
 
+        The keywords are read as one mapping into the Rust ``WaterfallSpec``,
+        which rejects unknown keywords.
+
         Parameters
         ----------
-        priority_of_payments : list[str] or None, default None
-            Ordered payment labels, from highest to lowest priority. ``None``
-            selects ``fees``, ``interest``, ``amortization``, and ``equity``.
-        available_cash_node : str or None, default None
-            Node or formula of the cash pool before debt service; ``None``
-            uses ``"cash"``. It may not depend on a same-period ``cs``
-            component, directly or through other nodes.
+        priority_of_payments : list[str]
+            Ordered payment labels, from highest to lowest priority. Defaults
+            to ``["fees", "interest", "amortization", "equity"]``.
+        available_cash_node : str, default "cash"
+            Node or formula of the cash pool before debt service. It may not
+            depend on a same-period ``cs`` component, directly or through other
+            nodes.
         ecf_sweep : EcfSweepSpec or None, default None
             Optional excess-cash-flow sweep applied within the waterfall.
             List ``sweep`` explicitly before any ``equity`` priority to
             allocate excess cash to principal.
         pik_toggle : PikToggleSpec or None, default None
             Optional liquidity-driven PIK versus cash-interest configuration.
-        payment_classes : list[PaymentClassSpec] or None, default None
-            Intra-category seniority classes; ``None`` or empty is one implicit
-            class (pro-rata across all instruments).
+        payment_classes : list[PaymentClassSpec]
+            Intra-category seniority classes; empty is one implicit class
+            (pro-rata across all instruments).
         mandatory_prepayment : PrepaymentSpec | None, default None
             The at-par mandatory prepayment, ``{"amount": node_or_formula,
             "facilities": "all_eligible" | {"named": [...]}}``. The amount is
@@ -678,8 +682,8 @@ class WaterfallSpec:
         Raises
         ------
         ValueError
-            If priority_of_payments contains an unknown priority name, or a
-            prepayment mapping has a missing or unknown key.
+            If an unknown keyword is passed, ``priority_of_payments`` contains
+            an unknown priority name, or a nested spec fails validation.
 
         """
         ...

@@ -53,8 +53,7 @@ crate::bindings::macros::wire_methods!(
     PyRateIndexConventions,
     RateIndexConventions,
     "RateIndexConventions",
-    module = "finstack_quant.valuations.market",
-    to_dict
+    module = "finstack_quant.valuations.market"
 );
 
 #[pymethods]
@@ -135,8 +134,7 @@ crate::bindings::macros::wire_methods!(
     PyCdsConventionSpec,
     CdsConventionSpec,
     "CdsConventionSpec",
-    module = "finstack_quant.valuations.market",
-    to_dict
+    module = "finstack_quant.valuations.market"
 );
 
 #[pymethods]
@@ -194,8 +192,7 @@ crate::bindings::macros::wire_methods!(
     PySwaptionConventions,
     SwaptionConventions,
     "SwaptionConventions",
-    module = "finstack_quant.valuations.market",
-    to_dict
+    module = "finstack_quant.valuations.market"
 );
 
 #[pymethods]
@@ -249,8 +246,7 @@ crate::bindings::macros::wire_methods!(
     PyInflationSwapConventions,
     InflationSwapConventions,
     "InflationSwapConventions",
-    module = "finstack_quant.valuations.market",
-    to_dict
+    module = "finstack_quant.valuations.market"
 );
 
 #[pymethods]
@@ -304,8 +300,7 @@ crate::bindings::macros::wire_methods!(
     PyXccyConventions,
     XccyConventions,
     "XccyConventions",
-    module = "finstack_quant.valuations.market",
-    to_dict
+    module = "finstack_quant.valuations.market"
 );
 
 #[pymethods]
@@ -378,8 +373,7 @@ crate::bindings::macros::wire_methods!(
     PyIrFutureConventions,
     IrFutureConventions,
     "IrFutureConventions",
-    module = "finstack_quant.valuations.market",
-    to_dict
+    module = "finstack_quant.valuations.market"
 );
 
 #[pymethods]

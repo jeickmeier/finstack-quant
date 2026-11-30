@@ -57,8 +57,7 @@ crate::bindings::macros::wire_methods!(
     PyStochasticPricingResult,
     StochasticPricingResult,
     "StochasticPricingResult",
-    module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result"
 );
 
 impl PyStochasticPricingResult {

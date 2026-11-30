@@ -60,16 +60,18 @@ def test_h28_bond_breakeven_ladder_wire_and_config() -> None:
     assert ladder_dict.config == cfg
     assert ladder_json.config == cfg
     assert ladder_dict.to_json() == ladder_json.to_json()
-    assert BondBreakevenLadder.from_json(ladder_dict.to_json()).to_dict() == ladder_dict.to_dict()
+    assert json.loads(BondBreakevenLadder.from_json(ladder_dict.to_json()).to_json()) == json.loads(
+        ladder_dict.to_json()
+    )
     assert "BondBreakevenLadder(" in repr(ladder_dict)
 
     reducer, args = ladder_dict.__reduce__()
-    assert reducer(*args).to_dict() == ladder_dict.to_dict()
+    assert json.loads(reducer(*args).to_json()) == json.loads(ladder_dict.to_json())
 
     row = ladder_dict.rows[0]
     row_reducer, row_args = row.__reduce__()
-    assert row_reducer(*row_args).to_dict() == row.to_dict()
-    assert BondBreakevenRow.from_json(row.to_json()).to_dict() == row.to_dict()
+    assert json.loads(row_reducer(*row_args).to_json()) == json.loads(row.to_json())
+    assert json.loads(BondBreakevenRow.from_json(row.to_json()).to_json()) == json.loads(row.to_json())
     assert "BondBreakevenRow(" in repr(row)
 
 

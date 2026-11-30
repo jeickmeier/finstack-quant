@@ -302,9 +302,7 @@ def test_series_validation_is_rust_owned() -> None:
 def test_forecast_config_json_fields_default_in_rust() -> None:
     defaults = CovenantForecastConfig.from_json("{}")
     assert defaults == CovenantForecastConfig()
-    assert defaults == CovenantForecastConfig(
-        stochastic=None, num_paths=None, antithetic=None, breach_probability_threshold=None
-    )
+    assert defaults == CovenantForecastConfig(volatility=None, random_seed=None, reference_date=None)
     partial = CovenantForecastConfig.from_json('{"stochastic": true, "volatility": 0.2}')
     assert partial == CovenantForecastConfig(stochastic=True, volatility=0.2)
     with pytest.raises(ValueError, match="unknown field"):

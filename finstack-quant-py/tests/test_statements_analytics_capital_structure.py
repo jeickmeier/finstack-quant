@@ -120,12 +120,13 @@ def test_wire_forms_round_trip() -> None:
         capital_structure_summary(results.to_json(), model, FULL_YEAR)
     with pytest.raises(TypeError, match="FinancialModelSpec"):
         capital_structure_summary(results, model.to_json(), FULL_YEAR)
-    assert CapitalStructureSummary.from_json(summary.to_json()).to_dict() == summary.to_dict()
+    summary_wire = json.loads(summary.to_json())
+    assert json.loads(CapitalStructureSummary.from_json(summary.to_json()).to_json()) == summary_wire
     assert pickle.loads(pickle.dumps(summary)).to_json() == summary.to_json()  # noqa: S301
     tranche = CapitalStructureTranche.from_json(summary.tranches[0].to_json())
-    assert tranche.to_dict() == summary.to_dict()["tranches"][0]
+    assert json.loads(tranche.to_json()) == summary_wire["tranches"][0]
     bucket = MaturityWallBucket.from_json(summary.maturity_wall[0].to_json())
-    assert bucket.to_dict() == summary.to_dict()["maturity_wall"][0]
+    assert json.loads(bucket.to_json()) == summary_wire["maturity_wall"][0]
 
 
 def test_dataframe_has_a_row_per_tranche() -> None:

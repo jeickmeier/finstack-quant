@@ -504,8 +504,7 @@ crate::bindings::macros::wire_methods!(
     PyMertonMcCalibrationSpec,
     MertonMcCalibrationSpec,
     "MertonMcCalibrationSpec",
-    module = "finstack_quant.valuations.instruments._merton_mc",
-    to_dict
+    module = "finstack_quant.valuations.instruments._merton_mc"
 );
 
 crate::bindings::macros::wire_methods!(
@@ -513,8 +512,7 @@ crate::bindings::macros::wire_methods!(
     MertonMcConfig,
     "MertonMcConfig",
     module = "finstack_quant.valuations.instruments._merton_mc",
-    validate,
-    to_dict
+    validate
 );
 
 pub(crate) const EXPORTS: &[&str] = &[

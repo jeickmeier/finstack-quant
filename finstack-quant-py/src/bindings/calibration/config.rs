@@ -179,8 +179,7 @@ wire_methods!(
     ValidationConfig,
     "ValidationConfig",
     module = "finstack_quant.calibration._config",
-    validate,
-    to_dict
+    validate
 );
 
 #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig")]
@@ -236,6 +235,5 @@ wire_methods!(
     CalibrationConfig,
     "CalibrationConfig",
     module = "finstack_quant.calibration._config",
-    validate,
-    to_dict
+    validate
 );

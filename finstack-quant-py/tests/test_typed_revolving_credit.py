@@ -242,7 +242,7 @@ def test_price_with_paths_returns_every_path_and_the_option_cost() -> None:
     assert again.draw_option_cost == result.draw_option_cost
     restored = pickle.loads(pickle.dumps(result))  # noqa: S301 - trusted in-process round trip
     assert restored.pv == result.pv
-    assert set(result.to_dict()) == {"mc_result", "path_results", "draw_option_cost"}
+    assert set(json.loads(result.to_json())) == {"mc_result", "path_results", "draw_option_cost"}
     assert "EnhancedMonteCarloResult" in repr(result)
 
     # The metric reports the same Monte Carlo mean.

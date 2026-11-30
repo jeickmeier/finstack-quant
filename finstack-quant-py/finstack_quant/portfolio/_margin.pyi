@@ -828,6 +828,7 @@ class GirrQuoteTarget:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.portfolio import GirrQuoteTarget
     >>> target = GirrQuoteTarget(
     ...     risk_currency="USD",
@@ -836,7 +837,7 @@ class GirrQuoteTarget:
     ...     source={"kind": "discount", "curve_id": "USD-OIS"},
     ...     quote={"quote_id": "USD-OIS-SWAP-1Y", "pillar_date": "2026-01-05"},
     ... )
-    >>> target.to_dict()["vertex"]
+    >>> json.loads(target.to_json())["vertex"]
     '1Y'
     """
 
@@ -872,20 +873,6 @@ class GirrQuoteTarget:
         ------
         ValueError
             If the structured coordinates are malformed or the currency is unknown.
-        """
-
-    def to_dict(self) -> dict[str, object]:
-        """Return the target as a native Python dictionary.
-
-        Returns
-        -------
-        dict
-            The full target with the nested source and executed quote coordinates.
-
-        Raises
-        ------
-        ValueError
-            If the target cannot be represented in its wire shape.
         """
 
     def to_json(self) -> str:
@@ -924,6 +911,7 @@ class GirrQuoteTarget:
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.portfolio import GirrQuoteTarget
         >>> target = GirrQuoteTarget(
         ...     risk_currency="USD",
@@ -932,7 +920,7 @@ class GirrQuoteTarget:
         ...     source={"kind": "discount", "curve_id": "USD-OIS"},
         ...     quote={"quote_id": "USD-OIS-1Y", "pillar_date": "2026-01-05"},
         ... )
-        >>> GirrQuoteTarget.from_json(target.to_json()).to_dict()["vertex"]
+        >>> json.loads(GirrQuoteTarget.from_json(target.to_json()).to_json())["vertex"]
         '1Y'
         """
         ...
@@ -946,12 +934,13 @@ class GirrQuoteDelta(_FactoryOnly):
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.core.config import FinstackConfig
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.portfolio import Portfolio, girr_quote_delta
     >>> book = Portfolio.builder("book", "USD", "2025-01-02").build()
     >>> result = girr_quote_delta(book, MarketContext(), FinstackConfig(), [])
-    >>> result.to_dict()["quote_risk"]
+    >>> json.loads(result.to_json())["quote_risk"]
     []
     """
 
@@ -982,21 +971,6 @@ class GirrQuoteDelta(_FactoryOnly):
         Notes
         -----
         This accessor does not raise.
-        """
-
-    def to_dict(self) -> dict[str, object]:
-        """Return the position evidence and source fingerprints as a dictionary.
-
-        Returns
-        -------
-        dict
-            Valuation date, pricing and market fingerprints, the observed
-            quote targets, native marks, signed changes and aggregation inputs.
-
-        Raises
-        ------
-        ValueError
-            If the result cannot be represented in its wire shape.
         """
 
     def to_json(self) -> str:
@@ -1206,6 +1180,7 @@ class CsrQuoteSource:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.portfolio import CsrQuoteClassification, CsrQuoteSource
     >>> label = CsrQuoteClassification(
     ...     issuer="CORP",
@@ -1216,7 +1191,7 @@ class CsrQuoteSource:
     ...     as_of="2025-01-02",
     ... )
     >>> mapping = CsrQuoteSource(curve_id="CORP-HAZARD", classification=label, vertices={})
-    >>> mapping.to_dict()["curve_id"]
+    >>> json.loads(mapping.to_json())["curve_id"]
     'CORP-HAZARD'
     """
 
@@ -1244,20 +1219,6 @@ class CsrQuoteSource:
         ------
         ValueError
             If a quote coordinate cannot be parsed.
-        """
-
-    def to_dict(self) -> dict[str, object]:
-        """Export the classification and quote grid as a canonical dictionary.
-
-        Returns
-        -------
-        dict
-            Curve identity, classification evidence and authored quote coordinates.
-
-        Raises
-        ------
-        ValueError
-            If the source cannot be serialized.
         """
 
     def to_json(self) -> str:
@@ -1296,6 +1257,7 @@ class CsrQuoteSource:
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.portfolio import CsrQuoteClassification, CsrQuoteSource
         >>> label = CsrQuoteClassification(
         ...     issuer="CORP",
@@ -1306,7 +1268,7 @@ class CsrQuoteSource:
         ...     as_of="2025-01-02",
         ... )
         >>> source = CsrQuoteSource(curve_id="CORP-HAZARD", classification=label, vertices={})
-        >>> CsrQuoteSource.from_json(source.to_json()).to_dict()["curve_id"]
+        >>> json.loads(CsrQuoteSource.from_json(source.to_json()).to_json())["curve_id"]
         'CORP-HAZARD'
         """
         ...
@@ -1355,20 +1317,6 @@ class CsrQuoteDelta(_FactoryOnly):
         Notes
         -----
         This accessor does not raise.
-        """
-
-    def to_dict(self) -> dict[str, object]:
-        """Export inputs, quote-level reprices, and source hashes.
-
-        Returns
-        -------
-        dict
-            Canonical result with held market and pricing fingerprints.
-
-        Raises
-        ------
-        ValueError
-            If the result cannot be serialized.
         """
 
     def to_json(self) -> str:

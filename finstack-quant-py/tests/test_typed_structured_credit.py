@@ -250,4 +250,4 @@ def test_simulation_returns_complete_result() -> None:
     assert list(run.tranches) == sorted(run.tranches)
     assert run.diagnostics.periods
     restored = SimulationRun.from_json(run.to_json())
-    assert restored.to_dict() == run.to_dict()
+    assert restored.to_json() == run.to_json()

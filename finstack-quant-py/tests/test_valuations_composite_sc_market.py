@@ -236,7 +236,6 @@ def test_tranche_value_object_contract() -> None:
     restored = Tranche.from_json(tranche.to_json())
     assert restored.to_json() == tranche.to_json()
     assert pickle.loads(pickle.dumps(tranche)).to_json() == tranche.to_json()  # noqa: S301
-    assert tranche.to_dict() == json.loads(tranche.to_json())
     assert repr(tranche).startswith("Tranche(id='A', seniority=")
     assert "pik_enabled=False" in repr(tranche)
     builder = Tranche.builder().attach_pct(0.0)
@@ -252,7 +251,7 @@ def test_tranche_coupon_uses_tagged_rate_terms() -> None:
 
 
 def test_tranche_wire_requires_positive_balance_and_paired_points() -> None:
-    wire = _tranche("A", 0.0, 100.0, "senior", 100.0).to_dict()
+    wire = json.loads(_tranche("A", 0.0, 100.0, "senior", 100.0).to_json())
     balance = wire["original_balance"]
     for amount in ("0", "-100"):
         invalid = {**wire, "original_balance": {**balance, "amount": amount}}
@@ -372,7 +371,6 @@ def test_convention_registry_lookups_return_typed_records() -> None:
     assert sofr.day_count == "act_360"
     assert RateIndexConventions.from_json(sofr.to_json()) == sofr
     assert pickle.loads(pickle.dumps(sofr)) == sofr  # noqa: S301
-    assert sofr.to_dict() == json.loads(sofr.to_json())
     assert repr(sofr).startswith("RateIndexConventions(currency='USD'")
     assert isinstance(sofr.ois_compounding, dict)
     assert sofr.tenor is None

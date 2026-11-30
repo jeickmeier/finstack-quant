@@ -3,7 +3,6 @@
 use crate::bindings::extract::parse_label;
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::errors::statements_to_py;
 use indexmap::IndexMap;
 use pyo3::prelude::*;
 
@@ -70,27 +69,12 @@ wire_methods!(
     PyForecastSpec,
     finstack_quant_statements::types::ForecastSpec,
     "ForecastSpec",
-    module = "finstack_quant.statements._types.forecast"
+    module = "finstack_quant.statements._types.forecast",
+    validate_with = crate::errors::statements_to_py
 );
 
 #[pymethods]
 impl PyForecastSpec {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.forecast", "ForecastSpec.__init__")]
-    #[new]
-    #[pyo3(signature = (method, params=None), text_signature = "(method, params=None)")]
-    fn new(
-        py: Python<'_>,
-        method: PyRef<'_, PyForecastMethod>,
-        params: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
-        let params = parse_params(py, params)?;
-        let inner =
-            finstack_quant_statements::types::ForecastSpec::from_params(method.inner, params)
-                .map_err(statements_to_py)?;
-        inner.validate().map_err(statements_to_py)?;
-        Ok(Self { inner })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.forecast", "ForecastSpec.forward_fill")]
     #[staticmethod]
     fn forward_fill() -> Self {
@@ -228,31 +212,4 @@ fn python_params(
         *seed = serde_json::Value::from(exact);
     }
     params
-}
-
-/// Parse the ``params`` argument of ``ForecastSpec`` from a dict or ``None``.
-fn parse_params(
-    py: Python<'_>,
-    params: Option<&Bound<'_, PyAny>>,
-) -> PyResult<IndexMap<String, serde_json::Value>> {
-    let Some(params) = params else {
-        return Ok(IndexMap::new());
-    };
-    let value = crate::bindings::json_bridge::py_to_json_value(py, params, "forecast params")?;
-    match value {
-        serde_json::Value::Object(map) => Ok(map
-            .into_iter()
-            .map(|(key, value)| {
-                // A Python seed is an int; the wire form is its decimal text.
-                let value = match (key.as_str(), value.as_u64()) {
-                    ("seed", Some(seed)) => serde_json::Value::String(seed.to_string()),
-                    _ => value,
-                };
-                (key, value)
-            })
-            .collect()),
-        other => Err(crate::errors::value_error(format!(
-            "forecast params must be a dict, got {other}"
-        ))),
-    }
 }

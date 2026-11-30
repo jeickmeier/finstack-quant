@@ -13,8 +13,6 @@ use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-type SensitivityParameterInput = (String, String, f64, Vec<f64>);
-
 /// Split a scenario's ``{node: value | {period: value} | ForecastSpec}`` dict
 /// into the overrides of a `ScenarioDefinition` (parent left unset).
 fn extract_overrides(value: &Bound<'_, PyAny>) -> PyResult<ScenarioDefinition> {
@@ -116,24 +114,6 @@ wire_methods!(
     module = "finstack_quant.statements_analytics._analysis.config"
 );
 
-fn extract_parameter_spec(value: &Bound<'_, PyAny>) -> PyResult<RustParameterSpec> {
-    if let Ok(spec) = value.extract::<PyRef<'_, PyParameterSpec>>() {
-        return Ok(spec.inner.clone());
-    }
-    let (node_id, period, base_value, perturbations): SensitivityParameterInput =
-        value.extract().map_err(|_| {
-            crate::errors::value_error(
-                "each parameter must be a ParameterSpec or a (node_id, period, base_value, perturbations) tuple",
-            )
-        })?;
-    Ok(RustParameterSpec::new(
-        node_id,
-        parse_period_id(&period)?,
-        base_value,
-        perturbations,
-    ))
-}
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "SensitivityConfig")]
 #[pyclass(
     name = "SensitivityConfig",
@@ -153,51 +133,22 @@ impl PySensitivityConfig {
     #[pyo3(signature = (mode, parameters=Vec::new(), target_metrics=Vec::new()))]
     fn new(
         mode: &str,
-        parameters: Vec<Bound<'_, PyAny>>,
+        parameters: Vec<PyParameterSpec>,
         target_metrics: Vec<String>,
     ) -> PyResult<Self> {
-        let parameters = parameters
-            .iter()
-            .map(extract_parameter_spec)
-            .collect::<PyResult<Vec<_>>>()?;
         Ok(Self {
             inner: RustSensitivityConfig {
                 mode: parse_label::<SensitivityMode>(mode, "mode")?,
-                parameters,
+                parameters: parameters.into_iter().map(|spec| spec.inner).collect(),
                 target_metrics,
             },
         })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.config", "SensitivityConfig.add_parameter")]
-    #[pyo3(signature = (node_id, period, base_value, perturbations=None, pct=None))]
-    fn add_parameter(
-        &mut self,
-        node_id: &str,
-        period: &str,
-        base_value: f64,
-        perturbations: Option<Vec<f64>>,
-        pct: Option<Vec<f64>>,
-    ) -> PyResult<()> {
-        let spec = match (perturbations, pct) {
-            (Some(values), None) => {
-                RustParameterSpec::new(node_id, parse_period_id(period)?, base_value, values)
-            }
-            (None, Some(pct_range)) => RustParameterSpec::with_percentages(
-                node_id,
-                parse_period_id(period)?,
-                base_value,
-                pct_range,
-            )
-            .map_err(crate::errors::statements_to_py)?,
-            _ => {
-                return Err(crate::errors::value_error(
-                    "add_parameter takes exactly one of `perturbations` or `pct`",
-                ));
-            }
-        };
-        self.inner.add_parameter(spec);
-        Ok(())
+    #[pyo3(text_signature = "($self, param)")]
+    fn add_parameter(&mut self, param: PyParameterSpec) {
+        self.inner.add_parameter(param.inner);
     }
 }
 

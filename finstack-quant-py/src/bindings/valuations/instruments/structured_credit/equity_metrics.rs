@@ -24,8 +24,7 @@ crate::bindings::macros::wire_methods!(
     PyEquityMetrics,
     EquityMetrics,
     "EquityMetrics",
-    module = "finstack_quant.valuations.instruments._structured_credit.equity_metrics",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.equity_metrics"
 );
 
 #[pymethods]

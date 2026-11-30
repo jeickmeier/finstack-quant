@@ -100,8 +100,7 @@ crate::bindings::macros::wire_methods!(
     PySimulationDiagnostics,
     SimulationDiagnostics,
     "SimulationDiagnostics",
-    module = "finstack_quant.valuations.instruments._structured_credit.diagnostics",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.diagnostics"
 );
 
 impl PySimulationDiagnostics {

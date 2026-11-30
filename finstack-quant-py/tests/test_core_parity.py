@@ -1396,7 +1396,6 @@ def test_core_bindings_reject_bool_as_numeric_input() -> None:
         lambda: bps / True,  # type: ignore[operator]
         lambda: fx.set_quotes([("EUR", "USD", True)]),  # type: ignore[list-item]
         lambda: fx.set_quote_on("EUR", "USD", "2025-01-02", "cashflow_date", True),  # type: ignore[arg-type]
-        lambda: FxMatrix.from_dict({"EURUSD": True}, None),  # type: ignore[dict-item]
         lambda: FxPairConvention("EUR", "USD", True),  # type: ignore[arg-type]
         lambda: conv.rate_points(True),  # type: ignore[arg-type]
         lambda: invert_fx_rate(True),  # type: ignore[arg-type]

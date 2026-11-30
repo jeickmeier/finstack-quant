@@ -23,8 +23,7 @@ crate::bindings::macros::wire_methods!(
     PyTrancheCashflows,
     TrancheCashflows,
     "TrancheCashflows",
-    module = "finstack_quant.valuations.instruments._structured_credit.tranche_cashflows",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.tranche_cashflows"
 );
 
 use crate::bindings::extract::date_money_to_py as flows_to_py;

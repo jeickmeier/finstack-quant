@@ -85,22 +85,6 @@ class BondBreakevenRow(_FactoryOnly):
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return the row's wire form as a dictionary.
-
-        Returns
-        -------
-        dict[str, Any]
-            The parsed form of :meth:`to_json`.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-        ...
-
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """
         Support ``pickle`` through the ``to_json`` / ``from_json`` round-trip.
@@ -237,22 +221,6 @@ class BondBreakevenLadder(_FactoryOnly):
         -------
         str
             The ladder as canonical JSON.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return the ladder's wire form as a dictionary.
-
-        Returns
-        -------
-        dict[str, Any]
-            The parsed form of :meth:`to_json`.
 
         Raises
         ------

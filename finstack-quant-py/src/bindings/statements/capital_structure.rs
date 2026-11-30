@@ -7,8 +7,7 @@
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::extract::{label, parse_label};
-use crate::bindings::json_bridge::opt_py_to_serde;
+use crate::bindings::extract::label;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -17,8 +16,7 @@ use crate::errors::statements_to_py;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::capital_structure::{
-    CapitalStructureCashflows, EcfSweepSpec, PaymentClassSpec, PaymentPriority, PikToggleSpec,
-    WaterfallSpec,
+    CapitalStructureCashflows, EcfSweepSpec, PaymentClassSpec, PikToggleSpec, WaterfallSpec,
 };
 use indexmap::IndexMap;
 use pyo3::prelude::*;
@@ -218,49 +216,27 @@ impl PyWaterfallSpec {
     #[doc = pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.__init__")]
     #[new]
     #[pyo3(
-        signature = (
-            priority_of_payments=None,
-            available_cash_node=None,
-            ecf_sweep=None,
-            pik_toggle=None,
-            payment_classes=None,
-            mandatory_prepayment=None,
-            voluntary_prepayment=None,
-        ),
-        text_signature = "(priority_of_payments=None, available_cash_node=None, ecf_sweep=None, pik_toggle=None, payment_classes=None, mandatory_prepayment=None, voluntary_prepayment=None)"
+        signature = (**fields),
+        text_signature = "(*, priority_of_payments=['fees', 'interest', 'amortization', 'equity'], available_cash_node='cash', ecf_sweep=None, pik_toggle=None, payment_classes=[], mandatory_prepayment=None, voluntary_prepayment=None)"
     )]
-    fn new(
-        priority_of_payments: Option<Vec<String>>,
-        available_cash_node: Option<String>,
-        ecf_sweep: Option<&PyEcfSweepSpec>,
-        pik_toggle: Option<&PyPikToggleSpec>,
-        payment_classes: Option<Vec<Bound<'_, PyPaymentClassSpec>>>,
-        mandatory_prepayment: Option<&Bound<'_, PyAny>>,
-        voluntary_prepayment: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
-        let mut inner = WaterfallSpec::default();
-        if let Some(priority) = priority_of_payments {
-            inner.priority_of_payments = priority
-                .into_iter()
-                .map(|s| parse_label::<PaymentPriority>(&s, "priority"))
-                .collect::<PyResult<Vec<_>>>()?;
+    fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let merged = match fields {
+            Some(dict) => dict.copy()?,
+            None => PyDict::new(py),
+        };
+        if !merged.contains("available_cash_node")? {
+            merged.set_item(
+                "available_cash_node",
+                WaterfallSpec::default().available_cash_node,
+            )?;
         }
-        if let Some(node) = available_cash_node {
-            inner.available_cash_node = node;
-        }
-        inner.ecf_sweep = ecf_sweep.map(|p| p.inner.clone());
-        inner.pik_toggle = pik_toggle.map(|p| p.inner.clone());
-        if let Some(classes) = payment_classes {
-            inner.payment_classes = classes.iter().map(|c| c.borrow().inner.clone()).collect();
-        }
-        Python::attach(|py| -> PyResult<()> {
-            inner.mandatory_prepayment =
-                opt_py_to_serde(py, mandatory_prepayment, "mandatory prepayment spec")?;
-            inner.voluntary_prepayment =
-                opt_py_to_serde(py, voluntary_prepayment, "voluntary prepayment spec")?;
-            Ok(())
-        })?;
-        Ok(Self { inner })
+        Ok(Self {
+            inner: crate::bindings::json_bridge::fields_from_py(
+                py,
+                Some(&merged),
+                "WaterfallSpec",
+            )?,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.validate")]

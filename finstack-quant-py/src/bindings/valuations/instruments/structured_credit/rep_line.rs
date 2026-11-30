@@ -61,8 +61,7 @@ crate::bindings::macros::wire_methods!(
     PyRepLine,
     RepLine,
     "RepLine",
-    module = "finstack_quant.valuations.instruments._structured_credit.rep_line",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.rep_line"
 );
 
 crate::bindings::macros::py_getters!(PyRepLine |s| {

@@ -34,7 +34,8 @@ def _statement_analytics() -> tuple[object, ...]:
     scenario_diff = sa.scenario_diff(results, "base", "downside", ["profit"], ["2025Q2"])
     bridge = sa.variance_bridge(baseline, downside, "profit", "2025Q2", ["revenue", "cost"], "base", "downside")
     sensitivity = sa.run_sensitivity(
-        model, sa.SensitivityConfig("diagonal", [("revenue", "2025Q2", 110.0, [100.0, 120.0])], ["profit"])
+        model,
+        sa.SensitivityConfig("diagonal", [sa.ParameterSpec("revenue", "2025Q2", 110.0, [100.0, 120.0])], ["profit"]),
     )
     corporate = sa.run_corporate_analysis(model)
     pl_report = sa.pl_summary_report(baseline, ["revenue", "cost", "profit"], ["2025Q1", "2025Q2"])

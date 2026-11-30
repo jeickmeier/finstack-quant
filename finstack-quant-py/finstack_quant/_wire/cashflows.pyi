@@ -6,7 +6,6 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
-from finstack_quant.cashflows import ScheduleBuildOpts as _host_ScheduleBuildOpts
 from finstack_quant.cashflows.accrual import AccrualConfig as _host_AccrualConfig
 from finstack_quant.cashflows.accrual import ExCouponRule as _host_ExCouponRule
 from finstack_quant.cashflows.aggregation import PeriodAggregation as _host_PeriodAggregation
@@ -1374,7 +1373,7 @@ PaymentProgramSpec: TypeAlias = PaymentProgramSpecWindow | PaymentProgramSpecPro
 One canonical payment-split instruction.
 """
 
-class ScheduleBuildOptsDict(TypedDict):
+class ScheduleBuildOpts(TypedDict):
     """
     Schedule-level inputs for building a schedule from existing flows.
     """
@@ -1932,8 +1931,6 @@ Notional: TypeAlias = _host_Notional | NotionalDict
 ProjectedFixing: TypeAlias = _host_ProjectedFixing | ProjectedFixingDict
 
 RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
-
-ScheduleBuildOpts: TypeAlias = _host_ScheduleBuildOpts | ScheduleBuildOptsDict
 
 ScheduleParams: TypeAlias = _host_ScheduleParams | ScheduleParamsDict
 

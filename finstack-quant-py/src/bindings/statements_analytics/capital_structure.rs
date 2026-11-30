@@ -36,8 +36,7 @@ wire_methods!(
     PyCapitalStructureTranche,
     CapitalStructureTranche,
     "CapitalStructureTranche",
-    module = "finstack_quant.statements_analytics._capital_structure",
-    to_dict
+    module = "finstack_quant.statements_analytics._capital_structure"
 );
 
 py_getters!(PyCapitalStructureTranche("CapitalStructureTranche", module = "finstack_quant.statements_analytics._capital_structure") |s| {
@@ -76,8 +75,7 @@ wire_methods!(
     PyMaturityWallBucket,
     MaturityWallBucket,
     "MaturityWallBucket",
-    module = "finstack_quant.statements_analytics._capital_structure",
-    to_dict
+    module = "finstack_quant.statements_analytics._capital_structure"
 );
 
 py_getters!(PyMaturityWallBucket("MaturityWallBucket", module = "finstack_quant.statements_analytics._capital_structure") |s| {
@@ -105,8 +103,7 @@ wire_methods!(
     PyCapitalStructureSummary,
     CapitalStructureSummary,
     "CapitalStructureSummary",
-    module = "finstack_quant.statements_analytics._capital_structure",
-    to_dict
+    module = "finstack_quant.statements_analytics._capital_structure"
 );
 
 serde_repr!(PyCapitalStructureSummary, "CapitalStructureSummary");

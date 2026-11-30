@@ -438,7 +438,8 @@ class FxMatrix:
     --------
     >>> import datetime
     >>> from finstack_quant.core.market_data import FxMatrix
-    >>> matrix = FxMatrix.from_dict({"EURUSD": 1.1, "GBP/USD": 1.25}, "USD")
+    >>> matrix = FxMatrix("USD")
+    >>> matrix.set_quotes([("EUR", "USD", 1.1), ("GBP", "USD", 1.25)])
     >>> round(matrix.rate("EUR", "GBP", datetime.date(2025, 1, 1), "cashflow_date").rate, 4)
     0.88
     >>> matrix.quotes().to_dict()["base"]
@@ -469,47 +470,6 @@ class FxMatrix:
         >>> from finstack_quant.core.market_data import FxMatrix
         >>> FxMatrix(None)
         FxMatrix(quotes=0, pinned_quotes=0)
-
-        """
-        ...
-
-    @staticmethod
-    def from_dict(quotes: dict[str, float], pivot_currency: Union[Currency, str, None]) -> FxMatrix:
-        """
-        Build a matrix from a ``{"EURUSD": 1.1, "GBP/USD": 1.25}`` mapping.
-
-        Parameters
-        ----------
-        quotes : dict[str, float]
-            Keys are six ASCII-letter ISO pairs (``"EURUSD"``) or
-            slash-separated pairs (``"EUR/USD"``); values are
-            ``1 base = rate quote``.
-        pivot_currency : Currency | str | None
-            Required routing choice: the single cross pivot, or ``None`` for
-            direct quotes only.
-
-        Returns
-        -------
-        FxMatrix
-            The constructed FX matrix holding the supplied quotes.
-
-        Raises
-        ------
-        TypeError
-            If a key is not ``str``, a rate is not a number (or is ``bool``),
-            or *pivot_currency* has an unsupported type.
-        ValueError
-            If a key is not a currency pair, a code is unknown, or a rate is
-            non-finite or non-positive.
-
-        Examples
-        --------
-        >>> import datetime
-        >>> from finstack_quant.core.market_data import FxMatrix
-        >>> FxMatrix.from_dict({"EURUSD": 1.1}, None).rate(
-        ...     "EUR", "USD", datetime.date(2025, 1, 1), "cashflow_date"
-        ... ).rate
-        1.1
 
         """
         ...

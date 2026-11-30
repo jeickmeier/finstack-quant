@@ -22,6 +22,7 @@ from finstack_quant.statements_analytics import (
     CorkscrewReport,
     Exposure,
     LeaseSpec,
+    ParameterSpec,
     PropertyTemplateNodes,
     RenewalSpec,
     RentRollOutputNodes,
@@ -181,7 +182,7 @@ def test_bridge_chart_to_dataframe_preserves_step_order() -> None:
 def _sensitivity_result(scenarios: list[dict[str, object]]) -> SensitivityResult:
     config = SensitivityConfig(
         "diagonal",
-        [("revenue", "2025Q1", 100.0, [-0.1, 0.1])],
+        [ParameterSpec("revenue", "2025Q1", 100.0, [-0.1, 0.1])],
         ["revenue"],
     )
     payload = {"config": json.loads(config.to_json()), "scenarios": scenarios}

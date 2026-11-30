@@ -25,8 +25,7 @@ wire_methods!(
     DefaultModelSpec,
     "DefaultModelSpec",
     module = "finstack_quant.cashflows.builder._specs.default",
-    validate,
-    to_dict
+    validate
 );
 
 impl PyDefaultModelSpec {

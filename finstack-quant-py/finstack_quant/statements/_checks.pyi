@@ -7,7 +7,6 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
-from finstack_quant._wire.statements import FormulaCheckSpec as FormulaCheckSpecWire
 
 class CheckSuiteSpec:
     """
@@ -942,48 +941,78 @@ class FormulaCheckSpec:
     Examples
     --------
     >>> from finstack_quant.statements import FormulaCheckSpec
-    >>> spec = FormulaCheckSpec({
-    ...     "id": "c1",
-    ...     "name": "Positive revenue",
-    ...     "category": "internal_consistency",
-    ...     "severity": "error",
-    ...     "mode": "predicate",
-    ...     "scope": "all_periods",
-    ...     "formula": "revenue > 0",
-    ...     "message_template": "revenue <= 0 in {period}",
-    ... })
+    >>> spec = FormulaCheckSpec(
+    ...     id="c1",
+    ...     name="Positive revenue",
+    ...     category="internal_consistency",
+    ...     severity="error",
+    ...     mode="predicate",
+    ...     scope="all_periods",
+    ...     formula="revenue > 0",
+    ...     message_template="revenue <= 0 in {period}",
+    ... )
     >>> spec.mode, spec.scope
     ('predicate', 'all_periods')
 
     """
 
-    def __init__(self, spec: FormulaCheckSpecWire) -> None:
-        """Define a formula check from its canonical fields.
+    def __init__(
+        self,
+        *,
+        id: str,
+        name: str,
+        category: Literal[
+            "accounting_identity",
+            "cross_statement_reconciliation",
+            "internal_consistency",
+            "credit_reasonableness",
+            "data_quality",
+        ],
+        severity: Literal["info", "warning", "error"],
+        mode: Literal["predicate", "residual"],
+        scope: Literal["all_periods", "actuals_only", "forecast_only"],
+        formula: str,
+        message_template: str,
+        eligibility: str | None = None,
+        tolerance: float | None = None,
+    ) -> None:
+        """Define a formula check from its canonical keyword fields.
+
+        The keywords are read as one mapping into the Rust ``FormulaCheckSpec``,
+        which rejects unknown keys and defaults nothing beyond the two optional
+        fields.
 
         Parameters
         ----------
-        spec : FormulaCheckSpecWire
-            The Rust ``FormulaCheckSpec`` serde form; unknown keys are
-            rejected and nothing is defaulted beyond the two optional keys.
-            Required keys: ``id`` (unique within a suite), ``name``,
-            ``category`` (``"accounting_identity"``,
-            ``"cross_statement_reconciliation"``, ``"internal_consistency"``,
-            ``"credit_reasonableness"`` or ``"data_quality"``), ``severity``
-            (``"info"``, ``"warning"`` or ``"error"``), ``mode``
-            (``"predicate"`` or ``"residual"``), ``scope`` (``"all_periods"``,
-            ``"actuals_only"`` or ``"forecast_only"``), ``formula`` (statements
-            DSL) and ``message_template`` (``{period}`` is replaced at run
-            time). Optional keys: ``eligibility`` (Boolean DSL formula) and
-            ``tolerance`` (residual mode only; finite, non-negative absolute
-            bound in the residual's units, zero when omitted).
+        id : str
+            Unique identifier within a check suite.
+        name : str
+            Human-readable check name shown in reports.
+        category : Literal["accounting_identity", "cross_statement_reconciliation", "internal_consistency", "credit_reasonableness", "data_quality"]
+            Check category grouping.
+        severity : Literal["info", "warning", "error"]
+            Severity assigned to a breach finding.
+        mode : Literal["predicate", "residual"]
+            Whether ``formula`` evaluates to a Boolean predicate or a scalar/monetary residual.
+        scope : Literal["all_periods", "actuals_only", "forecast_only"]
+            Period subset over which the check runs.
+        formula : str
+            Statements DSL expression evaluated per covered period.
+        message_template : str
+            Finding message template; ``{period}`` is substituted at run time.
+        eligibility : str | None, default None
+            Optional Boolean DSL expression filtering periods within ``scope``.
+        tolerance : float | None, default None
+            Optional finite, non-negative absolute residual bound (residual mode
+            only, in the residual's units; zero when omitted).
 
         Raises
         ------
         ValueError
-            If ``spec`` is not a mapping, a required key is missing, a key is
-            unknown or a discriminant is not recognized. Formula compilation,
-            node references and the mode and tolerance rules are validated
-            when the suite executes.
+            If a required keyword is missing, an unknown keyword is supplied,
+            or a discriminant is not recognized. Formula compilation, node
+            references, and mode/tolerance rules are validated when the suite
+            executes.
 
         """
         ...

@@ -246,18 +246,12 @@ def _build_cashflow_schedule() -> Any:
     return wire(cashflows.build_cashflow_schedule(spec, market()))
 
 
-def _schedule_from_flows() -> Any:
-    flows = [(dt.date(2025, 6, 30), usd(1500)), (dt.date(2025, 3, 31), usd(1000))]
-    opts = cashflows.ScheduleBuildOpts(notional_hint=usd(100_000))
-    return [
-        wire(cashflows.schedule_from_dated_flows(flows, "fee", DayCount.ACT_360, opts)),
-        wire(cashflows.schedule_from_dated_flows(flows, CFKind.FIXED, DayCount.ACT_360)),
-        wire(cashflows.schedule_from_classified_flows(bond().get_flows()[:3], DayCount.THIRTY_360, opts)),
-    ]
-
-
 def _merge() -> Any:
-    second = cashflows.schedule_from_dated_flows([(dt.date(2025, 6, 30), usd(1500))], "fee", DayCount.ACT_360)
+    second = CashFlowSchedule.from_flows(
+        [CashFlow(dt.date(2025, 6, 30), usd(1500), CFKind.FEE, 0.0)],
+        Notional.par(1_000_000, "USD"),
+        DayCount.ACT_360,
+    )
     return wire(merge_cashflow_schedules([bond(), second], Notional.par(1_000_000, "USD"), DayCount.THIRTY_360))
 
 
@@ -488,8 +482,7 @@ CASES: dict[str, Callable[[], Any]] = {
     "schedule.calendar_year_ladder": _ladder,
     "schedule.from_parts_and_from_flows": _from_parts,
     "build_cashflow_schedule": _build_cashflow_schedule,
-    "dated_flows": lambda: dated(cashflows.dated_flows(bond())),
-    "schedule_from_flows": _schedule_from_flows,
+    "dated_flows": lambda: dated(bond().dated_flows()),
     "merge_cashflow_schedules": _merge,
     "accrual": _accrual,
     "aggregation": _aggregation,

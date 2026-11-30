@@ -26,8 +26,7 @@ crate::bindings::macros::wire_methods!(
     PyCallAssumption,
     CallAssumption,
     "CallAssumption",
-    module = "finstack_quant.valuations.instruments._structured_credit.call_assumption",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.call_assumption"
 );
 
 #[pymethods]

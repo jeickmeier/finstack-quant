@@ -170,7 +170,14 @@ test('inflation sources enforce explicit clocks and fixing knowledge cutoffs', (
   assert.deepEqual(scheduled.getExpectedReleases(), EXPECTED_RELEASES);
 });
 
-const fx = () => core.FxMatrix.fromDict({ 'EUR/USD': 1.1, GBPUSD: 1.27 }, null);
+const fx = () => {
+  const matrix = new core.FxMatrix(null);
+  matrix.setQuotes([
+    ['EUR', 'USD', 1.1],
+    ['GBP', 'USD', 1.27],
+  ]);
+  return matrix;
+};
 const market = () => {
   const context = new core.MarketContext();
   context.insert(core.DiscountCurve.flat('USD-OIS', '2025-01-02', 0.04, 'act_365f'));
@@ -619,12 +626,7 @@ test('Rate unit views are single binary64 scalings', () => {
   }
 });
 
-test('F350: FX pair keys are parsed by Rust in both hosts', () => {
-  assert.throws(
-    () => core.FxMatrix.fromDict({ 'é€x': 1.0 }, null),
-    kind('validation', /invalid FX pair/)
-  );
-  assert.throws(() => core.FxMatrix.fromDict({ 'EUR/XYZ': 1.0 }, null), kind('validation'));
+test('F350: FX quotes are validated atomically by Rust in both hosts', () => {
   const matrix = new core.FxMatrix(null);
   matrix.setQuotes([
     ['EUR', 'USD', 1.1],

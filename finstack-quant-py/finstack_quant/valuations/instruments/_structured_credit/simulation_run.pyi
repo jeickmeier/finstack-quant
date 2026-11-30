@@ -52,20 +52,6 @@ class SimulationRun(_FactoryOnly):
         This accessor does not raise; it returns an owned view of the simulation result.
         """
         ...
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize tranche flows and diagnostics to their canonical mapping.
-
-        Returns
-        -------
-        dict[str, Any]
-            Rust wire fields ``tranches`` and ``diagnostics``.
-
-        Raises
-        ------
-        ValueError
-            If the simulation result cannot be serialized to a Python mapping.
-        """
-        ...
     def to_json(self) -> str:
         """Serialize the complete run to canonical JSON.
 

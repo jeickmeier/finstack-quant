@@ -25,8 +25,7 @@ wire_methods!(
     PrepaymentModelSpec,
     "PrepaymentModelSpec",
     module = "finstack_quant.cashflows.builder._specs.prepayment",
-    validate,
-    to_dict
+    validate
 );
 
 impl PyPrepaymentModelSpec {

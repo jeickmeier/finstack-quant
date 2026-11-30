@@ -209,7 +209,7 @@ def test_extractors_keep_their_kind_as_wasm_does() -> None:
     assert (ev_ebitda.y, ev_ebitda.x) == ({"multiple": "ev_ebitda"}, None)
     # A custom key named like a canonical metric stays custom, not "leverage".
     assert by_custom.y == {"custom": "leverage"}
-    wire = report.to_dict()["dimensions"]
+    wire = json.loads(report.to_json())["dimensions"]
     assert [(d.y, d.x) for d in report.dimensions] == [(w["y"], w["x"]) for w in wire]
 
 
@@ -240,7 +240,7 @@ def test_wire_round_trips_and_pickles() -> None:
     report = relative_value_report(SUBJECT, UNIVERSE, CONFIG)
     assert RelativeValueReport.from_json(report.to_json()).to_json() == report.to_json()
     assert pickle.loads(pickle.dumps(report)).to_json() == report.to_json()  # noqa: S301
-    assert report.to_dict()["subject_id"] == "SUBJ"
+    assert json.loads(report.to_json())["subject_id"] == "SUBJ"
     assert "RelativeValueReport" in repr(report)
 
     parts = [report.companies[0], report.multiples[0], report.dimensions[0], report.dimensions[0].points[0]]
@@ -249,7 +249,6 @@ def test_wire_round_trips_and_pickles() -> None:
         assert isinstance(part, kind)
         assert kind.from_json(part.to_json()).to_json() == part.to_json()
         assert pickle.loads(pickle.dumps(part)).to_json() == part.to_json()  # noqa: S301
-        assert part.to_dict() == json.loads(part.to_json())
         assert kind.__name__ in repr(part)
         with pytest.raises(ValueError, match=r".+"):
             kind.from_json("{}")

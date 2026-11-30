@@ -419,22 +419,6 @@ class AssetPool:
         """
         ...
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Return every field as a plain ``dict`` (canonical serde shape).
-
-        Returns
-        -------
-        dict[str, Any]
-            Same content as ``json.loads(self.to_json())``.
-
-        Raises
-        ------
-        ValueError
-            If canonical serialization fails.
-        """
-        ...
-
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """
         Support ``pickle`` via the ``to_json`` / ``from_json`` round-trip.

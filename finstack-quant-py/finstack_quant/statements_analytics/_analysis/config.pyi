@@ -175,63 +175,46 @@ class SensitivityConfig:
     """
     Configuration for statement sensitivity analysis.
 
-    The constructor stores the supplied values and does not raise.
-
     Parameters
     ----------
     mode : str
         ``"diagonal"`` (one-at-a-time), ``"full_grid"`` or ``"tornado"``.
-    parameters : list[ParameterSpec | tuple[str, str, float, list[float]]]
-        Parameters to vary; tuples are ``(node_id, period, base_value,
-        perturbations)`` with absolute replacement values.
+    parameters : list[ParameterSpec]
+        Parameters to vary across scenarios.
     target_metrics : list[str]
         Node identifiers tracked across scenarios.
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` is not one of ``"diagonal"``, ``"full_grid"``, or ``"tornado"``.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import ParameterSpec, SensitivityConfig
     >>> cfg = SensitivityConfig("diagonal", target_metrics=["profit"])
-    >>> cfg.add_parameter("revenue", "2025Q2", 100.0, pct=[-10.0, 10.0])
+    >>> cfg.add_parameter(ParameterSpec.with_percentages("revenue", "2025Q2", 100.0, [-10.0, 10.0]))
     >>> cfg.parameters[0].perturbations
     [90.0, 110.00000000000001]
     """
     def __init__(
         self,
         mode: Literal["diagonal", "full_grid", "tornado"],
-        parameters: list[Any] = ...,
+        parameters: list[ParameterSpec] = ...,
         target_metrics: list[str] = ...,
     ) -> None: ...
-    def add_parameter(
-        self,
-        node_id: str,
-        period: str,
-        base_value: float,
-        perturbations: list[float] | None = None,
-        pct: list[float] | None = None,
-    ) -> None:
-        """Append a parameter to vary.
+    def add_parameter(self, param: ParameterSpec) -> None:
+        """Append a parameter specification to vary.
 
         Parameters
         ----------
-        node_id : str
-            Node identifier to perturb.
-        period : str
-            Period-id string of the perturbed value.
-        base_value : float
-            Unperturbed value.
-        perturbations : list[float] | None
-            Absolute replacement values.
-        pct : list[float] | None
-            Percentage bumps applied to ``base_value`` (``[-10.0, 10.0]`` =
-            -10% / +10%). Exactly one of ``perturbations`` and ``pct`` must be
-            given.
+        param : ParameterSpec
+            Parameter specification defining the node, period, base value, and
+            replacement perturbation values.
 
-        Raises
-        ------
-        ValueError
-            If ``period`` does not parse, neither/both of ``perturbations``
-            and ``pct`` are supplied, or ``pct`` is given with a non-finite
-            ``base_value`` or percentage or a shock that overflows.
+        Notes
+        -----
+        This mutator does not raise for a valid :class:`ParameterSpec`.
         """
     @property
     def parameters(self) -> list[ParameterSpec]:

@@ -89,7 +89,7 @@ def _merton_bond_with_config(config: MertonMcConfig, as_of: datetime.date) -> Bo
     spec = envelope["instrument"]["spec"]
     model_config = spec.setdefault("instrument_pricing_overrides", {}).setdefault("model_config", {})
     model_config["mc_paths"] = 2000
-    spec["merton_mc_config"] = config.to_dict()
+    spec["merton_mc_config"] = json.loads(config.to_json())
     return Bond.from_json(json.dumps(envelope))
 
 
@@ -103,7 +103,7 @@ def test_merton_mc_calibration_spec_is_typed_and_round_trips() -> None:
     assert (spec.low_paths, spec.max_iterations, spec.tolerance_pv) == (500, 40, 0.05)
     assert spec.bracket is None
     assert spec.seed is None
-    assert MertonMcCalibrationSpec.from_json(spec.to_json()).to_dict() == spec.to_dict()
+    assert json.loads(MertonMcCalibrationSpec.from_json(spec.to_json()).to_json()) == json.loads(spec.to_json())
     with pytest.raises(ValueError, match="calibration parameter"):
         MertonMcCalibrationSpec({"z_spread": 0.03}, "leverage")
 
@@ -128,8 +128,8 @@ def test_merton_mc_config_typed_calibration_drives_registry_pricer() -> None:
     base = MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.40)
     spec = MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05)
     calibrated = base.calibration(spec)
-    assert calibrated.to_dict()["calibration"] == spec.to_dict()
-    assert base.to_dict()["calibration"] is None
+    assert json.loads(calibrated.to_json())["calibration"] == json.loads(spec.to_json())
+    assert json.loads(base.to_json())["calibration"] is None
     assert "calibration=true" in repr(calibrated).lower()
 
     plain = price_instrument(_merton_bond_with_config(base, as_of), market, as_of, model="merton_mc")
@@ -145,7 +145,7 @@ def test_merton_mc_config_typed_cashflow_dfs_moves_price() -> None:
     as_of = datetime.date(2025, 1, 15)
     base = MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.40)
     steep = base.cashflow_dfs([(0.0, 1.0), (1.0, 0.90), (5.0, 0.60)])
-    assert steep.to_dict()["cashflow_dfs"] == [[0.0, 1.0], [1.0, 0.90], [5.0, 0.60]]
+    assert json.loads(steep.to_json())["cashflow_dfs"] == [[0.0, 1.0], [1.0, 0.90], [5.0, 0.60]]
     bond = _merton_bond_with_config(base, as_of)
     flat_price = bond.price_merton_mc(base, 0.04, as_of).clean_price_pct
     steep_price = bond.price_merton_mc(steep, 0.04, as_of).clean_price_pct

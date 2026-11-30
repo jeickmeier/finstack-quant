@@ -67,11 +67,11 @@ def usd(amount: float) -> Money:
         AmortizationEvent.excess_spread(0.01),
     ],
 )
-def test_typed_specs_round_trip_through_json_dict_and_pickle(value: object) -> None:
+def test_typed_specs_round_trip_through_json_and_pickle(value: object) -> None:
     cls = type(value)
     again = cls.from_json(value.to_json())
-    assert again.to_dict() == value.to_dict()
-    assert pickle.loads(pickle.dumps(value)).to_dict() == value.to_dict()  # noqa: S301 - own payload
+    assert again.to_json() == value.to_json()
+    assert pickle.loads(pickle.dumps(value)).to_json() == value.to_json()  # noqa: S301 - own payload
     assert cls.__name__ in repr(value)
 
 
@@ -148,7 +148,7 @@ def test_penalty_and_event_accessors_follow_the_kind() -> None:
     ym = PrepaymentPenalty.yield_maintenance(discount_curve_id="USD-OIS", floor_pct=1.0)
     assert ym.reinvestment_rate is None
     assert ym.discount_curve_id == "USD-OIS"
-    assert ym.to_dict()["kind"] == "yield_maintenance"
+    assert json.loads(ym.to_json())["kind"] == "yield_maintenance"
     event = AmortizationEvent.excess_spread(0.01)
     assert event.kind == "excess_spread"
     assert event.max_cumulative_loss is None

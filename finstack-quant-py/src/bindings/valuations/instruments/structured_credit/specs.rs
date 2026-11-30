@@ -30,8 +30,7 @@ crate::bindings::macros::wire_methods!(
     PyBalloonSpec,
     BalloonSpec,
     "BalloonSpec",
-    module = "finstack_quant.valuations.instruments._structured_credit.specs",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.specs"
 );
 
 #[pymethods]
@@ -110,8 +109,7 @@ crate::bindings::macros::wire_methods!(
     PyPrepaymentPenalty,
     PrepaymentPenalty,
     "PrepaymentPenalty",
-    module = "finstack_quant.valuations.instruments._structured_credit.specs",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.specs"
 );
 
 impl PyPrepaymentPenalty {
@@ -272,8 +270,7 @@ crate::bindings::macros::wire_methods!(
     PySpecialServicingSpec,
     SpecialServicingSpec,
     "SpecialServicingSpec",
-    module = "finstack_quant.valuations.instruments._structured_credit.specs",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.specs"
 );
 
 #[pymethods]
@@ -319,8 +316,7 @@ crate::bindings::macros::wire_methods!(
     PyLiquidationSpec,
     LiquidationSpec,
     "LiquidationSpec",
-    module = "finstack_quant.valuations.instruments._structured_credit.specs",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.specs"
 );
 
 #[pymethods]

@@ -308,7 +308,3 @@ def test_frtb_wire_roundtrip_preserves_nested_types_and_quote_coordinates() -> N
         assert type(decoded) is type(restored) is type(value)
         assert json.loads(decoded.to_json()) == wire
         assert json.loads(restored.to_json()) == wire
-    assert json.loads(target.to_json()) == target.to_dict()
-    assert json.loads(source.to_json()) == source.to_dict()
-    assert json.loads(report.girr.to_json()) == report.girr.to_dict()
-    assert json.loads(report.csr.to_json()) == report.csr.to_dict()

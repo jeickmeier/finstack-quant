@@ -403,7 +403,7 @@ def test_no_retired_exemptions() -> None:
     assert all(not isinstance(node, ast.Name) or node.id != "_NO_TYPED_MEMBER" for node in ast.walk(named))
     untyped = _assigned(checker, "UNTYPED_DICTS")
     assert isinstance(untyped, ast.Dict)
-    assert len(untyped.keys) == 3
+    assert len(untyped.keys) == 2
     ledger = tomllib.loads((PYTHON / "parity_contract.toml").read_text(encoding="utf-8"))
     assert ledger["parity"]["backlog_ceiling"] == {"modules": 0, "members": 0}
     assert "[crates.valuations.symbols]" not in (PYTHON / "parity_contract.toml").read_text(encoding="utf-8")

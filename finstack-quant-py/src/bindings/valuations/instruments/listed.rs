@@ -125,8 +125,7 @@ crate::bindings::macros::wire_methods!(
     finstack_quant_valuations::instruments::FutureOptionTerms,
     "FutureOptionTerms",
     module = "finstack_quant.valuations.instruments._listed",
-    validate,
-    to_dict
+    validate
 );
 
 pub(super) const EXPORTS: &[&str] = &["FutureOptionTerms", "ListedFutureTerms"];

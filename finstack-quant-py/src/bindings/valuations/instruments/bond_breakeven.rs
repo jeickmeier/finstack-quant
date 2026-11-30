@@ -27,8 +27,7 @@ crate::bindings::macros::wire_methods!(
     PyBondBreakevenRow,
     BondBreakevenRow,
     "BondBreakevenRow",
-    module = "finstack_quant.valuations.instruments._bond_breakeven",
-    to_dict
+    module = "finstack_quant.valuations.instruments._bond_breakeven"
 );
 
 #[pymethods]
@@ -67,8 +66,7 @@ crate::bindings::macros::wire_methods!(
     PyBondBreakevenLadder,
     BondBreakevenLadder,
     "BondBreakevenLadder",
-    module = "finstack_quant.valuations.instruments._bond_breakeven",
-    to_dict
+    module = "finstack_quant.valuations.instruments._bond_breakeven"
 );
 
 crate::bindings::macros::py_getters!(PyBondBreakevenLadder |ladder| {

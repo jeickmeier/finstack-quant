@@ -9,7 +9,7 @@ use crate::utils::to_js_err;
 use crate::utils::wire::js_date;
 use finstack_quant_core::currency::Currency as RustCurrency;
 use finstack_quant_core::money::fx::{
-    CurrencyPair, FxConversionPolicy as RustFxConversionPolicy, FxMatrix as RustFxMatrix,
+    FxConversionPolicy as RustFxConversionPolicy, FxMatrix as RustFxMatrix,
     FxPairConvention as RustFxPairConvention, FxQuery, FxRateResult as RustFxRateResult,
     invert_fx_rate as rust_invert_fx_rate,
 };
@@ -319,44 +319,6 @@ impl JsFxMatrix {
             })
             .collect::<Result<Vec<_>, JsValue>>()?;
         self.inner.set_quotes(&quotes).map_err(to_js_err)
-    }
-
-    /// Build a matrix from quotes keyed by currency pair (Rust `CurrencyPair`
-    /// parsing plus `FxMatrix::from_quotes`).
-    ///
-    /// # Arguments
-    ///
-    /// * `quotes` - Plain object (or its JSON text) mapping a pair to its
-    ///   rate, such as `{ "EUR/USD": 1.1, "GBPUSD": 1.27 }`. A key is
-    ///   `"BASE/QUOTE"` or the six-letter compact form; the rate is the
-    ///   finite, strictly positive number of quote units per one base unit.
-    /// * `pivot_currency` - The single cross-routing pivot, or `null` for
-    ///   direct quotes only; required (no default pivot).
-    ///
-    /// @returns A new `FxMatrix` holding every quote.
-    /// @throws `TypeError` (kind `invalid_type`) if `quotes` is not a plain
-    /// object or JSON text; `FinstackError` (kind `validation`) for a malformed
-    /// pair key, an unknown currency code, or a non-positive or non-finite rate.
-    /// @param quotes - Plain object (or its JSON text) mapping a pair to its rate, such as `{ "EUR/USD": 1.1, "GBPUSD": 1.27 }`. A key is `"BASE/QUOTE"` or the six-letter compact form; the rate is the finite, strictly positive number of quote units per one base unit.
-    /// @param pivotCurrency - The single cross-routing pivot such as `"USD"`, or `null` for direct quotes only; required (no default pivot).
-    #[wasm_bindgen(js_name = fromDict)]
-    pub fn from_dict(
-        #[wasm_bindgen(unchecked_param_type = "Record<string, number> | string")] quotes: JsValue,
-        #[wasm_bindgen(js_name = "pivotCurrency", unchecked_param_type = "string | null")]
-        pivot_currency: JsValue,
-    ) -> Result<JsFxMatrix, JsValue> {
-        let quotes = from_js_json::<std::collections::BTreeMap<String, f64>>(&quotes, "quotes")?
-            .into_iter()
-            .map(|(pair, rate)| {
-                let pair: CurrencyPair = pair.parse().map_err(to_js_err)?;
-                Ok((pair.base, pair.quote, rate))
-            })
-            .collect::<Result<Vec<_>, JsValue>>()?;
-        RustFxMatrix::from_quotes(&quotes, required_pivot(&pivot_currency, "pivotCurrency")?)
-            .map(|matrix| Self {
-                inner: Arc::new(matrix),
-            })
-            .map_err(to_js_err)
     }
 
     /// Set an authoritative quote scoped to one date and conversion policy.

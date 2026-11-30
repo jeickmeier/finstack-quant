@@ -26,8 +26,7 @@ crate::bindings::macros::wire_methods!(
     PyPoolConcentrationEntry,
     PoolConcentrationEntry,
     "PoolConcentrationEntry",
-    module = "finstack_quant.valuations.instruments._structured_credit.pool_report",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.pool_report"
 );
 
 #[pymethods]
@@ -71,8 +70,7 @@ crate::bindings::macros::wire_methods!(
     PyPoolReport,
     PoolReport,
     "PoolReport",
-    module = "finstack_quant.valuations.instruments._structured_credit.pool_report",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.pool_report"
 );
 
 /// Wrap one concentration table for a getter.

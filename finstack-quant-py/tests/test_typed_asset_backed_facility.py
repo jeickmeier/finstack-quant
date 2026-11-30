@@ -184,7 +184,7 @@ def test_projection_reconciles_with_the_lender_cashflows_and_the_price() -> None
     assert projection.facility.tranche_id == "FACILITY"
     assert projection.residual.tranche_id == "RESIDUAL"
     assert projection.diagnostics.periods
-    assert FacilityProjection.from_json(projection.to_json()).to_dict() == projection.to_dict()
+    assert FacilityProjection.from_json(projection.to_json()).to_json() == projection.to_json()
     assert pickle.loads(pickle.dumps(projection)).to_json() == projection.to_json()  # noqa: S301
 
     irr = facility.facility_irr(_market(), CLOSE)

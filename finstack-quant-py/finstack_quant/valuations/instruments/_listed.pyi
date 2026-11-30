@@ -179,8 +179,9 @@ class FutureOptionFields(TypedDict):
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.valuations.instruments import FutureOptionTerms
-    >>> FutureOptionTerms.example().to_dict()["contracts"] > 0
+    >>> json.loads(FutureOptionTerms.example().to_json())["contracts"] > 0
     True
     """
 
@@ -208,8 +209,9 @@ class FutureOptionTerms:
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.valuations.instruments import FutureOptionTerms
-    >>> FutureOptionTerms.example().to_dict()["contracts"] > 0
+    >>> json.loads(FutureOptionTerms.example().to_json())["contracts"] > 0
     True
     """
 
@@ -234,9 +236,10 @@ class FutureOptionTerms:
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.valuations.instruments import FutureOptionTerms
         >>> terms = FutureOptionTerms.example()
-        >>> FutureOptionTerms.from_json(terms.to_json()).to_dict() == terms.to_dict()
+        >>> json.loads(FutureOptionTerms.from_json(terms.to_json()).to_json()) == json.loads(terms.to_json())
         True
         """
         ...
@@ -310,23 +313,9 @@ class FutureOptionTerms:
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.valuations.instruments import FutureOptionTerms
-        >>> FutureOptionTerms.example().to_dict()["strike"] > 0
+        >>> json.loads(FutureOptionTerms.example().to_json())["strike"] > 0
         True
-        """
-        ...
-
-    def to_dict(self) -> FutureOptionFields:
-        """Return independent terms in the canonical field form.
-
-        Returns
-        -------
-        FutureOptionFields
-            Terms suitable for inspection or explicit reconstruction.
-
-        Raises
-        ------
-        ValueError
-            If an input field cannot be represented in the wire form.
         """
         ...

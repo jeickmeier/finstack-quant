@@ -2979,18 +2979,6 @@ export interface CashflowsNamespace {
    */
   readonly couponTypeGetPikFraction: typeof wasm.couponTypeGetPikFraction;
   /**
-   * Settlement cash flows of a schedule as dated amounts.
-   *
-   * Validates the schedule and keeps only cash-settling rows (`pik` and
-   * `defaulted_notional` state rows are excluded), so the result is safe to
-   * sum per currency. Typed twin of `datedFlowsJson`.
-   *
-   * @param schedule - `CashFlowSchedule` handle.
-   * @returns `{ date, amount }` entries in schedule order. (Python returns `(date, Money)` tuples.)
-   * @throws If the schedule fails validation (kind `validation`).
-   */
-  readonly datedFlows: typeof wasm.datedFlows;
-  /**
    * Extract dated flows from a cashflow schedule JSON string.
    *
    * @param scheduleJson - JSON-encoded `CashFlowSchedule`.
@@ -3246,27 +3234,6 @@ export interface CashflowsNamespace {
    * @throws If `spec` is not a `RecoveryModelSpec`, its rate is outside `[0, 1]`, or its severity vector is empty or holds a value outside `[0, 1]` (kind `validation`).
    */
   readonly recoveryModelSpecValidate: typeof wasm.recoveryModelSpecValidate;
-  /**
-   * Build a schedule from flows that already carry their cashflow kind.
-   *
-   * @param flows - `CashFlow` wire objects; each flow's kind is kept as is.
-   * @param dayCount - `DayCount` wire string attached to the schedule for downstream accrual and yield calculations.
-   * @param opts - Optional `ScheduleBuildOpts` wire object (`{ notional_hint?, meta? }`); omitted means a zero notional in the first flow's currency and default metadata.
-   * @returns The `CashFlowSchedule` handle, flows in canonical order.
-   * @throws If an argument does not match its wire type, or a flow is invalid (kind `validation`).
-   */
-  readonly scheduleFromClassifiedFlows: typeof wasm.scheduleFromClassifiedFlows;
-  /**
-   * Build a schedule from dated amounts that all share one cashflow kind.
-   *
-   * @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow.
-   * @param kind - `CFKind` wire string stamped on every flow, for example `"fixed"`.
-   * @param dayCount - `DayCount` wire string attached to the schedule for downstream accrual and yield calculations.
-   * @param opts - Optional `ScheduleBuildOpts` wire object (`{ notional_hint?, meta? }`); omitted means a zero notional in the first flow's currency and default metadata.
-   * @returns The `CashFlowSchedule` handle, flows in canonical order.
-   * @throws If an argument does not match its wire type, or a flow is invalid (kind `validation`).
-   */
-  readonly scheduleFromDatedFlows: typeof wasm.scheduleFromDatedFlows;
   /**
    * Annual ISDA Act/Act schedule with Following on a weekends-only calendar.
    *

@@ -57,4 +57,4 @@ def test_missing_quote_is_a_key_error_as_the_metric_needs_one() -> None:
 
 def test_ladder_round_trips() -> None:
     ladder = bond_workout_ladder(_callable(108.0), MARKET, AS_OF)
-    assert BondWorkoutLadder.from_json(ladder.to_json()).to_dict() == ladder.to_dict()
+    assert BondWorkoutLadder.from_json(ladder.to_json()).to_json() == ladder.to_json()

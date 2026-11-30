@@ -394,8 +394,7 @@ crate::bindings::macros::wire_methods!(
     finstack_quant_valuations::instruments::rates::FixedLegSpec,
     "FixedLegSpec",
     module = "finstack_quant.valuations.instruments._legs",
-    validate,
-    to_dict
+    validate
 );
 
 crate::bindings::macros::wire_methods!(
@@ -403,16 +402,14 @@ crate::bindings::macros::wire_methods!(
     finstack_quant_valuations::instruments::rates::FloatLegSpec,
     "FloatLegSpec",
     module = "finstack_quant.valuations.instruments._legs",
-    validate,
-    to_dict
+    validate
 );
 
 crate::bindings::macros::wire_methods!(
     PyPremiumLegSpec,
     finstack_quant_valuations::instruments::credit_derivatives::PremiumLegSpec,
     "PremiumLegSpec",
-    module = "finstack_quant.valuations.instruments._legs",
-    to_dict
+    module = "finstack_quant.valuations.instruments._legs"
 );
 
 crate::bindings::macros::wire_methods!(
@@ -420,8 +417,7 @@ crate::bindings::macros::wire_methods!(
     finstack_quant_valuations::instruments::credit_derivatives::ProtectionLegSpec,
     "ProtectionLegSpec",
     module = "finstack_quant.valuations.instruments._legs",
-    validate,
-    to_dict
+    validate
 );
 
 crate::bindings::macros::py_getters!(PyProtectionLegSpec |s| {

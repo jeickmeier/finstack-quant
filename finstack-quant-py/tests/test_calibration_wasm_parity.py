@@ -212,7 +212,7 @@ def test_step_constructors_reject_unknown_fields() -> None:
 
 def test_validation_config_matches_the_shared_golden() -> None:
     """The WASM surface-validator tests pass this default config object."""
-    assert ValidationConfig().to_dict() == GOLDEN["validation_config"]
+    assert json.loads(ValidationConfig().to_json()) == GOLDEN["validation_config"]
 
 
 def test_rate_bounds_match_the_shared_golden() -> None:
@@ -348,7 +348,9 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
 @pytest.mark.parametrize(("enabled", "limit"), [(False, 1), (True, 0), (True, 1), (True, None)])
 def test_explanation_options_reach_step_report(enabled: bool, limit: int | None) -> None:
     envelope = json.loads(json.dumps(GOLDEN["envelope"]))
-    envelope["plan"]["settings"] = CalibrationConfig(explain={"enabled": enabled, "max_entries": limit}).to_dict()
+    envelope["plan"]["settings"] = json.loads(
+        CalibrationConfig(explain={"enabled": enabled, "max_entries": limit}).to_json()
+    )
     result = calibrate(CalibrationEnvelope.from_json(json.dumps(envelope)))
     report = json.loads(result.step_report("USD-OIS").to_json())
     if enabled:

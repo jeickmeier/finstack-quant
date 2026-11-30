@@ -375,8 +375,10 @@ def test_cds_quote_basis_points_come_from_rust_accessor(label: str, expected: fl
 def test_partial_validation_config_json_uses_canonical_rust_defaults() -> None:
     direct = ValidationConfig(max_hazard_rate=2.0)
     loaded = ValidationConfig.from_json('{"max_hazard_rate": 2.0}')
-    assert loaded.to_dict() == direct.to_dict()
-    assert loaded.to_dict()["max_forward_rate"] == ValidationConfig().to_dict()["max_forward_rate"]
+    assert json.loads(loaded.to_json()) == json.loads(direct.to_json())
+    assert (
+        json.loads(loaded.to_json())["max_forward_rate"] == json.loads(ValidationConfig().to_json())["max_forward_rate"]
+    )
 
 
 def test_dividend_schedule_uses_direct_wire_fields() -> None:
@@ -530,11 +532,12 @@ def test_native_step_parameters_use_distinct_output_and_quote_ids() -> None:
     assert wire["curve_id"] == "USD-OIS"
     assert wire["id"] == "discount-front"
     assert wire["quote_set"] == "on-the-run"
-    assert fields.to_dict()["interpolation"] == "log_linear"
+    assert json.loads(fields.to_json())["interpolation"] == "log_linear"
+    assert CalibrationStep("discount-front", step.params, "on-the-run").to_json() == step.to_json()
     with pytest.raises(ValueError, match="nonempty"):
         CalibrationStep("discount-front", fields, "")
     with pytest.raises(TypeError, match="native calibration step"):
-        CalibrationStep("discount-front", fields.to_dict())
+        CalibrationStep("discount-front", "invalid-params")
 
 
 @pytest.mark.parametrize("read", [dry_run, validate_calibration, calibrate])

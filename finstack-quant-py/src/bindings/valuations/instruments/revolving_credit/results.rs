@@ -22,8 +22,7 @@ crate::bindings::macros::wire_methods!(
     PyEnhancedMonteCarloResult,
     EnhancedMonteCarloResult,
     "EnhancedMonteCarloResult",
-    module = "finstack_quant.valuations.instruments._revolving_credit.results",
-    to_dict
+    module = "finstack_quant.valuations.instruments._revolving_credit.results"
 );
 
 #[pymethods]

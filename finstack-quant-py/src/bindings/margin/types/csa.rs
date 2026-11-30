@@ -402,8 +402,7 @@ crate::bindings::macros::wire_methods!(
     PySimmCreditClassification,
     fm::types::SimmCreditClassification,
     "SimmCreditClassification",
-    module = "finstack_quant.margin._types.csa",
-    to_dict
+    module = "finstack_quant.margin._types.csa"
 );
 
 #[pymethods]
@@ -444,8 +443,7 @@ crate::bindings::macros::wire_methods!(
     fm::types::OtcMarginSpec,
     "OtcMarginSpec",
     module = "finstack_quant.margin._types.csa",
-    validate,
-    to_dict
+    validate
 );
 
 pub(crate) fn extract_otc_margin_spec(

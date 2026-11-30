@@ -14,8 +14,9 @@ class DefaultModelSpec(_FactoryOnly):
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-    >>> DefaultModelSpec.constant_cdr(0.02).to_dict()["cdr"]
+    >>> json.loads(DefaultModelSpec.constant_cdr(0.02).to_json())["cdr"]
     0.02
     """
 
@@ -40,8 +41,9 @@ class DefaultModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> DefaultModelSpec.constant_cdr(0.02).to_dict()["cdr"]
+        >>> json.loads(DefaultModelSpec.constant_cdr(0.02).to_json())["cdr"]
         0.02
         """
         ...
@@ -96,8 +98,9 @@ class DefaultModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> DefaultModelSpec.vector([0.01, 0.02]).to_dict()["monthly_cdr"]
+        >>> json.loads(DefaultModelSpec.vector([0.01, 0.02]).to_json())["monthly_cdr"]
         [0.01, 0.02]
         """
         ...
@@ -128,8 +131,9 @@ class DefaultModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> DefaultModelSpec.cumulative_loss([1.0, 2.0], 0.5).to_dict()["severity"]
+        >>> json.loads(DefaultModelSpec.cumulative_loss([1.0, 2.0], 0.5).to_json())["severity"]
         0.5
         """
         ...
@@ -160,8 +164,9 @@ class DefaultModelSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> DefaultModelSpec.timing(0.10, [20.0, 30.0, 50.0]).to_dict()["cumulative_default_rate"]
+        >>> json.loads(DefaultModelSpec.timing(0.10, [20.0, 30.0, 50.0]).to_json())["cumulative_default_rate"]
         0.1
         """
         ...
@@ -274,27 +279,6 @@ class DefaultModelSpec(_FactoryOnly):
         0.05
         >>> DefaultModelSpec.constant_cdr(0.02).cumulative_default_fraction(12) is None
         True
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Active default model and its parameters as a dict in the canonical wire form.
-
-        Returns
-        -------
-        dict
-            The serde wire form, for example ``{"curve": "constant", "cdr": 0.02}``.
-
-        Notes
-        -----
-        This method does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> DefaultModelSpec.constant_cdr(0.02).to_dict()["cdr"]
-        0.02
         """
         ...
 

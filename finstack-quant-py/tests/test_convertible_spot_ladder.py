@@ -80,7 +80,7 @@ def test_missing_share_price_is_a_key_error() -> None:
 
 def test_ladder_round_trips() -> None:
     ladder = convertible_spot_ladder(_bond(), _market(100.0), AS_OF, [100.0])
-    assert ConvertibleSpotLadder.from_json(ladder.to_json()).to_dict() == ladder.to_dict()
+    assert json.loads(ConvertibleSpotLadder.from_json(ladder.to_json()).to_json()) == json.loads(ladder.to_json())
 
 
 def test_rows_follow_the_selected_model() -> None:
@@ -98,7 +98,9 @@ def test_rows_follow_the_selected_model() -> None:
     assert tf_row.bond_floor == result.get_metric("bond_floor")
 
     tree_row = convertible_spot_ladder(bond, market, AS_OF, [100.0], model="tree").rows[0]
-    assert tree_row.to_dict() == convertible_spot_ladder(bond, market, AS_OF, [100.0]).rows[0].to_dict()
+    assert json.loads(tree_row.to_json()) == json.loads(
+        convertible_spot_ladder(bond, market, AS_OF, [100.0]).rows[0].to_json()
+    )
     assert tf_row.price != tree_row.price
 
     with pytest.raises(ValueError, match="tsiveriotis_fernandes"):

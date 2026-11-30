@@ -23,8 +23,7 @@ crate::bindings::macros::wire_methods!(
     PyCoverageRules,
     CoverageRules,
     "CoverageRules",
-    module = "finstack_quant.valuations.instruments._structured_credit.coverage_rules",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.coverage_rules"
 );
 
 #[pymethods]

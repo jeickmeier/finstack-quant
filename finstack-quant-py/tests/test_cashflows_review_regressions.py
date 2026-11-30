@@ -6,7 +6,6 @@ import pickle
 
 import pytest
 
-from finstack_quant.cashflows import dated_flows
 from finstack_quant.cashflows.accrual import AccrualConfig, accrued_interest_amount
 from finstack_quant.cashflows.aggregation import PeriodAggregation
 from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
@@ -85,9 +84,9 @@ def test_dated_flows_preserves_cash_and_omits_state_rows() -> None:
         Notional.par(100, "USD"),
         DayCount.ACT_360,
     )
-    assert dated_flows(schedule) == [(date, Money(10, "USD"))]
-    assert dated_flows(CashFlowSchedule.from_json(schedule.to_json())) == dated_flows(schedule)
-    assert json.loads(dated_flows(schedule)[0][1].to_json()) == {"amount": "10", "currency": "USD"}
+    assert schedule.dated_flows() == [(date, Money(10, "USD"))]
+    assert CashFlowSchedule.from_json(schedule.to_json()).dated_flows() == schedule.dated_flows()
+    assert json.loads(schedule.dated_flows()[0][1].to_json()) == {"amount": "10", "currency": "USD"}
 
 
 def _coupon_schedule(flow: CashFlow) -> CashFlowSchedule:

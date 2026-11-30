@@ -183,16 +183,17 @@ class TestCashflowsNamespace:
     """Verify the cashflows subpackage."""
 
     def test_cashflows_exports(self) -> None:
-        """Cashflows exposes the typed schedule functions."""
+        """Cashflows exposes the typed schedule build entry point."""
         from finstack_quant import cashflows
-        from finstack_quant.cashflows import (  # noqa: F401
-            build_cashflow_schedule,
-            dated_flows,
-        )
+        from finstack_quant.cashflows import build_cashflow_schedule  # noqa: F401
 
-        # The JSON-text twins and standalone JSON validator are WASM-only.
+        # The JSON-text twins, standalone JSON validator, and trait adapters are not bound at root.
         assert not hasattr(cashflows, "build_cashflow_schedule_json")
         assert not hasattr(cashflows, "dated_flows_json")
+        assert not hasattr(cashflows, "dated_flows")
+        assert not hasattr(cashflows, "schedule_from_dated_flows")
+        assert not hasattr(cashflows, "schedule_from_classified_flows")
+        assert not hasattr(cashflows, "ScheduleBuildOpts")
         assert not hasattr(cashflows, "validate_cashflow_schedule_json")
         assert not hasattr(cashflows, "accrued_interest")
         assert "accrued_interest" not in cashflows.__all__

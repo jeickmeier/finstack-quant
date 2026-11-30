@@ -22,8 +22,7 @@ crate::bindings::macros::wire_methods!(
     PyStandardDealParams,
     StandardDealParams,
     "StandardDealParams",
-    module = "finstack_quant.valuations.instruments._structured_credit.standard_deal_params",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.standard_deal_params"
 );
 #[pymethods]
 impl PyStandardDealParams {

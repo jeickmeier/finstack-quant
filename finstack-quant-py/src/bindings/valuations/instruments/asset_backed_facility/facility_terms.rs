@@ -26,8 +26,7 @@ crate::bindings::macros::wire_methods!(
     PyTermOutSpec,
     TermOutSpec,
     "TermOutSpec",
-    module = "finstack_quant.valuations.instruments._asset_backed_facility.facility_terms",
-    to_dict
+    module = "finstack_quant.valuations.instruments._asset_backed_facility.facility_terms"
 );
 
 #[pymethods]
@@ -76,8 +75,7 @@ crate::bindings::macros::wire_methods!(
     AmortizationEvent,
     "AmortizationEvent",
     module = "finstack_quant.valuations.instruments._asset_backed_facility.facility_terms",
-    validate,
-    to_dict
+    validate
 );
 
 #[pymethods]

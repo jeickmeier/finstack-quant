@@ -164,21 +164,6 @@ class FixedLegSpec:
             If the value cannot be serialized to JSON.
         """
         ...
-    def to_dict(self) -> dict[str, object]:
-        """
-        Serde form of the fixed-leg spec as a plain Python ``dict``.
-
-        Returns
-        -------
-        dict[str, object]
-            JSON-compatible dict with one key per Rust field.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized to JSON.
-        """
-        ...
     def __repr__(self) -> str:
         """
         Python-style rendering of every field, e.g.
@@ -558,21 +543,6 @@ class FloatLegSpec:
         -------
         str
             JSON object (a leg is not an instrument envelope).
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized to JSON.
-        """
-        ...
-    def to_dict(self) -> dict[str, object]:
-        """
-        Serde form of the floating-leg spec as a plain Python ``dict``.
-
-        Returns
-        -------
-        dict[str, object]
-            JSON-compatible dict with one key per Rust field.
 
         Raises
         ------
@@ -1004,21 +974,6 @@ class PremiumLegSpec:
             If the value cannot be serialized to JSON.
         """
         ...
-    def to_dict(self) -> dict[str, object]:
-        """
-        Serde form of the premium-leg spec as a plain Python ``dict``.
-
-        Returns
-        -------
-        dict[str, object]
-            JSON-compatible dict with one key per Rust field.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized to JSON.
-        """
-        ...
     def __repr__(self) -> str:
         """
         Python-style rendering of every field, e.g.
@@ -1287,21 +1242,6 @@ class ProtectionLegSpec:
         -------
         str
             JSON object (a leg is not an instrument envelope).
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized to JSON.
-        """
-        ...
-    def to_dict(self) -> dict[str, object]:
-        """
-        Serde form of the protection-leg spec as a plain Python ``dict``.
-
-        Returns
-        -------
-        dict[str, object]
-            JSON-compatible dict with one key per Rust field.
 
         Raises
         ------

@@ -1389,8 +1389,9 @@ class SimmCreditClassification(_FactoryOnly):
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.margin import SimmCreditClassification
-    >>> SimmCreditClassification.qualifying("financial").to_dict()["risk_class"]
+    >>> json.loads(SimmCreditClassification.qualifying("financial").to_json())["risk_class"]
     'qualifying'
     """
 
@@ -1417,9 +1418,10 @@ class SimmCreditClassification(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import SimmCreditClassification
         >>> classification = SimmCreditClassification.qualifying("financial")
-        >>> SimmCreditClassification.from_json(classification.to_json()).to_dict()["risk_class"]
+        >>> json.loads(SimmCreditClassification.from_json(classification.to_json()).to_json())["risk_class"]
         'qualifying'
         """
         ...
@@ -1475,8 +1477,9 @@ class SimmCreditClassification(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import SimmCreditClassification
-        >>> SimmCreditClassification.qualifying("financial").to_dict()["sector"]
+        >>> json.loads(SimmCreditClassification.qualifying("financial").to_json())["sector"]
         'financial'
         """
         ...
@@ -1496,24 +1499,10 @@ class SimmCreditClassification(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import SimmCreditClassification
-        >>> SimmCreditClassification.non_qualifying().to_dict()
+        >>> json.loads(SimmCreditClassification.non_qualifying().to_json())
         {'risk_class': 'non_qualifying'}
-        """
-        ...
-
-    def to_dict(self) -> dict[str, str]:
-        """Return the native risk-class and applicable sector labels.
-
-        Returns
-        -------
-        dict[str, str]
-            Independent wire mapping.
-
-        Raises
-        ------
-        ValueError
-            If the classification cannot be exported.
         """
         ...
 
@@ -1522,9 +1511,10 @@ class OtcMarginSpec(_FactoryOnly):
 
     Examples
     --------
+    >>> import json
     >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
     >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory())
-    >>> spec.to_dict()["csa"]["base_currency"]
+    >>> json.loads(spec.to_json())["csa"]["base_currency"]
     'USD'
     """
 
@@ -1551,10 +1541,11 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import OtcMarginSpec
         >>> from finstack_quant.margin import CsaSpec
         >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory())
-        >>> OtcMarginSpec.from_json(spec.to_json()).to_dict()["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.from_json(spec.to_json()).to_json())["csa"]["base_currency"]
         'USD'
         """
         ...
@@ -1610,8 +1601,9 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-        >>> OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()).to_dict()["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()).to_json())["csa"]["base_currency"]
         'USD'
         """
         ...
@@ -1637,8 +1629,9 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-        >>> OtcMarginSpec.bilateral_schedule(CsaSpec.usd_regulatory()).to_dict()["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.bilateral_schedule(CsaSpec.usd_regulatory()).to_json())["csa"]["base_currency"]
         'USD'
         """
         ...
@@ -1666,8 +1659,9 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
+        >>> import json
         >>> from finstack_quant.margin import OtcMarginSpec
-        >>> OtcMarginSpec.cleared("LCH", "USD").to_dict()["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.cleared("LCH", "USD").to_json())["csa"]["base_currency"]
         'USD'
         """
         ...
@@ -1688,20 +1682,5 @@ class OtcMarginSpec(_FactoryOnly):
         Notes
         -----
         This method does not raise.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, Any]:
-        """Export the native margin terms for an instrument specification.
-
-        Returns
-        -------
-        dict[str, Any]
-            Independent copy of CSA, clearing status and any credit class.
-
-        Raises
-        ------
-        ValueError
-            If the terms cannot be exported.
         """
         ...

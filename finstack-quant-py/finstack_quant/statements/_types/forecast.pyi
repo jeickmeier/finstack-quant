@@ -367,9 +367,12 @@ class ForecastMethod(_FactoryOnly):
         """Return the zero-argument native variant factory and its pickle arguments."""
         ...
 
-class ForecastSpec:
+class ForecastSpec(_FactoryOnly):
     """
     Forecast configuration for a statement node.
+
+    Construct via the typed static factory methods (for example
+    :meth:`growth`, :meth:`normal`, :meth:`overrides`) or :meth:`from_json`.
 
     Examples
     --------
@@ -379,50 +382,6 @@ class ForecastSpec:
     True
 
     """
-
-    def __init__(self, method: ForecastMethod, params: Mapping[str, Any] | None = None) -> None:
-        """
-        Build a forecast spec from a method plus its method-specific parameters.
-
-        Parameters
-        ----------
-        method:
-            A :class:`ForecastMethod` describing the projection rule applied
-            to forecast periods.
-        params:
-            Mapping of method-specific parameters (``rate``, ``curve``,
-            ``mean``, ``std_dev``, ``seed``, ``overrides``, ``season_length``,
-            ``target``, ``shape``, ``half_life``, ``long_run_mean``,
-            ``reversion_speed``, ``historical``, ``mode``, ``phi``, ...).
-            Rates are decimal fractions per period. Every method also accepts
-            optional ``min`` / ``max`` bounds that clamp the published values
-            to a band (in the node's own units) without changing the levels
-            later steps build on; each clipped cell is reported as a
-            ``forecast_clipped`` warning. Methods that step from a base
-            (``growth_pct``, ``curve_pct``, ``fade_to_target``, ``normal``,
-            ``log_normal``, ``mean_reverting``, ``bootstrap``) accept an
-            optional ``start`` level in the node's own units; without it
-            the base is the visible value in the period just before the
-            first forecast period, and a forecast with no base is
-            unavailable (``missing_forecast_base``). ``None`` means no parameters,
-            which is only valid for ``forward_fill``. ``seed`` is an exact
-            unsigned 64-bit ``int`` (a decimal string in a JSON object
-            string). The ``time_series`` ``method``, the ``bootstrap``
-            ``mode``, the ``seasonal`` ``mode`` and the ``fade_to_target``
-            ``shape`` have no default and must be given.
-
-        Raises
-        ------
-        ValueError
-            If ``params`` is not a dict, names a parameter the
-            method does not accept, omits a required one, sets one to
-            ``null``/``None``, carries a value of the wrong type (a string
-            ``rate``, a non-list ``curve``), or fails a static requirement of
-            the method (a non-finite number, ``min`` above ``max``, a negative
-            ``std_dev``, a ``half_life`` on a non-exponential fade).
-
-        """
-        ...
 
     @staticmethod
     def forward_fill() -> ForecastSpec:
@@ -593,7 +552,7 @@ class ForecastSpec:
         ``v[t] = base + (target - base) * t / N``, and reaches the target at
         the final forecast period; ``"geometric"`` compounds toward it;
         ``"exponential"`` closes the gap with a ``half_life`` set through
-        ``ForecastSpec(ForecastMethod.fade_to_target(), params)``.
+        :meth:`from_json`.
 
         Parameters
         ----------
@@ -857,8 +816,7 @@ class ForecastSpec:
         """Forecast an external historical series with the chosen trend method.
 
         Tuning parameters (``alpha``, ``beta``, ``phi`` for ``"exponential"``;
-        ``window`` for ``"moving_average"``) are set through
-        ``ForecastSpec(ForecastMethod.time_series(), params)``.
+        ``window`` for ``"moving_average"``) are set through :meth:`from_json`.
 
         Parameters
         ----------

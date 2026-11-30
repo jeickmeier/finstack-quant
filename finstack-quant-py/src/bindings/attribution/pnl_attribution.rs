@@ -184,8 +184,7 @@ wire_methods!(
     PyPnlAttribution,
     finstack_quant_attribution::PnlAttribution,
     "PnlAttribution",
-    module = "finstack_quant.attribution._pnl_attribution",
-    to_dict
+    module = "finstack_quant.attribution._pnl_attribution"
 );
 
 impl PyPnlAttribution {

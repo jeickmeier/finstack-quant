@@ -96,8 +96,7 @@ crate::bindings::macros::wire_methods!(
     PyTranche,
     Tranche,
     "Tranche",
-    module = "finstack_quant.valuations.instruments._structured_credit.tranche",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.tranche"
 );
 
 crate::bindings::macros::py_getters!(PyTranche |s| {

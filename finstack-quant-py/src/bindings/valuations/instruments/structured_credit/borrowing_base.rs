@@ -28,8 +28,7 @@ crate::bindings::macros::wire_methods!(
     PyEligibilityRule,
     EligibilityRule,
     "EligibilityRule",
-    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base"
 );
 
 #[pymethods]
@@ -100,8 +99,7 @@ crate::bindings::macros::wire_methods!(
     PyAdvanceRate,
     AdvanceRate,
     "AdvanceRate",
-    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base"
 );
 
 #[pymethods]
@@ -161,8 +159,7 @@ crate::bindings::macros::wire_methods!(
     PyConcentrationLimit,
     ConcentrationLimit,
     "ConcentrationLimit",
-    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base"
 );
 
 #[pymethods]
@@ -214,8 +211,7 @@ crate::bindings::macros::wire_methods!(
     PyBorrowingBaseRules,
     BorrowingBaseRules,
     "BorrowingBaseRules",
-    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.borrowing_base"
 );
 
 #[pymethods]

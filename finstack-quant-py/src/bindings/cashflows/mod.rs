@@ -10,10 +10,7 @@ mod schema;
 use crate::bindings::pydoc::pydoc;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
-use schedule_json::{
-    PyScheduleBuildOpts, build_cashflow_schedule, dated_flows, schedule_from_classified_flows,
-    schedule_from_dated_flows,
-};
+use schedule_json::build_cashflow_schedule;
 
 /// Register the `finstack_quant.cashflows` Python namespace.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -26,24 +23,16 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     schema::register(py, &m)?;
     fixings::register(py, &m)?;
 
-    m.add_class::<PyScheduleBuildOpts>()?;
     m.add_function(wrap_pyfunction!(build_cashflow_schedule, &m)?)?;
-    m.add_function(wrap_pyfunction!(dated_flows, &m)?)?;
-    m.add_function(wrap_pyfunction!(schedule_from_classified_flows, &m)?)?;
-    m.add_function(wrap_pyfunction!(schedule_from_dated_flows, &m)?)?;
 
     let all = PyList::new(
         py,
         [
-            "ScheduleBuildOpts",
             "accrual",
             "aggregation",
             "build_cashflow_schedule",
             "builder",
-            "dated_flows",
             "fixings",
-            "schedule_from_classified_flows",
-            "schedule_from_dated_flows",
             "schema",
         ],
     )?;

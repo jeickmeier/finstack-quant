@@ -124,9 +124,9 @@ def _clo() -> StructuredCredit:
 
 def test_pool_assets_and_hedge_swaps_take_rows_not_a_json_array_string() -> None:
     loans = _loans()
-    rows_text = json.dumps([loan.to_dict() for loan in loans])
+    rows_text = json.dumps([json.loads(loan.to_json()) for loan in loans])
     pool = AssetPool("P", "clo", USD).with_assets(json.loads(rows_text))
-    assert [asset.to_dict() for asset in pool.assets] == [loan.to_dict() for loan in loans]
+    assert [json.loads(asset.to_json()) for asset in pool.assets] == [json.loads(loan.to_json()) for loan in loans]
     with pytest.raises(ValueError, match="assets: expected a sequence of PoolAsset objects or dicts, got str"):
         AssetPool("P", "clo", USD).with_assets(rows_text)
 
@@ -143,12 +143,12 @@ def test_pool_assets_and_hedge_swaps_take_rows_not_a_json_array_string() -> None
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
         .discount_curve_id("USD-OIS")
-        .hedge_swaps(json.loads(json.dumps([hedge.to_dict()])))
+        .hedge_swaps([json.loads(hedge.to_json())])
         .build()
     )
-    assert [h.to_dict() for h in deal.hedge_swaps] == [hedge.to_dict()]
+    assert [json.loads(h.to_json()) for h in deal.hedge_swaps] == [json.loads(hedge.to_json())]
     with pytest.raises(ValueError, match="hedge_swaps: expected a sequence of HedgeSwap objects or dicts, got str"):
-        StructuredCredit.builder().hedge_swaps(json.dumps([hedge.to_dict()]))
+        StructuredCredit.builder().hedge_swaps(json.dumps([json.loads(hedge.to_json())]))
 
     with pytest.raises(ValueError, match="assets"):
         AssetPool("P", "clo", USD).with_assets("[{")
@@ -199,12 +199,12 @@ def test_pool_asset_rows_round_trip_through_the_typed_pool() -> None:
     assert loan.prepayment_penalty["through"] == "2026-01-01"
     assert loan.special_servicing == {"appraisal_reduction_pct": 40.0}
     assert loan.noi == usd(1_200_000.0)
-    assert PoolAsset.from_json(loan.to_json()).to_dict() == loan.to_dict()
+    assert PoolAsset.from_json(loan.to_json()).to_json() == loan.to_json()
     assert pickle.loads(pickle.dumps(loan)).to_json() == loan.to_json()  # noqa: S301
 
     pool = AssetPool("P", "cmbs", USD).with_assets([
         loan,
-        PoolAsset.fixed_rate_bond("B1", usd(1.0), 0.05, MATURITY, DayCount.ACT_360).to_dict(),
+        json.loads(PoolAsset.fixed_rate_bond("B1", usd(1.0), 0.05, MATURITY, DayCount.ACT_360).to_json()),
     ])
     assert [row.id for row in pool.assets] == ["L0", "B1"]
     assert pool.assets[0].noi == usd(1_200_000.0)
@@ -228,7 +228,9 @@ def test_pool_asset_rows_round_trip_through_the_typed_pool() -> None:
 
 
 def test_npl_liquidation_terms_replace_the_default_flag() -> None:
-    npl = PoolAsset.fixed_rate_bond("NPL-1", usd(100_000_000.0), 0.06, MATURITY, DayCount.THIRTY_360).to_dict()
+    npl = json.loads(
+        PoolAsset.fixed_rate_bond("NPL-1", usd(100_000_000.0), 0.06, MATURITY, DayCount.THIRTY_360).to_json()
+    )
     npl["liquidation"] = {
         "months_to_resolution": 24,
         "proceeds_pct": 55.0,
@@ -314,8 +316,8 @@ def test_deal_builder_setters_land_in_the_wire_form_and_getters() -> None:
     assert spec["loss_allocation"] == "par_preserving"
     assert spec["principal_covers_senior_interest"] is True
 
-    assert deal.prepayment_spec.to_dict()["cpr"] == 0.1
-    assert deal.default_spec.to_dict()["cdr"] == 0.02
+    assert json.loads(deal.prepayment_spec.to_json())["cpr"] == 0.1
+    assert json.loads(deal.default_spec.to_json())["cdr"] == 0.02
     assert deal.recovery_spec.recovery_lag == 12
     assert deal.credit_model["recovery_spec"]["rate"] == 0.4
     assert deal.stochastic_prepay_spec is None
@@ -365,8 +367,8 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
         .delinquency({"roll_rates": [0.5, 0.6, 1.0], "cure_rates": [0.2, 0.1, 0.0], "advancing": {"policy": "none"}})
         .build()
     )
-    assert deal.prepayment_spec.to_dict()["cpr"] == 0.05
-    assert deal.default_spec.to_dict()["curve"] == "cumulative_loss"
+    assert json.loads(deal.prepayment_spec.to_json())["cpr"] == 0.05
+    assert json.loads(deal.default_spec.to_json())["curve"] == "cumulative_loss"
     assert deal.recovery_spec.recovery_lag == 6
     assert deal.delinquency["roll_rates"] == [0.5, 0.6, 1.0]
 
@@ -413,7 +415,7 @@ def test_tranche_cashflows_and_equity_metrics_are_typed_results() -> None:
     assert frame["principal"].sum() == pytest.approx(flows.total_principal.amount)
     assert flows.total_principal.amount == pytest.approx(60_000_000.0)
     assert len(flows.accrual_periods) == len(flows.interest_flows)
-    assert TrancheCashflows.from_json(flows.to_json()).to_dict() == flows.to_dict()
+    assert TrancheCashflows.from_json(flows.to_json()).to_json() == flows.to_json()
     with pytest.raises(KeyError, match="Z"):
         tranches["Z"]
 
@@ -441,7 +443,7 @@ def test_waterfall_introspection_and_custom_waterfall_round_trip() -> None:
     assert waterfall.currency == "USD"
     assert [test["id"] for test in waterfall.coverage_tests()] == ["OC_A"]
     assert waterfall.coverage_rules.ccc_bucket["threshold_pct"] == 7.5
-    assert Waterfall.from_json(waterfall.to_json()).to_dict() == waterfall.to_dict()
+    assert Waterfall.from_json(waterfall.to_json()).to_json() == waterfall.to_json()
 
     custom = StructuredCredit.from_json(
         json.dumps({
@@ -464,8 +466,8 @@ def test_waterfall_introspection_and_custom_waterfall_round_trip() -> None:
         .waterfall(waterfall)
         .build()
     )
-    assert rebuilt.waterfall.to_dict() == waterfall.to_dict()
-    assert rebuilt.create_waterfall().to_dict() == waterfall.to_dict()
+    assert rebuilt.waterfall.to_json() == waterfall.to_json()
+    assert rebuilt.create_waterfall().to_json() == waterfall.to_json()
 
 
 def test_tranche_metrics_report_the_to_call_twins() -> None:
@@ -501,7 +503,7 @@ def test_hedge_swaps_and_call_assumptions_are_typed_and_round_trip() -> None:
     assert hedge.priority == "junior_fee"
     assert HedgeSwap(swap).notional == "contractual"
     assert HedgeSwap(swap).priority == "senior_fee"
-    assert HedgeSwap.from_json(hedge.to_json()).to_dict() == hedge.to_dict()
+    assert HedgeSwap.from_json(hedge.to_json()).to_json() == hedge.to_json()
     with pytest.raises(ValueError, match="priority"):
         HedgeSwap(swap, priority="first")
 
@@ -621,11 +623,14 @@ def test_attachment_points_are_derived_from_balances() -> None:
 
 
 def test_curve_shape_constructors_match_their_rust_shapes() -> None:
-    assert PrepaymentModelSpec.abs(0.015).to_dict() == {"curve": "abs", "speed": 0.015}
-    assert PrepaymentModelSpec.vector([0.05, 0.1]).to_dict() == {"curve": "vector", "monthly_cpr": [0.05, 0.1]}
-    assert DefaultModelSpec.vector([0.01]).to_dict() == {"curve": "vector", "monthly_cdr": [0.01]}
+    assert json.loads(PrepaymentModelSpec.abs(0.015).to_json()) == {"curve": "abs", "speed": 0.015}
+    assert json.loads(PrepaymentModelSpec.vector([0.05, 0.1]).to_json()) == {
+        "curve": "vector",
+        "monthly_cpr": [0.05, 0.1],
+    }
+    assert json.loads(DefaultModelSpec.vector([0.01]).to_json()) == {"curve": "vector", "monthly_cdr": [0.01]}
     timing = DefaultModelSpec.timing(0.1, [20.0, 30.0, 50.0])
-    assert timing.to_dict()["annual_pct"] == [20.0, 30.0, 50.0]
+    assert json.loads(timing.to_json())["annual_pct"] == [20.0, 30.0, 50.0]
     timing.validate()
     with pytest.raises(ValueError, match="100"):
         DefaultModelSpec.timing(0.1, [20.0, 30.0]).validate()
@@ -889,7 +894,7 @@ def test_asset_pool_exposes_the_rust_collateral_analytics() -> None:
     assert stats.diversity_score == pool.diversity_score()
     assert stats.weighted_avg_maturity == pool.weighted_avg_maturity(CLOSE)
     assert stats.defaulted_balance_pct == pytest.approx(20.0)
-    assert PoolStats.from_json(stats.to_json()).to_dict() == stats.to_dict()
+    assert PoolStats.from_json(stats.to_json()).to_json() == stats.to_json()
     assert stats.to_pandas().columns[0] == "wac"
     assert stats.to_arrow().column_names()[0] == "wac"
     assert stats.to_polars().columns[0] == "wac"
@@ -963,7 +968,7 @@ def test_recovery_only_configuration_is_reported_and_fully_disabled(recovery: di
 
 def test_period_detail_reconciles_with_tranche_flows_on_a_called_deal() -> None:
     """The 2028 call redeems outside the waterfall; the period record still adds up."""
-    run = _clo().run_simulation(_market(), CLOSE).to_dict()
+    run = json.loads(_clo().run_simulation(_market(), CLOSE).to_json())
     periods = run["diagnostics"]["periods"]
     assert run["diagnostics"]["periods"][-1]["non_waterfall_payments"]
     assert {p["source"] for p in periods[-1]["non_waterfall_payments"]} == {"redemption"}
@@ -1018,7 +1023,7 @@ def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
         ("D", 200.0, "Z", "Retail", "CCC", True),
         ("E", 100.0, None, None, None, False),
     ]
-    spec = PoolAsset.fixed_rate_bond("T", usd(1.0), 0.05, MATURITY, DayCount.ACT_360).to_dict()
+    spec = json.loads(PoolAsset.fixed_rate_bond("T", usd(1.0), 0.05, MATURITY, DayCount.ACT_360).to_json())
     assets = [
         {
             **spec,
@@ -1038,7 +1043,7 @@ def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
     assert isinstance(report, PoolReport)
     assert report.total_balance.amount == 1000.0
     assert isinstance(report.stats, PoolStats)
-    assert report.stats.to_dict() == calculate_pool_stats(pool, CLOSE).to_dict()
+    assert report.stats.to_json() == calculate_pool_stats(pool, CLOSE).to_json()
     assert report.warf == pytest.approx((400 * 1350 + 300 * 2720 + 100 * 3650) / 800)
 
     assert all(isinstance(row, PoolConcentrationEntry) for row in report.by_obligor)
@@ -1054,8 +1059,8 @@ def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
     assert report.to_arrow().num_rows == len(frame)
     assert report.to_polars().height == len(frame)
 
-    assert PoolReport.from_json(report.to_json()).to_dict() == report.to_dict()
-    assert pickle.loads(pickle.dumps(report)).to_dict() == report.to_dict()  # noqa: S301
+    assert PoolReport.from_json(report.to_json()).to_json() == report.to_json()
+    assert pickle.loads(pickle.dumps(report)).to_json() == report.to_json()  # noqa: S301
 
 
 def test_standalone_tranche_prices_the_same_cashflows_inside_a_portfolio() -> None:

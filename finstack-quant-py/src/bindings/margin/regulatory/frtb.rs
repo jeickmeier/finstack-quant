@@ -44,8 +44,7 @@ crate::bindings::macros::wire_methods!(
     DrcPosition,
     "DrcPosition",
     module = "finstack_quant.margin._regulatory.frtb",
-    validate,
-    to_dict
+    validate
 );
 
 #[pymethods]

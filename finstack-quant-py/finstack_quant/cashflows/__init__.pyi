@@ -1,9 +1,10 @@
 """
-Cashflow schedule construction (typed and JSON), validation, and dated-flow extraction.
+Cashflow schedule construction, accrual, and aggregation.
 
 Root bindings for ``finstack-quant-cashflows``. Build schedules from a
-``CashflowScheduleBuildSpec``, validate canonical payloads, extract dated flows,
-and compute accrued interest.
+``CashflowScheduleBuildSpec`` with :func:`build_cashflow_schedule`, assemble
+schedules with :mod:`finstack_quant.cashflows.builder`, and compute accrual or
+period aggregations with the domain submodules.
 
 Examples:
 >>> import datetime
@@ -23,22 +24,14 @@ from finstack_quant.cashflows import fixings as fixings
 from finstack_quant.cashflows import schema as schema
 
 from finstack_quant.cashflows._schedule_json import (
-    ScheduleBuildOpts as ScheduleBuildOpts,
     build_cashflow_schedule as build_cashflow_schedule,
-    dated_flows as dated_flows,
-    schedule_from_dated_flows as schedule_from_dated_flows,
-    schedule_from_classified_flows as schedule_from_classified_flows,
 )
 
 __all__ = [
-    "ScheduleBuildOpts",
     "accrual",
     "aggregation",
     "build_cashflow_schedule",
     "builder",
     "fixings",
-    "dated_flows",
-    "schedule_from_classified_flows",
-    "schedule_from_dated_flows",
     "schema",
 ]

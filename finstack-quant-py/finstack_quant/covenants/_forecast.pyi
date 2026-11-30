@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
@@ -35,49 +35,57 @@ class CovenantForecastConfig:
 
     def __init__(
         self,
-        stochastic: bool | None = None,
-        num_paths: int | None = None,
+        *,
+        scope: Literal["maintenance", "incurrence"] = "maintenance",
+        stochastic: bool = False,
+        num_paths: int = 0,
         volatility: float | None = None,
         random_seed: int | None = None,
-        antithetic: bool | None = None,
+        antithetic: bool = False,
         reference_date: DateLike | None = None,
-        breach_probability_threshold: float | None = None,
+        breach_probability_threshold: float = 0.05,
     ) -> None:
         """
-        Create a forecast configuration.
+        Create a forecast configuration from canonical keyword fields.
+
+        The keywords are read as one mapping into the Rust
+        ``CovenantForecastConfig``, which rejects unknown keywords and fills
+        omitted fields from Rust defaults.
 
         Parameters
         ----------
-        stochastic : bool | None
+        scope : Literal["maintenance", "incurrence"], default "maintenance"
+            Scope selected by batch forecasts: ``"maintenance"`` (default) or
+            ``"incurrence"``.
+        stochastic : bool, default False
             Use the lognormal stochastic overlay instead of deterministic
-            pass/fail probabilities. ``None`` uses Rust's deterministic default.
-        num_paths : int | None
+            pass/fail probabilities.
+        num_paths : int, default 0
             Monte Carlo path count; ``0`` selects analytic mode. MC requires at
-            least two independent samples, or two antithetic pairs. ``None``
-            uses the Rust default of zero paths.
-        volatility : float | None
+            least two independent samples, or two antithetic pairs.
+        volatility : float | None, default None
             Annualized lognormal volatility of the metric; required when
             ``stochastic`` is true.
-        random_seed : int | None
+        random_seed : int | None, default None
             Seed for Monte Carlo mode; ``None`` uses the crate default ``0``.
-        antithetic : bool | None
+        antithetic : bool, default False
             Simulate Monte Carlo paths in ``(Z, -Z)`` pairs; requires
-            ``num_paths > 0``. ``None`` uses Rust's unpaired default.
-        reference_date : datetime.date | str | None
+            ``num_paths > 0``.
+        reference_date : datetime.date | str | None, default None
             Anchor for ``sqrt(T)`` horizon scaling, typically the day before
             the first reporting period starts. Required for a stochastic
             :func:`forecast_covenant` / :func:`forecast_breaches`, which
             raise ``ValueError`` without it.
-        breach_probability_threshold : float | None
+        breach_probability_threshold : float, default 0.05
             Minimum breach probability (decimal) for :func:`forecast_breaches`
-            to report a date; must lie in ``[0, 1]``. ``None`` uses Rust's
-            ``0.05`` default.
+            to report a date; must lie in ``[0, 1]``.
 
         Raises
         ------
         ValueError
-            If ``reference_date`` is a non-ISO string. Other invalid
-            combinations (missing volatility, antithetic without paths,
+            If an unknown keyword is supplied, ``scope`` is unrecognized, or
+            ``reference_date`` is a non-ISO string. Other invalid combinations
+            (missing volatility, antithetic without paths,
             threshold outside ``[0, 1]``) raise ``ValueError`` at forecast time.
         """
 

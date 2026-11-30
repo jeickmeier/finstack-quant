@@ -33,19 +33,27 @@ macro_rules! define_step_params {
                 $name,
                 schema::$native,
                 $py_name,
-                module = "finstack_quant.calibration._step_params",
-                to_dict
+                module = "finstack_quant.calibration._step_params"
             );
         )*
 
-        /// Extract the step parameters held by a native params object.
+        /// Extract the step parameters held by a native params object or its tagged wire dict.
         pub(super) fn extract(value: &Bound<'_, PyAny>) -> PyResult<StepParams> {
             $(
                 if let Ok(params) = value.cast::<$name>() {
                     return Ok(StepParams::$variant(params.borrow().inner.clone()));
                 }
             )*
-            Err(type_error("expected a native calibration step parameter object"))
+            if let Ok(dict) = value.cast::<PyDict>() {
+                return crate::bindings::json_bridge::py_to_serde(
+                    value.py(),
+                    dict.as_any(),
+                    "StepParams",
+                );
+            }
+            Err(type_error(
+                "expected a native calibration step parameter object or a tagged StepParams dict",
+            ))
         }
 
         pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

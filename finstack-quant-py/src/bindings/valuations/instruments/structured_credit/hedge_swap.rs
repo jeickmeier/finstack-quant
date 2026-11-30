@@ -27,8 +27,7 @@ crate::bindings::macros::wire_methods!(
     PyHedgeSwap,
     HedgeSwap,
     "HedgeSwap",
-    module = "finstack_quant.valuations.instruments._structured_credit.hedge_swap",
-    to_dict
+    module = "finstack_quant.valuations.instruments._structured_credit.hedge_swap"
 );
 
 #[pymethods]

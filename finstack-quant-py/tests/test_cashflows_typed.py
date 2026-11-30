@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import math
 import pickle
 from typing import TYPE_CHECKING, ClassVar
@@ -667,10 +668,10 @@ class TestBuilderSpecs:
 
         psa = PrepaymentModelSpec.psa(1.0)
         assert psa.smm(30) > psa.smm(1)
-        assert PrepaymentModelSpec.constant_cpr(0.06).to_dict()["cpr"] == pytest.approx(0.06)
+        assert json.loads(PrepaymentModelSpec.constant_cpr(0.06).to_json())["cpr"] == pytest.approx(0.06)
         sda = DefaultModelSpec.sda(1.0)
         assert sda.mdr(30) > sda.mdr(1)
-        assert DefaultModelSpec.constant_cdr(0.02).to_dict()["cdr"] == pytest.approx(0.02)
+        assert json.loads(DefaultModelSpec.constant_cdr(0.02).to_json())["cdr"] == pytest.approx(0.02)
         rec = RecoveryModelSpec(rate=0.40, recovery_lag=12)
         rec.validate()
         assert rec.recovery_lag == 12
@@ -1346,11 +1347,9 @@ class TestTypedJsonEquivalence:
         assert typed.amount == pytest.approx(12_500.0, abs=1e-6)
 
     def test_dated_flows_are_the_cash_settlement_rows(self) -> None:
-        from finstack_quant.cashflows import dated_flows
-
         schedule = TestCashFlowBuilder._quarterly_bond()
         typed_cash = [f for f in schedule.get_flows() if f.kind.is_cash_settlement()]
-        assert len(dated_flows(schedule)) == len(typed_cash)
+        assert len(schedule.dated_flows()) == len(typed_cash)
 
 
 class TestTypedTwinsAndWire:
@@ -1372,7 +1371,7 @@ class TestTypedTwinsAndWire:
     def test_build_cashflow_schedule_from_a_dict_spec(self) -> None:
         import json
 
-        from finstack_quant.cashflows import build_cashflow_schedule, dated_flows
+        from finstack_quant.cashflows import build_cashflow_schedule
         from finstack_quant.cashflows.builder import CashFlowSchedule
 
         spec = {
@@ -1394,26 +1393,18 @@ class TestTypedTwinsAndWire:
         }
         typed = build_cashflow_schedule(spec)
         assert len(typed.get_flows()) == len(json.loads(typed.to_json())["flows"])
-        flows = dated_flows(typed)
+        flows = typed.dated_flows()
         assert flows
         assert isinstance(flows[0][1], Money)
-        assert dated_flows(CashFlowSchedule.from_json(typed.to_json())) == flows
+        assert CashFlowSchedule.from_json(typed.to_json()).dated_flows() == flows
 
     def test_schedule_from_flows_and_meta(self) -> None:
         import pickle
 
-        from finstack_quant.cashflows import (
-            ScheduleBuildOpts,
-            schedule_from_classified_flows,
-            schedule_from_dated_flows,
-        )
         from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
         from finstack_quant.core.cashflow import CashFlow, CFKind
         from finstack_quant.core.dates import DayCount
 
-        dated = [(dt.date(2025, 6, 15), Money(100.0, "USD"))]
-        s1 = schedule_from_dated_flows(dated, "fixed", DayCount.ACT_360)
-        assert s1.get_flows()[0].kind == CFKind.FIXED
         # A PIK row is a noncash balance event: zero cash, explicit capitalization.
         flow = CashFlow(
             dt.date(2025, 6, 15),
@@ -1422,8 +1413,9 @@ class TestTypedTwinsAndWire:
             0.0,
             principal=(Money(100.0, "USD"), dt.date(2025, 6, 15)),
         )
-        opts = ScheduleBuildOpts(notional_hint=Money(500.0, "USD"), meta=CashFlowMeta("projected"))
-        s2 = schedule_from_classified_flows([flow], DayCount.ACT_360, opts)
+        s2 = CashFlowSchedule.from_flows(
+            [flow], Notional.par(500.0, "USD"), DayCount.ACT_360, CashFlowMeta("projected")
+        )
         assert s2.get_notional().initial.amount == pytest.approx(500.0)
         assert s2.get_meta().representation == "projected"
         assert s2.with_representation("placeholder").get_meta().representation == "placeholder"
@@ -1948,9 +1940,6 @@ def test_recovery_rate_rejects_zero_seasoning() -> None:
 
 
 def test_serde_backed_cashflow_values_round_trip() -> None:
-    from decimal import Decimal
-
-    from finstack_quant.cashflows import ScheduleBuildOpts
     from finstack_quant.cashflows.builder import (
         CashFlowMeta,
         CouponType,
@@ -1960,15 +1949,12 @@ def test_serde_backed_cashflow_values_round_trip() -> None:
     from finstack_quant.cashflows.fixings import ProjectedFixing
 
     fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-03-04", 0.0325)
-    opts = ScheduleBuildOpts(
-        notional_hint=Money.from_decimal(Decimal("100.00000000000001"), "USD"),
-        meta=CashFlowMeta(projected_fixings=[fixing]),
-    )
+    meta = CashFlowMeta(projected_fixings=[fixing])
     values = (
         fixing,
         ProjectedFixing("FIXING:USD-SOFR", "2025-03-04"),
-        opts,
-        ScheduleBuildOpts(),
+        meta,
+        CashFlowMeta(),
         CouponType.split("0.1234567890123456789", "0.8765432109876543211"),
         FloatingLegCompounding.compounded_with_observation_shift(2),
         FloatingRateFallback.fixed_rate("0.0325000000000000001"),
@@ -1977,22 +1963,19 @@ def test_serde_backed_cashflow_values_round_trip() -> None:
         restored = pickle.loads(pickle.dumps(value))  # noqa: S301
         assert type(restored) is type(value)
         assert restored.to_json() == value.to_json()
-    restored_opts = ScheduleBuildOpts.from_json(opts.to_json())
-    assert restored_opts.notional_hint is not None
-    assert restored_opts.notional_hint.amount_decimal == Decimal("100.00000000000001")
-    assert restored_opts.meta.projected_fixings[0].value == pytest.approx(0.0325)
+    restored_meta = CashFlowMeta.from_json(meta.to_json())
+    assert restored_meta.projected_fixings[0].value == pytest.approx(0.0325)
 
 
 def test_nonfinite_projected_fixing_cannot_be_saved_as_absent() -> None:
-    from finstack_quant.cashflows import ScheduleBuildOpts
     from finstack_quant.cashflows.builder import CashFlowMeta
     from finstack_quant.cashflows.fixings import ProjectedFixing
 
     fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-03-04", float("nan"))
     with pytest.raises(ValueError, match="projected fixing value must be finite"):
         fixing.to_json()
-    opts = ScheduleBuildOpts(meta=CashFlowMeta(projected_fixings=[fixing]))
+    meta = CashFlowMeta(projected_fixings=[fixing])
     with pytest.raises(ValueError, match="projected fixing value must be finite"):
-        opts.to_json()
+        meta.to_json()
     with pytest.raises(ValueError, match="unknown field"):
         ProjectedFixing.from_json('{"series_id":"FIXING:X","date":"2025-03-04","unknown":true}')
