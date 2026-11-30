@@ -10,8 +10,10 @@
 use super::engine::{PyCovenantEngine, extract_metric_frame};
 use super::spec::PyCovenantSpec;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::date_utils::{date_to_py, dates_to_pylist, py_to_date};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 use finstack_quant_covenants::{
     CovenantForecast, CovenantForecastConfig, DatedMetricSeries, FutureBreach,
@@ -86,47 +88,33 @@ impl PyCovenantForecastConfig {
             )?,
         )))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.reference_date")]
-    #[getter]
-    fn reference_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .reference_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyCovenantForecastConfig, "CovenantForecastConfig");
+serde_repr!(PyCovenantForecastConfig, "CovenantForecastConfig");
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantForecastConfig,
     CovenantForecastConfig,
     "CovenantForecastConfig",
     module = "finstack_quant.covenants._forecast"
 );
-crate::bindings::macros::py_getters!(PyCovenantForecastConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.scope")]
+py_getters!(PyCovenantForecastConfig("CovenantForecastConfig", module = "finstack_quant.covenants._forecast") |s| {
     scope -> PyResult<String> = crate::bindings::extract::label(&s.inner.scope);
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.stochastic")]
     stochastic -> bool = s.inner.stochastic;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.num_paths")]
     num_paths -> usize = s.inner.num_paths;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.volatility")]
     volatility -> Option<f64> = s.inner.volatility;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.random_seed")]
     random_seed -> Option<u64> = s.inner.random_seed;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.antithetic")]
     antithetic -> bool = s.inner.antithetic;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecastConfig.breach_probability_threshold")]
     breach_probability_threshold -> f64 = s.inner.breach_probability_threshold;
 });
+py_py_getters!(PyCovenantForecastConfig("CovenantForecastConfig", module = "finstack_quant.covenants._forecast") |s, py, 'py| {
+    reference_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .reference_date
+        .map(|date| date_to_py(py, date))
+        .transpose();
+});
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast")]
 #[pyclass(
     name = "CovenantForecast",
@@ -146,90 +134,43 @@ impl PyCovenantForecast {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantForecast,
     CovenantForecast,
     "CovenantForecast",
     module = "finstack_quant.covenants._forecast"
 );
-crate::bindings::macros::py_getters!(PyCovenantForecast |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.covenant_id")]
+py_getters!(PyCovenantForecast("CovenantForecast", module = "finstack_quant.covenants._forecast") |s| {
     covenant_id -> &str = &s.inner.covenant_id;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.covenant_description")]
     covenant_description -> &str = &s.inner.covenant_description;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.comparator")]
     comparator -> PyResult<String> = crate::bindings::extract::label(&s.inner.comparator);
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.projected_values")]
     projected_values -> Vec<Option<f64>> = s.inner.projected_values.clone();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.thresholds")]
     thresholds -> Vec<f64> = s.inner.thresholds.clone();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.headroom")]
     headroom -> Vec<Option<f64>> = s.inner.headroom.clone();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.headroom_raw")]
     headroom_raw -> Vec<Option<f64>> = s.inner.headroom_raw.clone();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.breach_probability")]
     breach_probability -> Vec<f64> = s.inner.breach_probability.clone();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.breach_probability_stderr")]
     breach_probability_stderr -> Vec<f64> = s.inner.breach_probability_stderr.clone();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.min_headroom_value")]
     min_headroom_value -> Option<f64> = s.inner.min_headroom_value;
 });
+py_py_getters!(PyCovenantForecast("CovenantForecast", module = "finstack_quant.covenants._forecast") |s, py, 'py| {
+    test_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.test_dates);
+    first_breach_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .first_breach_date
+        .map(|date| date_to_py(py, date))
+        .transpose();
+    min_headroom_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .min_headroom_date
+        .map(|date| date_to_py(py, date))
+        .transpose();
+});
+serde_repr!(PyCovenantForecast, "CovenantForecast");
 
 #[pymethods]
 impl PyCovenantForecast {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.test_dates")]
-    #[getter]
-    fn test_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        self.inner
-            .test_dates
-            .iter()
-            .map(|date| date_to_py(py, *date))
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.first_breach_date")]
-    #[getter]
-    fn first_breach_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .first_breach_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast.min_headroom_date")]
-    #[getter]
-    fn min_headroom_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .min_headroom_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
-
     fn __len__(&self) -> usize {
         self.inner.test_dates.len()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CovenantForecast(covenant_id={:?}, periods={}, first_breach_date={}, min_headroom_value={})",
-            self.inner.covenant_id,
-            self.inner.test_dates.len(),
-            self.inner
-                .first_breach_date
-                .map_or("None".to_string(), |d| format!("\"{d}\"")),
-            self.inner
-                .min_headroom_value
-                .map_or("None".to_string(), |v| v.to_string()),
-        )
     }
 }
 
@@ -265,45 +206,25 @@ impl PyFutureBreach {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyFutureBreach,
     FutureBreach,
     "FutureBreach",
     module = "finstack_quant.covenants._forecast"
 );
-crate::bindings::macros::py_getters!(PyFutureBreach |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.covenant_id")]
+py_getters!(PyFutureBreach("FutureBreach", module = "finstack_quant.covenants._forecast") |s| {
     covenant_id -> &str = &s.inner.covenant_id;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.covenant_description")]
     covenant_description -> &str = &s.inner.covenant_description;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.projected_value")]
     projected_value -> Option<f64> = s.inner.projected_value;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.threshold")]
     threshold -> f64 = s.inner.threshold;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.headroom")]
     headroom -> Option<f64> = s.inner.headroom;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.headroom_raw")]
     headroom_raw -> Option<f64> = s.inner.headroom_raw;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.breach_probability")]
     breach_probability -> f64 = s.inner.breach_probability;
 });
-
-#[pymethods]
-impl PyFutureBreach {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "FutureBreach.breach_date")]
-    #[getter]
-    fn breach_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.breach_date)
-    }
-}
-
-crate::bindings::macros::serde_repr!(PyFutureBreach, "FutureBreach");
+py_py_getters!(PyFutureBreach("FutureBreach", module = "finstack_quant.covenants._forecast") |s, py, 'py| {
+    breach_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.breach_date);
+});
+serde_repr!(PyFutureBreach, "FutureBreach");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "forecast_covenant")]
 #[pyfunction]

@@ -11,8 +11,9 @@
 
 use crate::bindings::core::rating_scales::{PyRatingScaleEntry, PyRatingScaleRegistry};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
-use crate::bindings::pydoc::pydoc;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use finstack_quant_statements_analytics::extensions as rust_scorecards;
@@ -56,48 +57,22 @@ impl PyScorecardMetric {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.inner.name
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.formula")]
-    #[getter]
-    fn formula(&self) -> &str {
-        &self.inner.formula
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.weight")]
-    #[getter]
-    fn weight(&self) -> f64 {
-        self.inner.weight
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.description")]
-    #[getter]
-    fn description(&self) -> Option<&str> {
-        self.inner.description.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardMetric.thresholds")]
-    #[getter]
-    fn thresholds(&self) -> std::collections::BTreeMap<String, (f64, f64)> {
-        self.inner
-            .thresholds
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ScorecardMetric(name='{}', weight={})",
-            self.inner.name, self.inner.weight
-        )
-    }
 }
+
+py_getters!(PyScorecardMetric("ScorecardMetric", module = "finstack_quant.statements_analytics._scorecards") |s| {
+    name -> &str = &s.inner.name;
+    formula -> &str = &s.inner.formula;
+    weight -> f64 = s.inner.weight;
+    description -> Option<&str> = s.inner.description.as_deref();
+    thresholds -> std::collections::BTreeMap<String, (f64, f64)> = s
+        .inner
+        .thresholds
+        .iter()
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
+});
+
+serde_repr!(PyScorecardMetric, "ScorecardMetric");
 
 wire_methods!(
     PyScorecardMetric,
@@ -138,52 +113,28 @@ impl PyScorecardConfig {
         }
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.rating_scale")]
-    #[getter]
-    fn rating_scale(&self) -> &str {
-        &self.inner.rating_scale
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.min_rating")]
-    #[getter]
-    fn min_rating(&self) -> Option<&str> {
-        self.inner.min_rating.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.period")]
-    #[getter]
-    fn period(&self) -> Option<&str> {
-        self.inner.period.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.metrics")]
-    #[getter]
-    fn metrics(&self) -> Vec<PyScorecardMetric> {
-        self.inner
-            .metrics
-            .iter()
-            .cloned()
-            .map(|inner| PyScorecardMetric { inner })
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardConfig.validate")]
     fn validate(&self, registry: PyRef<'_, PyRatingScaleRegistry>) -> PyResult<()> {
         self.inner
             .validate(&registry.inner)
             .map_err(crate::errors::statements_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ScorecardConfig(rating_scale='{}', metrics={}, min_rating={:?}, period={:?})",
-            self.inner.rating_scale,
-            self.inner.metrics.len(),
-            self.inner.min_rating,
-            self.inner.period
-        )
-    }
 }
+
+py_getters!(PyScorecardConfig("ScorecardConfig", module = "finstack_quant.statements_analytics._scorecards") |s| {
+    rating_scale -> &str = &s.inner.rating_scale;
+    min_rating -> Option<&str> = s.inner.min_rating.as_deref();
+    period -> Option<&str> = s.inner.period.as_deref();
+    metrics -> Vec<PyScorecardMetric> = s
+        .inner
+        .metrics
+        .iter()
+        .cloned()
+        .map(|inner| PyScorecardMetric { inner })
+        .collect();
+});
+
+serde_repr!(PyScorecardConfig, "ScorecardConfig");
 
 wire_methods!(
     PyScorecardConfig,
@@ -205,36 +156,6 @@ pub struct PyScorecardReport {
 
 #[pymethods]
 impl PyScorecardReport {
-    #[doc = pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.status")]
-    #[getter]
-    fn status(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.status)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.message")]
-    #[getter]
-    fn message(&self) -> &str {
-        &self.inner.message
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.warnings")]
-    #[getter]
-    fn warnings(&self) -> Vec<String> {
-        self.inner.warnings.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.errors")]
-    #[getter]
-    fn errors(&self) -> Vec<String> {
-        self.inner.errors.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.data")]
-    #[getter]
-    fn data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.data)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._scorecards", "ScorecardReport.to_metric_scores_table")]
     fn to_metric_scores_table(&self) -> PyResult<PyArrowTable> {
         let table = self
@@ -243,16 +164,26 @@ impl PyScorecardReport {
             .map_err(crate::errors::core_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "ScorecardReport(status='{}', warnings={}, errors={})",
-            self.status()?,
-            self.inner.warnings.len(),
-            self.inner.errors.len()
-        ))
-    }
 }
+
+py_getters!(PyScorecardReport("ScorecardReport", module = "finstack_quant.statements_analytics._scorecards") |s| {
+    status -> PyResult<String> = crate::bindings::extract::label(&s.inner.status);
+    message -> &str = &s.inner.message;
+    warnings -> Vec<String> = s.inner.warnings.clone();
+    errors -> Vec<String> = s.inner.errors.clone();
+});
+
+serde_getters!(
+    PyScorecardReport(
+        "ScorecardReport",
+        module = "finstack_quant.statements_analytics._scorecards"
+    ) | s
+        | {
+            data = &s.inner.data;
+        }
+);
+
+serde_repr!(PyScorecardReport, "ScorecardReport");
 
 wire_methods!(
     PyScorecardReport,

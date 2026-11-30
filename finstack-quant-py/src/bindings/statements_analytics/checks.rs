@@ -7,7 +7,7 @@
 //! point takes the typed object or its dict; JSON text is loaded with the
 //! class's `from_json`.
 
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::statements::checks::{PyCheckReport, PyCheckSuiteSpec};
 use crate::bindings::statements::evaluator::PyStatementResult;
@@ -39,7 +39,7 @@ pub struct PyThreeStatementMapping {
     pub(crate) inner: ThreeStatementMapping,
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     PyThreeStatementMapping,
     "ThreeStatementMapping",
     field_order
@@ -57,196 +57,58 @@ impl PyThreeStatementMapping {
             crate::bindings::module_utils::fields_from_py(py, fields, "ThreeStatementMapping")?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cash_node")]
-    #[getter]
-    fn cash_node(&self) -> &str {
-        self.inner.cash_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.retained_earnings_node")]
-    #[getter]
-    fn retained_earnings_node(&self) -> &str {
-        self.inner.retained_earnings_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.net_income_node")]
-    #[getter]
-    fn net_income_node(&self) -> &str {
-        self.inner.net_income_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.assets_nodes")]
-    #[getter]
-    fn assets_nodes(&self) -> Vec<String> {
-        node_strings(&self.inner.assets_nodes)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.liabilities_nodes")]
-    #[getter]
-    fn liabilities_nodes(&self) -> Vec<String> {
-        node_strings(&self.inner.liabilities_nodes)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.equity_nodes")]
-    #[getter]
-    fn equity_nodes(&self) -> Vec<String> {
-        node_strings(&self.inner.equity_nodes)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.ppe_node")]
-    #[getter]
-    fn ppe_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.ppe_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.depreciation_node")]
-    #[getter]
-    fn depreciation_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.depreciation_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.interest_expense_node")]
-    #[getter]
-    fn interest_expense_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.interest_expense_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.tax_expense_node")]
-    #[getter]
-    fn tax_expense_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.tax_expense_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.pretax_income_node")]
-    #[getter]
-    fn pretax_income_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.pretax_income_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cfo_node")]
-    #[getter]
-    fn cfo_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.cfo_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cfi_node")]
-    #[getter]
-    fn cfi_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.cfi_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cff_node")]
-    #[getter]
-    fn cff_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.cff_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.total_cf_node")]
-    #[getter]
-    fn total_cf_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.total_cf_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.capex_node")]
-    #[getter]
-    fn capex_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.capex_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.dividends_node")]
-    #[getter]
-    fn dividends_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.dividends_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.ppe_additions_node")]
-    #[getter]
-    fn ppe_additions_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.ppe_additions_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.intangible_additions_node")]
-    #[getter]
-    fn intangible_additions_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.intangible_additions_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.dividends_equity_node")]
-    #[getter]
-    fn dividends_equity_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.dividends_equity_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.debt_balance_nodes")]
-    #[getter]
-    fn debt_balance_nodes(&self) -> Vec<NodePair> {
-        self.inner
-            .debt_balance_nodes
-            .iter()
-            .map(|(balance, rate)| (balance.to_string(), rate.as_ref().map(ToString::to_string)))
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.cs_interest_node")]
-    #[getter]
-    fn cs_interest_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.cs_interest_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.wc_change_cf_node")]
-    #[getter]
-    fn wc_change_cf_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.wc_change_cf_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.current_assets_nodes")]
-    #[getter]
-    fn current_assets_nodes(&self) -> Vec<String> {
-        node_strings(&self.inner.current_assets_nodes)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.current_liabilities_nodes")]
-    #[getter]
-    fn current_liabilities_nodes(&self) -> Vec<String> {
-        node_strings(&self.inner.current_liabilities_nodes)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.config")]
-    #[getter]
-    fn config(&self) -> crate::bindings::statements::checks::PyCheckConfig {
-        crate::bindings::statements::checks::PyCheckConfig::from_inner(self.inner.config.clone())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.opening_cash")]
-    #[getter]
-    fn opening_cash<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .opening_cash
-            .as_ref()
-            .map(|opening| crate::bindings::json_bridge::serde_to_py(py, opening))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.opening_retained_earnings")]
-    #[getter]
-    fn opening_retained_earnings<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .opening_retained_earnings
-            .as_ref()
-            .map(|opening| crate::bindings::json_bridge::serde_to_py(py, opening))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "ThreeStatementMapping.all_nodes")]
-    #[getter]
-    fn all_nodes(&self) -> Vec<String> {
-        node_strings(&self.inner.all_nodes())
-    }
 }
+
+py_getters!(PyThreeStatementMapping("ThreeStatementMapping", module = "finstack_quant.statements_analytics._checks") |s| {
+    cash_node -> &str = s.inner.cash_node.as_str();
+    retained_earnings_node -> &str = s.inner.retained_earnings_node.as_str();
+    net_income_node -> &str = s.inner.net_income_node.as_str();
+    assets_nodes -> Vec<String> = node_strings(&s.inner.assets_nodes);
+    liabilities_nodes -> Vec<String> = node_strings(&s.inner.liabilities_nodes);
+    equity_nodes -> Vec<String> = node_strings(&s.inner.equity_nodes);
+    ppe_node -> Option<&str> = opt_node_str(&s.inner.ppe_node);
+    depreciation_node -> Option<&str> = opt_node_str(&s.inner.depreciation_node);
+    interest_expense_node -> Option<&str> = opt_node_str(&s.inner.interest_expense_node);
+    tax_expense_node -> Option<&str> = opt_node_str(&s.inner.tax_expense_node);
+    pretax_income_node -> Option<&str> = opt_node_str(&s.inner.pretax_income_node);
+    cfo_node -> Option<&str> = opt_node_str(&s.inner.cfo_node);
+    cfi_node -> Option<&str> = opt_node_str(&s.inner.cfi_node);
+    cff_node -> Option<&str> = opt_node_str(&s.inner.cff_node);
+    total_cf_node -> Option<&str> = opt_node_str(&s.inner.total_cf_node);
+    capex_node -> Option<&str> = opt_node_str(&s.inner.capex_node);
+    dividends_node -> Option<&str> = opt_node_str(&s.inner.dividends_node);
+    ppe_additions_node -> Option<&str> = opt_node_str(&s.inner.ppe_additions_node);
+    intangible_additions_node -> Option<&str> = opt_node_str(&s.inner.intangible_additions_node);
+    dividends_equity_node -> Option<&str> = opt_node_str(&s.inner.dividends_equity_node);
+    debt_balance_nodes -> Vec<NodePair> = s
+        .inner
+        .debt_balance_nodes
+        .iter()
+        .map(|(balance, rate)| (balance.to_string(), rate.as_ref().map(ToString::to_string)))
+        .collect();
+    cs_interest_node -> Option<&str> = opt_node_str(&s.inner.cs_interest_node);
+    wc_change_cf_node -> Option<&str> = opt_node_str(&s.inner.wc_change_cf_node);
+    current_assets_nodes -> Vec<String> = node_strings(&s.inner.current_assets_nodes);
+    current_liabilities_nodes -> Vec<String> = node_strings(&s.inner.current_liabilities_nodes);
+    config -> crate::bindings::statements::checks::PyCheckConfig =
+        crate::bindings::statements::checks::PyCheckConfig::from_inner(s.inner.config.clone());
+    all_nodes -> Vec<String> = node_strings(&s.inner.all_nodes());
+});
+
+py_py_getters!(PyThreeStatementMapping("ThreeStatementMapping", module = "finstack_quant.statements_analytics._checks") |s, py, 'py| {
+    opening_cash -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .opening_cash
+        .as_ref()
+        .map(|opening| crate::bindings::json_bridge::serde_to_py(py, opening))
+        .transpose();
+    opening_retained_earnings -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .opening_retained_earnings
+        .as_ref()
+        .map(|opening| crate::bindings::json_bridge::serde_to_py(py, opening))
+        .transpose();
+});
 
 wire_methods!(
     PyThreeStatementMapping,
@@ -266,7 +128,7 @@ pub struct PyCreditMapping {
     pub(crate) inner: CreditMapping,
 }
 
-crate::bindings::macros::serde_repr!(PyCreditMapping, "CreditMapping", field_order);
+serde_repr!(PyCreditMapping, "CreditMapping", field_order);
 
 #[pymethods]
 impl PyCreditMapping {
@@ -280,61 +142,20 @@ impl PyCreditMapping {
             crate::bindings::module_utils::fields_from_py(py, fields, "CreditMapping")?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.debt_node")]
-    #[getter]
-    fn debt_node(&self) -> &str {
-        self.inner.debt_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.ebitda_node")]
-    #[getter]
-    fn ebitda_node(&self) -> &str {
-        self.inner.ebitda_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.interest_expense_node")]
-    #[getter]
-    fn interest_expense_node(&self) -> &str {
-        self.inner.interest_expense_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.fcf_node")]
-    #[getter]
-    fn fcf_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.fcf_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.cash_node")]
-    #[getter]
-    fn cash_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.cash_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.cash_burn_node")]
-    #[getter]
-    fn cash_burn_node(&self) -> Option<&str> {
-        opt_node_str(&self.inner.cash_burn_node)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.leverage_warn")]
-    #[getter]
-    fn leverage_warn(&self) -> Option<(f64, f64)> {
-        self.inner.leverage_warn
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.coverage_min_warn")]
-    #[getter]
-    fn coverage_min_warn(&self) -> Option<f64> {
-        self.inner.coverage_min_warn
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "CreditMapping.config")]
-    #[getter]
-    fn config(&self) -> crate::bindings::statements::checks::PyCheckConfig {
-        crate::bindings::statements::checks::PyCheckConfig::from_inner(self.inner.config.clone())
-    }
 }
+
+py_getters!(PyCreditMapping("CreditMapping", module = "finstack_quant.statements_analytics._checks") |s| {
+    debt_node -> &str = s.inner.debt_node.as_str();
+    ebitda_node -> &str = s.inner.ebitda_node.as_str();
+    interest_expense_node -> &str = s.inner.interest_expense_node.as_str();
+    fcf_node -> Option<&str> = opt_node_str(&s.inner.fcf_node);
+    cash_node -> Option<&str> = opt_node_str(&s.inner.cash_node);
+    cash_burn_node -> Option<&str> = opt_node_str(&s.inner.cash_burn_node);
+    leverage_warn -> Option<(f64, f64)> = s.inner.leverage_warn;
+    coverage_min_warn -> Option<f64> = s.inner.coverage_min_warn;
+    config -> crate::bindings::statements::checks::PyCheckConfig =
+        crate::bindings::statements::checks::PyCheckConfig::from_inner(s.inner.config.clone());
+});
 
 wire_methods!(
     PyCreditMapping,

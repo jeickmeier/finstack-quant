@@ -2,7 +2,7 @@
 
 use crate::bindings::dataframe_utils::{is_bool_scalar, is_missing_cell};
 use crate::bindings::extract::label;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::extract_typed_or_serde;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_statements_analytics::analysis::{
@@ -90,40 +90,19 @@ impl PyCompanyMetrics {
         Ok(Self { inner })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "CompanyMetrics.id")]
-    #[getter]
-    fn id(&self) -> &str {
-        self.inner.id.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "CompanyMetrics.tags")]
-    #[getter]
-    fn tags(&self) -> Vec<String> {
-        self.inner.attributes.tags.iter().cloned().collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "CompanyMetrics.meta")]
-    #[getter]
-    fn meta(&self) -> BTreeMap<String, String> {
-        self.inner.attributes.meta.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "CompanyMetrics.custom")]
-    #[getter]
-    fn custom(&self) -> Vec<(String, f64)> {
-        self.inner
-            .custom
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "CompanyMetrics.get")]
     #[pyo3(text_signature = "($self, name)")]
     fn get(&self, name: &str) -> Option<f64> {
         self.inner.get(name)
     }
 }
+
+py_getters!(PyCompanyMetrics("CompanyMetrics", module = "finstack_quant.statements_analytics._comps.peers") |s| {
+    id -> &str = s.inner.id.as_str();
+    tags -> Vec<String> = s.inner.attributes.tags.iter().cloned().collect();
+    meta -> BTreeMap<String, String> = s.inner.attributes.meta.clone();
+    custom -> Vec<(String, f64)> = s.inner.custom.iter().map(|(k, v)| (k.clone(), *v)).collect();
+});
 
 wire_methods!(
     PyCompanyMetrics,
@@ -192,66 +171,24 @@ impl PyPeerFilter {
         Ok(Self { inner })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.gics_sectors")]
-    #[getter]
-    fn gics_sectors(&self) -> Vec<String> {
-        self.inner.gics_sectors.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.gics_industries")]
-    #[getter]
-    fn gics_industries(&self) -> Vec<String> {
-        self.inner.gics_industries.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.countries")]
-    #[getter]
-    fn countries(&self) -> Vec<String> {
-        self.inner.countries.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.market_cap_min")]
-    #[getter]
-    fn market_cap_min(&self) -> Option<f64> {
-        self.inner.market_cap_min
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.market_cap_max")]
-    #[getter]
-    fn market_cap_max(&self) -> Option<f64> {
-        self.inner.market_cap_max
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.ratings")]
-    #[getter]
-    fn ratings(&self) -> Vec<String> {
-        self.inner.ratings.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.required_tags")]
-    #[getter]
-    fn required_tags(&self) -> Vec<String> {
-        self.inner.required_tags.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.excluded_tags")]
-    #[getter]
-    fn excluded_tags(&self) -> Vec<String> {
-        self.inner.excluded_tags.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.selectors")]
-    #[getter]
-    fn selectors(&self) -> Vec<String> {
-        self.inner.selectors.clone()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerFilter.accepts")]
     #[pyo3(text_signature = "($self, company)")]
     fn accepts(&self, company: &PyCompanyMetrics) -> bool {
         self.inner.accepts(&company.inner)
     }
 }
+
+py_getters!(PyPeerFilter("PeerFilter", module = "finstack_quant.statements_analytics._comps.peers") |s| {
+    gics_sectors -> Vec<String> = s.inner.gics_sectors.clone();
+    gics_industries -> Vec<String> = s.inner.gics_industries.clone();
+    countries -> Vec<String> = s.inner.countries.clone();
+    market_cap_min -> Option<f64> = s.inner.market_cap_min;
+    market_cap_max -> Option<f64> = s.inner.market_cap_max;
+    ratings -> Vec<String> = s.inner.ratings.clone();
+    required_tags -> Vec<String> = s.inner.required_tags.clone();
+    excluded_tags -> Vec<String> = s.inner.excluded_tags.clone();
+    selectors -> Vec<String> = s.inner.selectors.clone();
+});
 
 wire_methods!(
     PyPeerFilter,
@@ -414,47 +351,24 @@ impl PyPeerSet {
         });
         Self::from_company_rows(companies, subject_id, period_basis)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerSet.subject")]
-    #[getter]
-    fn subject(&self) -> PyCompanyMetrics {
-        PyCompanyMetrics {
-            inner: self.inner.subject.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerSet.peers")]
-    #[getter]
-    fn peers(&self) -> Vec<PyCompanyMetrics> {
-        self.inner
-            .peers
-            .iter()
-            .cloned()
-            .map(|inner| PyCompanyMetrics { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerSet.period_basis")]
-    #[getter]
-    fn period_basis(&self) -> PyResult<String> {
-        period_basis_label(&self.inner.period_basis)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.peers", "PeerSet.peer_count")]
-    #[getter]
-    fn peer_count(&self) -> usize {
-        self.inner.peer_count()
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "PeerSet(subject='{}', peers={}, period_basis='{}')",
-            self.inner.subject.id,
-            self.inner.peers.len(),
-            self.period_basis()?
-        ))
-    }
 }
+
+py_getters!(PyPeerSet("PeerSet", module = "finstack_quant.statements_analytics._comps.peers") |s| {
+    subject -> PyCompanyMetrics = PyCompanyMetrics {
+        inner: s.inner.subject.clone(),
+    };
+    peers -> Vec<PyCompanyMetrics> = s
+        .inner
+        .peers
+        .iter()
+        .cloned()
+        .map(|inner| PyCompanyMetrics { inner })
+        .collect();
+    period_basis -> PyResult<String> = period_basis_label(&s.inner.period_basis);
+    peer_count -> usize = s.inner.peer_count();
+});
+
+serde_repr!(PyPeerSet, "PeerSet");
 
 wire_methods!(
     PyPeerSet,

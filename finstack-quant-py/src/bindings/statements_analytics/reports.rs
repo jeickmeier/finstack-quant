@@ -7,7 +7,7 @@
 //! implementation.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::errors::core_to_py;
@@ -31,40 +31,20 @@ pub struct PyCreditAssessmentPoint {
     pub(crate) inner: CreditAssessmentPoint,
 }
 
-crate::bindings::macros::serde_repr!(PyCreditAssessmentPoint, "CreditAssessmentPoint");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyCreditAssessmentPoint, "CreditAssessmentPoint");
+wire_methods!(
     PyCreditAssessmentPoint,
     CreditAssessmentPoint,
     "CreditAssessmentPoint",
     module = "finstack_quant.statements_analytics._reports"
 );
 
-#[pymethods]
-impl PyCreditAssessmentPoint {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.period")]
-    #[getter]
-    fn period(&self) -> &str {
-        &self.inner.period
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.leverage_ratio")]
-    #[getter]
-    fn leverage_ratio(&self) -> Option<f64> {
-        self.inner.leverage_ratio
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.interest_coverage")]
-    #[getter]
-    fn interest_coverage(&self) -> Option<f64> {
-        self.inner.interest_coverage
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessmentPoint.free_cash_flow")]
-    #[getter]
-    fn free_cash_flow(&self) -> Option<f64> {
-        self.inner.free_cash_flow
-    }
-}
+py_getters!(PyCreditAssessmentPoint("CreditAssessmentPoint", module = "finstack_quant.statements_analytics._reports") |s| {
+    period -> &str = &s.inner.period;
+    leverage_ratio -> Option<f64> = s.inner.leverage_ratio;
+    interest_coverage -> Option<f64> = s.inner.interest_coverage;
+    free_cash_flow -> Option<f64> = s.inner.free_cash_flow;
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment")]
 #[pyclass(
@@ -78,50 +58,29 @@ pub struct PyCreditAssessment {
     pub(crate) inner: CreditAssessment,
 }
 
-crate::bindings::macros::serde_repr!(PyCreditAssessment, "CreditAssessment", field_order);
+serde_repr!(PyCreditAssessment, "CreditAssessment", field_order);
 
 #[pymethods]
 impl PyCreditAssessment {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.period")]
-    #[getter]
-    fn period(&self) -> &str {
-        &self.inner.period
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.leverage_ratio")]
-    #[getter]
-    fn leverage_ratio(&self) -> Option<f64> {
-        self.inner.leverage_ratio
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.interest_coverage")]
-    #[getter]
-    fn interest_coverage(&self) -> Option<f64> {
-        self.inner.interest_coverage
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.free_cash_flow")]
-    #[getter]
-    fn free_cash_flow(&self) -> Option<f64> {
-        self.inner.free_cash_flow
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.series")]
-    #[getter]
-    fn series(&self) -> Vec<PyCreditAssessmentPoint> {
-        self.inner
-            .series
-            .iter()
-            .cloned()
-            .map(|inner| PyCreditAssessmentPoint { inner })
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "CreditAssessment.to_text")]
     fn to_text(&self) -> String {
         self.inner.to_text()
     }
 }
+
+py_getters!(PyCreditAssessment("CreditAssessment", module = "finstack_quant.statements_analytics._reports") |s| {
+    period -> &str = &s.inner.period;
+    leverage_ratio -> Option<f64> = s.inner.leverage_ratio;
+    interest_coverage -> Option<f64> = s.inner.interest_coverage;
+    free_cash_flow -> Option<f64> = s.inner.free_cash_flow;
+    series -> Vec<PyCreditAssessmentPoint> = s
+        .inner
+        .series
+        .iter()
+        .cloned()
+        .map(|inner| PyCreditAssessmentPoint { inner })
+        .collect();
+});
 
 wire_methods!(
     PyCreditAssessment,
@@ -183,18 +142,6 @@ impl PyPLSummaryReport {
 
 #[pymethods]
 impl PyPLSummaryReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.line_items")]
-    #[getter]
-    fn line_items(&self) -> Vec<String> {
-        self.line_items.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.periods")]
-    #[getter]
-    fn periods(&self) -> Vec<String> {
-        self.periods.iter().map(ToString::to_string).collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._reports", "PLSummaryReport.to_text")]
     fn to_text(&self) -> String {
         self.report().to_string()
@@ -208,10 +155,18 @@ impl PyPLSummaryReport {
         format!(
             "PLSummaryReport(line_items={:?}, periods={:?})",
             self.line_items,
-            self.periods()
+            self.periods
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
         )
     }
 }
+
+py_getters!(PyPLSummaryReport("PLSummaryReport", module = "finstack_quant.statements_analytics._reports") |s| {
+    line_items -> Vec<String> = s.line_items.clone();
+    periods -> Vec<String> = s.periods.iter().map(ToString::to_string).collect();
+});
 
 tabular_methods!(
     PyPLSummaryReport,

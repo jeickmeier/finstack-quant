@@ -1,7 +1,7 @@
 //! Sensitivity, variance, and scenario-set configuration Python bindings.
 
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::statements::types::PyForecastSpec;
 use crate::bindings::statements::{extract_amount_or_scalar, parse_period_id};
 use finstack_quant_statements_analytics::analysis::{
@@ -59,7 +59,7 @@ pub struct PyParameterSpec {
     pub(crate) inner: RustParameterSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyParameterSpec, "ParameterSpec", field_order);
+serde_repr!(PyParameterSpec, "ParameterSpec", field_order);
 
 #[pymethods]
 impl PyParameterSpec {
@@ -100,31 +100,14 @@ impl PyParameterSpec {
             .map_err(crate::errors::statements_to_py)?,
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.node_id")]
-    #[getter]
-    fn node_id(&self) -> &str {
-        &self.inner.node_id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.period")]
-    #[getter]
-    fn period(&self) -> String {
-        self.inner.period_id.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.base_value")]
-    #[getter]
-    fn base_value(&self) -> f64 {
-        self.inner.base_value
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ParameterSpec.perturbations")]
-    #[getter]
-    fn perturbations(&self) -> Vec<f64> {
-        self.inner.perturbations.clone()
-    }
 }
+
+py_getters!(PyParameterSpec("ParameterSpec", module = "finstack_quant.statements_analytics._typed.config") |s| {
+    node_id -> &str = &s.inner.node_id;
+    period -> String = s.inner.period_id.to_string();
+    base_value -> f64 = s.inner.base_value;
+    perturbations -> Vec<f64> = s.inner.perturbations.clone();
+});
 
 wire_methods!(
     PyParameterSpec,
@@ -216,36 +199,20 @@ impl PySensitivityConfig {
         self.inner.add_parameter(spec);
         Ok(())
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.parameters")]
-    #[getter]
-    fn parameters(&self) -> Vec<PyParameterSpec> {
-        self.inner
-            .parameters
-            .iter()
-            .cloned()
-            .map(|inner| PyParameterSpec { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.mode")]
-    #[getter]
-    fn mode(&self) -> PyResult<String> {
-        label(&self.inner.mode)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.target_metrics")]
-    #[getter]
-    fn target_metrics(&self) -> Vec<String> {
-        self.inner.target_metrics.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "SensitivityConfig.parameter_count")]
-    #[getter]
-    fn parameter_count(&self) -> usize {
-        self.inner.parameter_count()
-    }
 }
+
+py_getters!(PySensitivityConfig("SensitivityConfig", module = "finstack_quant.statements_analytics._typed.config") |s| {
+    parameters -> Vec<PyParameterSpec> = s
+        .inner
+        .parameters
+        .iter()
+        .cloned()
+        .map(|inner| PyParameterSpec { inner })
+        .collect();
+    mode -> PyResult<String> = label(&s.inner.mode);
+    target_metrics -> Vec<String> = s.inner.target_metrics.clone();
+    parameter_count -> usize = s.inner.parameter_count();
+});
 
 wire_methods!(
     PySensitivityConfig,
@@ -265,7 +232,7 @@ pub struct PyVarianceConfig {
     pub(crate) inner: RustVarianceConfig,
 }
 
-crate::bindings::macros::serde_repr!(PyVarianceConfig, "VarianceConfig", field_order);
+serde_repr!(PyVarianceConfig, "VarianceConfig", field_order);
 
 #[pymethods]
 impl PyVarianceConfig {
@@ -284,31 +251,14 @@ impl PyVarianceConfig {
             inner: RustVarianceConfig::new(baseline_label, comparison_label, metrics, periods),
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.baseline_label")]
-    #[getter]
-    fn baseline_label(&self) -> &str {
-        &self.inner.baseline_label
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.comparison_label")]
-    #[getter]
-    fn comparison_label(&self) -> &str {
-        &self.inner.comparison_label
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.metrics")]
-    #[getter]
-    fn metrics(&self) -> Vec<String> {
-        self.inner.metrics.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "VarianceConfig.periods")]
-    #[getter]
-    fn periods(&self) -> Vec<String> {
-        self.inner.periods.iter().map(ToString::to_string).collect()
-    }
 }
+
+py_getters!(PyVarianceConfig("VarianceConfig", module = "finstack_quant.statements_analytics._typed.config") |s| {
+    baseline_label -> &str = &s.inner.baseline_label;
+    comparison_label -> &str = &s.inner.comparison_label;
+    metrics -> Vec<String> = s.inner.metrics.clone();
+    periods -> Vec<String> = s.inner.periods.iter().map(ToString::to_string).collect();
+});
 
 wire_methods!(
     PyVarianceConfig,
@@ -328,7 +278,7 @@ pub struct PyScenarioSet {
     pub(crate) inner: RustScenarioSet,
 }
 
-crate::bindings::macros::serde_repr!(PyScenarioSet, "ScenarioSet", field_order);
+serde_repr!(PyScenarioSet, "ScenarioSet", field_order);
 
 #[pymethods]
 impl PyScenarioSet {
@@ -363,12 +313,6 @@ impl PyScenarioSet {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet.names")]
-    #[getter]
-    fn names(&self) -> Vec<String> {
-        self.inner.names()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._typed.config", "ScenarioSet.trace")]
     fn trace(&self, scenario: &str) -> PyResult<Vec<String>> {
         self.inner
@@ -376,6 +320,10 @@ impl PyScenarioSet {
             .map_err(crate::errors::statements_to_py)
     }
 }
+
+py_getters!(PyScenarioSet("ScenarioSet", module = "finstack_quant.statements_analytics._typed.config") |s| {
+    names -> Vec<String> = s.inner.names();
+});
 
 wire_methods!(
     PyScenarioSet,

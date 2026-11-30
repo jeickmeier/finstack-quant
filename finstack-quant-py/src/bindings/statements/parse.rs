@@ -114,28 +114,3 @@ pub(crate) fn extract_amount_or_scalar(value: &Bound<'_, PyAny>) -> PyResult<Amo
         )),
     }
 }
-
-/// Render a JSON value as a Python literal (``None`` / ``True`` / ``'text'``
-/// / ``{'k': 1.5}``) for ``__repr__`` output.
-pub(crate) fn python_literal(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::Null => "None".to_string(),
-        serde_json::Value::Bool(true) => "True".to_string(),
-        serde_json::Value::Bool(false) => "False".to_string(),
-        serde_json::Value::Number(n) => n.to_string(),
-        serde_json::Value::String(s) => {
-            format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
-        }
-        serde_json::Value::Array(items) => {
-            let inner: Vec<String> = items.iter().map(python_literal).collect();
-            format!("[{}]", inner.join(", "))
-        }
-        serde_json::Value::Object(map) => {
-            let inner: Vec<String> = map
-                .iter()
-                .map(|(k, v)| format!("'{k}': {}", python_literal(v)))
-                .collect();
-            format!("{{{}}}", inner.join(", "))
-        }
-    }
-}

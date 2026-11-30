@@ -2,7 +2,9 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -118,39 +120,19 @@ pub struct PyDependencyTree {
     pub(crate) inner: DependencyTree,
 }
 
-#[pymethods]
-impl PyDependencyTree {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree.node_id")]
-    #[getter]
-    fn node_id(&self) -> &str {
-        &self.inner.node_id
-    }
+py_getters!(PyDependencyTree("DependencyTree", module = "finstack_quant.statements_analytics._analysis.explain") |s| {
+    node_id -> &str = &s.inner.node_id;
+    formula -> Option<&str> = s.inner.formula.as_deref();
+    children -> Vec<PyDependencyTree> = s
+        .inner
+        .children
+        .iter()
+        .cloned()
+        .map(|inner| PyDependencyTree { inner })
+        .collect();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree.formula")]
-    #[getter]
-    fn formula(&self) -> Option<&str> {
-        self.inner.formula.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "DependencyTree.children")]
-    #[getter]
-    fn children(&self) -> Vec<PyDependencyTree> {
-        self.inner
-            .children
-            .iter()
-            .cloned()
-            .map(|inner| PyDependencyTree { inner })
-            .collect()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "DependencyTree(node_id={:?}, children={})",
-            self.inner.node_id,
-            self.inner.children.len()
-        )
-    }
-}
+serde_repr!(PyDependencyTree, "DependencyTree");
 
 wire_methods!(
     PyDependencyTree,
@@ -171,34 +153,19 @@ pub struct PyExplanationStep {
     pub(crate) inner: ExplanationStep,
 }
 
-crate::bindings::macros::serde_repr!(PyExplanationStep, "ExplanationStep");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyExplanationStep, "ExplanationStep");
+wire_methods!(
     PyExplanationStep,
     ExplanationStep,
     "ExplanationStep",
     module = "finstack_quant.statements_analytics._analysis.explain"
 );
 
-#[pymethods]
-impl PyExplanationStep {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep.component")]
-    #[getter]
-    fn component(&self) -> &str {
-        &self.inner.component
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep.value")]
-    #[getter]
-    fn value(&self) -> f64 {
-        self.inner.value
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "ExplanationStep.operation")]
-    #[getter]
-    fn operation(&self) -> Option<&str> {
-        self.inner.operation.as_deref()
-    }
-}
+py_getters!(PyExplanationStep("ExplanationStep", module = "finstack_quant.statements_analytics._analysis.explain") |s| {
+    component -> &str = &s.inner.component;
+    value -> f64 = s.inner.value;
+    operation -> Option<&str> = s.inner.operation.as_deref();
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation")]
 #[pyclass(
@@ -211,72 +178,40 @@ pub struct PyExplanation {
     pub(crate) inner: Explanation,
 }
 
-crate::bindings::macros::serde_repr!(PyExplanation, "Explanation", field_order);
+serde_repr!(PyExplanation, "Explanation", field_order);
 
 #[pymethods]
 impl PyExplanation {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.node_id")]
-    #[getter]
-    fn node_id(&self) -> &str {
-        &self.inner.node_id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.period_id")]
-    #[getter]
-    fn period_id(&self) -> String {
-        self.inner.period_id.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.final_value")]
-    #[getter]
-    fn final_value(&self) -> f64 {
-        self.inner.final_value
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.node_type")]
-    #[getter]
-    fn node_type(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.node_type)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.source")]
-    #[getter]
-    fn source(&self) -> Option<&'static str> {
-        self.inner.source.map(|source| source.as_str())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.forecast")]
-    #[getter]
-    fn forecast<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .forecast
-            .as_ref()
-            .map(|forecast| serde_to_py(py, forecast))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.formula_text")]
-    #[getter]
-    fn formula_text(&self) -> Option<&str> {
-        self.inner.formula_text.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.breakdown")]
-    #[getter]
-    fn breakdown(&self) -> Vec<PyExplanationStep> {
-        self.inner
-            .breakdown
-            .iter()
-            .cloned()
-            .map(|inner| PyExplanationStep { inner })
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.explain", "Explanation.to_text")]
     fn to_text(&self) -> String {
         self.inner.to_text()
     }
 }
+
+py_getters!(PyExplanation("Explanation", module = "finstack_quant.statements_analytics._analysis.explain") |s| {
+    node_id -> &str = &s.inner.node_id;
+    period_id -> String = s.inner.period_id.to_string();
+    final_value -> f64 = s.inner.final_value;
+    node_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.node_type);
+    source -> Option<&'static str> = s.inner.source.map(|source| source.as_str());
+    formula_text -> Option<&str> = s.inner.formula_text.as_deref();
+    breakdown -> Vec<PyExplanationStep> = s
+        .inner
+        .breakdown
+        .iter()
+        .cloned()
+        .map(|inner| PyExplanationStep { inner })
+        .collect();
+});
+
+py_py_getters!(PyExplanation("Explanation", module = "finstack_quant.statements_analytics._analysis.explain") |s, py, 'py| {
+    forecast -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .forecast
+        .as_ref()
+        .map(|forecast| serde_to_py(py, forecast))
+        .transpose();
+});
 
 wire_methods!(
     PyExplanation,

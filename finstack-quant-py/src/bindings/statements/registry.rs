@@ -1,7 +1,7 @@
 //! Python wrappers for the metric registry (`finstack_quant_statements::registry`).
 
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::extract::label;
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use pyo3::prelude::*;
@@ -24,83 +24,29 @@ wire_methods!(
     module = "finstack_quant.statements._registry"
 );
 
-#[pymethods]
-impl PyMetricDefinition {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.id")]
-    #[getter]
-    fn id(&self) -> &str {
-        &self.inner.id
-    }
+py_getters!(PyMetricDefinition("MetricDefinition", module = "finstack_quant.statements._registry") |s| {
+    id -> &str = &s.inner.id;
+    name -> &str = &s.inner.name;
+    formula -> &str = &s.inner.formula;
+    description -> Option<&str> = s.inner.description.as_deref();
+    category -> Option<&str> = s.inner.category.as_deref();
+    unit_type -> PyResult<Option<String>> = s.inner.unit_type.as_ref().map(label).transpose();
+    rollup -> PyResult<Option<String>> = s.inner.rollup.as_ref().map(label).transpose();
+    requires -> Vec<String> = s.inner.requires.clone();
+    tags -> Vec<String> = s.inner.tags.clone();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.inner.name
-    }
+serde_getters!(
+    PyMetricDefinition(
+        "MetricDefinition",
+        module = "finstack_quant.statements._registry"
+    ) | s
+        | {
+            meta = &s.inner.meta;
+        }
+);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.formula")]
-    #[getter]
-    fn formula(&self) -> &str {
-        &self.inner.formula
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.description")]
-    #[getter]
-    fn description(&self) -> Option<&str> {
-        self.inner.description.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.category")]
-    #[getter]
-    fn category(&self) -> Option<&str> {
-        self.inner.category.as_deref()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._registry", "MetricDefinition.unit_type")]
-    #[getter]
-    fn unit_type(&self) -> PyResult<Option<String>> {
-        self.inner
-            .unit_type
-            .as_ref()
-            .map(crate::bindings::extract::label)
-            .transpose()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._registry", "MetricDefinition.rollup")]
-    #[getter]
-    fn rollup(&self) -> PyResult<Option<String>> {
-        self.inner
-            .rollup
-            .as_ref()
-            .map(crate::bindings::extract::label)
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.requires")]
-    #[getter]
-    fn requires(&self) -> Vec<String> {
-        self.inner.requires.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.tags")]
-    #[getter]
-    fn tags(&self) -> Vec<String> {
-        self.inner.tags.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "MetricDefinition.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "MetricDefinition(id={:?}, name={:?}, formula={:?})",
-            self.inner.id, self.inner.name, self.inner.formula
-        )
-    }
-}
+serde_repr!(PyMetricDefinition, "MetricDefinition");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry")]
 #[pyclass(

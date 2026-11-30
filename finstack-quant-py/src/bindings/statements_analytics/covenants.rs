@@ -2,7 +2,9 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::covenants::{PyCovenantEngine, PyCovenantForecastConfig, PyFutureBreach};
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -21,37 +23,7 @@ struct PyStatementCovenantSpec {
     inner: finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyStatementCovenantSpec, "StatementCovenantSpec");
-
-crate::bindings::macros::py_getters!(PyStatementCovenantSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec.scope")]
-    scope -> PyResult<String> = crate::bindings::extract::label(&s.inner.scope);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec.covenant_ids")]
-    covenant_ids -> Vec<String> = s.inner.covenant_ids.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec.periods")]
-    periods -> Vec<String> = s.inner.periods.iter().map(ToString::to_string).collect();
-});
-
-#[pymethods]
-impl PyStatementCovenantSpec {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec.observed_through")]
-    fn observed_through<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.observed_through)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec.bindings")]
-    fn bindings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.bindings)
-    }
-}
-crate::bindings::macros::wire_methods!(
-    PyStatementCovenantSpec,
-    finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
-    "StatementCovenantSpec",
-    module = "finstack_quant.statements_analytics._covenants"
-);
+serde_repr!(PyStatementCovenantSpec, "StatementCovenantSpec");
 
 #[pymethods]
 impl PyStatementCovenantSpec {
@@ -68,6 +40,34 @@ impl PyStatementCovenantSpec {
     }
 }
 
+py_getters!(PyStatementCovenantSpec("StatementCovenantSpec", module = "finstack_quant.statements_analytics._covenants") |s| {
+    scope -> PyResult<String> = crate::bindings::extract::label(&s.inner.scope);
+    covenant_ids -> Vec<String> = s.inner.covenant_ids.clone();
+    periods -> Vec<String> = s.inner.periods.iter().map(ToString::to_string).collect();
+});
+
+py_py_getters!(PyStatementCovenantSpec("StatementCovenantSpec", module = "finstack_quant.statements_analytics._covenants") |s, py, 'py| {
+    observed_through -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::date_utils::date_to_py(py, s.inner.observed_through);
+});
+
+serde_getters!(
+    PyStatementCovenantSpec(
+        "StatementCovenantSpec",
+        module = "finstack_quant.statements_analytics._covenants"
+    ) | s
+        | {
+            bindings = &s.inner.bindings;
+        }
+);
+
+wire_methods!(
+    PyStatementCovenantSpec,
+    finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
+    "StatementCovenantSpec",
+    module = "finstack_quant.statements_analytics._covenants"
+);
+
 #[pyclass(
     name = "StatementCovenantAssessment",
     module = "finstack_quant.statements_analytics",
@@ -80,16 +80,17 @@ struct PyStatementCovenantAssessment {
     inner: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
 }
 
-crate::bindings::macros::serde_repr!(PyStatementCovenantAssessment, "StatementCovenantAssessment");
+serde_repr!(PyStatementCovenantAssessment, "StatementCovenantAssessment");
 
-#[pymethods]
-impl PyStatementCovenantAssessment {
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantAssessment.provenance")]
-    fn provenance<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.provenance)
-    }
-}
+serde_getters!(
+    PyStatementCovenantAssessment(
+        "StatementCovenantAssessment",
+        module = "finstack_quant.statements_analytics._covenants"
+    ) | s
+        | {
+            provenance = &s.inner.provenance;
+        }
+);
 
 impl PyStatementCovenantAssessment {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -104,7 +105,7 @@ tabular_methods!(
     module = "finstack_quant.statements_analytics._covenants"
 );
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyStatementCovenantAssessment,
     finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
     "StatementCovenantAssessment",
@@ -123,50 +124,40 @@ struct PyStatementCovenantForecast {
     inner: finstack_quant_statements_analytics::analysis::StatementCovenantForecast,
 }
 
-crate::bindings::macros::serde_repr!(PyStatementCovenantForecast, "StatementCovenantForecast");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyStatementCovenantForecast, "StatementCovenantForecast");
+wire_methods!(
     PyStatementCovenantForecast,
     finstack_quant_statements_analytics::analysis::StatementCovenantForecast,
     "StatementCovenantForecast",
     module = "finstack_quant.statements_analytics._covenants"
 );
 
-#[pymethods]
-impl PyStatementCovenantForecast {
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantForecast.assessment")]
-    fn assessment(&self) -> PyStatementCovenantAssessment {
-        PyStatementCovenantAssessment {
-            inner: self.inner.assessment.clone(),
-        }
-    }
+py_getters!(PyStatementCovenantForecast("StatementCovenantForecast", module = "finstack_quant.statements_analytics._covenants") |s| {
+    assessment -> PyStatementCovenantAssessment = PyStatementCovenantAssessment {
+        inner: s.inner.assessment.clone(),
+    };
+    breaches -> Vec<PyFutureBreach> = s
+        .inner
+        .breaches
+        .iter()
+        .cloned()
+        .map(PyFutureBreach::from_inner)
+        .collect();
+});
 
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantForecast.breaches")]
-    fn breaches(&self) -> Vec<PyFutureBreach> {
-        self.inner
-            .breaches
-            .iter()
-            .cloned()
-            .map(PyFutureBreach::from_inner)
-            .collect()
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantForecast.reference_date")]
-    fn reference_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.reference_date)
-    }
-}
+py_py_getters!(PyStatementCovenantForecast("StatementCovenantForecast", module = "finstack_quant.statements_analytics._covenants") |s, py, 'py| {
+    reference_date -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::date_utils::date_to_py(py, s.inner.reference_date);
+});
 
 impl PyStatementCovenantForecast {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
-        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+        PyArrowTable::from_envelope(&table)
     }
 }
 
-crate::bindings::macros::tabular_methods!(
+tabular_methods!(
     PyStatementCovenantForecast,
     "StatementCovenantForecast",
     module = "finstack_quant.statements_analytics._covenants"

@@ -10,7 +10,9 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::{label_enum, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    label_enum, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -37,7 +39,7 @@ label_enum!(
     "AccountType",
     module = "finstack_quant.statements_analytics._corkscrew",
     variants = constants,
-    repr = |inner, _name| Ok(format!("AccountType.{}", label(inner)?)),
+    repr = |_inner, name| Ok(format!("AccountType.{name}")),
     from_str(value) => parse_label(value, "account type"),
     {
         ASSET as "Asset" => Asset,
@@ -46,14 +48,9 @@ label_enum!(
     }
 );
 
-#[pymethods]
-impl PyAccountType {
-    #[doc = pydoc!("finstack_quant.statements_analytics._corkscrew", "AccountType.value")]
-    #[getter]
-    fn value(&self) -> PyResult<String> {
-        label(&self.inner)
-    }
-}
+py_getters!(PyAccountType("AccountType", module = "finstack_quant.statements_analytics._corkscrew") |s| {
+    value -> PyResult<String> = label(&s.inner);
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount")]
 #[pyclass(
@@ -88,48 +85,19 @@ impl PyCorkscrewAccount {
             },
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.node_id")]
-    #[getter]
-    fn node_id(&self) -> &str {
-        &self.inner.node_id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.account_type")]
-    #[getter]
-    fn account_type(&self) -> PyAccountType {
-        PyAccountType {
-            inner: self.inner.account_type,
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.changes")]
-    #[getter]
-    fn changes(&self) -> Vec<String> {
-        self.inner.changes.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.decreases")]
-    #[getter]
-    fn decreases(&self) -> Vec<String> {
-        self.inner.decreases.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewAccount.beginning_balance_node")]
-    #[getter]
-    fn beginning_balance_node(&self) -> Option<&str> {
-        self.inner.beginning_balance_node.as_deref()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CorkscrewAccount(node_id='{}', account_type={:?}, changes={})",
-            self.inner.node_id,
-            self.inner.account_type,
-            self.inner.changes.len()
-        )
-    }
 }
+
+py_getters!(PyCorkscrewAccount("CorkscrewAccount", module = "finstack_quant.statements_analytics._corkscrew") |s| {
+    node_id -> &str = &s.inner.node_id;
+    account_type -> PyAccountType = PyAccountType {
+        inner: s.inner.account_type,
+    };
+    changes -> Vec<String> = s.inner.changes.clone();
+    decreases -> Vec<String> = s.inner.decreases.clone();
+    beginning_balance_node -> Option<&str> = s.inner.beginning_balance_node.as_deref();
+});
+
+serde_repr!(PyCorkscrewAccount, "CorkscrewAccount");
 
 wire_methods!(
     PyCorkscrewAccount,
@@ -163,39 +131,21 @@ impl PyCorkscrewConfig {
             },
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.accounts")]
-    #[getter]
-    fn accounts(&self) -> Vec<PyCorkscrewAccount> {
-        self.inner
-            .accounts
-            .iter()
-            .cloned()
-            .map(|inner| PyCorkscrewAccount { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.tolerance")]
-    #[getter]
-    fn tolerance(&self) -> f64 {
-        self.inner.tolerance
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.fail_on_error")]
-    #[getter]
-    fn fail_on_error(&self) -> bool {
-        self.inner.fail_on_error
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CorkscrewConfig(accounts={}, tolerance={}, fail_on_error={})",
-            self.inner.accounts.len(),
-            self.inner.tolerance,
-            self.inner.fail_on_error
-        )
-    }
 }
+
+py_getters!(PyCorkscrewConfig("CorkscrewConfig", module = "finstack_quant.statements_analytics._corkscrew") |s| {
+    accounts -> Vec<PyCorkscrewAccount> = s
+        .inner
+        .accounts
+        .iter()
+        .cloned()
+        .map(|inner| PyCorkscrewAccount { inner })
+        .collect();
+    tolerance -> f64 = s.inner.tolerance;
+    fail_on_error -> bool = s.inner.fail_on_error;
+});
+
+serde_repr!(PyCorkscrewConfig, "CorkscrewConfig");
 
 wire_methods!(
     PyCorkscrewConfig,
@@ -217,36 +167,6 @@ pub struct PyCorkscrewReport {
 
 #[pymethods]
 impl PyCorkscrewReport {
-    #[doc = pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.status")]
-    #[getter]
-    fn status(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.status)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.message")]
-    #[getter]
-    fn message(&self) -> &str {
-        &self.inner.message
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.warnings")]
-    #[getter]
-    fn warnings(&self) -> Vec<String> {
-        self.inner.warnings.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.errors")]
-    #[getter]
-    fn errors(&self) -> Vec<String> {
-        self.inner.errors.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.data")]
-    #[getter]
-    fn data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.data)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewReport.to_validations_table")]
     fn to_validations_table(&self) -> PyResult<PyArrowTable> {
         let table = self
@@ -255,16 +175,26 @@ impl PyCorkscrewReport {
             .map_err(crate::errors::core_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "CorkscrewReport(status='{}', warnings={}, errors={})",
-            self.status()?,
-            self.inner.warnings.len(),
-            self.inner.errors.len()
-        ))
-    }
 }
+
+py_getters!(PyCorkscrewReport("CorkscrewReport", module = "finstack_quant.statements_analytics._corkscrew") |s| {
+    status -> PyResult<String> = label(&s.inner.status);
+    message -> &str = &s.inner.message;
+    warnings -> Vec<String> = s.inner.warnings.clone();
+    errors -> Vec<String> = s.inner.errors.clone();
+});
+
+serde_getters!(
+    PyCorkscrewReport(
+        "CorkscrewReport",
+        module = "finstack_quant.statements_analytics._corkscrew"
+    ) | s
+        | {
+            data = &s.inner.data;
+        }
+);
+
+serde_repr!(PyCorkscrewReport, "CorkscrewReport");
 
 wire_methods!(
     PyCorkscrewReport,

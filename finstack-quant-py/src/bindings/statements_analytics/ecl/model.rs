@@ -2,10 +2,9 @@
 
 use super::staging::{PyQualitativeFlags, PyStage, extract_stage};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::py_opt_str;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
 use pyo3::prelude::*;
@@ -205,25 +204,9 @@ impl PyExposure {
     fn set_segments(&mut self, segments: Vec<String>) {
         self.inner.segments = segments;
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "Exposure(id='{}', ead={:.2}, undrawn={:.2}, ccf={:.2}, lgd={:.4}, \
-             eir={:.4}, remaining_maturity_years={:.2}, \
-             days_past_due={}, current_rating={}, origination_rating={})",
-            self.inner.id,
-            self.inner.ead,
-            self.inner.undrawn,
-            self.inner.ccf,
-            self.inner.lgd,
-            self.inner.eir,
-            self.inner.remaining_maturity_years,
-            self.inner.days_past_due,
-            py_opt_str(self.inner.current_rating.as_deref()),
-            py_opt_str(self.inner.origination_rating.as_deref()),
-        )
-    }
 }
+
+serde_repr!(PyExposure, "Exposure");
 
 impl PyExposure {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -257,21 +240,14 @@ pub struct PyEclBucket {
     pub(crate) inner: rust_ecl::EclBucket,
 }
 
-py_getters!(PyEclBucket |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.t_start")]
-    t_start -> f64 = this.inner.t_start;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.t_end")]
-    t_end -> f64 = this.inner.t_end;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.marginal_pd")]
-    marginal_pd -> f64 = this.inner.marginal_pd;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.lgd")]
-    lgd -> f64 = this.inner.lgd;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.ead")]
-    ead -> f64 = this.inner.ead;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.discount_factor")]
-    discount_factor -> f64 = this.inner.discount_factor;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclBucket.ecl")]
-    ecl -> f64 = this.inner.ecl;
+py_getters!(PyEclBucket("EclBucket", module = "finstack_quant.statements_analytics._ecl.model") |s| {
+    t_start -> f64 = s.inner.t_start;
+    t_end -> f64 = s.inner.t_end;
+    marginal_pd -> f64 = s.inner.marginal_pd;
+    lgd -> f64 = s.inner.lgd;
+    ead -> f64 = s.inner.ead;
+    discount_factor -> f64 = s.inner.discount_factor;
+    ecl -> f64 = s.inner.ecl;
 });
 
 wire_methods!(
@@ -294,60 +270,34 @@ pub struct PyEclResult {
     pub(crate) inner: rust_ecl::EclResult,
 }
 
-#[pymethods]
-impl PyEclResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.exposure_id")]
-    #[getter]
-    fn exposure_id(&self) -> &str {
-        &self.inner.exposure_id
-    }
+py_getters!(PyEclResult("EclResult", module = "finstack_quant.statements_analytics._ecl.model") |s| {
+    exposure_id -> &str = &s.inner.exposure_id;
+    ecl -> f64 = s.inner.ecl;
+    horizon -> f64 = s.inner.horizon;
+    buckets -> Vec<PyEclBucket> = s
+        .inner
+        .buckets
+        .iter()
+        .cloned()
+        .map(|inner| PyEclBucket { inner })
+        .collect();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.stage")]
-    #[getter]
-    fn stage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyStage>> {
-        PyStage::from_inner(py, self.inner.stage)
-    }
+py_py_getters!(PyEclResult("EclResult", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
+    stage -> PyResult<Bound<'py, PyStage>> = PyStage::from_inner(py, s.inner.stage);
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.ecl")]
-    #[getter]
-    fn ecl(&self) -> f64 {
-        self.inner.ecl
-    }
+serde_getters!(
+    PyEclResult(
+        "EclResult",
+        module = "finstack_quant.statements_analytics._ecl.model"
+    ) | s
+        | {
+            meta = &s.inner.meta;
+        }
+);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.horizon")]
-    #[getter]
-    fn horizon(&self) -> f64 {
-        self.inner.horizon
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.buckets")]
-    #[getter]
-    fn buckets(&self) -> Vec<PyEclBucket> {
-        self.inner
-            .buckets
-            .iter()
-            .cloned()
-            .map(|inner| PyEclBucket { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "EclResult(exposure_id='{}', stage=Stage.{:?}, ecl={}, horizon={}, buckets={})",
-            self.inner.exposure_id,
-            self.inner.stage,
-            self.inner.ecl,
-            self.inner.horizon,
-            self.inner.buckets.len()
-        )
-    }
-}
+serde_repr!(PyEclResult, "EclResult");
 
 wire_methods!(
     PyEclResult,
@@ -381,16 +331,10 @@ pub(super) struct PyEclScenario {
     inner: rust_ecl::EclScenario,
 }
 
-crate::bindings::macros::serde_repr!(PyEclScenario, "EclScenario");
+serde_repr!(PyEclScenario, "EclScenario");
 
 #[pymethods]
 impl PyEclScenario {
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.weight")]
-    fn weight<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::core::money::decimal_to_py(py, self.inner.weight.0)
-    }
-
     #[new]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.__init__")]
     #[pyo3(signature = (*, id, weight, pd_schedule=None, lgd_override=None))]
@@ -415,13 +359,14 @@ impl PyEclScenario {
     }
 }
 
-py_getters!(PyEclScenario |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.id")]
-    id -> &str = &this.inner.id;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.pd_schedule")]
-    pd_schedule -> Option<Vec<(f64, f64)>> = this.inner.pd_schedule.clone();
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenario.lgd_override")]
-    lgd_override -> Option<f64> = this.inner.lgd_override;
+py_getters!(PyEclScenario("EclScenario", module = "finstack_quant.statements_analytics._ecl.model") |s| {
+    id -> &str = &s.inner.id;
+    pd_schedule -> Option<Vec<(f64, f64)>> = s.inner.pd_schedule.clone();
+    lgd_override -> Option<f64> = s.inner.lgd_override;
+});
+
+py_py_getters!(PyEclScenario("EclScenario", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
+    weight -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.weight.0);
 });
 
 wire_methods!(
@@ -443,70 +388,38 @@ pub(super) struct PyEclScenarioOutcome {
     inner: rust_ecl::EclScenarioOutcome,
 }
 
-crate::bindings::macros::serde_repr!(PyEclScenarioOutcome, "EclScenarioOutcome");
+serde_repr!(PyEclScenarioOutcome, "EclScenarioOutcome");
 
-#[pymethods]
-impl PyEclScenarioOutcome {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.id")]
-    fn id(&self) -> &str {
-        &self.inner.id
-    }
+py_getters!(PyEclScenarioOutcome("EclScenarioOutcome", module = "finstack_quant.statements_analytics._ecl.model") |s| {
+    id -> &str = &s.inner.id;
+    lgd_override -> Option<f64> = s.inner.lgd_override;
+    status -> &str = match &s.inner.measurement {
+        rust_ecl::EclScenarioMeasurement::Measured { .. } => "measured",
+        rust_ecl::EclScenarioMeasurement::Unavailable { .. } => "unavailable",
+        rust_ecl::EclScenarioMeasurement::ZeroWeight => "zero_weight",
+    };
+    result -> Option<PyEclResult> = match &s.inner.measurement {
+        rust_ecl::EclScenarioMeasurement::Measured { result, .. } => Some(PyEclResult {
+            inner: result.as_ref().clone(),
+        }),
+        _ => None,
+    };
+    weighted_allowance -> Option<f64> = match &s.inner.measurement {
+        rust_ecl::EclScenarioMeasurement::Measured {
+            weighted_allowance, ..
+        } => Some(*weighted_allowance),
+        rust_ecl::EclScenarioMeasurement::ZeroWeight => Some(0.0),
+        rust_ecl::EclScenarioMeasurement::Unavailable { .. } => None,
+    };
+    reason -> Option<&str> = match &s.inner.measurement {
+        rust_ecl::EclScenarioMeasurement::Unavailable { reason } => Some(reason),
+        _ => None,
+    };
+});
 
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.weight")]
-    fn weight<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::core::money::decimal_to_py(py, self.inner.weight.0)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.lgd_override")]
-    fn lgd_override(&self) -> Option<f64> {
-        self.inner.lgd_override
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.status")]
-    fn status(&self) -> &str {
-        match &self.inner.measurement {
-            rust_ecl::EclScenarioMeasurement::Measured { .. } => "measured",
-            rust_ecl::EclScenarioMeasurement::Unavailable { .. } => "unavailable",
-            rust_ecl::EclScenarioMeasurement::ZeroWeight => "zero_weight",
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.result")]
-    fn result(&self) -> Option<PyEclResult> {
-        match &self.inner.measurement {
-            rust_ecl::EclScenarioMeasurement::Measured { result, .. } => Some(PyEclResult {
-                inner: result.as_ref().clone(),
-            }),
-            _ => None,
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.weighted_allowance")]
-    fn weighted_allowance(&self) -> Option<f64> {
-        match &self.inner.measurement {
-            rust_ecl::EclScenarioMeasurement::Measured {
-                weighted_allowance, ..
-            } => Some(*weighted_allowance),
-            rust_ecl::EclScenarioMeasurement::ZeroWeight => Some(0.0),
-            rust_ecl::EclScenarioMeasurement::Unavailable { .. } => None,
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "EclScenarioOutcome.reason")]
-    fn reason(&self) -> Option<&str> {
-        match &self.inner.measurement {
-            rust_ecl::EclScenarioMeasurement::Unavailable { reason } => Some(reason),
-            _ => None,
-        }
-    }
-}
+py_py_getters!(PyEclScenarioOutcome("EclScenarioOutcome", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
+    weight -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.weight.0);
+});
 
 wire_methods!(
     PyEclScenarioOutcome,
@@ -526,53 +439,33 @@ pub struct PyWeightedEclResult {
     pub(crate) inner: rust_ecl::WeightedEclResult,
 }
 
-#[pymethods]
-impl PyWeightedEclResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.exposure_id")]
-    #[getter]
-    fn exposure_id(&self) -> &str {
-        &self.inner.exposure_id
-    }
+py_getters!(PyWeightedEclResult("WeightedEclResult", module = "finstack_quant.statements_analytics._ecl.model") |s| {
+    exposure_id -> &str = &s.inner.exposure_id;
+    ecl -> Option<f64> = s.inner.ecl;
+    scenario_breakdown -> Vec<PyEclScenarioOutcome> = s
+        .inner
+        .scenario_breakdown
+        .iter()
+        .cloned()
+        .map(|inner| PyEclScenarioOutcome { inner })
+        .collect();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.stage")]
-    #[getter]
-    fn stage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyStage>> {
-        PyStage::from_inner(py, self.inner.stage)
-    }
+py_py_getters!(PyWeightedEclResult("WeightedEclResult", module = "finstack_quant.statements_analytics._ecl.model") |s, py, 'py| {
+    stage -> PyResult<Bound<'py, PyStage>> = PyStage::from_inner(py, s.inner.stage);
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.ecl")]
-    #[getter]
-    fn ecl(&self) -> Option<f64> {
-        self.inner.ecl
-    }
+serde_getters!(
+    PyWeightedEclResult(
+        "WeightedEclResult",
+        module = "finstack_quant.statements_analytics._ecl.model"
+    ) | s
+        | {
+            meta = &s.inner.meta;
+        }
+);
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.scenario_breakdown")]
-    #[getter]
-    fn scenario_breakdown(&self) -> Vec<PyEclScenarioOutcome> {
-        self.inner
-            .scenario_breakdown
-            .iter()
-            .cloned()
-            .map(|inner| PyEclScenarioOutcome { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "WeightedEclResult(exposure_id='{}', stage=Stage.{:?}, ecl={:?}, scenarios={})",
-            self.inner.exposure_id,
-            self.inner.stage,
-            self.inner.ecl,
-            self.inner.scenario_breakdown.len()
-        )
-    }
-}
+serde_repr!(PyWeightedEclResult, "WeightedEclResult");
 
 wire_methods!(
     PyWeightedEclResult,

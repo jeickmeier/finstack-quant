@@ -2,7 +2,7 @@
 
 use super::peers::{PyCompanyMetrics, PyPeerSet, parse_extractor};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::module_utils::extract_typed_or_serde;
 use finstack_quant_statements_analytics::analysis::{
     DimensionScore, Multiple, PeerSet, PeerStats, RegressionResult, RelativeValueResult,
@@ -27,7 +27,7 @@ pub struct PyScoringDimension {
     pub(crate) inner: ScoringDimension,
 }
 
-crate::bindings::macros::serde_repr!(PyScoringDimension, "ScoringDimension", field_order);
+serde_repr!(PyScoringDimension, "ScoringDimension", field_order);
 
 #[pymethods]
 impl PyScoringDimension {
@@ -54,37 +54,15 @@ impl PyScoringDimension {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "ScoringDimension.label")]
-    #[getter]
-    fn label(&self) -> &str {
-        &self.inner.label
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "ScoringDimension.y")]
-    #[getter]
-    fn y(&self) -> String {
-        self.inner.y()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "ScoringDimension.x")]
-    #[getter]
-    fn x(&self) -> Option<String> {
-        self.inner.x()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "ScoringDimension.weight")]
-    #[getter]
-    fn weight(&self) -> f64 {
-        self.inner.weight
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "ScoringDimension.direction")]
-    #[getter]
-    fn direction(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.direction)
-    }
 }
+
+py_getters!(PyScoringDimension("ScoringDimension", module = "finstack_quant.statements_analytics._comps.scoring") |s| {
+    label -> &str = &s.inner.label;
+    y -> String = s.inner.y();
+    x -> Option<String> = s.inner.x();
+    weight -> f64 = s.inner.weight;
+    direction -> PyResult<String> = crate::bindings::extract::label(&s.inner.direction);
+});
 
 wire_methods!(
     PyScoringDimension,
@@ -105,64 +83,19 @@ pub struct PyPeerStats {
     pub(crate) inner: PeerStats,
 }
 
-crate::bindings::macros::serde_repr!(PyPeerStats, "PeerStats", field_order);
+serde_repr!(PyPeerStats, "PeerStats", field_order);
 
-#[pymethods]
-impl PyPeerStats {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.count")]
-    #[getter]
-    fn count(&self) -> usize {
-        self.inner.count
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.mean")]
-    #[getter]
-    fn mean(&self) -> f64 {
-        self.inner.mean
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.median")]
-    #[getter]
-    fn median(&self) -> f64 {
-        self.inner.median
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.std_dev")]
-    #[getter]
-    fn std_dev(&self) -> f64 {
-        self.inner.std_dev
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.min")]
-    #[getter]
-    fn min(&self) -> f64 {
-        self.inner.min
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.max")]
-    #[getter]
-    fn max(&self) -> f64 {
-        self.inner.max
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.q1")]
-    #[getter]
-    fn q1(&self) -> f64 {
-        self.inner.q1
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.q3")]
-    #[getter]
-    fn q3(&self) -> f64 {
-        self.inner.q3
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "PeerStats.iqr")]
-    #[getter]
-    fn iqr(&self) -> f64 {
-        self.inner.iqr
-    }
-}
+py_getters!(PyPeerStats("PeerStats", module = "finstack_quant.statements_analytics._comps.scoring") |s| {
+    count -> usize = s.inner.count;
+    mean -> f64 = s.inner.mean;
+    median -> f64 = s.inner.median;
+    std_dev -> f64 = s.inner.std_dev;
+    min -> f64 = s.inner.min;
+    max -> f64 = s.inner.max;
+    q1 -> f64 = s.inner.q1;
+    q3 -> f64 = s.inner.q3;
+    iqr -> f64 = s.inner.iqr;
+});
 
 wire_methods!(
     PyPeerStats,
@@ -196,46 +129,16 @@ pub struct PyRegressionResult {
     pub(crate) inner: RegressionResult,
 }
 
-crate::bindings::macros::serde_repr!(PyRegressionResult, "RegressionResult", field_order);
+serde_repr!(PyRegressionResult, "RegressionResult", field_order);
 
-#[pymethods]
-impl PyRegressionResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RegressionResult.intercept")]
-    #[getter]
-    fn intercept(&self) -> f64 {
-        self.inner.intercept
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RegressionResult.slope")]
-    #[getter]
-    fn slope(&self) -> f64 {
-        self.inner.slope
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RegressionResult.r_squared")]
-    #[getter]
-    fn r_squared(&self) -> f64 {
-        self.inner.r_squared
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RegressionResult.fitted_value")]
-    #[getter]
-    fn fitted_value(&self) -> f64 {
-        self.inner.fitted_value
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RegressionResult.residual")]
-    #[getter]
-    fn residual(&self) -> f64 {
-        self.inner.residual
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RegressionResult.n")]
-    #[getter]
-    fn n(&self) -> usize {
-        self.inner.n
-    }
-}
+py_getters!(PyRegressionResult("RegressionResult", module = "finstack_quant.statements_analytics._comps.scoring") |s| {
+    intercept -> f64 = s.inner.intercept;
+    slope -> f64 = s.inner.slope;
+    r_squared -> f64 = s.inner.r_squared;
+    fitted_value -> f64 = s.inner.fitted_value;
+    residual -> f64 = s.inner.residual;
+    n -> usize = s.inner.n;
+});
 
 wire_methods!(
     PyRegressionResult,
@@ -269,52 +172,22 @@ pub struct PyDimensionScore {
     pub(crate) inner: DimensionScore,
 }
 
-crate::bindings::macros::serde_repr!(PyDimensionScore, "DimensionScore");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyDimensionScore, "DimensionScore");
+wire_methods!(
     PyDimensionScore,
     DimensionScore,
     "DimensionScore",
     module = "finstack_quant.statements_analytics._comps.scoring"
 );
 
-#[pymethods]
-impl PyDimensionScore {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "DimensionScore.label")]
-    #[getter]
-    fn label(&self) -> &str {
-        &self.inner.label
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "DimensionScore.percentile")]
-    #[getter]
-    fn percentile(&self) -> f64 {
-        self.inner.percentile
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "DimensionScore.z_score")]
-    #[getter]
-    fn z_score(&self) -> f64 {
-        self.inner.z_score
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "DimensionScore.regression_residual")]
-    #[getter]
-    fn regression_residual(&self) -> Option<f64> {
-        self.inner.regression_residual
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "DimensionScore.r_squared")]
-    #[getter]
-    fn r_squared(&self) -> Option<f64> {
-        self.inner.r_squared
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "DimensionScore.weight")]
-    #[getter]
-    fn weight(&self) -> f64 {
-        self.inner.weight
-    }
-}
+py_getters!(PyDimensionScore("DimensionScore", module = "finstack_quant.statements_analytics._comps.scoring") |s| {
+    label -> &str = &s.inner.label;
+    percentile -> f64 = s.inner.percentile;
+    z_score -> f64 = s.inner.z_score;
+    regression_residual -> Option<f64> = s.inner.regression_residual;
+    r_squared -> Option<f64> = s.inner.r_squared;
+    weight -> f64 = s.inner.weight;
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RelativeValueResult")]
 #[pyclass(
@@ -327,54 +200,21 @@ pub struct PyRelativeValueResult {
     pub(crate) inner: RelativeValueResult,
 }
 
-#[pymethods]
-impl PyRelativeValueResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RelativeValueResult.company_id")]
-    #[getter]
-    fn company_id(&self) -> &str {
-        self.inner.company_id.as_str()
-    }
+py_getters!(PyRelativeValueResult("RelativeValueResult", module = "finstack_quant.statements_analytics._comps.scoring") |s| {
+    company_id -> &str = s.inner.company_id.as_str();
+    composite_score -> f64 = s.inner.composite_score;
+    dimensions -> Vec<PyDimensionScore> = s
+        .inner
+        .dimensions
+        .iter()
+        .cloned()
+        .map(|inner| PyDimensionScore { inner })
+        .collect();
+    confidence -> f64 = s.inner.confidence;
+    peer_count -> usize = s.inner.peer_count;
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RelativeValueResult.composite_score")]
-    #[getter]
-    fn composite_score(&self) -> f64 {
-        self.inner.composite_score
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RelativeValueResult.dimensions")]
-    #[getter]
-    fn dimensions(&self) -> Vec<PyDimensionScore> {
-        self.inner
-            .dimensions
-            .iter()
-            .cloned()
-            .map(|inner| PyDimensionScore { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RelativeValueResult.confidence")]
-    #[getter]
-    fn confidence(&self) -> f64 {
-        self.inner.confidence
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "RelativeValueResult.peer_count")]
-    #[getter]
-    fn peer_count(&self) -> usize {
-        self.inner.peer_count
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "RelativeValueResult(company_id='{}', composite_score={}, confidence={}, peer_count={}, dimensions={})",
-            self.inner.company_id,
-            self.inner.composite_score,
-            self.inner.confidence,
-            self.inner.peer_count,
-            self.inner.dimensions.len()
-        )
-    }
-}
+serde_repr!(PyRelativeValueResult, "RelativeValueResult");
 
 wire_methods!(
     PyRelativeValueResult,

@@ -2,7 +2,7 @@
 
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyLabeledSeries;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -10,7 +10,7 @@ use crate::bindings::statements_analytics::typed::{
     PyBridgeChart, PyScenarioDiff, PyScenarioResults, PyScenarioSet, PySensitivityConfig,
     PySensitivityResult, PyTornadoEntry, PyVarianceConfig, PyVarianceReport,
 };
-use crate::errors::{serde_json_to_py, statements_to_py};
+use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis::{self, ForecastMetrics, GoalSeekResult};
 use pyo3::prelude::*;
 
@@ -167,46 +167,10 @@ pub struct PyForecastMetrics {
     pub(crate) inner: ForecastMetrics,
 }
 
-crate::bindings::macros::serde_repr!(PyForecastMetrics, "ForecastMetrics", field_order);
+serde_repr!(PyForecastMetrics, "ForecastMetrics", field_order);
 
 #[pymethods]
 impl PyForecastMetrics {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.mae")]
-    #[getter]
-    fn mae(&self) -> f64 {
-        self.inner.mae
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.mape")]
-    #[getter]
-    fn mape(&self) -> Option<f64> {
-        self.inner.mape
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.mape_effective_n")]
-    #[getter]
-    fn mape_effective_n(&self) -> usize {
-        self.inner.mape_effective_n
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.smape")]
-    #[getter]
-    fn smape(&self) -> Option<f64> {
-        self.inner.smape
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.rmse")]
-    #[getter]
-    fn rmse(&self) -> f64 {
-        self.inner.rmse
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.n")]
-    #[getter]
-    fn n(&self) -> usize {
-        self.inner.n
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "ForecastMetrics.summary")]
     fn summary(&self) -> String {
         self.inner.summary()
@@ -232,6 +196,15 @@ impl PyForecastMetrics {
         )
     }
 }
+
+py_getters!(PyForecastMetrics("ForecastMetrics", module = "finstack_quant.statements_analytics._analysis.runners") |s| {
+    mae -> f64 = s.inner.mae;
+    mape -> Option<f64> = s.inner.mape;
+    mape_effective_n -> usize = s.inner.mape_effective_n;
+    smape -> Option<f64> = s.inner.smape;
+    rmse -> f64 = s.inner.rmse;
+    n -> usize = s.inner.n;
+});
 
 wire_methods!(
     PyForecastMetrics,
@@ -266,68 +239,7 @@ pub(super) struct PyGoalSeekSpec {
     inner: finstack_quant_statements_analytics::analysis::GoalSeekSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyGoalSeekSpec, "GoalSeekSpec");
-
-crate::bindings::macros::py_getters!(PyGoalSeekSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.driver_tolerance")]
-    driver_tolerance -> f64 = s.inner.driver_tolerance;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.max_iterations")]
-    max_iterations -> u32 = s.inner.max_iterations;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.update_model")]
-    update_model -> bool = s.inner.update_model;
-});
-
-#[pymethods]
-impl PyGoalSeekSpec {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.driver")]
-    fn driver<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.driver)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.target")]
-    fn target<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.target)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.target_value")]
-    fn target_value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.target_value)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.target_tolerance")]
-    fn target_tolerance<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.target_tolerance)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.search")]
-    fn search<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.search)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.as_of")]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.as_of)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.observed_through")]
-    fn observed_through<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.observed_through)
-    }
-}
-crate::bindings::macros::wire_methods!(
-    PyGoalSeekSpec,
-    finstack_quant_statements_analytics::analysis::GoalSeekSpec,
-    "GoalSeekSpec",
-    module = "finstack_quant.statements_analytics._analysis.runners",
-    validate_with = statements_to_py
-);
+serde_repr!(PyGoalSeekSpec, "GoalSeekSpec");
 
 #[pymethods]
 impl PyGoalSeekSpec {
@@ -345,6 +257,39 @@ impl PyGoalSeekSpec {
     }
 }
 
+py_getters!(PyGoalSeekSpec("GoalSeekSpec", module = "finstack_quant.statements_analytics._analysis.runners") |s| {
+    driver_tolerance -> f64 = s.inner.driver_tolerance;
+    max_iterations -> u32 = s.inner.max_iterations;
+    update_model -> bool = s.inner.update_model;
+});
+
+serde_getters!(
+    PyGoalSeekSpec(
+        "GoalSeekSpec",
+        module = "finstack_quant.statements_analytics._analysis.runners"
+    ) | s
+        | {
+            driver = &s.inner.driver;
+            target = &s.inner.target;
+            search = &s.inner.search;
+        }
+);
+
+py_py_getters!(PyGoalSeekSpec("GoalSeekSpec", module = "finstack_quant.statements_analytics._analysis.runners") |s, py, 'py| {
+    target_value -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.target_value);
+    target_tolerance -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.target_tolerance);
+    as_of -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.as_of);
+    observed_through -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.observed_through);
+});
+
+wire_methods!(
+    PyGoalSeekSpec,
+    finstack_quant_statements_analytics::analysis::GoalSeekSpec,
+    "GoalSeekSpec",
+    module = "finstack_quant.statements_analytics._analysis.runners",
+    validate_with = statements_to_py
+);
+
 #[pyclass(
     name = "GoalSeekResult",
     module = "finstack_quant.statements_analytics",
@@ -357,7 +302,7 @@ pub struct PyGoalSeekResult {
     pub(crate) inner: GoalSeekResult,
 }
 
-crate::bindings::macros::serde_repr!(PyGoalSeekResult, "GoalSeekResult");
+serde_repr!(PyGoalSeekResult, "GoalSeekResult");
 
 fn goal_value_to_py<'py>(
     py: Python<'py>,
@@ -374,84 +319,37 @@ fn goal_value_to_py<'py>(
     }
 }
 
-#[pymethods]
-impl PyGoalSeekResult {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.solved_value")]
-    fn solved_value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.solved_value)
-    }
+py_getters!(PyGoalSeekResult("GoalSeekResult", module = "finstack_quant.statements_analytics._analysis.runners") |s| {
+    driver_tolerance -> f64 = s.inner.driver_tolerance;
+    evaluations -> usize = s.inner.evaluations;
+    market_hash -> &str = &s.inner.market_hash;
+    model -> Option<PyFinancialModelSpec> = s
+        .inner
+        .model
+        .clone()
+        .map(PyFinancialModelSpec::from_inner);
+});
 
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.target_value")]
-    fn target_value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.target_value)
-    }
+py_py_getters!(PyGoalSeekResult("GoalSeekResult", module = "finstack_quant.statements_analytics._analysis.runners") |s, py, 'py| {
+    solved_value -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.solved_value);
+    target_value -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.target_value);
+    achieved_value -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.achieved_value);
+    residual -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.residual);
+    target_tolerance -> PyResult<Bound<'py, PyAny>> = goal_value_to_py(py, s.inner.target_tolerance);
+});
 
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.achieved_value")]
-    fn achieved_value<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.achieved_value)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.residual")]
-    fn residual<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.residual)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.target_tolerance")]
-    fn target_tolerance<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        goal_value_to_py(py, self.inner.target_tolerance)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.driver_tolerance")]
-    fn driver_tolerance(&self) -> f64 {
-        self.inner.driver_tolerance
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.evaluations")]
-    fn evaluations(&self) -> usize {
-        self.inner.evaluations
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.original_run")]
-    fn original_run<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.original_run)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.solved_run")]
-    fn solved_run<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.solved_run)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.market_hash")]
-    fn market_hash(&self) -> &str {
-        &self.inner.market_hash
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekResult.model")]
-    fn model(&self) -> Option<PyFinancialModelSpec> {
-        self.inner
-            .model
-            .clone()
-            .map(PyFinancialModelSpec::from_inner)
-    }
-}
+serde_getters!(
+    PyGoalSeekResult(
+        "GoalSeekResult",
+        module = "finstack_quant.statements_analytics._analysis.runners"
+    ) | s
+        | {
+            original_run = &s.inner.original_run;
+            solved_run = &s.inner.solved_run;
+        }
+);
 
 impl PyGoalSeekResult {
-    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| serde_json::to_string(&self.inner))
-            .map_err(|error| serde_json_to_py(error, "GoalSeekResult"))
-    }
-
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         py.detach(|| GoalSeekResult::from_json(json))
             .map(|inner| Self { inner })
@@ -463,7 +361,6 @@ wire_methods!(
     PyGoalSeekResult,
     "GoalSeekResult",
     module = "finstack_quant.statements_analytics._analysis.runners",
-    encode = encode_json,
     decode = decode_json
 );
 

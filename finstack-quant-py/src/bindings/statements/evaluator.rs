@@ -9,7 +9,7 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::is_bool_scalar;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::{statements_to_py, type_error};
 use finstack_quant_statements::evaluator::{ObservationCutoff, PeriodDateConvention};
@@ -84,17 +84,6 @@ impl PyStatementResult {
             .map_err(statements_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.periods")]
-    #[getter]
-    fn periods(&self) -> Vec<PyPeriod> {
-        self.inner
-            .get_periods()
-            .iter()
-            .cloned()
-            .map(PyPeriod::from_inner)
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.all_periods")]
     #[pyo3(text_signature = "($self, node_id)")]
     fn all_periods(&self, node_id: &str) -> Vec<(String, f64)> {
@@ -113,19 +102,12 @@ impl PyStatementResult {
         spec: PyRef<'_, super::rollup::PyRollupSpec>,
     ) -> PyResult<Self> {
         let model = &model.inner;
-        let spec = spec.inner.clone();
-        let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
+        let spec = &spec.inner;
         let result = &self.inner;
         let inner = py
-            .detach(|| result.rollup(model_inner, &spec))
+            .detach(|| result.rollup(model, spec))
             .map_err(statements_to_py)?;
         Ok(Self { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.cells")]
-    #[getter]
-    fn cells<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.cells)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.get_cell")]
@@ -141,50 +123,6 @@ impl PyStatementResult {
             .get_cell(node_id, &pid)
             .map(|cell| crate::bindings::json_bridge::serde_to_py(py, cell))
             .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.provenance")]
-    #[getter]
-    fn provenance<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .provenance
-            .as_ref()
-            .map(|provenance| crate::bindings::json_bridge::serde_to_py(py, provenance))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.rollup_provenance")]
-    #[getter]
-    fn rollup_provenance<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .rollup_provenance
-            .as_ref()
-            .map(|provenance| crate::bindings::json_bridge::serde_to_py(py, provenance))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.normalizations")]
-    #[getter]
-    fn normalizations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.normalizations)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.check_report")]
-    #[getter]
-    fn check_report(&self) -> Option<super::checks::PyCheckReport> {
-        self.inner
-            .check_report
-            .clone()
-            .map(|inner| super::checks::PyCheckReport { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.cs_cashflows")]
-    #[getter]
-    fn cs_cashflows(&self) -> Option<PyCapitalStructureCashflows> {
-        self.inner
-            .cs_cashflows
-            .clone()
-            .map(|inner| PyCapitalStructureCashflows { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.numeric_series")]
@@ -269,50 +207,6 @@ impl PyStatementResult {
         self.inner.cells.keys().cloned().collect()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.node_count")]
-    #[getter]
-    fn node_count(&self) -> usize {
-        self.inner.node_count()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.num_periods")]
-    #[getter]
-    fn num_periods(&self) -> usize {
-        self.inner.meta.num_periods
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.eval_time_ms")]
-    #[getter]
-    fn eval_time_ms(&self) -> Option<u64> {
-        self.inner.meta.eval_time_ms
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.warning_count")]
-    #[getter]
-    fn warning_count(&self) -> usize {
-        self.inner.warning_count()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.warnings")]
-    #[getter]
-    fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.meta.warnings)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.numeric_mode")]
-    #[getter]
-    fn numeric_mode(&self) -> super::types::PyNumericMode {
-        super::types::PyNumericMode {
-            inner: self.inner.meta.numeric_mode,
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.parallel")]
-    #[getter]
-    fn parallel(&self) -> bool {
-        self.inner.meta.parallel
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_pandas")]
     #[pyo3(signature = (orient = "long"))]
     #[pyo3(text_signature = "($self, orient='long')")]
@@ -334,6 +228,61 @@ impl PyStatementResult {
         )
     }
 }
+
+py_getters!(PyStatementResult("StatementResult", module = "finstack_quant.statements._evaluator") |s| {
+    periods -> Vec<PyPeriod> = s
+        .inner
+        .get_periods()
+        .iter()
+        .cloned()
+        .map(PyPeriod::from_inner)
+        .collect();
+    check_report -> Option<super::checks::PyCheckReport> = s
+        .inner
+        .check_report
+        .clone()
+        .map(|inner| super::checks::PyCheckReport { inner });
+    cs_cashflows -> Option<PyCapitalStructureCashflows> = s
+        .inner
+        .cs_cashflows
+        .clone()
+        .map(|inner| PyCapitalStructureCashflows { inner });
+    node_count -> usize = s.inner.node_count();
+    num_periods -> usize = s.inner.meta.num_periods;
+    eval_time_ms -> Option<u64> = s.inner.meta.eval_time_ms;
+    warning_count -> usize = s.inner.warning_count();
+    numeric_mode -> super::types::PyNumericMode = super::types::PyNumericMode {
+        inner: s.inner.meta.numeric_mode,
+    };
+    parallel -> bool = s.inner.meta.parallel;
+});
+
+serde_getters!(
+    PyStatementResult(
+        "StatementResult",
+        module = "finstack_quant.statements._evaluator"
+    ) | s
+        | {
+            cells = &s.inner.cells;
+            normalizations = &s.inner.normalizations;
+            warnings = &s.inner.meta.warnings;
+        }
+);
+
+py_py_getters!(PyStatementResult("StatementResult", module = "finstack_quant.statements._evaluator") |s, py, 'py| {
+    provenance -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .provenance
+        .as_ref()
+        .map(|provenance| crate::bindings::json_bridge::serde_to_py(py, provenance))
+        .transpose();
+    rollup_provenance -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .rollup_provenance
+        .as_ref()
+        .map(|provenance| crate::bindings::json_bridge::serde_to_py(py, provenance))
+        .transpose();
+});
 
 crate::bindings::macros::tabular_methods!(
     PyStatementResult,
@@ -407,10 +356,9 @@ impl PyEvaluator {
         model: PyRef<'_, PyFinancialModelSpec>,
     ) -> PyResult<PyStatementResult> {
         let model = &model.inner;
-        let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
         let evaluator = &mut self.inner;
         let result = py
-            .detach(|| evaluator.evaluate(model_inner))
+            .detach(|| evaluator.evaluate(model))
             .map_err(statements_to_py)?;
         Ok(PyStatementResult { inner: result })
     }
@@ -429,11 +377,9 @@ impl PyEvaluator {
         let cutoff = extract_observation_cutoff(observation_cutoff)?;
         let model = &model.inner;
         let market = &market.inner;
-        let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
-        let market_inner: &finstack_quant_core::market_data::context::MarketContext = market;
         let evaluator = &mut self.inner;
         let result = py
-            .detach(|| evaluator.evaluate_with_market(model_inner, market_inner, as_of, cutoff))
+            .detach(|| evaluator.evaluate_with_market(model, market, as_of, cutoff))
             .map_err(statements_to_py)?;
         Ok(PyStatementResult { inner: result })
     }
@@ -452,8 +398,7 @@ impl PyEvaluator {
         use finstack_quant_statements::evaluator::MonteCarloContext;
 
         let model = &model.inner;
-        let config = config.inner.clone();
-        let model_inner: &finstack_quant_statements::types::FinancialModelSpec = model;
+        let config = &config.inner;
         let run = match (market.as_ref(), as_of) {
             (Some(market), Some(as_of)) => {
                 let cutoff = observation_cutoff
@@ -470,17 +415,16 @@ impl PyEvaluator {
                 ));
             }
         };
-        let context = run.as_ref().map(|(market, as_of, cutoff)| {
-            let market: &finstack_quant_core::market_data::context::MarketContext = market;
-            MonteCarloContext {
+        let context = run
+            .as_ref()
+            .map(|(market, as_of, cutoff)| MonteCarloContext {
                 market,
                 as_of: *as_of,
                 cutoff: *cutoff,
-            }
-        });
+            });
         let evaluator = &mut self.inner;
         let inner = py
-            .detach(|| evaluator.evaluate_monte_carlo(model_inner, &config, context))
+            .detach(|| evaluator.evaluate_monte_carlo(model, config, context))
             .map_err(statements_to_py)?;
         Ok(PyMonteCarloResults { inner })
     }

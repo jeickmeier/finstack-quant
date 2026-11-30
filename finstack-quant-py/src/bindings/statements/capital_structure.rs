@@ -8,15 +8,32 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
+use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
+use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::money::Money;
 use finstack_quant_statements::capital_structure::{
     CapitalStructureCashflows, EcfSweepSpec, PaymentClassSpec, PaymentPriority, PikToggleSpec,
     WaterfallSpec,
 };
+use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+fn period_money_map_to_py<'py>(
+    py: Python<'py>,
+    map: &IndexMap<PeriodId, Money>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let dict = PyDict::new(py);
+    for (period, money) in map {
+        dict.set_item(period.to_string(), PyMoney { inner: *money })?;
+    }
+    Ok(dict)
+}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec")]
 #[pyclass(
@@ -56,50 +73,27 @@ impl PyEcfSweepSpec {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.cash_measure")]
-    #[getter]
-    fn cash_measure(&self) -> &str {
-        &self.inner.cash_measure
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.deductions")]
-    #[getter]
-    fn deductions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.deductions)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.credits")]
-    #[getter]
-    fn credits<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.credits)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.sweep_percentage")]
-    #[getter]
-    fn sweep_percentage(&self) -> f64 {
-        self.inner.sweep_percentage
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.payment_lag_days")]
-    #[getter]
-    fn payment_lag_days(&self) -> Option<u32> {
-        self.inner.payment_lag_days
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "EcfSweepSpec.facilities")]
-    #[getter]
-    fn facilities<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.facilities)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "EcfSweepSpec(cash_measure={:?}, sweep_percentage={})",
-            self.inner.cash_measure, self.inner.sweep_percentage
-        )
-    }
 }
+
+py_getters!(PyEcfSweepSpec("EcfSweepSpec", module = "finstack_quant.statements._capital_structure") |s| {
+    cash_measure -> &str = &s.inner.cash_measure;
+    sweep_percentage -> f64 = s.inner.sweep_percentage;
+    payment_lag_days -> Option<u32> = s.inner.payment_lag_days;
+});
+
+serde_getters!(
+    PyEcfSweepSpec(
+        "EcfSweepSpec",
+        module = "finstack_quant.statements._capital_structure"
+    ) | s
+        | {
+            deductions = &s.inner.deductions;
+            credits = &s.inner.credits;
+            facilities = &s.inner.facilities;
+        }
+);
+
+serde_repr!(PyEcfSweepSpec, "EcfSweepSpec");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PikToggleSpec")]
 #[pyclass(
@@ -138,34 +132,24 @@ impl PyPikToggleSpec {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "PikToggleSpec.liquidity_metric")]
-    #[getter]
-    fn liquidity_metric(&self) -> &str {
-        &self.inner.liquidity_metric
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "PikToggleSpec.threshold")]
-    #[getter]
-    fn threshold(&self) -> f64 {
-        self.inner.threshold
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "PikToggleSpec.elections")]
-    #[getter]
-    fn elections<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.elections)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PikToggleSpec(liquidity_metric={:?}, threshold={}, elections={})",
-            self.inner.liquidity_metric,
-            self.inner.threshold,
-            self.inner.elections.len()
-        )
-    }
 }
+
+py_getters!(PyPikToggleSpec("PikToggleSpec", module = "finstack_quant.statements._capital_structure") |s| {
+    liquidity_metric -> &str = &s.inner.liquidity_metric;
+    threshold -> f64 = s.inner.threshold;
+});
+
+serde_getters!(
+    PyPikToggleSpec(
+        "PikToggleSpec",
+        module = "finstack_quant.statements._capital_structure"
+    ) | s
+        | {
+            elections = &s.inner.elections;
+        }
+);
+
+serde_repr!(PyPikToggleSpec, "PikToggleSpec");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec")]
 #[pyclass(
@@ -200,32 +184,15 @@ impl PyPaymentClassSpec {
             },
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.id")]
-    #[getter]
-    fn id(&self) -> &str {
-        &self.inner.id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.rank")]
-    #[getter]
-    fn rank(&self) -> u32 {
-        self.inner.rank
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "PaymentClassSpec.instrument_ids")]
-    #[getter]
-    fn instrument_ids(&self) -> Vec<String> {
-        self.inner.instrument_ids.clone()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PaymentClassSpec(id={:?}, rank={}, instrument_ids={:?})",
-            self.inner.id, self.inner.rank, self.inner.instrument_ids
-        )
-    }
 }
+
+py_getters!(PyPaymentClassSpec("PaymentClassSpec", module = "finstack_quant.statements._capital_structure") |s| {
+    id -> &str = &s.inner.id;
+    rank -> u32 = s.inner.rank;
+    instrument_ids -> Vec<String> = s.inner.instrument_ids.clone();
+});
+
+serde_repr!(PyPaymentClassSpec, "PaymentClassSpec");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec")]
 #[pyclass(
@@ -286,12 +253,14 @@ impl PyWaterfallSpec {
         if let Some(classes) = payment_classes {
             inner.payment_classes = classes.iter().map(|c| c.borrow().inner.clone()).collect();
         }
-        let prepayment = |spec: Option<&Bound<'_, PyAny>>, label: &str| {
-            spec.map(|spec| crate::bindings::module_utils::py_to_serde(spec.py(), spec, label))
-                .transpose()
-        };
-        inner.mandatory_prepayment = prepayment(mandatory_prepayment, "mandatory prepayment spec")?;
-        inner.voluntary_prepayment = prepayment(voluntary_prepayment, "voluntary prepayment spec")?;
+        inner.mandatory_prepayment = mandatory_prepayment
+            .filter(|v| !v.is_none())
+            .map(|v| py_to_serde(v.py(), v, "mandatory prepayment spec"))
+            .transpose()?;
+        inner.voluntary_prepayment = voluntary_prepayment
+            .filter(|v| !v.is_none())
+            .map(|v| py_to_serde(v.py(), v, "voluntary prepayment spec"))
+            .transpose()?;
         Ok(Self { inner })
     }
 
@@ -300,94 +269,54 @@ impl PyWaterfallSpec {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.priority_of_payments")]
-    #[getter]
-    fn priority_of_payments(&self) -> PyResult<Vec<String>> {
-        self.inner
-            .priority_of_payments
-            .iter()
-            .copied()
-            .map(|priority| label(&priority))
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.available_cash_node")]
-    #[getter]
-    fn available_cash_node(&self) -> &str {
-        self.inner.available_cash_node.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.ecf_sweep")]
-    #[getter]
-    fn ecf_sweep(&self) -> Option<PyEcfSweepSpec> {
-        self.inner
-            .ecf_sweep
-            .clone()
-            .map(|inner| PyEcfSweepSpec { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.pik_toggle")]
-    #[getter]
-    fn pik_toggle(&self) -> Option<PyPikToggleSpec> {
-        self.inner
-            .pik_toggle
-            .clone()
-            .map(|inner| PyPikToggleSpec { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.payment_classes")]
-    #[getter]
-    fn payment_classes(&self) -> Vec<PyPaymentClassSpec> {
-        self.inner
-            .payment_classes
-            .iter()
-            .cloned()
-            .map(|inner| PyPaymentClassSpec { inner })
-            .collect()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.mandatory_prepayment")]
-    #[getter]
-    fn mandatory_prepayment<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .mandatory_prepayment
-            .as_ref()
-            .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
-            .transpose()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.voluntary_prepayment")]
-    #[getter]
-    fn voluntary_prepayment<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .voluntary_prepayment
-            .as_ref()
-            .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.has_ecf_sweep")]
-    #[getter]
-    fn has_ecf_sweep(&self) -> bool {
-        self.inner.has_ecf_sweep()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "WaterfallSpec.has_pik_toggle")]
-    #[getter]
-    fn has_pik_toggle(&self) -> bool {
-        self.inner.has_pik_toggle()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "WaterfallSpec(priority={:?}, ecf_sweep={}, pik_toggle={})",
-            self.priority_of_payments().unwrap_or_default(),
-            crate::bindings::repr_support::py_bool(self.inner.ecf_sweep.is_some()),
-            crate::bindings::repr_support::py_bool(self.inner.pik_toggle.is_some()),
-        )
-    }
 }
+
+py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.statements._capital_structure") |s| {
+    priority_of_payments -> PyResult<Vec<String>> = s
+        .inner
+        .priority_of_payments
+        .iter()
+        .copied()
+        .map(|priority| label(&priority))
+        .collect();
+    available_cash_node -> &str = s.inner.available_cash_node.as_str();
+    ecf_sweep -> Option<PyEcfSweepSpec> = s
+        .inner
+        .ecf_sweep
+        .clone()
+        .map(|inner| PyEcfSweepSpec { inner });
+    pik_toggle -> Option<PyPikToggleSpec> = s
+        .inner
+        .pik_toggle
+        .clone()
+        .map(|inner| PyPikToggleSpec { inner });
+    payment_classes -> Vec<PyPaymentClassSpec> = s
+        .inner
+        .payment_classes
+        .iter()
+        .cloned()
+        .map(|inner| PyPaymentClassSpec { inner })
+        .collect();
+    has_ecf_sweep -> bool = s.inner.has_ecf_sweep();
+    has_pik_toggle -> bool = s.inner.has_pik_toggle();
+});
+
+py_py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.statements._capital_structure") |s, py, 'py| {
+    mandatory_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .mandatory_prepayment
+        .as_ref()
+        .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
+        .transpose();
+    voluntary_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .voluntary_prepayment
+        .as_ref()
+        .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
+        .transpose();
+});
+
+serde_repr!(PyWaterfallSpec, "WaterfallSpec");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows")]
 #[pyclass(
@@ -409,28 +338,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyCapitalStructureCashflows {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.instrument_ids")]
-    #[getter]
-    fn instrument_ids(&self) -> Vec<String> {
-        self.inner.instrument_ids().map(str::to_owned).collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.periods")]
-    #[getter]
-    fn periods(&self) -> Vec<String> {
-        self.inner
-            .periods()
-            .iter()
-            .map(ToString::to_string)
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.reporting_currency")]
-    #[getter]
-    fn reporting_currency(&self) -> Option<String> {
-        self.inner.reporting_currency.map(|c| c.to_string())
-    }
-
     #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.get_component")]
     #[pyo3(text_signature = "($self, component, instrument_or_total, period_id)")]
     fn get_component(
@@ -475,78 +382,40 @@ impl PyCapitalStructureCashflows {
         Ok(out)
     }
 
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.equity_distribution")]
-    #[getter]
-    fn equity_distribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let dict = PyDict::new(py);
-        for (period, money) in &self.inner.equity_distribution {
-            dict.set_item(period.to_string(), PyMoney { inner: *money })?;
-        }
-        Ok(dict)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.prepayments")]
-    #[getter]
-    fn prepayments<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.prepayments)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.fx_conversions")]
-    #[getter]
-    fn fx_conversions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.fx_conversions)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.consolidation_unavailable")]
-    #[getter]
-    fn consolidation_unavailable<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.consolidation_unavailable)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.retained_cash")]
-    #[getter]
-    fn retained_cash<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let dict = PyDict::new(py);
-        for (period, money) in &self.inner.retained_cash {
-            dict.set_item(period.to_string(), PyMoney { inner: *money })?;
-        }
-        Ok(dict)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.available_cash")]
-    #[getter]
-    fn available_cash<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let dict = PyDict::new(py);
-        for (period, money) in &self.inner.available_cash {
-            dict.set_item(period.to_string(), PyMoney { inner: *money })?;
-        }
-        Ok(dict)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.distress_cash")]
-    #[getter]
-    fn distress_cash<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.distress_cash)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._capital_structure", "CapitalStructureCashflows.to_totals_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_totals_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_totals_table().map_err(statements_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CapitalStructureCashflows(instruments={}, periods={}, reporting_currency={})",
-            self.inner.by_instrument.len(),
-            self.periods().len(),
-            self.inner
-                .reporting_currency
-                .map_or_else(|| "None".to_string(), |c| format!("{:?}", c.to_string()))
-        )
-    }
 }
+
+py_getters!(PyCapitalStructureCashflows("CapitalStructureCashflows", module = "finstack_quant.statements._capital_structure") |s| {
+    instrument_ids -> Vec<String> = s.inner.instrument_ids().map(str::to_owned).collect();
+    periods -> Vec<String> = s.inner.periods().iter().map(ToString::to_string).collect();
+    reporting_currency -> Option<String> = s.inner.reporting_currency.map(|c| c.to_string());
+});
+
+py_py_getters!(PyCapitalStructureCashflows("CapitalStructureCashflows", module = "finstack_quant.statements._capital_structure") |s, py, 'py| {
+    equity_distribution -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.equity_distribution);
+    retained_cash -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.retained_cash);
+    available_cash -> PyResult<Bound<'py, PyDict>> = period_money_map_to_py(py, &s.inner.available_cash);
+});
+
+serde_getters!(
+    PyCapitalStructureCashflows(
+        "CapitalStructureCashflows",
+        module = "finstack_quant.statements._capital_structure"
+    ) | s
+        | {
+            prepayments = &s.inner.prepayments;
+            fx_conversions = &s.inner.fx_conversions;
+            consolidation_unavailable = &s.inner.consolidation_unavailable;
+            distress_cash = &s.inner.distress_cash;
+        }
+);
+
+serde_repr!(PyCapitalStructureCashflows, "CapitalStructureCashflows");
 
 impl PyCapitalStructureCashflows {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

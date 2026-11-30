@@ -1,7 +1,7 @@
 //! Python wrappers for EBITDA normalization and adjustments.
 
 use super::evaluator::PyStatementResult;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::adjustments::{
@@ -67,60 +67,29 @@ impl PyAdjustment {
             inner: self.inner.clone().with_category(category),
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.id")]
-    #[getter]
-    fn id(&self) -> &str {
-        &self.inner.id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.inner.name
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.category")]
-    #[getter]
-    fn category(&self) -> Option<&str> {
-        self.inner.category.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.value_type")]
-    #[getter]
-    fn value_type(&self) -> &'static str {
-        match self.inner.value {
-            AdjustmentValue::Fixed { .. } => "fixed",
-            AdjustmentValue::PercentageOfNode { .. } => "percentage_of_node",
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "Adjustment.has_cap")]
-    #[getter]
-    fn has_cap(&self) -> bool {
-        self.inner.has_cap()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "Adjustment.cap")]
-    #[getter]
-    fn cap<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .cap
-            .as_ref()
-            .map(|cap| crate::bindings::json_bridge::serde_to_py(py, cap))
-            .transpose()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "Adjustment(id={:?}, name={:?}, value_type={:?}, has_cap={})",
-            self.inner.id,
-            self.inner.name,
-            self.value_type(),
-            crate::bindings::repr_support::py_bool(self.inner.cap.is_some())
-        )
-    }
 }
+
+py_getters!(PyAdjustment("Adjustment", module = "finstack_quant.statements._adjustments") |s| {
+    id -> &str = &s.inner.id;
+    name -> &str = &s.inner.name;
+    category -> Option<&str> = s.inner.category.as_deref();
+    value_type -> &'static str = match s.inner.value {
+        AdjustmentValue::Fixed { .. } => "fixed",
+        AdjustmentValue::PercentageOfNode { .. } => "percentage_of_node",
+    };
+    has_cap -> bool = s.inner.has_cap();
+});
+
+py_py_getters!(PyAdjustment("Adjustment", module = "finstack_quant.statements._adjustments") |s, py, 'py| {
+    cap -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .cap
+        .as_ref()
+        .map(|cap| crate::bindings::json_bridge::serde_to_py(py, cap))
+        .transpose();
+});
+
+serde_repr!(PyAdjustment, "Adjustment");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment")]
 #[pyclass(
@@ -141,66 +110,18 @@ wire_methods!(
     module = "finstack_quant.statements._adjustments"
 );
 
-#[pymethods]
-impl PyAppliedAdjustment {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.adjustment_id")]
-    #[getter]
-    fn adjustment_id(&self) -> &str {
-        &self.inner.adjustment_id
-    }
+py_getters!(PyAppliedAdjustment("AppliedAdjustment", module = "finstack_quant.statements._adjustments") |s| {
+    adjustment_id -> &str = &s.inner.adjustment_id;
+    name -> &str = &s.inner.name;
+    raw_amount -> f64 = s.inner.raw_amount.value();
+    cap_base -> Option<f64> = s.inner.cap_base.map(|amount| amount.value());
+    cap_limit -> Option<f64> = s.inner.cap_limit.map(|amount| amount.value());
+    capped_amount -> f64 = s.inner.capped_amount.value();
+    is_capped -> bool = s.inner.is_capped;
+    adjusted_value -> f64 = s.inner.adjusted_value.value();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.inner.name
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.raw_amount")]
-    #[getter]
-    fn raw_amount(&self) -> f64 {
-        self.inner.raw_amount.value()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.cap_base")]
-    #[getter]
-    fn cap_base(&self) -> Option<f64> {
-        self.inner.cap_base.map(|amount| amount.value())
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.cap_limit")]
-    #[getter]
-    fn cap_limit(&self) -> Option<f64> {
-        self.inner.cap_limit.map(|amount| amount.value())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.capped_amount")]
-    #[getter]
-    fn capped_amount(&self) -> f64 {
-        self.inner.capped_amount.value()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.is_capped")]
-    #[getter]
-    fn is_capped(&self) -> bool {
-        self.inner.is_capped
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "AppliedAdjustment.adjusted_value")]
-    #[getter]
-    fn adjusted_value(&self) -> f64 {
-        self.inner.adjusted_value.value()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "AppliedAdjustment(id={:?}, raw_amount={}, capped_amount={}, is_capped={})",
-            self.inner.adjustment_id,
-            self.inner.raw_amount.value(),
-            self.inner.capped_amount.value(),
-            crate::bindings::repr_support::py_bool(self.inner.is_capped)
-        )
-    }
-}
+serde_repr!(PyAppliedAdjustment, "AppliedAdjustment");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult")]
 #[pyclass(
@@ -221,73 +142,31 @@ wire_methods!(
     module = "finstack_quant.statements._adjustments"
 );
 
-#[pymethods]
-impl PyNormalizationResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.period")]
-    #[getter]
-    fn period(&self) -> String {
-        self.inner.period.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.value_type")]
-    #[getter]
-    fn value_type(&self) -> &'static str {
-        match self.inner.value_type {
-            finstack_quant_statements::types::NodeValueType::Monetary { .. } => "monetary",
-            finstack_quant_statements::types::NodeValueType::Scalar => "scalar",
+py_getters!(PyNormalizationResult("NormalizationResult", module = "finstack_quant.statements._adjustments") |s| {
+    period -> String = s.inner.period.to_string();
+    value_type -> &'static str = match s.inner.value_type {
+        finstack_quant_statements::types::NodeValueType::Monetary { .. } => "monetary",
+        finstack_quant_statements::types::NodeValueType::Scalar => "scalar",
+    };
+    currency -> Option<String> = match s.inner.value_type {
+        finstack_quant_statements::types::NodeValueType::Monetary { currency } => {
+            Some(currency.to_string())
         }
-    }
+        finstack_quant_statements::types::NodeValueType::Scalar => None,
+    };
+    base_value -> Option<f64> = s.inner.base_value.map(|amount| amount.value());
+    adjustments -> Vec<PyAppliedAdjustment> = s
+        .inner
+        .adjustments
+        .iter()
+        .cloned()
+        .map(|inner| PyAppliedAdjustment { inner })
+        .collect();
+    final_value -> Option<f64> = s.inner.final_value.map(|amount| amount.value());
+    unavailable -> Option<&'static str> = s.inner.unavailable.map(|reason| reason.as_str());
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.currency")]
-    #[getter]
-    fn currency(&self) -> Option<String> {
-        match self.inner.value_type {
-            finstack_quant_statements::types::NodeValueType::Monetary { currency } => {
-                Some(currency.to_string())
-            }
-            finstack_quant_statements::types::NodeValueType::Scalar => None,
-        }
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.base_value")]
-    #[getter]
-    fn base_value(&self) -> Option<f64> {
-        self.inner.base_value.map(|amount| amount.value())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.adjustments")]
-    #[getter]
-    fn adjustments(&self) -> Vec<PyAppliedAdjustment> {
-        self.inner
-            .adjustments
-            .iter()
-            .cloned()
-            .map(|inner| PyAppliedAdjustment { inner })
-            .collect()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.final_value")]
-    #[getter]
-    fn final_value(&self) -> Option<f64> {
-        self.inner.final_value.map(|amount| amount.value())
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._adjustments", "NormalizationResult.unavailable")]
-    #[getter]
-    fn unavailable(&self) -> Option<&'static str> {
-        self.inner.unavailable.map(|reason| reason.as_str())
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "NormalizationResult(period={:?}, base_value={:?}, final_value={:?}, adjustments={})",
-            self.inner.period.to_string(),
-            self.base_value(),
-            self.final_value(),
-            self.inner.adjustments.len()
-        )
-    }
-}
+serde_repr!(PyNormalizationResult, "NormalizationResult");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig")]
 #[pyclass(
@@ -339,45 +218,22 @@ impl PyNormalizationConfig {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.target_node")]
-    #[getter]
-    fn target_node(&self) -> &str {
-        &self.inner.target_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.output_node")]
-    #[getter]
-    fn output_node(&self) -> &str {
-        &self.inner.output_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.adjustments")]
-    #[getter]
-    fn adjustments(&self) -> Vec<PyAdjustment> {
-        self.inner
-            .adjustments
-            .iter()
-            .cloned()
-            .map(|inner| PyAdjustment { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._adjustments", "NormalizationConfig.adjustment_count")]
-    #[getter]
-    fn adjustment_count(&self) -> usize {
-        self.inner.adjustment_count()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "NormalizationConfig(target={:?}, output={:?}, adjustments={})",
-            self.inner.target_node,
-            self.inner.output_node,
-            self.inner.adjustments.len()
-        )
-    }
 }
+
+py_getters!(PyNormalizationConfig("NormalizationConfig", module = "finstack_quant.statements._adjustments") |s| {
+    target_node -> &str = &s.inner.target_node;
+    output_node -> &str = &s.inner.output_node;
+    adjustments -> Vec<PyAdjustment> = s
+        .inner
+        .adjustments
+        .iter()
+        .cloned()
+        .map(|inner| PyAdjustment { inner })
+        .collect();
+    adjustment_count -> usize = s.inner.adjustment_count();
+});
+
+serde_repr!(PyNormalizationConfig, "NormalizationConfig");
 
 #[doc = pydoc!("finstack_quant.statements._adjustments", "normalize")]
 #[pyfunction]

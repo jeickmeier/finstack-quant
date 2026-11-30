@@ -5,6 +5,7 @@ use super::report::PyCovenantReport;
 use super::spec::{PyCovenantSpec, PyCovenantWaiver};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_covenants::templates::{
     CovenantTemplate, covenant_template as covenant_template_rs,
@@ -229,17 +230,16 @@ impl PyCovenantEngine {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyCovenantEngine, "CovenantEngine");
+serde_repr!(PyCovenantEngine, "CovenantEngine");
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantEngine,
     CovenantEngine,
     "CovenantEngine",
     module = "finstack_quant.covenants._engine",
     validate
 );
-crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.specs")]
+py_getters!(PyCovenantEngine("CovenantEngine", module = "finstack_quant.covenants._engine") |s| {
     specs -> Vec<PyCovenantSpec> = s
         .inner
         .specs
@@ -247,8 +247,6 @@ crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
         .cloned()
         .map(PyCovenantSpec::from_inner)
         .collect();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.waivers")]
     waivers -> Vec<PyCovenantWaiver> = s
         .inner
         .waivers
@@ -256,8 +254,6 @@ crate::bindings::macros::py_getters!(PyCovenantEngine |s| {
         .cloned()
         .map(PyCovenantWaiver::from_inner)
         .collect();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantEngine.breach_history")]
     breach_history -> Vec<PyCovenantBreach> = s
         .inner
         .breach_history
@@ -286,29 +282,18 @@ impl PyCovenantBreach {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantBreach,
     CovenantBreach,
     "CovenantBreach",
     module = "finstack_quant.covenants._engine"
 );
-crate::bindings::macros::py_getters!(PyCovenantBreach |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.covenant_id")]
+py_getters!(PyCovenantBreach("CovenantBreach", module = "finstack_quant.covenants._engine") |s| {
     covenant_id -> &str = &s.inner.covenant_id;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.covenant_type")]
     covenant_type -> &str = &s.inner.covenant_type;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.actual_value")]
     actual_value -> Option<f64> = s.inner.actual_value;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.threshold")]
     threshold -> Option<f64> = s.inner.threshold;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.is_cured")]
     is_cured -> bool = s.inner.is_cured;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.consequences")]
     consequences -> Vec<super::spec::PyCovenantConsequence> = s
         .inner
         .consequences
@@ -316,8 +301,6 @@ crate::bindings::macros::py_getters!(PyCovenantBreach |s| {
         .cloned()
         .map(super::spec::PyCovenantConsequence::from_inner)
         .collect();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.applied_consequences")]
     applied_consequences -> Vec<super::spec::PyCovenantConsequence> = s
         .inner
         .applied_consequences
@@ -326,26 +309,15 @@ crate::bindings::macros::py_getters!(PyCovenantBreach |s| {
         .map(super::spec::PyCovenantConsequence::from_inner)
         .collect();
 });
-
-#[pymethods]
-impl PyCovenantBreach {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.breach_date")]
-    #[getter]
-    fn breach_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.breach_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantBreach.cure_deadline")]
-    #[getter]
-    fn cure_deadline<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .cure_deadline
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
-}
-
-crate::bindings::macros::serde_repr!(PyCovenantBreach, "CovenantBreach");
+py_py_getters!(PyCovenantBreach("CovenantBreach", module = "finstack_quant.covenants._engine") |s, py, 'py| {
+    breach_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.breach_date);
+    cure_deadline -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .cure_deadline
+        .map(|date| date_to_py(py, date))
+        .transpose();
+});
+serde_repr!(PyCovenantBreach, "CovenantBreach");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate")]
 #[pyclass(
@@ -428,17 +400,15 @@ impl PyCovenantTemplate {
             },
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._engine", "CovenantTemplate.kind")]
-    #[getter]
-    fn kind(&self) -> &'static str {
-        self.inner.kind()
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyCovenantTemplate, "CovenantTemplate");
+py_getters!(PyCovenantTemplate("CovenantTemplate", module = "finstack_quant.covenants._engine") |s| {
+    kind -> &'static str = s.inner.kind();
+});
 
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyCovenantTemplate, "CovenantTemplate");
+
+wire_methods!(
     PyCovenantTemplate,
     CovenantTemplate,
     "CovenantTemplate",

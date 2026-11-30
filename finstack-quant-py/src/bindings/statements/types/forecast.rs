@@ -1,8 +1,7 @@
 //! Forecast method and forecast specification Python bindings.
 
 use crate::bindings::extract::parse_label;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use indexmap::IndexMap;
@@ -45,14 +44,9 @@ crate::bindings::macros::label_enum!(
     }
 );
 
-#[pymethods]
-impl PyForecastMethod {
-    #[doc = pydoc!("finstack_quant.statements._types.forecast", "ForecastMethod.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner)
-    }
-}
+py_getters!(PyForecastMethod("ForecastMethod", module = "finstack_quant.statements._types.forecast") |s| {
+    kind -> PyResult<String> = crate::bindings::extract::label(&s.inner);
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.forecast", "ForecastSpec")]
 #[pyclass(
@@ -202,30 +196,25 @@ impl PyForecastSpec {
             ),
         ))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.forecast", "ForecastSpec.method")]
-    #[getter]
-    fn method(&self) -> PyForecastMethod {
-        PyForecastMethod {
-            inner: self.inner.method(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.forecast", "ForecastSpec.params")]
-    #[getter]
-    fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &python_params(&self.inner))
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        let params = serde_json::Value::Object(python_params(&self.inner).into_iter().collect());
-        Ok(format!(
-            "ForecastSpec(method={:?}, params={})",
-            crate::bindings::extract::label(&self.inner.method())?,
-            super::super::python_literal(&params)
-        ))
-    }
 }
+
+py_getters!(PyForecastSpec("ForecastSpec", module = "finstack_quant.statements._types.forecast") |s| {
+    method -> PyForecastMethod = PyForecastMethod {
+        inner: s.inner.method(),
+    };
+});
+
+serde_getters!(
+    PyForecastSpec(
+        "ForecastSpec",
+        module = "finstack_quant.statements._types.forecast"
+    ) | s
+        | {
+            params = &python_params(&s.inner);
+        }
+);
+
+serde_repr!(PyForecastSpec, "ForecastSpec");
 
 /// A forecast's parameters as Python reads them: the wire object with the
 /// seed as an integer.

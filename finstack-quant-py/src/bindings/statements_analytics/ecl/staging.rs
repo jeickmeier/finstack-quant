@@ -3,9 +3,8 @@
 use super::model::PyExposure;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::{label_enum, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
 use pyo3::prelude::*;
@@ -46,13 +45,11 @@ impl PyStage {
     fn from_str<'py>(py: Python<'py>, value: &str) -> PyResult<Bound<'py, Self>> {
         Self::from_inner(py, parse_label(value, "stage")?)
     }
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.staging", "Stage.value")]
-    #[getter]
-    fn value(&self) -> PyResult<String> {
-        label(&self.inner)
-    }
 }
+
+py_getters!(PyStage("Stage", module = "finstack_quant.statements_analytics._ecl.staging") |s| {
+    value -> PyResult<String> = label(&s.inner);
+});
 
 impl PyStage {
     pub(super) fn from_inner<'py>(
@@ -82,7 +79,7 @@ pub struct PyQualitativeFlags {
     pub(crate) inner: rust_ecl::QualitativeFlags,
 }
 
-crate::bindings::macros::serde_repr!(PyQualitativeFlags, "QualitativeFlags", field_order);
+serde_repr!(PyQualitativeFlags, "QualitativeFlags", field_order);
 
 #[pymethods]
 impl PyQualitativeFlags {
@@ -96,67 +93,20 @@ impl PyQualitativeFlags {
             crate::bindings::module_utils::fields_from_py(py, fields, "QualitativeFlags")?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.watchlist")]
-    #[getter]
-    fn watchlist(&self) -> bool {
-        self.inner.watchlist
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.forbearance")]
-    #[getter]
-    fn forbearance(&self) -> bool {
-        self.inner.forbearance
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.adverse_conditions")]
-    #[getter]
-    fn adverse_conditions(&self) -> bool {
-        self.inner.adverse_conditions
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.custom")]
-    #[getter]
-    fn custom(&self) -> Vec<String> {
-        self.inner.custom.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.bankruptcy")]
-    #[getter]
-    fn bankruptcy(&self) -> bool {
-        self.inner.bankruptcy
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.distressed_modification")]
-    #[getter]
-    fn distressed_modification(&self) -> bool {
-        self.inner.distressed_modification
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.cross_default")]
-    #[getter]
-    fn cross_default(&self) -> bool {
-        self.inner.cross_default
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.other_default_evidence")]
-    #[getter]
-    fn other_default_evidence(&self) -> Vec<String> {
-        self.inner.other_default_evidence.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.active_flags")]
-    #[getter]
-    fn active_flags(&self) -> Vec<String> {
-        self.inner.active_flags()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "QualitativeFlags.active_default_evidence")]
-    #[getter]
-    fn active_default_evidence(&self) -> Vec<String> {
-        self.inner.active_default_evidence()
-    }
 }
+
+py_getters!(PyQualitativeFlags("QualitativeFlags", module = "finstack_quant.statements_analytics._ecl.staging") |s| {
+    watchlist -> bool = s.inner.watchlist;
+    forbearance -> bool = s.inner.forbearance;
+    adverse_conditions -> bool = s.inner.adverse_conditions;
+    custom -> Vec<String> = s.inner.custom.clone();
+    bankruptcy -> bool = s.inner.bankruptcy;
+    distressed_modification -> bool = s.inner.distressed_modification;
+    cross_default -> bool = s.inner.cross_default;
+    other_default_evidence -> Vec<String> = s.inner.other_default_evidence.clone();
+    active_flags -> Vec<String> = s.inner.active_flags();
+    active_default_evidence -> Vec<String> = s.inner.active_default_evidence();
+});
 
 wire_methods!(
     PyQualitativeFlags,
@@ -189,69 +139,22 @@ impl PyStagingConfig {
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.pd_delta_absolute")]
-    #[getter]
-    fn pd_delta_absolute(&self) -> f64 {
-        self.inner.pd_delta_absolute
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.pd_delta_relative")]
-    #[getter]
-    fn pd_delta_relative(&self) -> Option<f64> {
-        self.inner.pd_delta_relative
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.rating_downgrade_notches")]
-    #[getter]
-    fn rating_downgrade_notches(&self) -> u32 {
-        self.inner.rating_downgrade_notches
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.rating_scale_labels")]
-    #[getter]
-    fn rating_scale_labels(&self) -> Option<Vec<String>> {
-        self.inner.rating_scale_labels.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.dpd_stage2_threshold")]
-    #[getter]
-    fn dpd_stage2_threshold(&self) -> u32 {
-        self.inner.dpd_stage2_threshold
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.dpd_stage3_threshold")]
-    #[getter]
-    fn dpd_stage3_threshold(&self) -> u32 {
-        self.inner.dpd_stage3_threshold
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.qualitative_triggers_enabled")]
-    #[getter]
-    fn qualitative_triggers_enabled(&self) -> bool {
-        self.inner.qualitative_triggers_enabled
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.stage3_qualitative_triggers_enabled")]
-    #[getter]
-    fn stage3_qualitative_triggers_enabled(&self) -> bool {
-        self.inner.stage3_qualitative_triggers_enabled
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.cure_periods_stage2_to_1")]
-    #[getter]
-    fn cure_periods_stage2_to_1(&self) -> u32 {
-        self.inner.cure_periods_stage2_to_1
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StagingConfig.cure_periods_stage3_to_2")]
-    #[getter]
-    fn cure_periods_stage3_to_2(&self) -> u32 {
-        self.inner.cure_periods_stage3_to_2
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyStagingConfig, "StagingConfig", field_order);
+py_getters!(PyStagingConfig("StagingConfig", module = "finstack_quant.statements_analytics._ecl.staging") |s| {
+    pd_delta_absolute -> f64 = s.inner.pd_delta_absolute;
+    pd_delta_relative -> Option<f64> = s.inner.pd_delta_relative;
+    rating_downgrade_notches -> u32 = s.inner.rating_downgrade_notches;
+    rating_scale_labels -> Option<Vec<String>> = s.inner.rating_scale_labels.clone();
+    dpd_stage2_threshold -> u32 = s.inner.dpd_stage2_threshold;
+    dpd_stage3_threshold -> u32 = s.inner.dpd_stage3_threshold;
+    qualitative_triggers_enabled -> bool = s.inner.qualitative_triggers_enabled;
+    stage3_qualitative_triggers_enabled -> bool = s.inner.stage3_qualitative_triggers_enabled;
+    cure_periods_stage2_to_1 -> u32 = s.inner.cure_periods_stage2_to_1;
+    cure_periods_stage3_to_2 -> u32 = s.inner.cure_periods_stage3_to_2;
+});
+
+serde_repr!(PyStagingConfig, "StagingConfig", field_order);
 wire_methods!(
     PyStagingConfig,
     rust_ecl::StagingConfig,
@@ -272,39 +175,16 @@ pub struct PyStageResult {
     pub(crate) inner: rust_ecl::StageResult,
 }
 
-#[pymethods]
-impl PyStageResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult.stage")]
-    #[getter]
-    fn stage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyStage>> {
-        PyStage::from_inner(py, self.inner.stage)
-    }
+py_getters!(PyStageResult("StageResult", module = "finstack_quant.statements_analytics._ecl.staging") |s| {
+    triggers -> Vec<String> = s.inner.triggers.iter().map(ToString::to_string).collect();
+    cured -> bool = s.inner.cured;
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult.triggers")]
-    #[getter]
-    fn triggers(&self) -> Vec<String> {
-        self.inner
-            .triggers
-            .iter()
-            .map(ToString::to_string)
-            .collect()
-    }
+py_py_getters!(PyStageResult("StageResult", module = "finstack_quant.statements_analytics._ecl.staging") |s, py, 'py| {
+    stage -> PyResult<Bound<'py, PyStage>> = PyStage::from_inner(py, s.inner.stage);
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.staging", "StageResult.cured")]
-    #[getter]
-    fn cured(&self) -> bool {
-        self.inner.cured
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "StageResult(stage=Stage.{:?}, triggers={:?}, cured={})",
-            self.inner.stage,
-            self.triggers(),
-            py_bool(self.inner.cured)
-        )
-    }
-}
+serde_repr!(PyStageResult, "StageResult");
 
 wire_methods!(
     PyStageResult,

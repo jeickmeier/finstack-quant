@@ -4,9 +4,9 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::money::{PyMoney, decimal_to_py};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::pydoc::pydoc;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis as rust_ecl;
 use pyo3::prelude::*;
@@ -24,22 +24,10 @@ pub(super) struct PyImpairedExposure {
     inner: rust_ecl::ImpairedExposure,
 }
 
-crate::bindings::macros::serde_repr!(PyImpairedExposure, "ImpairedExposure");
+serde_repr!(PyImpairedExposure, "ImpairedExposure");
 
 #[pymethods]
 impl PyImpairedExposure {
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.reporting_date")]
-    fn reporting_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.reporting_date)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.effective_interest_rate")]
-    fn effective_interest_rate<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        decimal_to_py(py, self.inner.effective_interest_rate.0)
-    }
-
     #[new]
     #[pyo3(signature = (**fields), text_signature = "(*, exposure_id, carrying_amount_source, carrying_amount, reporting_date, effective_interest_rate, recovery_day_count)")]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.__init__")]
@@ -50,15 +38,16 @@ impl PyImpairedExposure {
     }
 }
 
-py_getters!(PyImpairedExposure |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.exposure_id")]
-    exposure_id -> &str = &this.inner.exposure_id;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.carrying_amount_source")]
-    carrying_amount_source -> &str = &this.inner.carrying_amount_source;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.carrying_amount")]
-    carrying_amount -> PyMoney = PyMoney::from_inner(this.inner.carrying_amount);
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.recovery_day_count")]
-    recovery_day_count -> PyDayCount = PyDayCount::from_inner(this.inner.recovery_day_count);
+py_getters!(PyImpairedExposure("ImpairedExposure", module = "finstack_quant.statements_analytics._ecl.impaired") |s| {
+    exposure_id -> &str = &s.inner.exposure_id;
+    carrying_amount_source -> &str = &s.inner.carrying_amount_source;
+    carrying_amount -> PyMoney = PyMoney::from_inner(s.inner.carrying_amount);
+    recovery_day_count -> PyDayCount = PyDayCount::from_inner(s.inner.recovery_day_count);
+});
+
+py_py_getters!(PyImpairedExposure("ImpairedExposure", module = "finstack_quant.statements_analytics._ecl.impaired") |s, py, 'py| {
+    reporting_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.reporting_date);
+    effective_interest_rate -> PyResult<Bound<'py, PyAny>> = decimal_to_py(py, s.inner.effective_interest_rate.0);
 });
 
 wire_methods!(
@@ -80,16 +69,10 @@ pub(super) struct PyRecoveryEvidence {
     inner: rust_ecl::RecoveryEvidence,
 }
 
-crate::bindings::macros::serde_repr!(PyRecoveryEvidence, "RecoveryEvidence");
+serde_repr!(PyRecoveryEvidence, "RecoveryEvidence");
 
 #[pymethods]
 impl PyRecoveryEvidence {
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "RecoveryEvidence.date")]
-    fn date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.date)
-    }
-
     #[new]
     #[pyo3(signature = (**fields), text_signature = "(*, source_id, amount, date)")]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "RecoveryEvidence.__init__")]
@@ -100,11 +83,13 @@ impl PyRecoveryEvidence {
     }
 }
 
-py_getters!(PyRecoveryEvidence |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "RecoveryEvidence.source_id")]
-    source_id -> &str = &this.inner.source_id;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "RecoveryEvidence.amount")]
-    amount -> PyMoney = PyMoney::from_inner(this.inner.amount);
+py_getters!(PyRecoveryEvidence("RecoveryEvidence", module = "finstack_quant.statements_analytics._ecl.impaired") |s| {
+    source_id -> &str = &s.inner.source_id;
+    amount -> PyMoney = PyMoney::from_inner(s.inner.amount);
+});
+
+py_py_getters!(PyRecoveryEvidence("RecoveryEvidence", module = "finstack_quant.statements_analytics._ecl.impaired") |s, py, 'py| {
+    date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.date);
 });
 
 wire_methods!(
@@ -126,23 +111,16 @@ pub(super) struct PyImpairedEclResult {
     inner: rust_ecl::ImpairedEclResult,
 }
 
-crate::bindings::macros::serde_repr!(PyImpairedEclResult, "ImpairedEclResult");
+serde_repr!(PyImpairedEclResult, "ImpairedEclResult");
 
-py_getters!(PyImpairedEclResult |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.exposure")]
-    exposure -> PyImpairedExposure = PyImpairedExposure { inner: this.inner.exposure.clone() };
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.recovery")]
-    recovery -> PyRecoveryEvidence = PyRecoveryEvidence { inner: this.inner.recovery.clone() };
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.present_value_recovery")]
-    present_value_recovery -> PyMoney = PyMoney::from_inner(this.inner.present_value_recovery);
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.signed_shortfall")]
-    signed_shortfall -> PyMoney = PyMoney::from_inner(this.inner.signed_shortfall);
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.allowance")]
-    allowance -> PyMoney = PyMoney::from_inner(this.inner.allowance);
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.time_to_recovery_years")]
-    time_to_recovery_years -> f64 = this.inner.time_to_recovery_years;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclResult.discount_factor")]
-    discount_factor -> f64 = this.inner.discount_factor;
+py_getters!(PyImpairedEclResult("ImpairedEclResult", module = "finstack_quant.statements_analytics._ecl.impaired") |s| {
+    exposure -> PyImpairedExposure = PyImpairedExposure { inner: s.inner.exposure.clone() };
+    recovery -> PyRecoveryEvidence = PyRecoveryEvidence { inner: s.inner.recovery.clone() };
+    present_value_recovery -> PyMoney = PyMoney::from_inner(s.inner.present_value_recovery);
+    signed_shortfall -> PyMoney = PyMoney::from_inner(s.inner.signed_shortfall);
+    allowance -> PyMoney = PyMoney::from_inner(s.inner.allowance);
+    time_to_recovery_years -> f64 = s.inner.time_to_recovery_years;
+    discount_factor -> f64 = s.inner.discount_factor;
 });
 
 wire_methods!(
@@ -188,16 +166,10 @@ pub(super) struct PyImpairedEclScenario {
     inner: rust_ecl::ImpairedEclScenario,
 }
 
-crate::bindings::macros::serde_repr!(PyImpairedEclScenario, "ImpairedEclScenario");
+serde_repr!(PyImpairedEclScenario, "ImpairedEclScenario");
 
 #[pymethods]
 impl PyImpairedEclScenario {
-    #[getter]
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclScenario.weight")]
-    fn weight<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        decimal_to_py(py, self.inner.weight.0)
-    }
-
     #[new]
     #[pyo3(signature = (*, id, weight, recovery=None))]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclScenario.__init__")]
@@ -220,11 +192,13 @@ impl PyImpairedEclScenario {
     }
 }
 
-py_getters!(PyImpairedEclScenario |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclScenario.id")]
-    id -> &str = &this.inner.id;
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedEclScenario.recovery")]
-    recovery -> Option<PyRecoveryEvidence> = this.inner.recovery.clone().map(|inner| PyRecoveryEvidence { inner });
+py_getters!(PyImpairedEclScenario("ImpairedEclScenario", module = "finstack_quant.statements_analytics._ecl.impaired") |s| {
+    id -> &str = &s.inner.id;
+    recovery -> Option<PyRecoveryEvidence> = s.inner.recovery.clone().map(|inner| PyRecoveryEvidence { inner });
+});
+
+py_py_getters!(PyImpairedEclScenario("ImpairedEclScenario", module = "finstack_quant.statements_analytics._ecl.impaired") |s, py, 'py| {
+    weight -> PyResult<Bound<'py, PyAny>> = decimal_to_py(py, s.inner.weight.0);
 });
 
 wire_methods!(
@@ -246,23 +220,22 @@ pub(super) struct PyWeightedImpairedEclResult {
     inner: rust_ecl::WeightedImpairedEclResult,
 }
 
-crate::bindings::macros::serde_repr!(PyWeightedImpairedEclResult, "WeightedImpairedEclResult");
+serde_repr!(PyWeightedImpairedEclResult, "WeightedImpairedEclResult");
 
-#[pymethods]
-impl PyWeightedImpairedEclResult {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "WeightedImpairedEclResult.outcomes")]
-    fn outcomes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.outcomes)
-    }
-}
-
-py_getters!(PyWeightedImpairedEclResult |this| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "WeightedImpairedEclResult.exposure")]
-    exposure -> PyImpairedExposure = PyImpairedExposure { inner: this.inner.exposure.clone() };
-    #[doc = pydoc!("finstack_quant.statements_analytics._ecl.impaired", "WeightedImpairedEclResult.allowance")]
-    allowance -> Option<PyMoney> = this.inner.allowance.map(PyMoney::from_inner);
+py_getters!(PyWeightedImpairedEclResult("WeightedImpairedEclResult", module = "finstack_quant.statements_analytics._ecl.impaired") |s| {
+    exposure -> PyImpairedExposure = PyImpairedExposure { inner: s.inner.exposure.clone() };
+    allowance -> Option<PyMoney> = s.inner.allowance.map(PyMoney::from_inner);
 });
+
+serde_getters!(
+    PyWeightedImpairedEclResult(
+        "WeightedImpairedEclResult",
+        module = "finstack_quant.statements_analytics._ecl.impaired"
+    ) | s
+        | {
+            outcomes = &s.inner.outcomes;
+        }
+);
 
 wire_methods!(
     PyWeightedImpairedEclResult,

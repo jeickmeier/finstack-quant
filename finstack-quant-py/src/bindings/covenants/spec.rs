@@ -9,7 +9,8 @@ use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::date_utils::{
     date_to_py, dated_values_from_py, dated_values_to_py, py_to_date,
 };
-use crate::bindings::extract::{label, parse_label};
+use crate::bindings::extract::{label, parse_label, tag};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::errors::core_to_py;
 use finstack_quant_covenants::{
     Covenant, CovenantConsequence, CovenantScope, CovenantSpec, CovenantType, CovenantWaiver,
@@ -68,25 +69,19 @@ threshold_covenant_ctors! {
     min_liquidity => MinLiquidity,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantType,
     CovenantType,
     "CovenantType",
     module = "finstack_quant.covenants._spec"
 );
-crate::bindings::macros::py_getters!(PyCovenantType |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.covenant_id")]
+py_getters!(PyCovenantType("CovenantType", module = "finstack_quant.covenants._spec") |s| {
     covenant_id -> &'static str = s.inner.covenant_id();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.threshold")]
     threshold -> Option<f64> = s.inner.get_threshold();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.bound_kind")]
     bound_kind -> PyResult<Option<String>> = s.inner.bound_kind().as_ref().map(label).transpose();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantType.description")]
     description -> String = s.inner.to_string();
 });
+serde_repr!(PyCovenantType, "CovenantType", variant);
 
 #[pymethods]
 impl PyCovenantType {
@@ -124,20 +119,6 @@ impl PyCovenantType {
     fn __str__(&self) -> String {
         self.inner.to_string()
     }
-
-    fn __repr__(&self) -> String {
-        match self.inner.get_threshold() {
-            Some(threshold) => format!(
-                "CovenantType(covenant_id={:?}, threshold={threshold})",
-                self.inner.covenant_id()
-            ),
-            None => format!(
-                "CovenantType(covenant_id={:?}, description={:?})",
-                self.inner.covenant_id(),
-                self.inner.to_string()
-            ),
-        }
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence")]
@@ -159,23 +140,16 @@ impl PyCovenantConsequence {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantConsequence,
     CovenantConsequence,
     "CovenantConsequence",
     module = "finstack_quant.covenants._spec"
 );
-crate::bindings::macros::py_getters!(PyCovenantConsequence |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantConsequence.kind")]
-    kind -> &'static str = match s.inner {
-        CovenantConsequence::Default => "default",
-        CovenantConsequence::RateIncrease { .. } => "rate_increase",
-        CovenantConsequence::CashSweep { .. } => "cash_sweep",
-        CovenantConsequence::BlockDistributions => "block_distributions",
-        CovenantConsequence::RequireCollateral { .. } => "require_collateral",
-        CovenantConsequence::AccelerateMaturity { .. } => "accelerate_maturity",
-    };
+py_getters!(PyCovenantConsequence("CovenantConsequence", module = "finstack_quant.covenants._spec") |s| {
+    kind -> PyResult<String> = tag(&s.inner);
 });
+serde_repr!(PyCovenantConsequence, "CovenantConsequence", variant);
 
 #[pymethods]
 impl PyCovenantConsequence {
@@ -221,27 +195,6 @@ impl PyCovenantConsequence {
             new_maturity: py_to_date(new_maturity)?,
         }))
     }
-
-    fn __repr__(&self) -> String {
-        match &self.inner {
-            CovenantConsequence::Default => "CovenantConsequence(kind=\"default\")".to_string(),
-            CovenantConsequence::BlockDistributions => {
-                "CovenantConsequence(kind=\"block_distributions\")".to_string()
-            }
-            CovenantConsequence::RateIncrease { bp_increase } => {
-                format!("CovenantConsequence(kind=\"rate_increase\", bp_increase={bp_increase})")
-            }
-            CovenantConsequence::CashSweep { sweep_percentage } => format!(
-                "CovenantConsequence(kind=\"cash_sweep\", sweep_percentage={sweep_percentage})"
-            ),
-            CovenantConsequence::RequireCollateral { description } => format!(
-                "CovenantConsequence(kind=\"require_collateral\", description={description:?})"
-            ),
-            CovenantConsequence::AccelerateMaturity { new_maturity } => format!(
-                "CovenantConsequence(kind=\"accelerate_maturity\", new_maturity=\"{new_maturity}\")"
-            ),
-        }
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition")]
@@ -263,22 +216,18 @@ impl PySpringingCondition {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PySpringingCondition,
     SpringingCondition,
     "SpringingCondition",
     module = "finstack_quant.covenants._spec"
 );
-crate::bindings::macros::py_getters!(PySpringingCondition |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.metric_id")]
+py_getters!(PySpringingCondition("SpringingCondition", module = "finstack_quant.covenants._spec") |s| {
     metric_id -> &str = s.inner.metric_id.as_str();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.test")]
     test -> &'static str = s.inner.test.label();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "SpringingCondition.value")]
     value -> f64 = s.inner.test.value();
 });
+serde_repr!(PySpringingCondition, "SpringingCondition");
 
 #[pymethods]
 impl PySpringingCondition {
@@ -290,14 +239,6 @@ impl PySpringingCondition {
             metric_id: metric_id.into(),
             test: ThresholdTest::new(test, value).map_err(core_to_py)?,
         }))
-    }
-
-    fn __repr__(&self) -> String {
-        let (test, value) = (self.inner.test.label(), self.inner.test.value());
-        format!(
-            "SpringingCondition(metric_id={:?}, test={test:?}, value={value})",
-            self.inner.metric_id.as_str()
-        )
     }
 }
 
@@ -320,23 +261,16 @@ impl PyCovenant {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenant,
     Covenant,
     "Covenant",
     module = "finstack_quant.covenants._spec"
 );
-crate::bindings::macros::py_getters!(PyCovenant |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.covenant_type")]
+py_getters!(PyCovenant("Covenant", module = "finstack_quant.covenants._spec") |s| {
     covenant_type -> PyCovenantType = PyCovenantType::from_inner(s.inner.covenant_type.clone());
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.test_frequency")]
     test_frequency -> PyTenor = PyTenor::from_inner(s.inner.test_frequency);
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.cure_period_days")]
     cure_period_days -> Option<i32> = s.inner.cure_period_days;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.consequences")]
     consequences -> Vec<PyCovenantConsequence> = s
         .inner
         .consequences
@@ -344,26 +278,17 @@ crate::bindings::macros::py_getters!(PyCovenant |s| {
         .cloned()
         .map(PyCovenantConsequence::from_inner)
         .collect();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.is_active")]
     is_active -> bool = s.inner.is_active;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.scope")]
     scope -> PyResult<String> = label(&s.inner.scope);
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.springing_condition")]
     springing_condition -> Option<PySpringingCondition> = s
         .inner
         .springing_condition
         .clone()
         .map(PySpringingCondition::from_inner);
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.label")]
     label -> &str = &s.inner.label;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "Covenant.description")]
     description -> String = s.inner.description();
 });
+serde_repr!(PyCovenant, "Covenant");
 
 #[pymethods]
 impl PyCovenant {
@@ -417,20 +342,6 @@ impl PyCovenant {
                 .with_springing_condition(condition.inner.clone()),
         )
     }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "Covenant(label={:?}, covenant_type={:?}, test_frequency=\"{}\", cure_period_days={}, scope={:?}, is_active={})",
-            self.inner.label,
-            self.inner.description(),
-            self.inner.test_frequency,
-            self.inner
-                .cure_period_days
-                .map_or("None".to_string(), |d| d.to_string()),
-            label(&self.inner.scope)?,
-            crate::bindings::repr_support::py_bool(self.inner.is_active),
-        ))
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule")]
@@ -452,12 +363,15 @@ impl PyThresholdSchedule {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyThresholdSchedule,
     ThresholdSchedule,
     "ThresholdSchedule",
     module = "finstack_quant.covenants._spec"
 );
+py_py_getters!(PyThresholdSchedule("ThresholdSchedule", module = "finstack_quant.covenants._spec") |s, py, 'py| {
+    entries -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = dated_values_to_py(py, s.inner.entries());
+});
 
 #[pymethods]
 impl PyThresholdSchedule {
@@ -469,12 +383,6 @@ impl PyThresholdSchedule {
         ThresholdSchedule::new(entries)
             .map(Self::from_inner)
             .map_err(core_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule.entries")]
-    #[getter]
-    fn entries<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        dated_values_to_py(py, self.inner.entries())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "ThresholdSchedule.threshold_for")]
@@ -517,22 +425,26 @@ impl PyCovenantWaiver {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantWaiver,
     CovenantWaiver,
     "CovenantWaiver",
     module = "finstack_quant.covenants._spec"
 );
-crate::bindings::macros::py_getters!(PyCovenantWaiver |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.covenant_id")]
+py_getters!(PyCovenantWaiver("CovenantWaiver", module = "finstack_quant.covenants._spec") |s| {
     covenant_id -> &str = &s.inner.covenant_id;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.amended_threshold")]
     amended_threshold -> Option<f64> = s.inner.amended_threshold;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.description")]
     description -> &str = &s.inner.description;
 });
+py_py_getters!(PyCovenantWaiver("CovenantWaiver", module = "finstack_quant.covenants._spec") |s, py, 'py| {
+    effective_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.effective_date);
+    expiry_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .expiry_date
+        .map(|date| date_to_py(py, date))
+        .transpose();
+});
+serde_repr!(PyCovenantWaiver, "CovenantWaiver");
 
 #[pymethods]
 impl PyCovenantWaiver {
@@ -557,24 +469,7 @@ impl PyCovenantWaiver {
             description,
         }))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.effective_date")]
-    #[getter]
-    fn effective_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.effective_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantWaiver.expiry_date")]
-    #[getter]
-    fn expiry_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .expiry_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
 }
-
-crate::bindings::macros::serde_repr!(PyCovenantWaiver, "CovenantWaiver");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec")]
 #[pyclass(
@@ -595,34 +490,28 @@ impl PyCovenantSpec {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantSpec,
     CovenantSpec,
     "CovenantSpec",
     module = "finstack_quant.covenants._spec",
     validate
 );
-crate::bindings::macros::py_getters!(PyCovenantSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.denominator_metric_id")]
+py_getters!(PyCovenantSpec("CovenantSpec", module = "finstack_quant.covenants._spec") |s| {
     denominator_metric_id -> Option<&str> = s
         .inner
         .denominator_metric_id
         .as_ref()
         .map(|id| id.as_str());
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.covenant")]
     covenant -> PyCovenant = PyCovenant::from_inner(s.inner.covenant.clone());
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.metric_id")]
     metric_id -> Option<&str> = s.inner.metric_id.as_ref().map(|id| id.as_str());
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._spec", "CovenantSpec.threshold_schedule")]
     threshold_schedule -> Option<PyThresholdSchedule> = s
         .inner
         .threshold_schedule
         .clone()
         .map(PyThresholdSchedule::from_inner);
 });
+serde_repr!(PyCovenantSpec, "CovenantSpec");
 
 #[pymethods]
 impl PyCovenantSpec {
@@ -650,25 +539,6 @@ impl PyCovenantSpec {
             self.inner
                 .clone()
                 .with_threshold_schedule(schedule.inner.clone()),
-        )
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CovenantSpec(label={:?}, covenant_type={:?}, metric_id={}, threshold_schedule={})",
-            self.inner.covenant.label,
-            self.inner.covenant.description(),
-            self.inner
-                .metric_id
-                .as_ref()
-                .map_or("None".to_string(), |id| format!("{:?}", id.as_str())),
-            self.inner
-                .threshold_schedule
-                .as_ref()
-                .map_or("None".to_string(), |s| format!(
-                    "<{} entries>",
-                    s.entries().len()
-                )),
         )
     }
 }

@@ -1,8 +1,7 @@
 //! `CovenantReport` Python wrapper.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, serde_getters, tabular_methods, wire_methods};
 use finstack_quant_covenants::CovenantReport;
 use pyo3::prelude::*;
 
@@ -19,46 +18,34 @@ pub(crate) struct PyCovenantReport {
     pub(crate) inner: CovenantReport,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCovenantReport,
     finstack_quant_covenants::CovenantReport,
     "CovenantReport",
     module = "finstack_quant.covenants._report"
 );
-crate::bindings::macros::py_getters!(PyCovenantReport |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.covenant_type")]
+py_getters!(PyCovenantReport("CovenantReport", module = "finstack_quant.covenants._report") |s| {
     covenant_type -> &str = &s.inner.covenant_type;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.covenant_id")]
     covenant_id -> Option<&str> = s.inner.covenant_id.as_deref();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.passed")]
     passed -> bool = s.inner.passed;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.actual_value")]
     actual_value -> Option<f64> = s.inner.actual_value;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.threshold")]
     threshold -> Option<f64> = s.inner.threshold;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.details")]
     details -> Option<&str> = s.inner.details.as_deref();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.headroom")]
     headroom -> Option<f64> = s.inner.headroom;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.headroom_raw")]
     headroom_raw -> Option<f64> = s.inner.headroom_raw;
 });
+serde_getters!(
+    PyCovenantReport(
+        "CovenantReport",
+        module = "finstack_quant.covenants._report"
+    ) | s
+        | {
+            meta = &s.inner.meta;
+        }
+);
 
 #[pymethods]
 impl PyCovenantReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._report", "CovenantReport.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
     fn __repr__(&self) -> String {
         fn opt(value: Option<f64>) -> String {
             value.map_or("None".to_string(), |v| v.to_string())

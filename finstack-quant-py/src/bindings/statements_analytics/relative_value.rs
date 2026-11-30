@@ -9,9 +9,10 @@ use super::comps::{
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::label;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_statements_analytics::analysis::{
     self, CompanyMetrics, RelativeValueCompany, RelativeValueDimension, RelativeValueMultiple,
@@ -41,28 +42,13 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyRelativeValueCompany {
-    fn __repr__(&self) -> String {
-        format!(
-            "RelativeValueCompany(id={:?}, is_subject={}, values={:?})",
-            self.inner.id.as_str(),
-            py_bool(self.inner.is_subject),
-            self.inner.values
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyRelativeValueCompany |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueCompany.id")]
+py_getters!(PyRelativeValueCompany("RelativeValueCompany", module = "finstack_quant.statements_analytics._relative_value") |s| {
     id -> String = s.inner.id.to_string();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueCompany.is_subject")]
     is_subject -> bool = s.inner.is_subject;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueCompany.values")]
     values -> Vec<Option<f64>> = s.inner.values.clone();
 });
+
+serde_repr!(PyRelativeValueCompany, "RelativeValueCompany");
 
 #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple")]
 #[pyclass(
@@ -85,35 +71,15 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyRelativeValueMultiple {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple.multiple")]
-    #[getter]
-    fn multiple(&self) -> PyResult<String> {
-        label(&self.inner.multiple)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "RelativeValueMultiple(multiple={:?}, subject_value={:?})",
-            self.inner.multiple, self.inner.subject_value
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyRelativeValueMultiple |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple.subject_value")]
+py_getters!(PyRelativeValueMultiple("RelativeValueMultiple", module = "finstack_quant.statements_analytics._relative_value") |s| {
+    multiple -> PyResult<String> = label(&s.inner.multiple);
     subject_value -> Option<f64> = s.inner.subject_value;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple.peer_stats")]
     peer_stats -> Option<PyPeerStats> = s.inner.peer_stats.clone().map(|inner| PyPeerStats { inner });
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple.percentile")]
     percentile -> Option<f64> = s.inner.percentile;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueMultiple.z_score")]
     z_score -> Option<f64> = s.inner.z_score;
 });
+
+serde_repr!(PyRelativeValueMultiple, "RelativeValueMultiple");
 
 #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValuePoint")]
 #[pyclass(
@@ -136,36 +102,15 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyRelativeValuePoint {
-    fn __repr__(&self) -> String {
-        format!(
-            "RelativeValuePoint(company_id={:?}, is_subject={}, x={}, y={}, fitted_y={:?})",
-            self.inner.company_id.as_str(),
-            py_bool(self.inner.is_subject),
-            self.inner.x,
-            self.inner.y,
-            self.inner.fitted_y
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyRelativeValuePoint |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValuePoint.company_id")]
+py_getters!(PyRelativeValuePoint("RelativeValuePoint", module = "finstack_quant.statements_analytics._relative_value") |s| {
     company_id -> String = s.inner.company_id.to_string();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValuePoint.is_subject")]
     is_subject -> bool = s.inner.is_subject;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValuePoint.x")]
     x -> f64 = s.inner.x;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValuePoint.y")]
     y -> f64 = s.inner.y;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValuePoint.fitted_y")]
     fitted_y -> Option<f64> = s.inner.fitted_y;
 });
+
+serde_repr!(PyRelativeValuePoint, "RelativeValuePoint");
 
 #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension")]
 #[pyclass(
@@ -188,73 +133,18 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyRelativeValueDimension {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.y")]
-    #[getter]
-    fn y<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.y)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.x")]
-    #[getter]
-    fn x<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .x
-            .as_ref()
-            .map(|x| serde_to_py(py, x))
-            .transpose()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.direction")]
-    #[getter]
-    fn direction(&self) -> PyResult<String> {
-        label(&self.inner.direction)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.excluded_reason")]
-    #[getter]
-    fn excluded_reason(&self) -> PyResult<Option<String>> {
-        self.inner.excluded_reason.as_ref().map(label).transpose()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "RelativeValueDimension(label={:?}, weight={}, signal={:?}, excluded_reason={:?})",
-            self.inner.label, self.inner.weight, self.inner.signal, self.inner.excluded_reason
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyRelativeValueDimension |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.label")]
+py_getters!(PyRelativeValueDimension("RelativeValueDimension", module = "finstack_quant.statements_analytics._relative_value") |s| {
+    direction -> PyResult<String> = label(&s.inner.direction);
+    excluded_reason -> PyResult<Option<String>> = s.inner.excluded_reason.as_ref().map(label).transpose();
     label -> String = s.inner.label.clone();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.weight")]
     weight -> f64 = s.inner.weight;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.subject_y")]
     subject_y -> Option<f64> = s.inner.subject_y;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.subject_x")]
     subject_x -> Option<f64> = s.inner.subject_x;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.peer_stats")]
     peer_stats -> Option<PyPeerStats> = s.inner.peer_stats.clone().map(|inner| PyPeerStats { inner });
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.percentile")]
     percentile -> Option<f64> = s.inner.percentile;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.z_score")]
     z_score -> Option<f64> = s.inner.z_score;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.regression")]
     regression -> Option<PyRegressionResult> = s.inner.regression.clone().map(|inner| PyRegressionResult { inner });
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.signal")]
     signal -> Option<f64> = s.inner.signal;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueDimension.points")]
     points -> Vec<PyRelativeValuePoint> = s
         .inner
         .points
@@ -262,6 +152,27 @@ crate::bindings::macros::py_getters!(PyRelativeValueDimension |s| {
         .map(|inner| PyRelativeValuePoint { inner: inner.clone() })
         .collect();
 });
+
+serde_getters!(
+    PyRelativeValueDimension(
+        "RelativeValueDimension",
+        module = "finstack_quant.statements_analytics._relative_value"
+    ) | s
+        | {
+            y = &s.inner.y;
+        }
+);
+
+py_py_getters!(PyRelativeValueDimension("RelativeValueDimension", module = "finstack_quant.statements_analytics._relative_value") |s, py, 'py| {
+    x -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .x
+        .as_ref()
+        .map(|x| serde_to_py(py, x))
+        .transpose();
+});
+
+serde_repr!(PyRelativeValueDimension, "RelativeValueDimension");
 
 #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport")]
 #[pyclass(
@@ -284,28 +195,7 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyRelativeValueReport {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.composite_excluded_reason")]
-    #[getter]
-    fn composite_excluded_reason(&self) -> PyResult<Option<String>> {
-        self.inner
-            .composite_excluded_reason
-            .as_ref()
-            .map(label)
-            .transpose()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "RelativeValueReport(subject_id={:?}, peer_count={}, companies={}, dimensions={})",
-            self.inner.subject_id.as_str(),
-            self.inner.peer_count,
-            self.inner.companies.len(),
-            self.inner.dimensions.len()
-        )
-    }
-}
+serde_repr!(PyRelativeValueReport, "RelativeValueReport");
 
 impl PyRelativeValueReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -320,44 +210,35 @@ tabular_methods!(
     module = "finstack_quant.statements_analytics._relative_value"
 );
 
-crate::bindings::macros::py_getters!(PyRelativeValueReport |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.subject_id")]
+py_getters!(PyRelativeValueReport("RelativeValueReport", module = "finstack_quant.statements_analytics._relative_value") |s| {
+    composite_excluded_reason -> PyResult<Option<String>> = s
+        .inner
+        .composite_excluded_reason
+        .as_ref()
+        .map(label)
+        .transpose();
     subject_id -> String = s.inner.subject_id.to_string();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.period_basis")]
     period_basis -> PyResult<String> = period_basis_label(&s.inner.period_basis);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.peer_count")]
     peer_count -> usize = s.inner.peer_count;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.excluded_count")]
     excluded_count -> usize = s.inner.excluded_count;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.companies")]
     companies -> Vec<PyRelativeValueCompany> = s
         .inner
         .companies
         .iter()
         .map(|inner| PyRelativeValueCompany { inner: inner.clone() })
         .collect();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.multiples")]
     multiples -> Vec<PyRelativeValueMultiple> = s
         .inner
         .multiples
         .iter()
         .map(|inner| PyRelativeValueMultiple { inner: inner.clone() })
         .collect();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.dimensions")]
     dimensions -> Vec<PyRelativeValueDimension> = s
         .inner
         .dimensions
         .iter()
         .map(|inner| PyRelativeValueDimension { inner: inner.clone() })
         .collect();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._relative_value", "RelativeValueReport.composite")]
     composite -> Option<PyRelativeValueResult> = s.inner.composite.clone().map(|inner| PyRelativeValueResult { inner });
 });
 

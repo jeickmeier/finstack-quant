@@ -3,7 +3,7 @@
 //! The rollup itself is ``StatementResult.rollup`` (see `evaluator.rs`),
 //! mirroring Rust's `StatementResult::rollup`.
 
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::core_to_py;
@@ -61,28 +61,22 @@ impl PyRollupSpec {
             inner: RustRollupSpec::declared_methods(model, frequency),
         })
     }
-
-    #[doc = pydoc!("finstack_quant.statements._rollup", "RollupSpec.frequency")]
-    #[getter]
-    fn frequency(&self) -> String {
-        self.inner.frequency.to_string()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._rollup", "RollupSpec.methods")]
-    #[getter]
-    fn methods(&self) -> PyResult<IndexMap<String, String>> {
-        self.inner
-            .methods
-            .iter()
-            .map(|(node_id, method)| {
-                let label = crate::bindings::extract::label(method)?;
-                Ok((node_id.clone(), label))
-            })
-            .collect()
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyRollupSpec, "RollupSpec", field_order);
+py_getters!(PyRollupSpec("RollupSpec", module = "finstack_quant.statements._rollup") |s| {
+    frequency -> String = s.inner.frequency.to_string();
+    methods -> PyResult<IndexMap<String, String>> = s
+        .inner
+        .methods
+        .iter()
+        .map(|(node_id, method)| {
+            let label = crate::bindings::extract::label(method)?;
+            Ok((node_id.clone(), label))
+        })
+        .collect();
+});
+
+serde_repr!(PyRollupSpec, "RollupSpec", field_order);
 
 pub fn register(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyRollupSpec>()?;

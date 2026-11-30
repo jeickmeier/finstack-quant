@@ -3,7 +3,9 @@
 use super::sensitivity::PyCorporateValuationResult;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::bindings::statements_analytics::checks::{
@@ -27,7 +29,7 @@ pub struct PyLboCheckMappings {
     pub(crate) inner: LboCheckMappings,
 }
 
-crate::bindings::macros::serde_repr!(PyLboCheckMappings, "LboCheckMappings", field_order);
+serde_repr!(PyLboCheckMappings, "LboCheckMappings", field_order);
 
 #[pymethods]
 impl PyLboCheckMappings {
@@ -40,23 +42,16 @@ impl PyLboCheckMappings {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "LboCheckMappings.three_statement")]
-    #[getter]
-    fn three_statement(&self) -> PyThreeStatementMapping {
-        PyThreeStatementMapping {
-            inner: self.inner.three_statement.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "LboCheckMappings.credit")]
-    #[getter]
-    fn credit(&self) -> PyCreditMapping {
-        PyCreditMapping {
-            inner: self.inner.credit.clone(),
-        }
-    }
 }
+
+py_getters!(PyLboCheckMappings("LboCheckMappings", module = "finstack_quant.statements_analytics._valuation.corporate") |s| {
+    three_statement -> PyThreeStatementMapping = PyThreeStatementMapping {
+        inner: s.inner.three_statement.clone(),
+    };
+    credit -> PyCreditMapping = PyCreditMapping {
+        inner: s.inner.credit.clone(),
+    };
+});
 
 wire_methods!(
     PyLboCheckMappings,
@@ -76,30 +71,21 @@ pub struct PyCorporateAnalysis {
     pub(crate) inner: CorporateAnalysis,
 }
 
-#[pymethods]
-impl PyCorporateAnalysis {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "CorporateAnalysis.statement")]
-    #[getter]
-    fn statement(&self) -> PyStatementResult {
-        PyStatementResult {
-            inner: self.inner.statement.clone(),
-        }
-    }
+py_getters!(PyCorporateAnalysis("CorporateAnalysis", module = "finstack_quant.statements_analytics._valuation.corporate") |s| {
+    statement -> PyStatementResult = PyStatementResult {
+        inner: s.inner.statement.clone(),
+    };
+    equity -> Option<PyCorporateValuationResult> = s
+        .inner
+        .equity
+        .clone()
+        .map(|inner| PyCorporateValuationResult { inner });
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "CorporateAnalysis.equity")]
-    #[getter]
-    fn equity(&self) -> Option<PyCorporateValuationResult> {
-        self.inner
-            .equity
-            .clone()
-            .map(|inner| PyCorporateValuationResult { inner })
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "CorporateAnalysis.credit")]
-    fn credit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+py_py_getters!(PyCorporateAnalysis("CorporateAnalysis", module = "finstack_quant.statements_analytics._valuation.corporate") |s, py, 'py| {
+    credit -> PyResult<Bound<'py, pyo3::types::PyDict>> = {
         let reports = pyo3::types::PyDict::new(py);
-        for (id, report) in &self.inner.credit {
+        for (id, report) in &s.inner.credit {
             reports.set_item(
                 id,
                 Bound::new(
@@ -111,21 +97,10 @@ impl PyCorporateAnalysis {
             )?;
         }
         Ok(reports)
-    }
+    };
+});
 
-    fn __repr__(&self) -> String {
-        format!(
-            "CorporateAnalysis(statement_nodes={}, equity={}, credit_instruments={})",
-            self.inner.statement.cells.len(),
-            if self.inner.equity.is_some() {
-                "CorporateValuationResult(...)"
-            } else {
-                "None"
-            },
-            self.inner.credit.len()
-        )
-    }
-}
+serde_repr!(PyCorporateAnalysis, "CorporateAnalysis");
 
 wire_methods!(
     PyCorporateAnalysis,
@@ -160,7 +135,7 @@ pub struct PyWaccInputs {
     pub(crate) inner: WaccInputs,
 }
 
-crate::bindings::macros::serde_repr!(PyWaccInputs, "WaccInputs", field_order);
+serde_repr!(PyWaccInputs, "WaccInputs", field_order);
 
 #[pymethods]
 impl PyWaccInputs {
@@ -194,37 +169,20 @@ impl PyWaccInputs {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "WaccInputs.equity_weight")]
-    #[getter]
-    fn equity_weight<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::core::money::decimal_to_py(py, self.inner.equity_weight.0)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "WaccInputs.cost_of_equity")]
-    #[getter]
-    fn cost_of_equity(&self) -> f64 {
-        self.inner.cost_of_equity
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "WaccInputs.debt_weight")]
-    #[getter]
-    fn debt_weight<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::core::money::decimal_to_py(py, self.inner.debt_weight.0)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "WaccInputs.cost_of_debt")]
-    #[getter]
-    fn cost_of_debt(&self) -> f64 {
-        self.inner.cost_of_debt
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.corporate", "WaccInputs.tax_rate")]
-    #[getter]
-    fn tax_rate(&self) -> f64 {
-        self.inner.tax_rate
-    }
 }
+
+py_getters!(PyWaccInputs("WaccInputs", module = "finstack_quant.statements_analytics._valuation.corporate") |s| {
+    cost_of_equity -> f64 = s.inner.cost_of_equity;
+    cost_of_debt -> f64 = s.inner.cost_of_debt;
+    tax_rate -> f64 = s.inner.tax_rate;
+});
+
+py_py_getters!(PyWaccInputs("WaccInputs", module = "finstack_quant.statements_analytics._valuation.corporate") |s, py, 'py| {
+    equity_weight -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::core::money::decimal_to_py(py, s.inner.equity_weight.0);
+    debt_weight -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::core::money::decimal_to_py(py, s.inner.debt_weight.0);
+});
 
 wire_methods!(
     PyWaccInputs,

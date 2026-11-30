@@ -4,7 +4,7 @@
 //! (see `evaluator.rs`), mirroring Rust's `Evaluator::evaluate_monte_carlo`.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::statements_to_py;
@@ -51,39 +51,17 @@ impl PyMonteCarloConfig {
         inner = inner.with_path_data(include_path_data);
         Self { inner }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloConfig.n_paths")]
-    #[getter]
-    fn n_paths(&self) -> usize {
-        self.inner.n_paths
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloConfig.seed")]
-    #[getter]
-    fn seed(&self) -> u64 {
-        self.inner.seed
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloConfig.percentiles")]
-    #[getter]
-    fn percentiles(&self) -> Vec<f64> {
-        self.inner.percentiles.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloConfig.include_path_data")]
-    #[getter]
-    fn include_path_data(&self) -> bool {
-        self.inner.include_path_data
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloConfig.metrics")]
-    #[getter]
-    fn metrics(&self) -> Vec<String> {
-        self.inner.metrics.clone()
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyMonteCarloConfig, "MonteCarloConfig", field_order);
+py_getters!(PyMonteCarloConfig("MonteCarloConfig", module = "finstack_quant.statements._monte_carlo") |s| {
+    n_paths -> usize = s.inner.n_paths;
+    seed -> u64 = s.inner.seed;
+    percentiles -> Vec<f64> = s.inner.percentiles.clone();
+    include_path_data -> bool = s.inner.include_path_data;
+    metrics -> Vec<String> = s.inner.metrics.clone();
+});
+
+serde_repr!(PyMonteCarloConfig, "MonteCarloConfig", field_order);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults")]
 #[pyclass(
@@ -105,58 +83,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyMonteCarloResults {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.n_paths")]
-    #[getter]
-    fn n_paths(&self) -> usize {
-        self.inner.n_paths
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.percentiles")]
-    #[getter]
-    fn percentiles(&self) -> Vec<f64> {
-        self.inner.percentiles.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.forecast_periods")]
-    #[getter]
-    fn forecast_periods(&self) -> Vec<String> {
-        self.inner
-            .forecast_periods
-            .iter()
-            .map(ToString::to_string)
-            .collect()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.metrics")]
-    #[getter]
-    fn metrics(&self) -> Vec<String> {
-        self.inner.metrics.clone()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.incomplete")]
-    #[getter]
-    fn incomplete<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.incomplete)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.seed")]
-    #[getter]
-    fn seed(&self) -> u64 {
-        self.inner.seed
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.stream_version")]
-    #[getter]
-    fn stream_version(&self) -> u32 {
-        self.inner.stream_version
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.warnings")]
-    #[getter]
-    fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.warnings)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults.percentile_by_period")]
     fn percentile_by_period<'py>(
         &self,
@@ -181,12 +107,7 @@ impl PyMonteCarloResults {
         metric: &str,
         threshold: &Bound<'_, PyAny>,
     ) -> PyResult<Option<f64>> {
-        use finstack_quant_statements::types::AmountOrScalar;
-        let threshold =
-            match threshold.extract::<PyRef<'_, crate::bindings::core::money::PyMoney>>() {
-                Ok(money) => AmountOrScalar::Amount(money.inner),
-                Err(_) => AmountOrScalar::scalar(threshold.extract::<f64>()?),
-            };
+        let threshold = super::extract_amount_or_scalar(threshold)?;
         self.inner
             .breach_probability(metric, threshold)
             .map_err(statements_to_py)
@@ -207,6 +128,31 @@ impl PyMonteCarloResults {
     }
 }
 
+py_getters!(PyMonteCarloResults("MonteCarloResults", module = "finstack_quant.statements._monte_carlo") |s| {
+    n_paths -> usize = s.inner.n_paths;
+    percentiles -> Vec<f64> = s.inner.percentiles.clone();
+    forecast_periods -> Vec<String> = s
+        .inner
+        .forecast_periods
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    metrics -> Vec<String> = s.inner.metrics.clone();
+    seed -> u64 = s.inner.seed;
+    stream_version -> u32 = s.inner.stream_version;
+});
+
+serde_getters!(
+    PyMonteCarloResults(
+        "MonteCarloResults",
+        module = "finstack_quant.statements._monte_carlo"
+    ) | s
+        | {
+            incomplete = &s.inner.incomplete;
+            warnings = &s.inner.warnings;
+        }
+);
+
 crate::bindings::macros::tabular_methods!(
     PyMonteCarloResults,
     "MonteCarloResults",
@@ -216,7 +162,7 @@ crate::bindings::macros::tabular_methods!(
     index = "period"
 );
 
-crate::bindings::macros::serde_repr!(PyMonteCarloResults, "MonteCarloResults", field_order);
+serde_repr!(PyMonteCarloResults, "MonteCarloResults", field_order);
 
 impl PyMonteCarloResults {
     fn percentile_arrow_table(&self, metric: &str) -> PyResult<PyArrowTable> {

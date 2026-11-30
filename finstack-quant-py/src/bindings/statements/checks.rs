@@ -1,20 +1,18 @@
 //! Python wrappers for the financial statement checks framework.
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::{label, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
 use crate::errors::{core_to_py, statements_to_py, value_error};
 use finstack_quant_statements::checks::{
-    BuiltinCheckSpec, CheckConfig, CheckFinding, CheckSuiteSpec, FormulaCheckSpec, Severity,
+    BuiltinCheckSpec, CheckConfig, CheckFinding, CheckSuiteSpec, FormulaCheckSpec,
 };
 use pyo3::prelude::*;
-
-/// Parse a severity discriminant (``"info"`` / ``"warning"`` / ``"error"``).
-fn parse_severity(severity: &str) -> PyResult<Severity> {
-    crate::bindings::extract::parse_label(severity, "severity")
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig")]
 #[pyclass(
@@ -56,7 +54,7 @@ impl PyCheckConfig {
                 .unwrap_or(defaults.default_relative_tolerance),
             materiality_threshold: materiality_threshold.unwrap_or(defaults.materiality_threshold),
             min_severity: min_severity
-                .map(parse_severity)
+                .map(|s| parse_label(s, "severity"))
                 .transpose()?
                 .unwrap_or(defaults.min_severity),
         };
@@ -68,33 +66,16 @@ impl PyCheckConfig {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(statements_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.default_tolerance")]
-    #[getter]
-    fn default_tolerance(&self) -> f64 {
-        self.inner.default_tolerance
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.default_relative_tolerance")]
-    #[getter]
-    fn default_relative_tolerance(&self) -> f64 {
-        self.inner.default_relative_tolerance
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckConfig.materiality_threshold")]
-    #[getter]
-    fn materiality_threshold(&self) -> f64 {
-        self.inner.materiality_threshold
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._checks", "CheckConfig.min_severity")]
-    #[getter]
-    fn min_severity(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.min_severity)
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyCheckConfig, "CheckConfig", field_order);
+py_getters!(PyCheckConfig("CheckConfig", module = "finstack_quant.statements._checks") |s| {
+    default_tolerance -> f64 = s.inner.default_tolerance;
+    default_relative_tolerance -> f64 = s.inner.default_relative_tolerance;
+    materiality_threshold -> f64 = s.inner.materiality_threshold;
+    min_severity -> PyResult<String> = label(&s.inner.min_severity);
+});
+
+serde_repr!(PyCheckConfig, "CheckConfig", field_order);
 
 wire_methods!(
     PyCheckConfig,
@@ -136,69 +117,22 @@ impl PyFormulaCheckSpec {
             )?,
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.id")]
-    #[getter]
-    fn id(&self) -> &str {
-        &self.inner.id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.inner.name
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.formula")]
-    #[getter]
-    fn formula(&self) -> &str {
-        &self.inner.formula
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.message_template")]
-    #[getter]
-    fn message_template(&self) -> &str {
-        &self.inner.message_template
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.category")]
-    #[getter]
-    fn category(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.category)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.severity")]
-    #[getter]
-    fn severity(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.severity)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.mode")]
-    #[getter]
-    fn mode(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.mode)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.scope")]
-    #[getter]
-    fn scope(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.scope)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.eligibility")]
-    #[getter]
-    fn eligibility(&self) -> Option<&str> {
-        self.inner.eligibility.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "FormulaCheckSpec.tolerance")]
-    #[getter]
-    fn tolerance(&self) -> Option<f64> {
-        self.inner.tolerance
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyFormulaCheckSpec, "FormulaCheckSpec", field_order);
+py_getters!(PyFormulaCheckSpec("FormulaCheckSpec", module = "finstack_quant.statements._checks") |s| {
+    id -> &str = &s.inner.id;
+    name -> &str = &s.inner.name;
+    formula -> &str = &s.inner.formula;
+    message_template -> &str = &s.inner.message_template;
+    category -> PyResult<String> = label(&s.inner.category);
+    severity -> PyResult<String> = label(&s.inner.severity);
+    mode -> PyResult<String> = label(&s.inner.mode);
+    scope -> PyResult<String> = label(&s.inner.scope);
+    eligibility -> Option<&str> = s.inner.eligibility.as_deref();
+    tolerance -> Option<f64> = s.inner.tolerance;
+});
+
+serde_repr!(PyFormulaCheckSpec, "FormulaCheckSpec", field_order);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec")]
 #[pyclass(
@@ -254,65 +188,36 @@ impl PyCheckSuiteSpec {
     fn builtin_check_names() -> Vec<&'static str> {
         CheckSuiteSpec::builtin_check_names().to_vec()
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.name")]
-    #[getter]
-    fn name(&self) -> &str {
-        &self.inner.name
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.description")]
-    #[getter]
-    fn description(&self) -> Option<&str> {
-        self.inner.description.as_deref()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.builtin_checks")]
-    #[getter]
-    fn builtin_checks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.builtin_checks)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.formula_checks")]
-    #[getter]
-    fn formula_checks(&self) -> Vec<PyFormulaCheckSpec> {
-        self.inner
-            .formula_checks
-            .iter()
-            .cloned()
-            .map(|inner| PyFormulaCheckSpec { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.config")]
-    #[getter]
-    fn config(&self) -> PyCheckConfig {
-        PyCheckConfig {
-            inner: self.inner.config.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.builtin_check_count")]
-    #[getter]
-    fn builtin_check_count(&self) -> usize {
-        self.inner.builtin_check_count()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckSuiteSpec.formula_check_count")]
-    #[getter]
-    fn formula_check_count(&self) -> usize {
-        self.inner.formula_check_count()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CheckSuiteSpec(name={:?}, builtins={}, formulas={})",
-            self.inner.name,
-            self.inner.builtin_checks.len(),
-            self.inner.formula_checks.len(),
-        )
-    }
 }
+
+py_getters!(PyCheckSuiteSpec("CheckSuiteSpec", module = "finstack_quant.statements._checks") |s| {
+    name -> &str = &s.inner.name;
+    description -> Option<&str> = s.inner.description.as_deref();
+    formula_checks -> Vec<PyFormulaCheckSpec> = s
+        .inner
+        .formula_checks
+        .iter()
+        .cloned()
+        .map(|inner| PyFormulaCheckSpec { inner })
+        .collect();
+    config -> PyCheckConfig = PyCheckConfig {
+        inner: s.inner.config.clone(),
+    };
+    builtin_check_count -> usize = s.inner.builtin_check_count();
+    formula_check_count -> usize = s.inner.formula_check_count();
+});
+
+serde_getters!(
+    PyCheckSuiteSpec(
+        "CheckSuiteSpec",
+        module = "finstack_quant.statements._checks"
+    ) | s
+        | {
+            builtin_checks = &s.inner.builtin_checks;
+        }
+);
+
+serde_repr!(PyCheckSuiteSpec, "CheckSuiteSpec");
 
 wire_methods!(
     PyCheckSuiteSpec,
@@ -358,86 +263,32 @@ wire_methods!(
     module = "finstack_quant.statements._checks"
 );
 
-#[pymethods]
-impl PyCheckFinding {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.check_id")]
-    #[getter]
-    fn check_id(&self) -> &str {
-        &self.inner.check_id
-    }
+py_getters!(PyCheckFinding("CheckFinding", module = "finstack_quant.statements._checks") |s| {
+    check_id -> &str = &s.inner.check_id;
+    severity -> PyResult<String> = label(&s.inner.severity);
+    message -> &str = &s.inner.message;
+    period -> Option<String> = s.inner.period.map(|p| p.to_string());
+    nodes -> Vec<String> = s.inner.nodes.iter().map(ToString::to_string).collect();
+    materiality_absolute -> Option<f64> = s.inner.materiality.as_ref().map(|m| m.absolute);
+    materiality_relative -> Option<f64> = s.inner.materiality.as_ref().and_then(|m| m.relative);
+    materiality_reference_value -> Option<f64> = s.inner.materiality.as_ref().map(|m| m.reference_value);
+    materiality_reference_label -> Option<String> = s
+        .inner
+        .materiality
+        .as_ref()
+        .map(|m| m.reference_label.clone());
+});
 
-    #[doc = pydoc!("finstack_quant.statements._checks", "CheckFinding.severity")]
-    #[getter]
-    fn severity(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.severity)
-    }
+py_py_getters!(PyCheckFinding("CheckFinding", module = "finstack_quant.statements._checks") |s, py, 'py| {
+    comparison -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .comparison
+        .as_ref()
+        .map(|comparison| serde_to_py(py, comparison))
+        .transpose();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.message")]
-    #[getter]
-    fn message(&self) -> &str {
-        &self.inner.message
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.period")]
-    #[getter]
-    fn period(&self) -> Option<String> {
-        self.inner.period.map(|p| p.to_string())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.nodes")]
-    #[getter]
-    fn nodes(&self) -> Vec<String> {
-        self.inner.nodes.iter().map(ToString::to_string).collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_absolute")]
-    #[getter]
-    fn materiality_absolute(&self) -> Option<f64> {
-        self.inner.materiality.as_ref().map(|m| m.absolute)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_relative")]
-    #[getter]
-    fn materiality_relative(&self) -> Option<f64> {
-        self.inner.materiality.as_ref().and_then(|m| m.relative)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_reference_value")]
-    #[getter]
-    fn materiality_reference_value(&self) -> Option<f64> {
-        self.inner.materiality.as_ref().map(|m| m.reference_value)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.materiality_reference_label")]
-    #[getter]
-    fn materiality_reference_label(&self) -> Option<String> {
-        self.inner
-            .materiality
-            .as_ref()
-            .map(|m| m.reference_label.clone())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckFinding.comparison")]
-    #[getter]
-    fn comparison<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .comparison
-            .as_ref()
-            .map(|comparison| serde_to_py(py, comparison))
-            .transpose()
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "CheckFinding(check_id={:?}, severity={:?}, period={}, message={:?})",
-            self.inner.check_id,
-            self.severity()?,
-            self.period()
-                .map_or_else(|| "None".to_string(), |p| format!("{p:?}")),
-            self.inner.message,
-        ))
-    }
-}
+serde_repr!(PyCheckFinding, "CheckFinding");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport")]
 #[pyclass(
@@ -466,24 +317,6 @@ wire_methods!(
 
 #[pymethods]
 impl PyCheckReport {
-    #[doc = pydoc!("finstack_quant.statements._checks", "CheckReport.outcome")]
-    #[getter]
-    fn outcome(&self) -> &'static str {
-        self.inner.outcome.as_str()
-    }
-
-    #[doc = pydoc!("finstack_quant.statements._checks", "CheckReport.passed")]
-    #[getter]
-    fn passed(&self) -> bool {
-        self.inner.passed()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_checks")]
-    #[getter]
-    fn total_checks(&self) -> usize {
-        self.inner.summary.total_checks
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.has_errors")]
     #[pyo3(text_signature = "($self)")]
     fn has_errors(&self) -> bool {
@@ -499,7 +332,7 @@ impl PyCheckReport {
     #[doc = pydoc!("finstack_quant.statements._checks", "CheckReport.findings_by_severity")]
     #[pyo3(text_signature = "($self, severity)")]
     fn findings_by_severity(&self, severity: &str) -> PyResult<Vec<PyCheckFinding>> {
-        let severity = parse_severity(severity)?;
+        let severity = parse_label(severity, "severity")?;
         Ok(self
             .inner
             .findings_by_severity(severity)
@@ -508,34 +341,6 @@ impl PyCheckReport {
                 inner: finding.clone(),
             })
             .collect())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.findings")]
-    #[getter]
-    fn findings(&self) -> Vec<PyCheckFinding> {
-        self.inner
-            .findings()
-            .cloned()
-            .map(|inner| PyCheckFinding { inner })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_findings")]
-    #[getter]
-    fn total_findings(&self) -> usize {
-        self.inner.total_findings()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_errors")]
-    #[getter]
-    fn total_errors(&self) -> usize {
-        self.inner.summary.errors
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.total_warnings")]
-    #[getter]
-    fn total_warnings(&self) -> usize {
-        self.inner.summary.warnings
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._checks", "CheckReport.to_findings_table")]
@@ -554,12 +359,27 @@ impl PyCheckReport {
         format!(
             "CheckReport(checks={}, passed={}, errors={}, warnings={})",
             self.inner.summary.total_checks,
-            py_bool(self.passed()),
+            py_bool(self.inner.passed()),
             self.inner.summary.errors,
             self.inner.summary.warnings,
         )
     }
 }
+
+py_getters!(PyCheckReport("CheckReport", module = "finstack_quant.statements._checks") |s| {
+    outcome -> &'static str = s.inner.outcome.as_str();
+    passed -> bool = s.inner.passed();
+    total_checks -> usize = s.inner.summary.total_checks;
+    findings -> Vec<PyCheckFinding> = s
+        .inner
+        .findings()
+        .cloned()
+        .map(|inner| PyCheckFinding { inner })
+        .collect();
+    total_findings -> usize = s.inner.total_findings();
+    total_errors -> usize = s.inner.summary.errors;
+    total_warnings -> usize = s.inner.summary.warnings;
+});
 
 impl PyCheckReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

@@ -18,7 +18,7 @@ pub(crate) mod types;
 
 pub(crate) use parse::{
     PERIOD_GRAMMAR, extract_amount_or_scalar, extract_money_series, extract_period_pairs,
-    extract_scalar_series, extract_value_series, parse_period_id, python_literal,
+    extract_scalar_series, extract_value_series, parse_period_id,
 };
 
 use pyo3::prelude::*;

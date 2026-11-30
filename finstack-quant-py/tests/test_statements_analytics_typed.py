@@ -304,16 +304,16 @@ def test_percentage_parameter_spec_rejects_non_finite_base(base_value: float) ->
 @pytest.mark.parametrize(
     ("member", "label", "display"),
     [
-        (AccountType.Asset, "asset", "AccountType.asset"),
-        (AccountType.Liability, "liability", "AccountType.liability"),
-        (AccountType.Equity, "equity", "AccountType.equity"),
+        (AccountType.Asset, "asset", "AccountType.Asset"),
+        (AccountType.Liability, "liability", "AccountType.Liability"),
+        (AccountType.Equity, "equity", "AccountType.Equity"),
         (Stage.Stage1, "stage1", "Stage.Stage1"),
         (Stage.Stage2, "stage2", "Stage.Stage2"),
         (Stage.Stage3, "stage3", "Stage.Stage3"),
-        (LeaseGrowthConvention.PerPeriod, "per_period", "LeaseGrowthConvention.per_period"),
-        (LeaseGrowthConvention.AnnualEscalator, "annual_escalator", "LeaseGrowthConvention.annual_escalator"),
-        (ManagementFeeBase.Egi, "egi", "ManagementFeeBase.egi"),
-        (ManagementFeeBase.EffectiveRent, "effective_rent", "ManagementFeeBase.effective_rent"),
+        (LeaseGrowthConvention.PerPeriod, "per_period", "LeaseGrowthConvention.PerPeriod"),
+        (LeaseGrowthConvention.AnnualEscalator, "annual_escalator", "LeaseGrowthConvention.AnnualEscalator"),
+        (ManagementFeeBase.Egi, "egi", "ManagementFeeBase.Egi"),
+        (ManagementFeeBase.EffectiveRent, "effective_rent", "ManagementFeeBase.EffectiveRent"),
     ],
 )
 def test_enum_round_trip(

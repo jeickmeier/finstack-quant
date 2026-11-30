@@ -9,7 +9,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::macros::{label_enum, tabular_methods, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::parse_period_id;
 use crate::errors::core_to_py;
@@ -29,7 +29,7 @@ pub struct PyRentStepSpec {
     pub(crate) inner: rust_re::RentStepSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyRentStepSpec, "RentStepSpec", field_order);
+serde_repr!(PyRentStepSpec, "RentStepSpec", field_order);
 
 #[pymethods]
 impl PyRentStepSpec {
@@ -43,19 +43,12 @@ impl PyRentStepSpec {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentStepSpec.start")]
-    #[getter]
-    fn start(&self) -> String {
-        self.inner.start.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentStepSpec.rent")]
-    #[getter]
-    fn rent(&self) -> f64 {
-        self.inner.rent
-    }
 }
+
+py_getters!(PyRentStepSpec("RentStepSpec", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    start -> String = s.inner.start.to_string();
+    rent -> f64 = s.inner.rent;
+});
 
 wire_methods!(
     PyRentStepSpec,
@@ -75,7 +68,7 @@ pub struct PyFreeRentWindowSpec {
     pub(crate) inner: rust_re::FreeRentWindowSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyFreeRentWindowSpec, "FreeRentWindowSpec", field_order);
+serde_repr!(PyFreeRentWindowSpec, "FreeRentWindowSpec", field_order);
 
 #[pymethods]
 impl PyFreeRentWindowSpec {
@@ -89,19 +82,12 @@ impl PyFreeRentWindowSpec {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "FreeRentWindowSpec.start")]
-    #[getter]
-    fn start(&self) -> String {
-        self.inner.start.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "FreeRentWindowSpec.periods")]
-    #[getter]
-    fn periods(&self) -> u32 {
-        self.inner.periods
-    }
 }
+
+py_getters!(PyFreeRentWindowSpec("FreeRentWindowSpec", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    start -> String = s.inner.start.to_string();
+    periods -> u32 = s.inner.periods;
+});
 
 wire_methods!(
     PyFreeRentWindowSpec,
@@ -121,7 +107,7 @@ pub struct PyRenewalSpec {
     pub(crate) inner: rust_re::RenewalSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyRenewalSpec, "RenewalSpec", field_order);
+serde_repr!(PyRenewalSpec, "RenewalSpec", field_order);
 
 #[pymethods]
 impl PyRenewalSpec {
@@ -146,36 +132,6 @@ impl PyRenewalSpec {
         }
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.term_periods")]
-    #[getter]
-    fn term_periods(&self) -> u32 {
-        self.inner.term_periods
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.probability")]
-    #[getter]
-    fn probability(&self) -> f64 {
-        self.inner.probability
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.downtime_periods")]
-    #[getter]
-    fn downtime_periods(&self) -> u32 {
-        self.inner.downtime_periods
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.rent_factor")]
-    #[getter]
-    fn rent_factor(&self) -> f64 {
-        self.inner.rent_factor
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.free_rent_periods")]
-    #[getter]
-    fn free_rent_periods(&self) -> u32 {
-        self.inner.free_rent_periods
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RenewalSpec.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner
@@ -183,6 +139,14 @@ impl PyRenewalSpec {
             .map_err(crate::errors::statements_to_py)
     }
 }
+
+py_getters!(PyRenewalSpec("RenewalSpec", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    term_periods -> u32 = s.inner.term_periods;
+    probability -> f64 = s.inner.probability;
+    downtime_periods -> u32 = s.inner.downtime_periods;
+    rent_factor -> f64 = s.inner.rent_factor;
+    free_rent_periods -> u32 = s.inner.free_rent_periods;
+});
 
 wire_methods!(
     PyRenewalSpec,
@@ -224,7 +188,7 @@ label_enum!(
     "LeaseGrowthConvention",
     module = "finstack_quant.statements_analytics._templates_real_estate",
     variants = constants,
-    repr = |inner, _name| Ok(format!("LeaseGrowthConvention.{}", label(inner)?)),
+    repr = |_inner, name| Ok(format!("LeaseGrowthConvention.{name}")),
     from_str(value) => parse_label(value, "lease growth convention"),
     {
         PER_PERIOD as "PerPeriod" => PerPeriod,
@@ -232,14 +196,9 @@ label_enum!(
     }
 );
 
-#[pymethods]
-impl PyLeaseGrowthConvention {
-    #[doc = pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseGrowthConvention.value")]
-    #[getter]
-    fn value(&self) -> PyResult<String> {
-        label(&self.inner)
-    }
-}
+py_getters!(PyLeaseGrowthConvention("LeaseGrowthConvention", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    value -> PyResult<String> = label(&s.inner);
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec")]
 #[pyclass(
@@ -252,7 +211,7 @@ pub struct PyLeaseSpec {
     pub(crate) inner: rust_re::LeaseSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyLeaseSpec, "LeaseSpec", field_order);
+serde_repr!(PyLeaseSpec, "LeaseSpec", field_order);
 
 #[pymethods]
 impl PyLeaseSpec {
@@ -268,65 +227,6 @@ impl PyLeaseSpec {
         Ok(Self { inner })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.node_id")]
-    #[getter]
-    fn node_id(&self) -> &str {
-        &self.inner.node_id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.start")]
-    #[getter]
-    fn start(&self) -> String {
-        self.inner.start.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.end")]
-    #[getter]
-    fn end(&self) -> Option<String> {
-        self.inner.end.map(|p| p.to_string())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.base_rent")]
-    #[getter]
-    fn base_rent(&self) -> f64 {
-        self.inner.base_rent
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.growth_rate")]
-    #[getter]
-    fn growth_rate(&self) -> f64 {
-        self.inner.growth_rate
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.growth_convention")]
-    #[getter]
-    fn growth_convention(&self) -> PyLeaseGrowthConvention {
-        PyLeaseGrowthConvention {
-            inner: self.inner.growth_convention,
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.free_rent_periods")]
-    #[getter]
-    fn free_rent_periods(&self) -> u32 {
-        self.inner.free_rent_periods
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.occupancy")]
-    #[getter]
-    fn occupancy(&self) -> f64 {
-        self.inner.occupancy
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.renewal")]
-    #[getter]
-    fn renewal(&self) -> Option<PyRenewalSpec> {
-        self.inner
-            .renewal
-            .clone()
-            .map(|inner| PyRenewalSpec { inner })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "LeaseSpec.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner
@@ -334,6 +234,24 @@ impl PyLeaseSpec {
             .map_err(crate::errors::statements_to_py)
     }
 }
+
+py_getters!(PyLeaseSpec("LeaseSpec", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    node_id -> &str = &s.inner.node_id;
+    start -> String = s.inner.start.to_string();
+    end -> Option<String> = s.inner.end.map(|p| p.to_string());
+    base_rent -> f64 = s.inner.base_rent;
+    growth_rate -> f64 = s.inner.growth_rate;
+    growth_convention -> PyLeaseGrowthConvention = PyLeaseGrowthConvention {
+        inner: s.inner.growth_convention,
+    };
+    free_rent_periods -> u32 = s.inner.free_rent_periods;
+    occupancy -> f64 = s.inner.occupancy;
+    renewal -> Option<PyRenewalSpec> = s
+        .inner
+        .renewal
+        .clone()
+        .map(|inner| PyRenewalSpec { inner });
+});
 
 wire_methods!(
     PyLeaseSpec,
@@ -366,7 +284,7 @@ pub struct PyRentRollOutputNodes {
     pub(crate) inner: rust_re::RentRollOutputNodes,
 }
 
-crate::bindings::macros::serde_repr!(PyRentRollOutputNodes, "RentRollOutputNodes", field_order);
+serde_repr!(PyRentRollOutputNodes, "RentRollOutputNodes", field_order);
 
 #[pymethods]
 impl PyRentRollOutputNodes {
@@ -393,31 +311,14 @@ impl PyRentRollOutputNodes {
             },
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentRollOutputNodes.rent_pgi_node")]
-    #[getter]
-    fn rent_pgi_node(&self) -> &str {
-        &self.inner.rent_pgi_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentRollOutputNodes.free_rent_node")]
-    #[getter]
-    fn free_rent_node(&self) -> &str {
-        &self.inner.free_rent_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentRollOutputNodes.vacancy_loss_node")]
-    #[getter]
-    fn vacancy_loss_node(&self) -> &str {
-        &self.inner.vacancy_loss_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "RentRollOutputNodes.rent_effective_node")]
-    #[getter]
-    fn rent_effective_node(&self) -> &str {
-        &self.inner.rent_effective_node
-    }
 }
+
+py_getters!(PyRentRollOutputNodes("RentRollOutputNodes", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    rent_pgi_node -> &str = &s.inner.rent_pgi_node;
+    free_rent_node -> &str = &s.inner.free_rent_node;
+    vacancy_loss_node -> &str = &s.inner.vacancy_loss_node;
+    rent_effective_node -> &str = &s.inner.rent_effective_node;
+});
 
 wire_methods!(
     PyRentRollOutputNodes,
@@ -459,7 +360,7 @@ label_enum!(
     "ManagementFeeBase",
     module = "finstack_quant.statements_analytics._templates_real_estate",
     variants = constants,
-    repr = |inner, _name| Ok(format!("ManagementFeeBase.{}", label(inner)?)),
+    repr = |_inner, name| Ok(format!("ManagementFeeBase.{name}")),
     from_str(value) => parse_label(value, "management fee base"),
     {
         EGI as "Egi" => Egi,
@@ -467,14 +368,9 @@ label_enum!(
     }
 );
 
-#[pymethods]
-impl PyManagementFeeBase {
-    #[doc = pydoc!("finstack_quant.statements_analytics._templates_real_estate", "ManagementFeeBase.value")]
-    #[getter]
-    fn value(&self) -> PyResult<String> {
-        label(&self.inner)
-    }
-}
+py_getters!(PyManagementFeeBase("ManagementFeeBase", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    value -> PyResult<String> = label(&s.inner);
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "ManagementFeeSpec")]
 #[pyclass(
@@ -487,7 +383,7 @@ pub struct PyManagementFeeSpec {
     pub(crate) inner: rust_re::ManagementFeeSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyManagementFeeSpec, "ManagementFeeSpec", field_order);
+serde_repr!(PyManagementFeeSpec, "ManagementFeeSpec", field_order);
 
 #[pymethods]
 impl PyManagementFeeSpec {
@@ -502,21 +398,14 @@ impl PyManagementFeeSpec {
             },
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "ManagementFeeSpec.rate")]
-    #[getter]
-    fn rate(&self) -> f64 {
-        self.inner.rate
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "ManagementFeeSpec.base")]
-    #[getter]
-    fn base(&self) -> PyManagementFeeBase {
-        PyManagementFeeBase {
-            inner: self.inner.base,
-        }
-    }
 }
+
+py_getters!(PyManagementFeeSpec("ManagementFeeSpec", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    rate -> f64 = s.inner.rate;
+    base -> PyManagementFeeBase = PyManagementFeeBase {
+        inner: s.inner.base,
+    };
+});
 
 wire_methods!(
     PyManagementFeeSpec,
@@ -536,7 +425,7 @@ pub struct PyPropertyTemplateNodes {
     pub(crate) inner: rust_re::PropertyTemplateNodes,
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     PyPropertyTemplateNodes,
     "PropertyTemplateNodes",
     field_order
@@ -555,57 +444,20 @@ impl PyPropertyTemplateNodes {
             crate::bindings::module_utils::fields_from_py(py, fields, "PropertyTemplateNodes")?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.rent_roll")]
-    #[getter]
-    fn rent_roll(&self) -> PyRentRollOutputNodes {
-        PyRentRollOutputNodes {
-            inner: self.inner.rent_roll.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.other_income_total_node")]
-    #[getter]
-    fn other_income_total_node(&self) -> &str {
-        &self.inner.other_income_total_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.egi_node")]
-    #[getter]
-    fn egi_node(&self) -> &str {
-        &self.inner.egi_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.management_fee_node")]
-    #[getter]
-    fn management_fee_node(&self) -> &str {
-        &self.inner.management_fee_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.opex_total_node")]
-    #[getter]
-    fn opex_total_node(&self) -> &str {
-        &self.inner.opex_total_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.noi_node")]
-    #[getter]
-    fn noi_node(&self) -> &str {
-        &self.inner.noi_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.capex_total_node")]
-    #[getter]
-    fn capex_total_node(&self) -> &str {
-        &self.inner.capex_total_node
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._templates_real_estate", "PropertyTemplateNodes.ncf_node")]
-    #[getter]
-    fn ncf_node(&self) -> &str {
-        &self.inner.ncf_node
-    }
 }
+
+py_getters!(PyPropertyTemplateNodes("PropertyTemplateNodes", module = "finstack_quant.statements_analytics._templates_real_estate") |s| {
+    rent_roll -> PyRentRollOutputNodes = PyRentRollOutputNodes {
+        inner: s.inner.rent_roll.clone(),
+    };
+    other_income_total_node -> &str = &s.inner.other_income_total_node;
+    egi_node -> &str = &s.inner.egi_node;
+    management_fee_node -> &str = &s.inner.management_fee_node;
+    opex_total_node -> &str = &s.inner.opex_total_node;
+    noi_node -> &str = &s.inner.noi_node;
+    capex_total_node -> &str = &s.inner.capex_total_node;
+    ncf_node -> &str = &s.inner.ncf_node;
+});
 
 wire_methods!(
     PyPropertyTemplateNodes,

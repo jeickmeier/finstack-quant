@@ -6,7 +6,9 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::extract::label;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -38,56 +40,24 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyCapitalStructureTranche {
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        label(&self.inner.kind)
-    }
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.maturity")]
-    #[getter]
-    fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.maturity)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CapitalStructureTranche(id={:?}, rank={}, balance={}, leverage={:?})",
-            self.inner.id, self.inner.rank, self.inner.balance, self.inner.leverage
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyCapitalStructureTranche |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.id")]
+py_getters!(PyCapitalStructureTranche("CapitalStructureTranche", module = "finstack_quant.statements_analytics._capital_structure") |s| {
+    kind -> PyResult<String> = label(&s.inner.kind);
     id -> String = s.inner.id.clone();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.rank")]
     rank -> u32 = s.inner.rank;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.payment_class")]
     payment_class -> Option<String> = s.inner.payment_class.clone();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.balance")]
     balance -> PyMoney = PyMoney::from_inner(s.inner.balance);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.share_of_debt")]
     share_of_debt -> Option<f64> = s.inner.share_of_debt;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.cumulative_debt")]
     cumulative_debt -> PyMoney = PyMoney::from_inner(s.inner.cumulative_debt);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.leverage")]
     leverage -> Option<f64> = s.inner.leverage;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.interest_coverage")]
     interest_coverage -> Option<f64> = s.inner.interest_coverage;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureTranche.ltm_interest")]
     ltm_interest -> Option<PyMoney> = s.inner.ltm_interest.map(PyMoney::from_inner);
 });
+
+py_py_getters!(PyCapitalStructureTranche("CapitalStructureTranche", module = "finstack_quant.statements_analytics._capital_structure") |s, py, 'py| {
+    maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
+});
+
+serde_repr!(PyCapitalStructureTranche, "CapitalStructureTranche");
 
 #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "MaturityWallBucket")]
 #[pyclass(
@@ -110,26 +80,13 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyMaturityWallBucket {
-    fn __repr__(&self) -> String {
-        format!(
-            "MaturityWallBucket(year={}, amount={})",
-            self.inner.year, self.inner.amount
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyMaturityWallBucket |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "MaturityWallBucket.year")]
+py_getters!(PyMaturityWallBucket("MaturityWallBucket", module = "finstack_quant.statements_analytics._capital_structure") |s| {
     year -> i32 = s.inner.year;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "MaturityWallBucket.amount")]
     amount -> PyMoney = PyMoney::from_inner(s.inner.amount);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "MaturityWallBucket.share_of_debt")]
     share_of_debt -> Option<f64> = s.inner.share_of_debt;
 });
+
+serde_repr!(PyMaturityWallBucket, "MaturityWallBucket");
 
 #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary")]
 #[pyclass(
@@ -152,17 +109,7 @@ wire_methods!(
     to_dict
 );
 
-#[pymethods]
-impl PyCapitalStructureSummary {
-    fn __repr__(&self) -> String {
-        format!(
-            "CapitalStructureSummary(as_of={}, total_debt={}, tranches={})",
-            self.inner.as_of,
-            self.inner.total_debt,
-            self.inner.tranches.len()
-        )
-    }
-}
+serde_repr!(PyCapitalStructureSummary, "CapitalStructureSummary");
 
 impl PyCapitalStructureSummary {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -176,49 +123,24 @@ tabular_methods!(
     module = "finstack_quant.statements_analytics._capital_structure"
 );
 
-crate::bindings::macros::py_getters!(PyCapitalStructureSummary |s| {
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.as_of")]
+py_getters!(PyCapitalStructureSummary("CapitalStructureSummary", module = "finstack_quant.statements_analytics._capital_structure") |s| {
     as_of -> String = s.inner.as_of.to_string();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.currency")]
     currency -> String = s.inner.currency.to_string();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.total_debt")]
     total_debt -> PyMoney = PyMoney::from_inner(s.inner.total_debt);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.cash")]
     cash -> Option<PyMoney> = s.inner.cash.map(PyMoney::from_inner);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.net_debt")]
     net_debt -> Option<PyMoney> = s.inner.net_debt.map(PyMoney::from_inner);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.ltm_ebitda")]
     ltm_ebitda -> Option<PyMoney> = s.inner.ltm_ebitda.map(PyMoney::from_inner);
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.ltm_periods_required")]
     ltm_periods_required -> u32 = s.inner.ltm_periods_required;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.ltm_periods_found")]
     ltm_periods_found -> u32 = s.inner.ltm_periods_found;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.total_leverage")]
     total_leverage -> Option<f64> = s.inner.total_leverage;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.net_leverage")]
     net_leverage -> Option<f64> = s.inner.net_leverage;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.total_coverage")]
     total_coverage -> Option<f64> = s.inner.total_coverage;
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.tranches")]
     tranches -> Vec<PyCapitalStructureTranche> = s
         .inner
         .tranches
         .iter()
         .map(|inner| PyCapitalStructureTranche { inner: inner.clone() })
         .collect();
-
-    #[doc = pydoc!("finstack_quant.statements_analytics._capital_structure", "CapitalStructureSummary.maturity_wall")]
     maturity_wall -> Vec<PyMaturityWallBucket> = s
         .inner
         .maturity_wall

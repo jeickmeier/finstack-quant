@@ -19,14 +19,6 @@ pub(crate) fn py_bool(value: bool) -> &'static str {
     if value { "True" } else { "False" }
 }
 
-/// Render an optional string for Python repr.
-pub(crate) fn py_opt_str(value: Option<&str>) -> String {
-    match value {
-        Some(text) => format!("'{text}'"),
-        None => "None".to_string(),
-    }
-}
-
 /// Render an `Option<T: Debug-ish>` the Python way (`None` instead of `None`/`Some(..)`).
 ///
 /// # Arguments

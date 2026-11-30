@@ -3,8 +3,9 @@
 use super::inputs::{PyCorporateDcfRequest, PyEquityBridge};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::{core_to_py, statements_to_py, value_error};
@@ -30,15 +31,13 @@ pub(super) struct PyDcfSensitivityGridSpec {
     inner: DcfSensitivityGridSpec,
 }
 
-crate::bindings::macros::serde_repr!(PyDcfSensitivityGridSpec, "DcfSensitivityGridSpec");
+serde_repr!(PyDcfSensitivityGridSpec, "DcfSensitivityGridSpec");
 
-crate::bindings::macros::py_getters!(PyDcfSensitivityGridSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridSpec.wacc_values")]
+py_getters!(PyDcfSensitivityGridSpec("DcfSensitivityGridSpec", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
     wacc_values -> Vec<f64> = s.inner.wacc_values.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridSpec.terminal_values")]
     terminal_values -> Vec<f64> = s.inner.terminal_values.clone();
 });
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyDcfSensitivityGridSpec,
     DcfSensitivityGridSpec,
     "DcfSensitivityGridSpec",
@@ -72,8 +71,8 @@ pub(super) struct PyDcfSensitivityGridResult {
     inner: DcfSensitivityGridResult,
 }
 
-crate::bindings::macros::serde_repr!(PyDcfSensitivityGridResult, "DcfSensitivityGridResult");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyDcfSensitivityGridResult, "DcfSensitivityGridResult");
+wire_methods!(
     PyDcfSensitivityGridResult,
     DcfSensitivityGridResult,
     "DcfSensitivityGridResult",
@@ -82,12 +81,6 @@ crate::bindings::macros::wire_methods!(
 
 #[pymethods]
 impl PyDcfSensitivityGridResult {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridResult.baseline_enterprise_value")]
-    fn baseline_enterprise_value(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.baseline_enterprise_value)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityGridResult.to_pandas")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let table = self.inner.to_table().map_err(core_to_py)?;
@@ -114,6 +107,10 @@ impl PyDcfSensitivityGridResult {
             .call((columns,), Some(&kwargs))
     }
 }
+
+py_getters!(PyDcfSensitivityGridResult("DcfSensitivityGridResult", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
+    baseline_enterprise_value -> PyMoney = PyMoney::from_inner(s.inner.baseline_enterprise_value);
+});
 
 impl PyDcfSensitivityGridResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -251,101 +248,41 @@ pub struct PyCorporateValuationResult {
     pub(crate) inner: CorporateValuationResult,
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     PyCorporateValuationResult,
     "CorporateValuationResult",
     field_order
 );
 
-#[pymethods]
-impl PyCorporateValuationResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.equity_value")]
-    #[getter]
-    fn equity_value(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.equity_value)
-    }
+py_getters!(PyCorporateValuationResult("CorporateValuationResult", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
+    equity_value -> PyMoney = PyMoney::from_inner(s.inner.equity_value);
+    enterprise_value -> PyMoney = PyMoney::from_inner(s.inner.enterprise_value);
+    net_debt -> PyMoney = PyMoney::from_inner(s.inner.net_debt);
+    other_equity_claims -> PyMoney = PyMoney::from_inner(s.inner.other_equity_claims);
+    valuation_discount -> PyMoney = PyMoney::from_inner(s.inner.valuation_discount);
+    terminal_value_pv -> PyMoney = PyMoney::from_inner(s.inner.terminal_value_pv);
+    equity_value_per_share -> Option<f64> = s.inner.equity_value_per_share;
+    diluted_shares -> Option<f64> = s.inner.diluted_shares;
+    wacc -> Option<f64> = s.inner.wacc;
+    pv_explicit -> Option<PyMoney> = s.inner.pv_explicit.map(PyMoney::from_inner);
+    terminal_value -> Option<PyMoney> = s.inner.terminal_value.map(PyMoney::from_inner);
+    terminal_discount_years -> Option<f64> = s.inner.terminal_discount_years;
+    equity_bridge -> Option<PyEquityBridge> = s
+        .inner
+        .equity_bridge
+        .clone()
+        .map(|inner| PyEquityBridge { inner });
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.enterprise_value")]
-    #[getter]
-    fn enterprise_value(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.enterprise_value)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.net_debt")]
-    #[getter]
-    fn net_debt(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.net_debt)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.other_equity_claims")]
-    fn other_equity_claims(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.other_equity_claims)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.valuation_discount")]
-    #[getter]
-    fn valuation_discount(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.valuation_discount)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.terminal_value_pv")]
-    #[getter]
-    fn terminal_value_pv(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.terminal_value_pv)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.equity_value_per_share")]
-    #[getter]
-    fn equity_value_per_share(&self) -> Option<f64> {
-        self.inner.equity_value_per_share
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.diluted_shares")]
-    #[getter]
-    fn diluted_shares(&self) -> Option<f64> {
-        self.inner.diluted_shares
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.wacc")]
-    #[getter]
-    fn wacc(&self) -> Option<f64> {
-        self.inner.wacc
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.periods")]
-    #[getter]
-    fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.periods)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.pv_explicit")]
-    #[getter]
-    fn pv_explicit(&self) -> Option<PyMoney> {
-        self.inner.pv_explicit.map(PyMoney::from_inner)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.terminal_value")]
-    #[getter]
-    fn terminal_value(&self) -> Option<PyMoney> {
-        self.inner.terminal_value.map(PyMoney::from_inner)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.terminal_discount_years")]
-    #[getter]
-    fn terminal_discount_years(&self) -> Option<f64> {
-        self.inner.terminal_discount_years
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "CorporateValuationResult.equity_bridge")]
-    #[getter]
-    fn equity_bridge(&self) -> Option<PyEquityBridge> {
-        self.inner
-            .equity_bridge
-            .clone()
-            .map(|inner| PyEquityBridge { inner })
-    }
-}
+serde_getters!(
+    PyCorporateValuationResult(
+        "CorporateValuationResult",
+        module = "finstack_quant.statements_analytics._valuation.sensitivity"
+    ) | s
+        | {
+            periods = &s.inner.periods;
+        }
+);
 
 wire_methods!(
     PyCorporateValuationResult,
@@ -379,57 +316,32 @@ pub(super) struct PyDcfSensitivityEndpoint {
     inner: DcfSensitivityEndpoint,
 }
 
-crate::bindings::macros::serde_repr!(PyDcfSensitivityEndpoint, "DcfSensitivityEndpoint");
+serde_repr!(PyDcfSensitivityEndpoint, "DcfSensitivityEndpoint");
 
-#[pymethods]
-impl PyDcfSensitivityEndpoint {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.status")]
-    fn status(&self) -> &'static str {
-        match self.inner {
-            DcfSensitivityEndpoint::Priced { .. } => "priced",
-            DcfSensitivityEndpoint::Unavailable { .. } => "unavailable",
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.level")]
-    fn level(&self) -> f64 {
-        match self.inner {
-            DcfSensitivityEndpoint::Priced { level, .. }
-            | DcfSensitivityEndpoint::Unavailable { level, .. } => level,
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.enterprise_value")]
-    fn enterprise_value(&self) -> Option<PyMoney> {
-        match self.inner {
-            DcfSensitivityEndpoint::Priced {
-                enterprise_value, ..
-            } => Some(PyMoney::from_inner(enterprise_value)),
-            DcfSensitivityEndpoint::Unavailable { .. } => None,
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.change")]
-    fn change(&self) -> Option<PyMoney> {
-        match self.inner {
-            DcfSensitivityEndpoint::Priced { change, .. } => Some(PyMoney::from_inner(change)),
-            DcfSensitivityEndpoint::Unavailable { .. } => None,
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityEndpoint.reason")]
-    fn reason(&self) -> Option<&str> {
-        match &self.inner {
-            DcfSensitivityEndpoint::Priced { .. } => None,
-            DcfSensitivityEndpoint::Unavailable { reason, .. } => Some(reason),
-        }
-    }
-}
+py_getters!(PyDcfSensitivityEndpoint("DcfSensitivityEndpoint", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
+    status -> &'static str = match s.inner {
+        DcfSensitivityEndpoint::Priced { .. } => "priced",
+        DcfSensitivityEndpoint::Unavailable { .. } => "unavailable",
+    };
+    level -> f64 = match s.inner {
+        DcfSensitivityEndpoint::Priced { level, .. }
+        | DcfSensitivityEndpoint::Unavailable { level, .. } => level,
+    };
+    enterprise_value -> Option<PyMoney> = match s.inner {
+        DcfSensitivityEndpoint::Priced {
+            enterprise_value, ..
+        } => Some(PyMoney::from_inner(enterprise_value)),
+        DcfSensitivityEndpoint::Unavailable { .. } => None,
+    };
+    change -> Option<PyMoney> = match s.inner {
+        DcfSensitivityEndpoint::Priced { change, .. } => Some(PyMoney::from_inner(change)),
+        DcfSensitivityEndpoint::Unavailable { .. } => None,
+    };
+    reason -> Option<&str> = match &s.inner {
+        DcfSensitivityEndpoint::Priced { .. } => None,
+        DcfSensitivityEndpoint::Unavailable { reason, .. } => Some(reason),
+    };
+});
 
 wire_methods!(
     PyDcfSensitivityEndpoint,
@@ -450,32 +362,17 @@ pub(super) struct PyDcfSensitivityPair {
     inner: DcfSensitivityPair,
 }
 
-crate::bindings::macros::serde_repr!(PyDcfSensitivityPair, "DcfSensitivityPair");
+serde_repr!(PyDcfSensitivityPair, "DcfSensitivityPair");
 
-#[pymethods]
-impl PyDcfSensitivityPair {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair.parameter_id")]
-    fn parameter_id(&self) -> &str {
-        &self.inner.parameter_id
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair.low")]
-    fn low(&self) -> PyDcfSensitivityEndpoint {
-        PyDcfSensitivityEndpoint {
-            inner: self.inner.low.clone(),
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfSensitivityPair.high")]
-    fn high(&self) -> PyDcfSensitivityEndpoint {
-        PyDcfSensitivityEndpoint {
-            inner: self.inner.high.clone(),
-        }
-    }
-}
+py_getters!(PyDcfSensitivityPair("DcfSensitivityPair", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
+    parameter_id -> &str = &s.inner.parameter_id;
+    low -> PyDcfSensitivityEndpoint = PyDcfSensitivityEndpoint {
+        inner: s.inner.low.clone(),
+    };
+    high -> PyDcfSensitivityEndpoint = PyDcfSensitivityEndpoint {
+        inner: s.inner.high.clone(),
+    };
+});
 
 wire_methods!(
     PyDcfSensitivityPair,
@@ -496,27 +393,18 @@ pub(super) struct PyDcfShockReport {
     inner: DcfShockReport,
 }
 
-crate::bindings::macros::serde_repr!(PyDcfShockReport, "DcfShockReport");
+serde_repr!(PyDcfShockReport, "DcfShockReport");
 
-#[pymethods]
-impl PyDcfShockReport {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfShockReport.baseline_enterprise_value")]
-    fn baseline_enterprise_value(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.baseline_enterprise_value)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.sensitivity", "DcfShockReport.pairs")]
-    fn pairs(&self) -> Vec<PyDcfSensitivityPair> {
-        self.inner
-            .pairs
-            .iter()
-            .cloned()
-            .map(|inner| PyDcfSensitivityPair { inner })
-            .collect()
-    }
-}
+py_getters!(PyDcfShockReport("DcfShockReport", module = "finstack_quant.statements_analytics._valuation.sensitivity") |s| {
+    baseline_enterprise_value -> PyMoney = PyMoney::from_inner(s.inner.baseline_enterprise_value);
+    pairs -> Vec<PyDcfSensitivityPair> = s
+        .inner
+        .pairs
+        .iter()
+        .cloned()
+        .map(|inner| PyDcfSensitivityPair { inner })
+        .collect();
+});
 
 wire_methods!(
     PyDcfShockReport,
