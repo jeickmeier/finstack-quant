@@ -5,6 +5,7 @@
 
 pub(crate) mod merge;
 mod ordering;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 pub(crate) mod types;

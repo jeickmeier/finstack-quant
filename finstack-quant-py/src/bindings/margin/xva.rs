@@ -3,11 +3,10 @@
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dates_from_py, dates_to_pylist, py_to_date};
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_margin::xva::types as xva;
 use pyo3::prelude::*;
@@ -187,16 +186,17 @@ impl PyExposureProfile {
     #[staticmethod]
     #[pyo3(signature = (frame, *, as_of=None, currency=None, basis=None, diagnostics=None, time_col=None))]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.from_dataframe")]
-    fn from_dataframe(
-        frame: &Bound<'_, PyAny>,
-        as_of: Option<&Bound<'_, PyAny>>,
-        currency: Option<&Bound<'_, PyAny>>,
-        basis: Option<&Bound<'_, PyAny>>,
-        diagnostics: Option<&Bound<'_, PyAny>>,
+    fn from_dataframe<'py>(
+        frame: &Bound<'py, PyAny>,
+        as_of: Option<&Bound<'py, PyAny>>,
+        currency: Option<&Bound<'py, PyAny>>,
+        basis: Option<&Bound<'py, PyAny>>,
+        diagnostics: Option<&Bound<'py, PyAny>>,
         time_col: Option<&str>,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            is_dataframe_like, is_pandas_dataframe, materialize_arrow_input, table_column_to_pylist,
+            extract_real_f64, is_dataframe_like, is_pandas_dataframe, materialize_arrow_input,
+            table_column_to_pylist,
         };
         let py = frame.py();
         if !is_dataframe_like(frame)? && !frame.hasattr("attrs")? {
@@ -204,66 +204,111 @@ impl PyExposureProfile {
                 "expected a pandas DataFrame, Polars DataFrame, or Arrow table",
             ));
         }
-        let fields = if frame.hasattr("attrs")? {
+        let attrs_meta: Option<Bound<'py, PyDict>> = if frame.hasattr("attrs")? {
             let attributes = frame.getattr("attrs")?;
-            if let Ok(metadata) = attributes.get_item("finstack_exposure") {
-                metadata.cast::<PyDict>()?.copy()?
-            } else {
-                PyDict::new(py)
+            match attributes.get_item("finstack_exposure") {
+                Ok(metadata) => Some(metadata.cast_into::<PyDict>()?),
+                Err(_) => None,
             }
         } else {
-            PyDict::new(py)
+            None
         };
-        if let Some(as_of) = as_of {
-            fields.set_item(
-                "as_of",
-                crate::bindings::date_utils::extract_date_iso(as_of)?,
-            )?;
-        }
-        if let Some(currency) = currency {
-            fields.set_item("currency", extract_currency(currency)?.to_string())?;
-        }
-        if let Some(basis) = basis {
-            fields.set_item("basis", basis)?;
-        }
-        if let Some(diagnostics) = diagnostics {
-            fields.set_item("diagnostics", diagnostics)?;
-        }
-        if fields.get_item("as_of")?.is_none() || fields.get_item("currency")?.is_none() {
+        let meta_or = |explicit: Option<&Bound<'py, PyAny>>,
+                       key: &str|
+         -> PyResult<Option<Bound<'py, PyAny>>> {
+            if let Some(value) = explicit {
+                return Ok(Some(value.clone()));
+            }
+            match attrs_meta.as_ref() {
+                Some(dict) => dict.get_item(key),
+                None => Ok(None),
+            }
+        };
+        let (Some(as_of_obj), Some(currency_obj)) =
+            (meta_or(as_of, "as_of")?, meta_or(currency, "currency")?)
+        else {
             return Err(crate::errors::value_error(
                 "exposure DataFrame has no finstack_exposure metadata; pass as_of=... and currency=...",
             ));
-        }
+        };
+        let as_of = py_to_date(&as_of_obj)?;
+        let currency = extract_currency(&currency_obj)?;
+        let basis_obj = meta_or(basis, "basis")?.ok_or_else(|| {
+            crate::errors::value_error("ExposureProfile: missing required field 'basis'")
+        })?;
+        let basis: xva::ExposureBasis = py_to_serde(py, &basis_obj, "ExposureBasis")?;
+        let diag_obj = meta_or(diagnostics, "diagnostics")?.ok_or_else(|| {
+            crate::errors::value_error("ExposureProfile: missing required field 'diagnostics'")
+        })?;
+        let diagnostics: xva::ExposureDiagnostics =
+            if let Ok(typed) = diag_obj.extract::<PyRef<'_, PyExposureDiagnostics>>() {
+                typed.inner.clone()
+            } else {
+                py_to_serde(py, &diag_obj, "ExposureDiagnostics")?
+            };
+
         let frame = &materialize_arrow_input(frame)?;
+        let read_floats = |name: &str| -> PyResult<Vec<f64>> {
+            let items = table_column_to_pylist(frame, name)?.ok_or_else(|| {
+                crate::errors::value_error(format!("exposure DataFrame has no '{name}' column"))
+            })?;
+            items
+                .iter()
+                .map(|item| extract_real_f64(item, name))
+                .collect()
+        };
         let date_items = table_column_to_pylist(frame, "dates")?.ok_or_else(|| {
             crate::errors::value_error("exposure DataFrame has no 'dates' column")
         })?;
-        let iso_dates: Vec<String> = date_items
-            .iter()
-            .map(crate::bindings::date_utils::extract_date_iso)
-            .collect::<PyResult<_>>()?;
-        fields.set_item("dates", iso_dates)?;
-        for name in ["mtm_values", "epe", "ene"] {
-            let col_items = table_column_to_pylist(frame, name)?.ok_or_else(|| {
-                crate::errors::value_error(format!("exposure DataFrame has no '{name}' column"))
-            })?;
-            fields.set_item(name, col_items)?;
-        }
-        if let Some(col_name) = time_col {
-            let time_items = table_column_to_pylist(frame, col_name)?.ok_or_else(|| {
+        let dates: Vec<finstack_quant_core::dates::Date> =
+            date_items.iter().map(py_to_date).collect::<PyResult<_>>()?;
+        let mtm_values = read_floats("mtm_values")?;
+        let epe = read_floats("epe")?;
+        let ene = read_floats("ene")?;
+        let time_items: Vec<Bound<'_, PyAny>> = if let Some(col_name) = time_col {
+            table_column_to_pylist(frame, col_name)?.ok_or_else(|| {
                 crate::errors::key_error(format!("exposure DataFrame has no time_col {col_name:?}"))
-            })?;
-            fields.set_item("times", time_items)?;
+            })?
         } else if let Some(time_items) = table_column_to_pylist(frame, "times")? {
-            fields.set_item("times", time_items)?;
+            time_items
         } else if is_pandas_dataframe(frame)? {
-            fields.set_item("times", frame.getattr("index")?.call_method0("tolist")?)?;
+            frame
+                .getattr("index")?
+                .call_method0("tolist")?
+                .try_iter()?
+                .collect::<PyResult<Vec<_>>>()?
         } else {
             return Err(crate::errors::value_error(
                 "exposure DataFrame has no 'times' column; pass time_col=... or include a 'times' column",
             ));
+        };
+        let times: Vec<f64> = time_items
+            .iter()
+            .map(|item| extract_real_f64(item, "times"))
+            .collect::<PyResult<_>>()?;
+        let n = times.len();
+        if dates.len() != n || mtm_values.len() != n || epe.len() != n || ene.len() != n {
+            return Err(crate::errors::value_error(format!(
+                "ExposureProfile: column lengths must be equal (dates={}, times={}, mtm={}, epe={}, ene={})",
+                dates.len(),
+                n,
+                mtm_values.len(),
+                epe.len(),
+                ene.len()
+            )));
         }
-        Self::new(py, Some(&fields))
+        let rows: Vec<finstack_quant_margin::table::ExposureRow> = (0..n)
+            .map(|i| finstack_quant_margin::table::ExposureRow {
+                time: times[i],
+                date: dates[i],
+                mtm: mtm_values[i],
+                epe: epe[i],
+                ene: ene[i],
+            })
+            .collect();
+        let inner = xva::ExposureProfile::from_rows(as_of, currency, basis, diagnostics, &rows)
+            .map_err(core_to_py)?;
+        Ok(Self::from_inner(inner))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.validate")]
@@ -278,30 +323,21 @@ impl PyExposureProfile {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.to_pandas")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let table_py = Bound::new(py, self.to_arrow_table()?)?;
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        let table_py = Bound::new(py, PyArrowTable::from_envelope(&table)?)?;
         let frame = PyArrowTable::to_pandas(&table_py, py)?;
         let frame = frame.call_method1("set_index", ("times",))?;
-        let metadata = PyDict::new(py);
-        metadata.set_item("as_of", self.inner.as_of.to_string())?;
-        metadata.set_item("currency", self.currency())?;
-        metadata.set_item("basis", self.basis(py)?)?;
-        metadata.set_item("diagnostics", serde_to_py(py, &self.inner.diagnostics)?)?;
         frame
             .getattr("attrs")?
-            .set_item("finstack_exposure", metadata)?;
+            .set_item("finstack_exposure", serde_to_py(py, &table.metadata)?)?;
         Ok(frame)
     }
 }
 
 impl PyExposureProfile {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("times", self.inner.times.clone())?
-            .date("dates", &self.inner.dates)?
-            .f64("mtm_values", self.inner.mtm_values.clone())?
-            .f64("epe", self.inner.epe.clone())?
-            .f64("ene", self.inner.ene.clone())?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -360,18 +396,8 @@ serde_getters!(
 impl PyXvaResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.to_profiles_table")]
     fn to_profiles_table(&self) -> PyResult<PyArrowTable> {
-        let (times, epe_vals): (Vec<f64>, Vec<f64>) =
-            self.inner.epe_profile.iter().copied().unzip();
-        let (_, ene_vals): (Vec<f64>, Vec<f64>) = self.inner.ene_profile.iter().copied().unzip();
-        let (_, eff_epe_vals): (Vec<f64>, Vec<f64>) =
-            self.inner.effective_epe_profile.iter().copied().unzip();
-
-        TableBuilder::new()
-            .f64("times", times)?
-            .f64("epe", epe_vals)?
-            .f64("ene", ene_vals)?
-            .f64("effective_epe", eff_epe_vals)?
-            .build()
+        let table = self.inner.to_profiles_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -607,11 +633,8 @@ impl PyImProfile {
 
 impl PyImProfile {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("times", self.inner.times())?
-            .date("date", &self.inner.dates)?
-            .f64("im", self.inner.im_values.clone())?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

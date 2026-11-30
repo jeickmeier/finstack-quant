@@ -78,6 +78,7 @@ pub use rate_helpers::{
     project_floating_rate, project_index_rate, project_overnight_rate,
 };
 pub use schedule::merge::{merge_cashflow_schedules, outstanding_on};
+pub use schedule::table::CashFlowRow;
 pub use schedule::types::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 pub use specs::amortization::{AmortizationSpec, Notional};
 pub use specs::coupon::{

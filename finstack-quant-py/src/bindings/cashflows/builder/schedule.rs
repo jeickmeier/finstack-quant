@@ -2,11 +2,9 @@
 
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule, CashflowRepresentation,
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
-use finstack_quant_core::cashflow::{CashFlow, CashFlowParams};
-use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
@@ -18,12 +16,14 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::periods::PyPeriod;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::{
+    is_dataframe_like, is_missing_cell, materialize_arrow_input, table_column_to_pylist,
+};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{date_money_to_py, decimal_from_any, parse_label};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{core_to_py, display_to_py, serde_json_to_py};
+use crate::errors::{core_to_py, serde_json_to_py};
 
 use super::orchestrator::PyCashFlowBuilder;
 use super::specs::PyNotional;
@@ -147,18 +147,6 @@ wire_methods!(
     validate
 );
 
-/// Extract one string column of a DataFrame or Arrow table as Python objects.
-fn frame_column<'py>(
-    frame: &Bound<'py, PyAny>,
-    name: &str,
-) -> PyResult<Option<Vec<Bound<'py, PyAny>>>> {
-    crate::bindings::dataframe_utils::table_column_to_pylist(frame, name)
-}
-
-fn is_missing(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
-    crate::bindings::dataframe_utils::is_missing_cell(obj)
-}
-
 /// Decode one optional structured cell of a cash-flow frame.
 ///
 /// The frames this module writes (`to_pandas`, `to_polars`, `to_arrow`) hold
@@ -171,7 +159,7 @@ fn optional_json_field<T: serde::de::DeserializeOwned + Send>(
     label: &str,
 ) -> PyResult<Option<T>> {
     match columns.as_ref().map(|rows| &rows[index]) {
-        Some(value) if !is_missing(value)? => {
+        Some(value) if !is_missing_cell(value)? => {
             if let Ok(text) = value.cast::<PyString>() {
                 return serde_json::from_str(text.to_str()?)
                     .map(Some)
@@ -183,94 +171,81 @@ fn optional_json_field<T: serde::de::DeserializeOwned + Send>(
     }
 }
 
-/// Extract cashflow rows from ``list[CashFlow]`` or a DataFrame with columns
-/// ``date, amount, currency, kind, accrual_factor`` and optional ``reset_date, rate``.
-///
-/// Each row is built as a validated `CashFlow`; an invalid row raises here.
-fn extract_flows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlow>> {
-    if let Ok(flows) = obj.extract::<Vec<PyRef<'_, PyCashFlow>>>() {
-        return Ok(flows.iter().map(|f| f.inner.clone()).collect());
+/// Extract typed [`CashFlowRow`] values from a DataFrame or Arrow table with
+/// required columns ``date, amount, currency, kind, accrual_factor`` and
+/// optional ``reset_date, rate, accrual, principal_delta, principal_date``.
+fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
+    let obj = &materialize_arrow_input(obj)?;
+    let missing = |name: &str| {
+        crate::errors::value_error(format!(
+            "cashflow DataFrame is missing required column '{name}' \
+             (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate)"
+        ))
+    };
+    let dates = table_column_to_pylist(obj, "date")?.ok_or_else(|| missing("date"))?;
+    let amounts = table_column_to_pylist(obj, "amount")?.ok_or_else(|| missing("amount"))?;
+    let currencies = table_column_to_pylist(obj, "currency")?.ok_or_else(|| missing("currency"))?;
+    let kinds = table_column_to_pylist(obj, "kind")?.ok_or_else(|| missing("kind"))?;
+    let resets = table_column_to_pylist(obj, "reset_date")?;
+    let factors =
+        table_column_to_pylist(obj, "accrual_factor")?.ok_or_else(|| missing("accrual_factor"))?;
+    let rates = table_column_to_pylist(obj, "rate")?;
+    let accruals = table_column_to_pylist(obj, "accrual")?;
+    let deltas = table_column_to_pylist(obj, "principal_delta")?;
+    let principal_dates = table_column_to_pylist(obj, "principal_date")?;
+    let rows = dates.len();
+    let optional = [
+        ("reset_date", resets.as_ref().map(Vec::len)),
+        ("rate", rates.as_ref().map(Vec::len)),
+        ("accrual", accruals.as_ref().map(Vec::len)),
+        ("principal_delta", deltas.as_ref().map(Vec::len)),
+        ("principal_date", principal_dates.as_ref().map(Vec::len)),
+    ];
+    let required = [
+        ("amount", amounts.len()),
+        ("currency", currencies.len()),
+        ("kind", kinds.len()),
+        ("accrual_factor", factors.len()),
+    ];
+    for (name, len) in required.into_iter().chain(
+        optional
+            .into_iter()
+            .filter_map(|(name, len)| len.map(|len| (name, len))),
+    ) {
+        if len != rows {
+            return Err(crate::errors::value_error(format!(
+                "cashflow DataFrame column '{name}' has {len} rows, expected {rows}"
+            )));
+        }
     }
-    if crate::bindings::dataframe_utils::is_dataframe_like(obj)? || obj.hasattr("columns")? {
-        let obj = &crate::bindings::dataframe_utils::materialize_arrow_input(obj)?;
-        let missing = |name: &str| {
-            crate::errors::value_error(format!(
-                "cashflow DataFrame is missing required column '{name}' \
-                 (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate)"
-            ))
+    let mut out = Vec::with_capacity(rows);
+    for (i, date) in dates.iter().enumerate() {
+        let reset_date = match resets.as_ref().map(|r| &r[i]) {
+            Some(r) if !is_missing_cell(r)? => Some(py_to_date(r)?),
+            _ => None,
         };
-        let dates = frame_column(obj, "date")?.ok_or_else(|| missing("date"))?;
-        let amounts = frame_column(obj, "amount")?.ok_or_else(|| missing("amount"))?;
-        let currencies = frame_column(obj, "currency")?.ok_or_else(|| missing("currency"))?;
-        let kinds = frame_column(obj, "kind")?.ok_or_else(|| missing("kind"))?;
-        let resets = frame_column(obj, "reset_date")?;
-        let factors =
-            frame_column(obj, "accrual_factor")?.ok_or_else(|| missing("accrual_factor"))?;
-        let rates = frame_column(obj, "rate")?;
-        let accruals = frame_column(obj, "accrual")?;
-        let deltas = frame_column(obj, "principal_delta")?;
-        let principal_dates = frame_column(obj, "principal_date")?;
-        let rows = dates.len();
-        let optional = [
-            ("reset_date", resets.as_ref().map(Vec::len)),
-            ("rate", rates.as_ref().map(Vec::len)),
-            ("accrual", accruals.as_ref().map(Vec::len)),
-            ("principal_delta", deltas.as_ref().map(Vec::len)),
-            ("principal_date", principal_dates.as_ref().map(Vec::len)),
-        ];
-        let required = [
-            ("amount", amounts.len()),
-            ("currency", currencies.len()),
-            ("kind", kinds.len()),
-            ("accrual_factor", factors.len()),
-        ];
-        for (name, len) in required.into_iter().chain(
-            optional
-                .into_iter()
-                .filter_map(|(name, len)| len.map(|len| (name, len))),
-        ) {
-            if len != rows {
-                return Err(crate::errors::value_error(format!(
-                    "cashflow DataFrame column '{name}' has {len} rows, expected {rows}"
-                )));
-            }
-        }
-        let mut flows = Vec::with_capacity(rows);
-        for (i, date) in dates.iter().enumerate() {
-            let amount = decimal_from_any(&amounts[i])?;
-            let currency = extract_currency(&currencies[i])?;
-            let reset = match resets.as_ref().map(|r| &r[i]) {
-                Some(r) if !is_missing(r)? => Some(py_to_date(r)?),
-                _ => None,
-            };
-            let accrual_factor: f64 = factors[i].extract()?;
-            let rate = match rates.as_ref().map(|r| &r[i]) {
-                Some(r) if !is_missing(r)? => Some(r.extract()?),
-                _ => None,
-            };
-            let params = CashFlowParams {
-                accrual: optional_json_field(&accruals, i, "CashFlowAccrual")?,
-                principal_delta: optional_json_field(&deltas, i, "principal_delta")?,
-                principal_date: match principal_dates.as_ref().map(|dates| &dates[i]) {
-                    Some(date) if !is_missing(date)? => Some(py_to_date(date)?),
-                    _ => None,
-                },
-                ..CashFlowParams::new(
-                    py_to_date(date)?,
-                    reset,
-                    Money::from_decimal(amount, currency),
-                    extract_cf_kind(&kinds[i])?,
-                    accrual_factor,
-                    rate,
-                )
-            };
-            flows.push(params.build().map_err(crate::errors::core_to_py)?);
-        }
-        return Ok(flows);
+        let rate = match rates.as_ref().map(|r| &r[i]) {
+            Some(r) if !is_missing_cell(r)? => Some(r.extract()?),
+            _ => None,
+        };
+        let principal_date = match principal_dates.as_ref().map(|d| &d[i]) {
+            Some(d) if !is_missing_cell(d)? => Some(py_to_date(d)?),
+            _ => None,
+        };
+        out.push(CashFlowRow {
+            date: py_to_date(date)?,
+            reset_date,
+            amount: decimal_from_any(&amounts[i])?,
+            currency: extract_currency(&currencies[i])?,
+            kind: extract_cf_kind(&kinds[i])?,
+            accrual_factor: factors[i].extract()?,
+            rate,
+            accrual: optional_json_field(&accruals, i, "CashFlowAccrual")?,
+            principal_delta: optional_json_field(&deltas, i, "principal_delta")?,
+            principal_date,
+        });
     }
-    Err(crate::errors::type_error(
-        "expected list[CashFlow] or a pandas DataFrame with columns date, amount, currency, kind",
-    ))
+    Ok(out)
 }
 
 #[pymethods]
@@ -296,14 +271,27 @@ impl PyCashFlowSchedule {
         day_count: PyRef<'_, PyDayCount>,
         meta: Option<PyRef<'_, PyCashFlowMeta>>,
     ) -> PyResult<Self> {
-        let schedule = CashFlowSchedule::from_flows(
-            extract_flows(flows)?,
-            notional.inner.clone(),
-            day_count.inner,
-            meta.map_or_else(CashFlowMeta::default, |m| m.inner.clone()),
-        );
-        schedule.validate().map_err(core_to_py)?;
-        Ok(Self::from_inner(schedule))
+        let meta = meta.map_or_else(CashFlowMeta::default, |m| m.inner.clone());
+        if let Ok(typed_flows) = flows.extract::<Vec<PyRef<'_, PyCashFlow>>>() {
+            let schedule = CashFlowSchedule::from_flows(
+                typed_flows.iter().map(|f| f.inner.clone()).collect(),
+                notional.inner.clone(),
+                day_count.inner,
+                meta,
+            );
+            schedule.validate().map_err(core_to_py)?;
+            return Ok(Self::from_inner(schedule));
+        }
+        if is_dataframe_like(flows)? || flows.hasattr("columns")? {
+            let rows = extract_flow_rows(flows)?;
+            let schedule =
+                CashFlowSchedule::from_rows(&rows, notional.inner.clone(), day_count.inner, meta)
+                    .map_err(core_to_py)?;
+            return Ok(Self::from_inner(schedule));
+        }
+        Err(crate::errors::type_error(
+            "expected list[CashFlow] or a pandas DataFrame with columns date, amount, currency, kind",
+        ))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_representation")]
@@ -428,16 +416,11 @@ impl PyCashFlowSchedule {
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.calendar_year_ladder")]
     #[pyo3(text_signature = "($self, pvs)")]
     fn calendar_year_ladder(&self, pvs: Vec<f64>) -> PyResult<PyArrowTable> {
-        let rows = self.inner.calendar_year_ladder(&pvs).map_err(core_to_py)?;
-        TableBuilder::new()
-            .i64("year", rows.iter().map(|r| i64::from(r.year)).collect())?
-            .f64(
-                "non_principal",
-                rows.iter().map(|r| r.non_principal).collect(),
-            )?
-            .f64("principal", rows.iter().map(|r| r.principal).collect())?
-            .f64("pv", rows.iter().map(|r| r.pv).collect())?
-            .build()
+        let table = self
+            .inner
+            .calendar_year_ladder_table(&pvs)
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __repr__(&self) -> String {
@@ -465,66 +448,8 @@ crate::bindings::macros::tabular_methods!(
 
 impl PyCashFlowSchedule {
     fn build_arrow_table(&self, outstanding: bool) -> PyResult<PyArrowTable> {
-        let flows = self.inner.get_flows();
-        let dates: Vec<finstack_quant_core::dates::Date> =
-            flows.iter().map(|f| f.get_date()).collect();
-        let reset_dates: Vec<Option<finstack_quant_core::dates::Date>> =
-            flows.iter().map(|f| f.get_reset_date()).collect();
-        let kinds: Vec<String> = flows.iter().map(|f| f.get_kind().to_string()).collect();
-        let amounts: Vec<f64> = flows.iter().map(|f| f.get_amount().amount()).collect();
-        let currencies: Vec<String> = flows
-            .iter()
-            .map(|f| f.get_amount().currency().to_string())
-            .collect();
-        let factors: Vec<f64> = flows.iter().map(|f| f.get_accrual_factor()).collect();
-        let rates: Vec<Option<f64>> = flows.iter().map(|f| f.get_rate()).collect();
-        let accruals: Vec<Option<String>> = flows
-            .iter()
-            .map(|f| {
-                f.get_accrual()
-                    .as_ref()
-                    .map(serde_json::to_string)
-                    .transpose()
-                    .map_err(display_to_py)
-            })
-            .collect::<PyResult<_>>()?;
-        let principal_deltas: Vec<Option<String>> = flows
-            .iter()
-            .map(|f| {
-                f.get_principal_delta()
-                    .as_ref()
-                    .map(serde_json::to_string)
-                    .transpose()
-                    .map_err(display_to_py)
-            })
-            .collect::<PyResult<_>>()?;
-        let principal_dates: Vec<Option<finstack_quant_core::dates::Date>> =
-            flows.iter().map(|flow| flow.get_balance_date()).collect();
-
-        let mut builder = TableBuilder::new()
-            .date("date", &dates)?
-            .nullable_date("reset_date", &reset_dates)?
-            .utf8("kind", kinds)?
-            .f64("amount", amounts)?
-            .utf8("currency", currencies)?
-            .f64("accrual_factor", factors)?
-            .nullable_f64("rate", rates)?
-            .nullable_utf8("accrual", accruals)?
-            .nullable_utf8("principal_delta", principal_deltas)?
-            .nullable_date("principal_date", &principal_dates)?;
-
-        if outstanding {
-            let balances: Vec<f64> = self
-                .inner
-                .outstanding_at_dates(&dates)
-                .map_err(core_to_py)?
-                .into_iter()
-                .map(|balance| balance.amount())
-                .collect();
-            builder = builder.f64("outstanding", balances)?;
-        }
-
-        builder.build()
+        let table = self.inner.to_table(outstanding).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

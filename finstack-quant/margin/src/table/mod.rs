@@ -38,4 +38,5 @@
 mod results;
 mod sensitivities;
 
+pub use results::ExposureRow;
 pub use sensitivities::SensitivityRow;

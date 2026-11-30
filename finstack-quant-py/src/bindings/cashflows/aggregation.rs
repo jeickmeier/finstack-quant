@@ -16,7 +16,6 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::dates_from_py;
 use crate::bindings::extract::extract_dated_flows;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation")]
@@ -133,18 +132,8 @@ impl PyPeriodAggregation {
 
 impl PyPeriodAggregation {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let rows = self.inner.rows();
-        TableBuilder::new()
-            .utf8(
-                "period",
-                rows.iter().map(|(p, _, _)| p.to_string()).collect(),
-            )?
-            .utf8(
-                "currency",
-                rows.iter().map(|(_, c, _)| c.to_string()).collect(),
-            )?
-            .f64("amount", rows.iter().map(|(_, _, m)| m.amount()).collect())?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

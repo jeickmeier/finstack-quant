@@ -5,6 +5,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 use indexmap::IndexMap;
 
@@ -96,6 +97,35 @@ impl PeriodAggregation {
                     .map(move |(currency, amount)| (*period, *currency, *amount))
             })
             .collect()
+    }
+
+    /// Export period-currency totals as a columnar [`TableEnvelope`].
+    ///
+    /// Columns are `period` (`PeriodId` display string), `currency` (ISO code),
+    /// and `amount` (major currency units in that currency; no FX conversion).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let rows = self.rows();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::String(rows.iter().map(|(p, _, _)| p.to_string()).collect()),
+                ),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(rows.iter().map(|(_, c, _)| c.to_string()).collect()),
+                ),
+                TableColumn::new(
+                    "amount",
+                    TableColumnData::Float64(rows.iter().map(|(_, _, m)| m.amount()).collect()),
+                ),
+            ],
+            Default::default(),
+        )
     }
 }
 

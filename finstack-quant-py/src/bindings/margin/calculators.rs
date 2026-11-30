@@ -7,7 +7,6 @@ use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -54,38 +53,8 @@ py_py_getters!(PyVmResult("VmResult", module = "finstack_quant.margin._calculato
 
 impl PyVmResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .utf8("date", vec![self.inner.date.to_string()])?
-            .utf8(
-                "settlement_date",
-                vec![self.inner.settlement_date.to_string()],
-            )?
-            .f64("gross_exposure", vec![self.inner.gross_exposure.amount()])?
-            .f64("threshold", vec![self.inner.threshold.amount()])?
-            .f64(
-                "independent_amount",
-                vec![self.inner.independent_amount.amount()],
-            )?
-            .f64("net_exposure", vec![self.inner.net_exposure.amount()])?
-            .f64(
-                "collateral_balance",
-                vec![self.inner.collateral_balance.amount()],
-            )?
-            .f64("unrounded_call", vec![self.inner.unrounded_call.amount()])?
-            .f64("mta", vec![self.inner.mta.amount()])?
-            .f64(
-                "rounding_increment",
-                vec![self.inner.rounding_increment.amount()],
-            )?
-            .f64("post_amount", vec![self.inner.post_amount.amount()])?
-            .f64("collect_amount", vec![self.inner.collect_amount.amount()])?
-            .f64("net_margin", vec![self.inner.net_margin().amount()])?
-            .bool("requires_call", vec![self.inner.requires_call()])?
-            .utf8(
-                "currency",
-                vec![self.inner.gross_exposure.currency().to_string()],
-            )?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -251,38 +220,15 @@ impl PyImResult {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.to_breakdown_table")]
     fn to_breakdown_table(&self) -> PyResult<PyArrowTable> {
-        let risk_classes: Vec<String> = self.inner.breakdown.keys().cloned().collect();
-        let amounts: Vec<f64> = self
-            .inner
-            .breakdown
-            .values()
-            .map(|money| money.amount())
-            .collect();
-        let currencies: Vec<String> = self
-            .inner
-            .breakdown
-            .values()
-            .map(|money| money.currency().to_string())
-            .collect();
-
-        TableBuilder::new()
-            .utf8("risk_class", risk_classes)?
-            .f64("amount", amounts)?
-            .utf8("currency", currencies)?
-            .build()
+        let table = self.inner.to_breakdown_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
 impl PyImResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("amount", vec![self.inner.amount.amount()])?
-            .utf8("currency", vec![self.inner.amount.currency().to_string()])?
-            .utf8("methodology", vec![self.inner.methodology.to_string()])?
-            .i64("mpor_days", vec![i64::from(self.inner.mpor_days)])?
-            .utf8("as_of", vec![self.inner.as_of.to_string()])?
-            .bool("approximation", vec![self.inner.approximation])?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 

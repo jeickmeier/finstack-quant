@@ -8,7 +8,6 @@
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::money::Money;
 use pyo3::prelude::*;
@@ -72,17 +71,8 @@ impl PyMarginUtilization {
 
 impl PyMarginUtilization {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("posted", vec![self.inner.posted.amount()])?
-            .f64("required", vec![self.inner.required.amount()])?
-            .f64("ratio", vec![self.inner.ratio])?
-            .f64(
-                "shortfall",
-                vec![self.inner.shortfall().map_err(core_to_py)?.amount()],
-            )?
-            .bool("is_adequate", vec![self.inner.is_adequate()])?
-            .utf8("currency", vec![self.inner.posted.currency().to_string()])?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -152,21 +142,8 @@ impl PyExcessCollateral {
 
 impl PyExcessCollateral {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64(
-                "collateral_value",
-                vec![self.inner.collateral_value.amount()],
-            )?
-            .f64("required_value", vec![self.inner.required_value.amount()])?
-            .f64("excess", vec![self.inner.excess.amount()])?
-            .f64("excess_percentage", vec![self.inner.excess_percentage()])?
-            .bool("has_excess", vec![self.inner.has_excess()])?
-            .bool("has_shortfall", vec![self.inner.has_shortfall()])?
-            .utf8(
-                "currency",
-                vec![self.inner.collateral_value.currency().to_string()],
-            )?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -242,17 +219,8 @@ impl PyMarginFundingCost {
 
 impl PyMarginFundingCost {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64("margin_posted", vec![self.inner.margin_posted.amount()])?
-            .f64("funding_rate", vec![self.inner.funding_rate])?
-            .f64("collateral_rate", vec![self.inner.collateral_rate])?
-            .f64("spread_rate", vec![self.inner.spread_rate()])?
-            .f64("annual_cost", vec![self.inner.annual_cost.amount()])?
-            .utf8(
-                "currency",
-                vec![self.inner.margin_posted.currency().to_string()],
-            )?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
@@ -312,19 +280,8 @@ impl PyHaircut01 {
 
 impl PyHaircut01 {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        TableBuilder::new()
-            .f64(
-                "collateral_value",
-                vec![self.inner.collateral_value.amount()],
-            )?
-            .f64("current_haircut", vec![self.inner.current_haircut])?
-            .f64("haircut_bp", vec![self.inner.haircut_bp()])?
-            .f64("pv_change", vec![self.inner.pv_change.amount()])?
-            .utf8(
-                "currency",
-                vec![self.inner.collateral_value.currency().to_string()],
-            )?
-            .build()
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 }
 
