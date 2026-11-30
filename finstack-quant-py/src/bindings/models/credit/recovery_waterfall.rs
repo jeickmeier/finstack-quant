@@ -33,7 +33,7 @@ impl PyRecoveryClaim {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: RecoveryClaim =
-            crate::bindings::module_utils::fields_from_py(py, fields, "RecoveryClaim")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "RecoveryClaim")?;
         Ok(Self { inner })
     }
 

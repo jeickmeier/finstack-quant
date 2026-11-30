@@ -46,28 +46,28 @@ impl PyCoverageRules {
         let mut inner = CoverageRules::default();
         if let Some(value) = rating_haircuts {
             inner.rating_haircuts =
-                crate::bindings::module_utils::py_to_serde(py, value, "rating_haircuts")?;
+                crate::bindings::json_bridge::py_to_serde(py, value, "rating_haircuts")?;
         }
         if let Some(value) = defaulted_valuation {
             inner.defaulted_valuation =
-                crate::bindings::module_utils::py_to_serde(py, value, "defaulted_valuation")?;
+                crate::bindings::json_bridge::py_to_serde(py, value, "defaulted_valuation")?;
         }
         if let Some(value) = ccc_bucket {
-            inner.ccc_bucket = Some(crate::bindings::module_utils::py_to_serde(
+            inner.ccc_bucket = Some(crate::bindings::json_bridge::py_to_serde(
                 py,
                 value,
                 "ccc_bucket",
             )?);
         }
         if let Some(value) = discount_obligation {
-            inner.discount_obligation = Some(crate::bindings::module_utils::py_to_serde(
+            inner.discount_obligation = Some(crate::bindings::json_bridge::py_to_serde(
                 py,
                 value,
                 "discount_obligation",
             )?);
         }
         if let Some(value) = borrowing_base {
-            inner.borrowing_base = Some(crate::bindings::module_utils::py_to_serde(
+            inner.borrowing_base = Some(crate::bindings::json_bridge::py_to_serde(
                 py,
                 value,
                 "borrowing_base",
@@ -101,31 +101,19 @@ impl PyCoverageRules {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.coverage_rules", "CoverageRules.ccc_bucket")]
     #[getter]
     fn ccc_bucket<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .ccc_bucket
-            .as_ref()
-            .map(|rule| serde_to_py(py, rule))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.ccc_bucket.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.coverage_rules", "CoverageRules.discount_obligation")]
     #[getter]
     fn discount_obligation<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .discount_obligation
-            .as_ref()
-            .map(|rule| serde_to_py(py, rule))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.discount_obligation.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.coverage_rules", "CoverageRules.borrowing_base")]
     #[getter]
     fn borrowing_base<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .borrowing_base
-            .as_ref()
-            .map(|rule| serde_to_py(py, rule))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.borrowing_base.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.coverage_rules", "CoverageRules.validate")]

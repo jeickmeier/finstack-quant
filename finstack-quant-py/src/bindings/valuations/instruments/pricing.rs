@@ -9,7 +9,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{extract_instrument, label, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
 use crate::errors::{core_to_py, display_to_py, type_error};
 use finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope;
 use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
@@ -79,11 +79,7 @@ impl PyMetricPricingOverrides {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.breakeven_config")]
     #[getter]
     fn breakeven_config<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .breakeven_config
-            .as_ref()
-            .map(|cfg| serde_to_py(py, cfg))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.breakeven_config.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.bond_risk_basis")]
@@ -101,11 +97,7 @@ impl PyMetricPricingOverrides {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.var_config")]
     #[getter]
     fn var_config<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .var_config
-            .as_ref()
-            .map(|cfg| serde_to_py(py, cfg))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.var_config.as_ref())
     }
 
     fn __repr__(&self) -> PyResult<String> {
@@ -256,7 +248,7 @@ crate::bindings::macros::tabular_methods!(
 pub(crate) fn metric_pricing_overrides_from_py(
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<MetricPricingOverrides> {
-    crate::bindings::module_utils::extract_typed_or_serde(
+    crate::bindings::json_bridge::extract_typed_or_serde(
         obj,
         "metric_pricing_overrides",
         |overrides: &PyMetricPricingOverrides| overrides.inner.clone(),

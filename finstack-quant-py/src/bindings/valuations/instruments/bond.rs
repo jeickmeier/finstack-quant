@@ -10,13 +10,14 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::valuations::instruments::merton_mc::{PyMertonMcConfig, PyMertonMcResult};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 
-use super::super::convert::{attributes_from_py, money_from_py, opt_serde_to_py, rate_from_py};
+use super::super::convert::{attributes_from_py, rate_from_py};
+use crate::bindings::json_bridge::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::fixed_income::bond::BondBuilder;
 
@@ -157,7 +158,7 @@ impl PyBond {
     )]
     fn zero_coupon(
         id: &str,
-        notional: &Bound<'_, PyAny>,
+        notional: &PyMoney,
         issue_date: &Bound<'_, PyAny>,
         maturity: &Bound<'_, PyAny>,
         quote_compounding: &str,
@@ -165,7 +166,7 @@ impl PyBond {
     ) -> PyResult<Self> {
         let inner = finstack_quant_valuations::instruments::fixed_income::bond::Bond::zero_coupon(
             id,
-            money_from_py(notional, "notional")?,
+            notional.inner,
             py_to_date(issue_date)?,
             py_to_date(maturity)?,
             quote_compounding
@@ -262,9 +263,7 @@ py_instrument_getters!(PyBond("Bond", module = "finstack_quant.valuations.instru
 
 py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuations.instruments._bond") |slf| {
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     issue_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.issue_date(date);

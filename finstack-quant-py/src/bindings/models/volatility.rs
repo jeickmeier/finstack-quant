@@ -30,7 +30,7 @@ use std::sync::Arc;
 use crate::bindings::core::market_data::curves::{
     PyFxDeltaVolSurface, PyVolCube, PyVolCubeExpirySlice, PyVolSurface,
 };
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;

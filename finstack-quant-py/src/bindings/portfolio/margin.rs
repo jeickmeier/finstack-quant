@@ -17,9 +17,10 @@ use crate::errors::portfolio_to_py;
 use finstack_quant_portfolio::{margin::NettingSetMargin, margin::PortfolioMarginResult};
 
 use crate::bindings::core::config::PyFinstackConfig;
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::margin::PyFrtbSensitivities;
-use crate::bindings::module_utils::{parse_currency, py_to_serde};
 use crate::bindings::portfolio::container::PyPortfolio;
 use finstack_quant_portfolio::margin::{
     CsrQuoteClassification, CsrQuoteDelta, CsrQuoteSource, GirrQuoteDelta, GirrQuoteTarget,
@@ -293,7 +294,7 @@ impl PyGirrQuoteTarget {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteTarget.__init__")]
     fn new(
         py: Python<'_>,
-        risk_currency: &str,
+        risk_currency: &Bound<'_, PyAny>,
         risk_curve_id: &str,
         vertex: String,
         source: &Bound<'_, PyAny>,
@@ -301,7 +302,7 @@ impl PyGirrQuoteTarget {
     ) -> PyResult<Self> {
         Ok(Self {
             inner: GirrQuoteTarget {
-                risk_currency: parse_currency(risk_currency)?,
+                risk_currency: extract_currency(risk_currency)?,
                 risk_curve_id: risk_curve_id.into(),
                 vertex,
                 source: py_to_serde(py, source, "GIRR quote source")?,
@@ -361,7 +362,7 @@ impl PyCsrQuoteClassification {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteClassification.__init__")]
     fn new(
         issuer: String,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         seniority: &str,
         bucket: u8,
         source_id: String,
@@ -370,7 +371,7 @@ impl PyCsrQuoteClassification {
         Ok(Self {
             inner: CsrQuoteClassification {
                 issuer,
-                currency: parse_currency(currency)?,
+                currency: extract_currency(currency)?,
                 seniority: seniority.parse().map_err(crate::errors::core_to_py)?,
                 bucket,
                 source_id,

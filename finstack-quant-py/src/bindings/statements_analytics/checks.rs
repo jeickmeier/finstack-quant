@@ -7,8 +7,8 @@
 //! point takes the typed object or its dict; JSON text is loaded with the
 //! class's `from_json`.
 
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::statements::checks::{PyCheckReport, PyCheckSuiteSpec};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -54,7 +54,7 @@ impl PyThreeStatementMapping {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: ThreeStatementMapping =
-            crate::bindings::module_utils::fields_from_py(py, fields, "ThreeStatementMapping")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "ThreeStatementMapping")?;
         Ok(Self { inner })
     }
 }
@@ -96,18 +96,14 @@ py_getters!(PyThreeStatementMapping("ThreeStatementMapping", module = "finstack_
 });
 
 py_py_getters!(PyThreeStatementMapping("ThreeStatementMapping", module = "finstack_quant.statements_analytics._checks") |s, py, 'py| {
-    opening_cash -> PyResult<Option<Bound<'py, PyAny>>> = s
+    opening_cash -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .opening_cash
-        .as_ref()
-        .map(|opening| crate::bindings::json_bridge::serde_to_py(py, opening))
-        .transpose();
-    opening_retained_earnings -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .as_ref());
+    opening_retained_earnings -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .opening_retained_earnings
-        .as_ref()
-        .map(|opening| crate::bindings::json_bridge::serde_to_py(py, opening))
-        .transpose();
+        .as_ref());
 });
 
 wire_methods!(
@@ -139,7 +135,7 @@ impl PyCreditMapping {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: CreditMapping =
-            crate::bindings::module_utils::fields_from_py(py, fields, "CreditMapping")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "CreditMapping")?;
         Ok(Self { inner })
     }
 }

@@ -24,7 +24,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
 
-use super::super::super::convert::{attributes_from_py, dated_money_from_py, money_from_py};
+use super::super::super::convert::{attributes_from_py, dated_money_from_py};
 use crate::bindings::extract::extract_basis_points;
 
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheBuilder;
@@ -59,7 +59,7 @@ impl PyCdsTrancheParams {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: CdsTrancheParams =
-            crate::bindings::module_utils::fields_from_py(py, fields, "CdsTrancheParams")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "CdsTrancheParams")?;
         Ok(Self { inner })
     }
 
@@ -69,14 +69,14 @@ impl PyCdsTrancheParams {
     fn equity_tranche(
         index_name: &str,
         series: u16,
-        notional: &Bound<'_, PyAny>,
+        notional: &PyMoney,
         maturity: &Bound<'_, PyAny>,
         coupon_bp: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         CdsTrancheParams::equity_tranche(
             index_name,
             series,
-            money_from_py(notional, "notional")?,
+            notional.inner,
             py_to_date(maturity)?,
             extract_basis_points(coupon_bp, "coupon_bp")?,
         )
@@ -90,14 +90,14 @@ impl PyCdsTrancheParams {
     fn mezzanine_tranche(
         index_name: &str,
         series: u16,
-        notional: &Bound<'_, PyAny>,
+        notional: &PyMoney,
         maturity: &Bound<'_, PyAny>,
         coupon_bp: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         CdsTrancheParams::mezzanine_tranche(
             index_name,
             series,
-            money_from_py(notional, "notional")?,
+            notional.inner,
             py_to_date(maturity)?,
             extract_basis_points(coupon_bp, "coupon_bp")?,
         )
@@ -229,9 +229,7 @@ py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_
     series(value: u16) => |b| b.series(value);
     attach_pct(value: f64) => |b| b.attach_pct(value);
     detach_pct(value: f64) => |b| b.detach_pct(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     maturity(value: &Bound<'_, PyAny>) {
         let maturity = py_to_date(value)?;
     } => |b| b.maturity(maturity);
@@ -274,7 +272,7 @@ py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_
 
 py_py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instruments._credit.cds_tranche") |s, py, 'py| {
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
-    start_date -> PyResult<Option<Bound<'py, PyAny>>> = s.inner.start_date.map(|d| date_to_py(py, d)).transpose();
+    start_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.start_date);
     upfront -> PyResult<Option<(Bound<'py, PyAny>, PyMoney)>> = {
         s.inner
             .upfront

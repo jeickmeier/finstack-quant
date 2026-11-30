@@ -56,6 +56,7 @@ from finstack_quant.statements import CheckReport as _host_CheckReport
 from finstack_quant.statements import CheckSuiteSpec as _host_CheckSuiteSpec
 from finstack_quant.statements import EcfSweepSpec as _host_EcfSweepSpec
 from finstack_quant.statements import FinancialModelSpec as _host_FinancialModelSpec
+from finstack_quant.statements import ForecastMethod as _host_ForecastMethod
 from finstack_quant.statements import ForecastSpec as _host_ForecastSpec
 from finstack_quant.statements import FormulaCheckSpec as _host_FormulaCheckSpec
 from finstack_quant.statements import MetricDefinition as _host_MetricDefinition
@@ -1762,19 +1763,22 @@ ForecastFadeShape: TypeAlias = Literal["linear", "geometric", "exponential"]
 Path of a fade to target.
 """
 
-ForecastMethod: TypeAlias = Literal[
-    "forward_fill",
-    "growth_pct",
-    "curve_pct",
-    "normal",
-    "log_normal",
-    "override",
-    "time_series",
-    "seasonal",
-    "fade_to_target",
-    "mean_reverting",
-    "bootstrap",
-]
+ForecastMethod: TypeAlias = (
+    _host_ForecastMethod
+    | Literal[
+        "forward_fill",
+        "growth_pct",
+        "curve_pct",
+        "normal",
+        "log_normal",
+        "override",
+        "time_series",
+        "seasonal",
+        "fade_to_target",
+        "mean_reverting",
+        "bootstrap",
+    ]
+)
 """
 The method tag of a forecast specification.
 """

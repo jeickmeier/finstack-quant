@@ -8,13 +8,13 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 
 use super::super::super::convert::attributes_from_py;
 use super::super::legs::{PyFixedLegSpec, PyFloatLegSpec};
-use crate::bindings::valuations::convert::opt_serde_to_py;
+use crate::bindings::json_bridge::opt_serde_to_py;
 
 use crate::bindings::core::market_data::context::PyMarketContext;
 use finstack_quant_valuations::instruments::rates::swaption::SwaptionBuilder;
@@ -90,9 +90,7 @@ py_builder_setters!(PySwaptionBuilder("SwaptionBuilder", module = "finstack_quan
     option_type(value: &str) {
         let option_type = parse_label(value, "option_type")?;
     } => |b| b.option_type(option_type);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     expiry(value: &Bound<'_, PyAny>) {
         let expiry = py_to_date(value)?;
     } => |b| b.expiry(expiry);

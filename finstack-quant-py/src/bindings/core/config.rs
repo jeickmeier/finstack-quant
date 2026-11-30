@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::dataframe_utils::is_bool_scalar;
+use crate::bindings::extract::extract_scale;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{label_enum, py_getters, serde_repr, typed_or_label, wire_methods};
-use crate::bindings::module_utils::py_to_serde;
-use crate::errors::{core_to_py, type_error, value_error};
+use crate::errors::core_to_py;
 use finstack_quant_core::config::{FinstackConfig, RoundingMode, ToleranceConfig};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
@@ -114,13 +114,6 @@ pub struct PyFinstackConfig {
     pub(crate) inner: FinstackConfig,
 }
 
-fn extract_scale(scale: &Bound<'_, PyAny>) -> PyResult<u32> {
-    if is_bool_scalar(scale) {
-        return Err(type_error("scale must be an integer, not bool"));
-    }
-    u32::try_from(scale.extract::<i64>()?).map_err(|_| value_error("scale must be in 0..=28"))
-}
-
 #[pymethods]
 impl PyFinstackConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.__init__")]
@@ -169,7 +162,7 @@ impl PyFinstackConfig {
         currency: &Bound<'_, PyAny>,
         scale: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let scale = extract_scale(scale)?;
+        let scale = extract_scale(scale, "scale")?;
         self.inner
             .with_output_scale(extract_currency(currency)?, scale)
             .map(|inner| Self { inner })
@@ -182,7 +175,7 @@ impl PyFinstackConfig {
         currency: &Bound<'_, PyAny>,
         scale: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let scale = extract_scale(scale)?;
+        let scale = extract_scale(scale, "scale")?;
         self.inner
             .with_ingest_scale(extract_currency(currency)?, scale)
             .map(|inner| Self { inner })
@@ -252,10 +245,7 @@ impl PyFinstackConfig {
         py: Python<'py>,
         key: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .get_extension(key)
-            .map(|value| crate::bindings::json_bridge::serde_to_py(py, value))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.get_extension(key))
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {

@@ -3,6 +3,7 @@
 # Read by scripts/generate_python_wire_types.py; re-proved by tests/test_wire_host_types.py.
 
 [host_types]
+AccountType = "finstack_quant.statements_analytics.AccountType"
 AccrualConfig = "finstack_quant.cashflows.accrual.AccrualConfig"
 Adjustment = "finstack_quant.statements.Adjustment"
 AdvanceRate = "finstack_quant.valuations.instruments.AdvanceRate"
@@ -222,6 +223,7 @@ FloatingCouponSpec = "finstack_quant.cashflows.builder.FloatingCouponSpec"
 FloatingLegCompounding = "finstack_quant.cashflows.builder.FloatingLegCompounding"
 FloatingRateFallback = "finstack_quant.cashflows.builder.FloatingRateFallback"
 FloatingRateSpec = "finstack_quant.cashflows.builder.FloatingRateSpec"
+ForecastMethod = "finstack_quant.statements.ForecastMethod"
 ForecastMetrics = "finstack_quant.statements_analytics.ForecastMetrics"
 ForecastSpec = "finstack_quant.statements.ForecastSpec"
 FormulaCheckSpec = "finstack_quant.statements.FormulaCheckSpec"
@@ -305,6 +307,7 @@ LookbackSample = "finstack_quant.analytics.LookbackSample"
 LrmGreeks = "finstack_quant.models.monte_carlo.LrmGreeks"
 LsmcResult = "finstack_quant.models.monte_carlo.LsmcResult"
 LvarBangiaScalar = "finstack_quant.models.liquidity.LvarBangiaScalar"
+ManagementFeeBase = "finstack_quant.statements_analytics.ManagementFeeBase"
 ManagementFeeSpec = "finstack_quant.statements_analytics.ManagementFeeSpec"
 MarginFundingCost = "finstack_quant.margin.MarginFundingCost"
 MarginFundingSpread = "finstack_quant.margin.MarginFundingSpread"

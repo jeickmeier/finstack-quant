@@ -11,9 +11,9 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{extract_instrument, parse_label};
+use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
-use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_attribution::{

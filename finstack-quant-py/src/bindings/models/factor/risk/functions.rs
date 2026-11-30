@@ -7,8 +7,8 @@ use crate::errors::{core_to_py, value_error};
 
 use super::super::config::PyFactorCovarianceMatrix;
 use super::contributions::{PyPositionRiskDecomposition, PyRiskDecomposition};
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::matrix_input::{PositionPnlMatrix, extract_position_pnls};
-use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::portfolio::sensitivity::PySensitivityMatrix;
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._functions", "RiskMeasure")]

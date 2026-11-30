@@ -37,9 +37,7 @@ py_builder_setters!(PyDepositBuilder("DepositBuilder", module = "finstack_quant.
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     start_date(value: &Bound<'_, PyAny>) {
         let value = py_to_date(value)?;
     } => |b| b.start_date(value);

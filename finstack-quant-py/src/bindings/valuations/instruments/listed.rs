@@ -2,7 +2,7 @@
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_valuations::instruments::ListedFutureTerms;
@@ -106,7 +106,7 @@ impl PyFutureOptionTerms {
     #[pyo3(signature = (**fields))]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: finstack_quant_valuations::instruments::FutureOptionTerms =
-            crate::bindings::module_utils::fields_from_py(py, fields, "futures option terms")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "futures option terms")?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }

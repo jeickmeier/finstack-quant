@@ -8,10 +8,10 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_core::dates::PeriodId;
@@ -64,7 +64,7 @@ impl PyEcfSweepSpec {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::module_utils::fields_from_py(py, fields, "EcfSweepSpec")?,
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "EcfSweepSpec")?,
         })
     }
 
@@ -124,7 +124,7 @@ impl PyPikToggleSpec {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::module_utils::fields_from_py(py, fields, "PikToggleSpec")?,
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "PikToggleSpec")?,
         })
     }
 
@@ -302,18 +302,14 @@ py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.statements
 });
 
 py_py_getters!(PyWaterfallSpec("WaterfallSpec", module = "finstack_quant.statements._capital_structure") |s, py, 'py| {
-    mandatory_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = s
+    mandatory_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .mandatory_prepayment
-        .as_ref()
-        .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
-        .transpose();
-    voluntary_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .as_ref());
+    voluntary_prepayment -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .voluntary_prepayment
-        .as_ref()
-        .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
-        .transpose();
+        .as_ref());
 });
 
 serde_repr!(PyWaterfallSpec, "WaterfallSpec");

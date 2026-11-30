@@ -23,10 +23,10 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
+use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -378,7 +378,7 @@ wire_methods!(
 #[pyo3(text_signature = "(request)")]
 fn option_calculation_wrapper(request: &Bound<'_, PyAny>) -> PyResult<PyOptionCalculationResult> {
     let request: OptionCalculation =
-        crate::bindings::module_utils::py_to_serde(request.py(), request, "OptionCalculation")?;
+        crate::bindings::json_bridge::py_to_serde(request.py(), request, "OptionCalculation")?;
     Ok(PyOptionCalculationResult {
         inner: option_calculation(&request).map_err(core_to_py)?,
     })

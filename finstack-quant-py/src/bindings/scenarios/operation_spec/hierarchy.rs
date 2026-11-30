@@ -1,7 +1,7 @@
 //! `HierarchyTarget` wrapper for hierarchy-targeted scenario operations.
 
+use crate::bindings::json_bridge::opt_py_to_serde;
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::opt_py_to_serde;
 use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
 use pyo3::prelude::*;
 

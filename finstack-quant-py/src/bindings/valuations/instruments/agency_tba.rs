@@ -3,7 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fixed_income::tba::{AgencyTba, AgencyTbaBuilder};
 use pyo3::prelude::*;
@@ -48,18 +48,12 @@ py_builder_setters!(PyAgencyTbaBuilder("AgencyTbaBuilder", module = "finstack_qu
         let value = py_to_serde(value.py(), value, "settlement_class")?;
     } => |b| b.settlement_class(value);
     settlement_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.settlement_date_opt(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     trade_price(value: f64) => |b| b.trade_price(value);
     trade_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.trade_date_opt(value);
     pool_factor(value: Option<f64>) => |b| b.pool_factor_opt(value);
     assumed_pool(value: &Bound<'_, PyAny>) {
@@ -81,16 +75,12 @@ py_py_getters!(PyAgencyTba("AgencyTba", module = "finstack_quant.valuations.inst
     term -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.term);
     settlement_class -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.settlement_class);
     settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .settlement_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .settlement_date)
     };
     trade_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .trade_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .trade_date)
     };
     assumed_pool -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.assumed_pool);
     prepayment_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.prepayment_spec);

@@ -29,6 +29,7 @@ from finstack_quant.statements import CheckSuiteSpec as _host_CheckSuiteSpec
 from finstack_quant.statements import ForecastSpec as _host_ForecastSpec
 from finstack_quant.statements import FormulaCheckSpec as _host_FormulaCheckSpec
 from finstack_quant.statements import NodeType as _host_NodeType
+from finstack_quant.statements_analytics import AccountType as _host_AccountType
 from finstack_quant.statements_analytics import CapitalStructureTranche as _host_CapitalStructureTranche
 from finstack_quant.statements_analytics import CompanyMetrics as _host_CompanyMetrics
 from finstack_quant.statements_analytics import CorkscrewAccount as _host_CorkscrewAccount
@@ -66,6 +67,7 @@ from finstack_quant.statements_analytics import LboFunding as _host_LboFunding
 from finstack_quant.statements_analytics import LboRequest as _host_LboRequest
 from finstack_quant.statements_analytics import LeaseGrowthConvention as _host_LeaseGrowthConvention
 from finstack_quant.statements_analytics import LeaseSpec as _host_LeaseSpec
+from finstack_quant.statements_analytics import ManagementFeeBase as _host_ManagementFeeBase
 from finstack_quant.statements_analytics import ManagementFeeSpec as _host_ManagementFeeSpec
 from finstack_quant.statements_analytics import MaturityWallBucket as _host_MaturityWallBucket
 from finstack_quant.statements_analytics import ParameterSpec as _host_ParameterSpec
@@ -113,7 +115,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from finstack_quant._wire.statements import FinancialModelSpec, StatementResult
 
-AccountType: TypeAlias = Literal["asset", "liability", "equity"]
+AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equity"]
 """
 Type of balance sheet account.
 """
@@ -1860,7 +1862,7 @@ class LiquidityRunwayCheck(TypedDict):
     Minimum runway (in months) before a warning.
     """
 
-ManagementFeeBase: TypeAlias = Literal["egi", "effective_rent"]
+ManagementFeeBase: TypeAlias = _host_ManagementFeeBase | Literal["egi", "effective_rent"]
 """
 Basis for management fee calculation.
 """

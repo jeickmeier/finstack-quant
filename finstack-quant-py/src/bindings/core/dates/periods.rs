@@ -151,7 +151,7 @@ impl PyPeriodId {
         let calendar = if let Ok(config) = calendar.cast::<PyFiscalConfig>() {
             PeriodCalendar::Fiscal(config.get().inner)
         } else {
-            crate::bindings::module_utils::py_to_serde(py, calendar, "calendar")?
+            crate::bindings::json_bridge::py_to_serde(py, calendar, "calendar")?
         };
         self.inner
             .shift(periods, calendar)

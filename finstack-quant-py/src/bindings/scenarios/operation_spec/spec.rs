@@ -13,7 +13,7 @@ use super::helpers::{
 };
 use super::hierarchy::PyHierarchyTarget;
 use super::rate_binding::PyRateBindingSpec;
-use crate::bindings::module_utils::parse_currency;
+use crate::bindings::core::currency::extract_currency;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec")]
 #[pyclass(
@@ -41,12 +41,12 @@ impl PyOperationSpec {
     #[pyo3(signature = (base, quote, pct))]
     fn market_fx_pct(
         _cls: &Bound<'_, PyType>,
-        base: &str,
-        quote: &str,
+        base: &Bound<'_, PyAny>,
+        quote: &Bound<'_, PyAny>,
         pct: f64,
     ) -> PyResult<Self> {
-        let base = parse_currency(base)?;
-        let quote = parse_currency(quote)?;
+        let base = extract_currency(base)?;
+        let quote = extract_currency(quote)?;
         Ok(Self::from_inner(OperationSpec::MarketFxPct {
             base,
             quote,

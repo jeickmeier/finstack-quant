@@ -40,7 +40,7 @@ impl PyPoolAsset {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: PoolAsset =
-            crate::bindings::module_utils::fields_from_py(py, fields, "PoolAsset")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "PoolAsset")?;
         Ok(Self { inner })
     }
 
@@ -113,68 +113,43 @@ impl PyPoolAsset {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.default_date")]
     #[getter]
     fn default_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .default_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.default_date)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.acquisition_date")]
     #[getter]
     fn acquisition_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .acquisition_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.acquisition_date)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.origination_date")]
     #[getter]
     fn origination_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .origination_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.origination_date)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.balloon")]
     #[getter]
     fn balloon<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .balloon
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.balloon.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.prepayment_penalty")]
     #[getter]
     fn prepayment_penalty<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .prepayment_penalty
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.prepayment_penalty.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.special_servicing")]
     #[getter]
     fn special_servicing<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .special_servicing
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.special_servicing.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.pool_asset", "PoolAsset.liquidation")]
     #[getter]
     fn liquidation<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .liquidation
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.liquidation.as_ref())
     }
 
     fn __repr__(&self) -> String {

@@ -1,7 +1,7 @@
 //! Native parameter objects used by calibration step authoring.
 
+use crate::bindings::json_bridge::fields_from_py;
 use crate::bindings::macros::wire_methods;
-use crate::bindings::module_utils::fields_from_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::type_error;
 use finstack_quant_calibration::api::schema::{self, StepParams};

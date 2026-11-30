@@ -2,8 +2,8 @@
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
+use crate::bindings::json_bridge::fields_from_py;
 use crate::bindings::models::credit::PyScoringResult;
-use crate::bindings::module_utils::fields_from_py;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::errors::{core_to_py, statements_to_py};

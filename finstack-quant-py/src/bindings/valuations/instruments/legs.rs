@@ -6,14 +6,13 @@
 //! struct (its defaults and validation), and the wrappers expose the serde
 //! surface (`to_json`, `from_json`, pickle) plus one getter per field.
 
-use crate::bindings::extract::label;
+use crate::bindings::extract::{
+    decimal_bps_from_any, decimal_rate_from_any, fields_with_decimal_from_py, label,
+};
 use crate::bindings::repr_support::opt_repr;
 use crate::bindings::repr_support::py_bool;
 use pyo3::prelude::*;
 
-use crate::bindings::cashflows::builder::specs::{
-    decimal_bps_from_any, decimal_rate_from_any, fields_with_decimal_from_py,
-};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::schedule::PyStubKind;
 use crate::bindings::core::dates::tenor::PyTenor;

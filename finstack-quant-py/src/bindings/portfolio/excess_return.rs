@@ -13,7 +13,7 @@ use pyo3::types::{PyAny, PyModule};
 
 use crate::bindings::core::market_data::curves::PyDiscountCurve;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::extract::extract_records;
+use crate::bindings::extract::{extract_records, extract_typed_or_records};
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -170,11 +170,10 @@ fn excess_returns(
 ) -> PyResult<PyExcessReturnResult> {
     let positions: Vec<finstack_quant_portfolio::excess_return::ExcessReturnPosition> =
         extract_records(py, positions, "positions")?;
-    let table = if let Ok(typed) = table.cast::<PyDurationCellTable>() {
-        typed.try_borrow()?.inner.clone()
-    } else {
-        extract_records(py, table, "table")?
-    };
+    let table: finstack_quant_portfolio::excess_return::DurationCellTable =
+        extract_typed_or_records::<PyDurationCellTable, _>(py, table, "table", |t| {
+            t.inner.clone()
+        })?;
     Ok(PyExcessReturnResult {
         inner: py.detach(move || {
             finstack_quant_portfolio::excess_return::excess_returns(&positions, &table)

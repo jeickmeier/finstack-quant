@@ -33,7 +33,7 @@ impl PyImpairedExposure {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "ImpairedExposure.__init__")]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::module_utils::fields_from_py(py, fields, "ImpairedExposure")?,
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "ImpairedExposure")?,
         })
     }
 }
@@ -78,7 +78,7 @@ impl PyRecoveryEvidence {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "RecoveryEvidence.__init__")]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::module_utils::fields_from_py(py, fields, "RecoveryEvidence")?,
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "RecoveryEvidence")?,
         })
     }
 }

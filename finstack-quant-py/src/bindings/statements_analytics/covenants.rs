@@ -35,7 +35,7 @@ impl PyStatementCovenantSpec {
     #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec.__init__")]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner =
-            crate::bindings::module_utils::fields_from_py(py, fields, "StatementCovenantSpec")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "StatementCovenantSpec")?;
         Ok(Self { inner })
     }
 }

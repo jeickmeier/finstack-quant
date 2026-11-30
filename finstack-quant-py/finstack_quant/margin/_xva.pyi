@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict, Unpack
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._im import SimmCalculator, SimmSensitivities
@@ -470,7 +471,7 @@ class ExposureProfile:
         frame: pd.DataFrame | pl.DataFrame | Any,
         *,
         as_of: date | str | None = None,
-        currency: str | None = None,
+        currency: Currency | str | None = None,
         basis: ExposureBasis | None = None,
         diagnostics: ExposureDiagnostics | Mapping[str, Any] | None = None,
         time_col: str | None = None,
@@ -495,8 +496,8 @@ class ExposureProfile:
             Valuation date (ISO-8601 string or date-like object). Overrides any
             ``as_of`` stored in ``frame.attrs["finstack_exposure"]``; required
             when absent from metadata.
-        currency : str | None, optional
-            ISO-4217 exposure currency code. Overrides any ``currency`` stored
+        currency : Currency | str | None, optional
+            Exposure currency or ISO-4217 code. Overrides any ``currency`` stored
             in ``frame.attrs["finstack_exposure"]``; required when absent from
             metadata.
         basis : ExposureBasis | None, optional
@@ -1579,7 +1580,7 @@ class ImProjectionSpec:
         self,
         *,
         as_of: date | str,
-        currency: str,
+        currency: Currency | str,
         netting_set: NettingSetId,
         scope_source: str,
         dates: Sequence[date | str],
@@ -1591,8 +1592,8 @@ class ImProjectionSpec:
         ----------
         as_of : date or str
             Opening margin valuation date.
-        currency : str
-            ISO 4217 margin currency.
+        currency : Currency | str
+            Margin currency or ISO 4217 code.
         netting_set : NettingSetId
             Bilateral counterparty and agreement admitting the original risk.
         scope_source : str
@@ -1763,7 +1764,7 @@ class ImProfile:
         self,
         *,
         as_of: date | str,
-        currency: str,
+        currency: Currency | str,
         netting_set: NettingSetId,
         source_id: str,
         dates: Sequence[date | str],
@@ -1775,8 +1776,8 @@ class ImProfile:
         ----------
         as_of : date or str
             Valuation date matching the first observation.
-        currency : str
-            ISO 4217 currency shared by the expected amounts.
+        currency : Currency | str
+            Currency or ISO 4217 code shared by the expected amounts.
         netting_set : NettingSetId
             Legal bilateral counterparty and agreement measured by the profile.
         source_id : str

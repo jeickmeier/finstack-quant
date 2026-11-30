@@ -129,7 +129,7 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def regulatory(currency: str, id: str, collateral_curve: str) -> CsaSpec:
+    def regulatory(currency: Currency | str, id: str, collateral_curve: str) -> CsaSpec:
         """
         Standard regulatory CSA for any currency (zero VM threshold, daily
         exchange, SIMM IM, BCBS-IOSCO collateral, the currency's default
@@ -137,8 +137,8 @@ class CsaSpec(_FactoryOnly):
 
         Parameters
         ----------
-        currency : str
-            ISO-4217 base currency for thresholds, MTA and collateral values.
+        currency : Currency | str
+            Base currency or ISO-4217 code for thresholds, MTA and collateral values.
         id : str
             CSA identifier used in margin lookups; must be non-empty.
         collateral_curve : str
@@ -166,7 +166,9 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def regulatory_from_config(config: FinstackConfig, currency: str, id: str, collateral_curve: str) -> CsaSpec:
+    def regulatory_from_config(
+        config: FinstackConfig, currency: Currency | str, id: str, collateral_curve: str
+    ) -> CsaSpec:
         """
         Standard regulatory CSA built from a config's margin-registry overlay.
 
@@ -180,8 +182,8 @@ class CsaSpec(_FactoryOnly):
             Config whose ``"margin.registry.v1"`` extension (if any) overlays
             the embedded registry; without one the result equals
             ``CsaSpec.regulatory(currency, id, collateral_curve)``.
-        currency : str
-            ISO-4217 base currency for thresholds, MTA and collateral values.
+        currency : Currency | str
+            Base currency or ISO-4217 code for thresholds, MTA and collateral values.
         id : str
             CSA identifier used in margin lookups; must be non-empty.
         collateral_curve : str
@@ -1642,15 +1644,15 @@ class OtcMarginSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def cleared(ccp: str, currency: str) -> OtcMarginSpec:
+    def cleared(ccp: str, currency: Currency | str) -> OtcMarginSpec:
         """Apply the native cleared-margin defaults for an identified CCP.
 
         Parameters
         ----------
         ccp : str
             Clearinghouse identifier, such as LCH.
-        currency : str
-            ISO-4217 settlement and collateral reporting currency.
+        currency : Currency | str
+            Settlement and collateral reporting currency or ISO-4217 code.
 
         Returns
         -------

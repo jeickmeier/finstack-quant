@@ -3,9 +3,9 @@
 //! `StressResult` and `StressPnl`.
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::models::factor::risk::PyRiskDecomposition;
-use crate::bindings::module_utils::py_to_serde;
 use crate::errors::core_to_py;
 use finstack_quant_portfolio::factor_model as fm;
 use finstack_quant_portfolio::factor_model::FactorContributionDelta;

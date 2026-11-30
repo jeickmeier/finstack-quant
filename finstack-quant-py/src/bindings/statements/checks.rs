@@ -2,7 +2,6 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -110,7 +109,7 @@ impl PyFormulaCheckSpec {
     #[pyo3(signature = (spec), text_signature = "(spec)")]
     fn new(spec: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::module_utils::py_to_serde(
+            inner: crate::bindings::json_bridge::py_to_serde(
                 spec.py(),
                 spec,
                 "formula check spec",
@@ -235,7 +234,7 @@ fn parse_builtin_check(py: Python<'_>, entry: &Bound<'_, PyAny>) -> PyResult<Bui
             entry.get_type().name()?
         )));
     }
-    let value = crate::bindings::module_utils::py_to_json_value(py, entry, "builtin check")?;
+    let value = crate::bindings::json_bridge::py_to_json_value(py, entry, "builtin check")?;
     serde_json::from_value(value).map_err(|e| {
         value_error(format!(
             "invalid builtin check: {e}; known checks: {}",
@@ -280,12 +279,10 @@ py_getters!(PyCheckFinding("CheckFinding", module = "finstack_quant.statements._
 });
 
 py_py_getters!(PyCheckFinding("CheckFinding", module = "finstack_quant.statements._checks") |s, py, 'py| {
-    comparison -> PyResult<Option<Bound<'py, PyAny>>> = s
+    comparison -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .comparison
-        .as_ref()
-        .map(|comparison| serde_to_py(py, comparison))
-        .transpose();
+        .as_ref());
 });
 
 serde_repr!(PyCheckFinding, "CheckFinding");

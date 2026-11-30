@@ -30,7 +30,7 @@ impl PyExposure {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
-            inner: crate::bindings::module_utils::fields_from_py(py, fields, "Exposure")?,
+            inner: crate::bindings::json_bridge::fields_from_py(py, fields, "Exposure")?,
         })
     }
 

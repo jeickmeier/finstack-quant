@@ -8,8 +8,8 @@ use finstack_quant_factor::risk::{
 use super::budget::PyRiskBudgetResult;
 use super::contributions::PyPositionRiskDecomposition;
 use super::stress::PyStressAttribution;
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
-use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 

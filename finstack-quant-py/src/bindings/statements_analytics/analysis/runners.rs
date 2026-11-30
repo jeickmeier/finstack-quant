@@ -82,9 +82,7 @@ pub(super) fn evaluate_scenario_set(
     as_of: Option<&Bound<'_, PyAny>>,
     observation_cutoff: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyScenarioResults> {
-    let as_of = as_of
-        .map(crate::bindings::date_utils::py_to_date)
-        .transpose()?;
+    let as_of = crate::bindings::date_utils::opt_py_to_date(as_of)?;
     let cutoff = observation_cutoff
         .map(crate::bindings::statements::evaluator::extract_observation_cutoff)
         .transpose()?;
@@ -251,7 +249,7 @@ impl PyGoalSeekSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._analysis.runners", "GoalSeekSpec.__init__")]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: finstack_quant_statements_analytics::analysis::GoalSeekSpec =
-            crate::bindings::module_utils::fields_from_py(py, fields, "GoalSeekSpec")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "GoalSeekSpec")?;
         inner.validate().map_err(statements_to_py)?;
         Ok(Self { inner })
     }

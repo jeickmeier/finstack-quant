@@ -12,11 +12,11 @@ use crate::bindings::dataframe_utils::{
     table_to_py_records,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, typed_or_label,
     wire_methods,
 };
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, kinded_to_py, value_error};
 use finstack_quant_core::types::IssuerId;

@@ -6,14 +6,15 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::repo::{Repo, RepoBuilder};
 use pyo3::prelude::*;
 
-use super::super::convert::{attributes_from_py, business_day_convention_from_py};
+use super::super::convert::attributes_from_py;
+use crate::bindings::core::dates::calendar::extract_business_day_convention;
 
 py_typed_instrument!(
     PyRepo("Repo"),
@@ -157,7 +158,7 @@ py_builder_setters!(PyRepoBuilder("RepoBuilder", module = "finstack_quant.valuat
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
     business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = business_day_convention_from_py(value, "business_day_convention")?;
+        let value = extract_business_day_convention(value)?;
     } => |b| b.business_day_convention(value);
     calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);

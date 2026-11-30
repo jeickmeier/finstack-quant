@@ -148,18 +148,12 @@ fn grid_carino_link(
     py: Python<'_>,
     periods: &Bound<'_, PyAny>,
 ) -> PyResult<PyGridCarinoLinkedResult> {
-    if let Ok(typed) = periods.extract::<Vec<PyRef<'_, PyGridAttributionResult>>>() {
-        let items: Vec<_> = typed.into_iter().map(|item| item.inner.clone()).collect();
-        return Ok(PyGridCarinoLinkedResult {
-            inner: py
-                .detach(move || {
-                    finstack_quant_portfolio::grid_attribution::grid_carino_link(&items)
-                })
-                .map_err(portfolio_to_py)?,
-        });
-    }
     let periods: Vec<finstack_quant_portfolio::grid_attribution::GridAttributionResult> =
-        extract_records(py, periods, "periods")?;
+        if let Ok(typed) = periods.extract::<Vec<PyRef<'_, PyGridAttributionResult>>>() {
+            typed.into_iter().map(|item| item.inner.clone()).collect()
+        } else {
+            extract_records(py, periods, "periods")?
+        };
     Ok(PyGridCarinoLinkedResult {
         inner: py.detach(move || {
             finstack_quant_portfolio::grid_attribution::grid_carino_link(&periods)

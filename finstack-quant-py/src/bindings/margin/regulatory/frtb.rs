@@ -1,12 +1,13 @@
 //! FRTB Sensitivity-Based Approach (SBA) Python bindings.
 
 use super::super::frame::sensitivity_rows;
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::{extract_typed_or_serde, parse_currency};
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::frtb::{
     CorrelationScenario, DrcPosition, FrtbRiskClass, FrtbSbaEngine, FrtbSbaResult,
@@ -54,7 +55,7 @@ impl PyDrcPosition {
     #[pyo3(signature = (**fields))]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: DrcPosition =
-            crate::bindings::module_utils::fields_from_py(py, fields, "DRC position")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "DRC position")?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
@@ -92,8 +93,8 @@ macro_rules! frtb_adders {
                     concat!("FrtbSensitivities.", stringify!($ca_fn))
                 )]
                 #[pyo3(signature = (currency, amount))]
-                fn $ca_fn(&mut self, currency: &str, amount: f64) -> PyResult<()> {
-                    let ccy = parse_currency(currency)?;
+                fn $ca_fn(&mut self, currency: &Bound<'_, PyAny>, amount: f64) -> PyResult<()> {
+                    let ccy = extract_currency(currency)?;
                     self.inner.$ca_fn(ccy, amount);
                     Ok(())
                 }
@@ -178,8 +179,8 @@ impl PyFrtbSensitivities {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.__init__")]
     #[new]
     #[pyo3(signature = (base_currency))]
-    fn new(base_currency: &str) -> PyResult<Self> {
-        let ccy = parse_currency(base_currency)?;
+    fn new(base_currency: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let ccy = extract_currency(base_currency)?;
         Ok(Self {
             inner: FrtbSensitivities::new(ccy),
         })
@@ -188,10 +189,15 @@ impl PyFrtbSensitivities {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.from_dataframe")]
     #[staticmethod]
     #[pyo3(signature = (frame, base_currency))]
-    fn from_dataframe(frame: &Bound<'_, PyAny>, base_currency: &str) -> PyResult<Self> {
-        let inner =
-            FrtbSensitivities::from_rows(parse_currency(base_currency)?, &sensitivity_rows(frame)?)
-                .map_err(core_to_py)?;
+    fn from_dataframe(
+        frame: &Bound<'_, PyAny>,
+        base_currency: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let inner = FrtbSensitivities::from_rows(
+            extract_currency(base_currency)?,
+            &sensitivity_rows(frame)?,
+        )
+        .map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
@@ -204,21 +210,26 @@ impl PyFrtbSensitivities {
     #[pyo3(signature = (currency, curve_id, tenor, amount))]
     fn add_girr_delta(
         &mut self,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         curve_id: &str,
         tenor: &str,
         amount: f64,
     ) -> PyResult<()> {
         self.inner
-            .add_girr_delta(parse_currency(currency)?, curve_id, tenor, amount)
+            .add_girr_delta(extract_currency(currency)?, curve_id, tenor, amount)
             .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_fx_delta")]
     #[pyo3(signature = (ccy1, ccy2, amount))]
-    fn add_fx_delta(&mut self, ccy1: &str, ccy2: &str, amount: f64) -> PyResult<()> {
-        let c1 = parse_currency(ccy1)?;
-        let c2 = parse_currency(ccy2)?;
+    fn add_fx_delta(
+        &mut self,
+        ccy1: &Bound<'_, PyAny>,
+        ccy2: &Bound<'_, PyAny>,
+        amount: f64,
+    ) -> PyResult<()> {
+        let c1 = extract_currency(ccy1)?;
+        let c2 = extract_currency(ccy2)?;
         self.inner.add_fx_delta(c1, c2, amount);
         Ok(())
     }
@@ -227,12 +238,12 @@ impl PyFrtbSensitivities {
     #[pyo3(signature = (currency, option_maturity, underlying_tenor, amount))]
     fn add_girr_vega(
         &mut self,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         option_maturity: &str,
         underlying_tenor: &str,
         amount: f64,
     ) -> PyResult<()> {
-        let ccy = parse_currency(currency)?;
+        let ccy = extract_currency(currency)?;
         self.inner
             .add_girr_vega(ccy, option_maturity, underlying_tenor, amount);
         Ok(())
@@ -240,17 +251,28 @@ impl PyFrtbSensitivities {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_fx_vega")]
     #[pyo3(signature = (ccy1, ccy2, maturity, amount))]
-    fn add_fx_vega(&mut self, ccy1: &str, ccy2: &str, maturity: &str, amount: f64) -> PyResult<()> {
-        let c1 = parse_currency(ccy1)?;
-        let c2 = parse_currency(ccy2)?;
+    fn add_fx_vega(
+        &mut self,
+        ccy1: &Bound<'_, PyAny>,
+        ccy2: &Bound<'_, PyAny>,
+        maturity: &str,
+        amount: f64,
+    ) -> PyResult<()> {
+        let c1 = extract_currency(ccy1)?;
+        let c2 = extract_currency(ccy2)?;
         self.inner.add_fx_vega(c1, c2, maturity, amount);
         Ok(())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_girr_curvature")]
     #[pyo3(signature = (currency, cvr_up, cvr_down))]
-    fn add_girr_curvature(&mut self, currency: &str, cvr_up: f64, cvr_down: f64) -> PyResult<()> {
-        let ccy = parse_currency(currency)?;
+    fn add_girr_curvature(
+        &mut self,
+        currency: &Bound<'_, PyAny>,
+        cvr_up: f64,
+        cvr_down: f64,
+    ) -> PyResult<()> {
+        let ccy = extract_currency(currency)?;
         self.inner.add_girr_curvature(ccy, cvr_up, cvr_down);
         Ok(())
     }
@@ -259,13 +281,13 @@ impl PyFrtbSensitivities {
     #[pyo3(signature = (ccy1, ccy2, cvr_up, cvr_down))]
     fn add_fx_curvature(
         &mut self,
-        ccy1: &str,
-        ccy2: &str,
+        ccy1: &Bound<'_, PyAny>,
+        ccy2: &Bound<'_, PyAny>,
         cvr_up: f64,
         cvr_down: f64,
     ) -> PyResult<()> {
-        let c1 = parse_currency(ccy1)?;
-        let c2 = parse_currency(ccy2)?;
+        let c1 = extract_currency(ccy1)?;
+        let c2 = extract_currency(ccy2)?;
         self.inner.add_fx_curvature(c1, c2, cvr_up, cvr_down);
         Ok(())
     }

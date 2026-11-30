@@ -2,7 +2,6 @@
 
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -71,10 +70,7 @@ impl PyPortfolioMetrics {
         py: Python<'py>,
         metric_id: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .get_metric(metric_id)
-            .map(|metric| serde_to_py(py, metric))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.get_metric(metric_id))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.get_position_metrics")]
@@ -84,10 +80,10 @@ impl PyPortfolioMetrics {
         py: Python<'py>,
         position_id: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .get_position_metrics(position_id)
-            .map(|metrics| serde_to_py(py, metrics))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(
+            py,
+            self.inner.get_position_metrics(position_id),
+        )
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.get_total")]

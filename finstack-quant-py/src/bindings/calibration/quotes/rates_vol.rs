@@ -3,8 +3,8 @@
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::{self, extract_basis_points, extract_rate_decimal};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_calibration::quotes::Pillar;

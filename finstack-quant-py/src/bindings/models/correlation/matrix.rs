@@ -358,7 +358,7 @@ fn extract_exposures(exposures: &Bound<'_, PyAny>) -> PyResult<Vec<CreditExposur
     }
     let py = exposures.py();
     if let Some(records) = crate::bindings::dataframe_utils::table_to_py_records(py, exposures)? {
-        return crate::bindings::module_utils::py_to_serde(py, &records, "exposures");
+        return crate::bindings::json_bridge::py_to_serde(py, &records, "exposures");
     }
     Err(crate::errors::type_error(
         "exposures must be a list of CreditExposure or a pandas DataFrame, Polars DataFrame, or Arrow table with columns id, notional, default_probability, lgd and factor_loadings",

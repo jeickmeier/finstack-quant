@@ -5,7 +5,7 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_barrier_option::{
     FxBarrierOption, FxBarrierOptionBuilder,
@@ -76,14 +76,10 @@ py_builder_setters!(PyFxBarrierOptionBuilder("FxBarrierOptionBuilder", module = 
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
     monitoring_start_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.monitoring_start_date_opt(value);
     observed_barrier_breached(value: Option<bool>) => |b| b.observed_barrier_breached_opt(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     base_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.base_currency(value);
@@ -117,10 +113,8 @@ py_py_getters!(PyFxBarrierOption("FxBarrierOption", module = "finstack_quant.val
     rebate_timing -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.rebate_timing);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     monitoring_start_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .monitoring_start_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .monitoring_start_date)
     };
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);
 });

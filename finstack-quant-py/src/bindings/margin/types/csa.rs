@@ -2,11 +2,12 @@
 
 use super::enums::{PyImCollateralResult, PyImMethodology, PyMarginTenor, extract_asset_class};
 use crate::bindings::core::config::PyFinstackConfig;
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::{extract_typed_or_serde, parse_currency};
 use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_core::money::Money;
@@ -145,7 +146,7 @@ impl PyCsaSpecBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let term = crate::bindings::module_utils::py_to_serde(value.py(), value, "vm_params")?;
+        let term = crate::bindings::json_bridge::py_to_serde(value.py(), value, "vm_params")?;
         slf.inner = Some(slf.take()?.vm_params(term));
         Ok(slf)
     }
@@ -155,7 +156,7 @@ impl PyCsaSpecBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let term = crate::bindings::module_utils::py_to_serde(value.py(), value, "im_params")?;
+        let term = crate::bindings::json_bridge::py_to_serde(value.py(), value, "im_params")?;
         slf.inner = Some(slf.take()?.im_params(term));
         Ok(slf)
     }
@@ -165,7 +166,7 @@ impl PyCsaSpecBuilder {
         mut slf: PyRefMut<'py, Self>,
         value: &Bound<'_, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let term = crate::bindings::module_utils::py_to_serde(value.py(), value, "call_timing")?;
+        let term = crate::bindings::json_bridge::py_to_serde(value.py(), value, "call_timing")?;
         slf.inner = Some(slf.take()?.call_timing(term));
         Ok(slf)
     }
@@ -214,9 +215,10 @@ impl PyCsaSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.regulatory")]
     #[staticmethod]
     #[pyo3(signature = (currency, id, collateral_curve))]
-    fn regulatory(currency: &str, id: &str, collateral_curve: &str) -> PyResult<Self> {
-        let inner = fm::types::CsaSpec::regulatory(parse_currency(currency)?, id, collateral_curve)
-            .map_err(core_to_py)?;
+    fn regulatory(currency: &Bound<'_, PyAny>, id: &str, collateral_curve: &str) -> PyResult<Self> {
+        let inner =
+            fm::types::CsaSpec::regulatory(extract_currency(currency)?, id, collateral_curve)
+                .map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
@@ -225,13 +227,13 @@ impl PyCsaSpec {
     #[pyo3(signature = (config, currency, id, collateral_curve))]
     fn regulatory_from_config(
         config: PyRef<'_, PyFinstackConfig>,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         id: &str,
         collateral_curve: &str,
     ) -> PyResult<Self> {
         let inner = fm::types::CsaSpec::regulatory_from_config(
             &config.inner,
-            parse_currency(currency)?,
+            extract_currency(currency)?,
             id,
             collateral_curve,
         )
@@ -410,7 +412,7 @@ impl PySimmCreditClassification {
     #[staticmethod]
     fn qualifying(sector: &Bound<'_, PyAny>) -> PyResult<Self> {
         let sector =
-            crate::bindings::module_utils::py_to_serde(sector.py(), sector, "SIMM credit sector")?;
+            crate::bindings::json_bridge::py_to_serde(sector.py(), sector, "SIMM credit sector")?;
         Ok(Self {
             inner: fm::types::SimmCreditClassification::qualifying(sector),
         })
@@ -474,8 +476,8 @@ impl PyOtcMarginSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.cleared")]
     #[staticmethod]
-    fn cleared(ccp: &str, currency: &str) -> PyResult<Self> {
-        let inner = fm::types::OtcMarginSpec::cleared(ccp, parse_currency(currency)?)
+    fn cleared(ccp: &str, currency: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let inner = fm::types::OtcMarginSpec::cleared(ccp, extract_currency(currency)?)
             .map_err(core_to_py)?;
         Ok(Self { inner })
     }

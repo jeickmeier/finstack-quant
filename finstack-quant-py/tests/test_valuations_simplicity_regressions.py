@@ -36,9 +36,10 @@ def test_builder_conventions_are_decoded_without_json(
     setter = getattr(builder, setter_name)
     monkeypatch.setattr(json, "dumps", _reject_json)
     assert setter("modified_following") is builder
+    assert setter(" MODIFIED_FOLLOWING ") is builder
     assert setter(BusinessDayConvention.MODIFIED_FOLLOWING) is builder
-    with pytest.raises(ValueError, match=setter_name):
-        setter(" MODIFIED_FOLLOWING ")
+    with pytest.raises(ValueError, match="business day"):
+        setter("MF")
     if instrument is instruments.CommodityForward:
         assert setter(None) is builder
 
@@ -50,7 +51,7 @@ def test_future_builder_scalars_are_decoded_without_json(monkeypatch: pytest.Mon
 
     equity.underlying_ticker("INDEX").discount_curve_id("USD-OIS").spot_id("INDEX-SPOT")
     equity.div_yield_id("INDEX-DIV").vol_surface_id(None).vol_surface_id("INDEX-VOL")
-    with pytest.raises(ValueError, match="spot_id"):
+    with pytest.raises(TypeError):
         equity.spot_id(17)
     equity_future = equity.build()
     assert equity_future.underlying_ticker == "INDEX"
@@ -64,7 +65,7 @@ def test_future_builder_scalars_are_decoded_without_json(monkeypatch: pytest.Mon
     rates.day_count("act_360").day_count(DayCount.ACT_360)
     rates.discount_curve_id("USD-OIS").forward_curve_id("USD-SOFR-3M")
     rates.index_id("USD-SOFR").fixing_calendar_id(None).vol_surface_id(None)
-    with pytest.raises(ValueError, match="day_count"):
+    with pytest.raises(ValueError, match="day-count"):
         rates.day_count("ACT/360")
     for bad_date in ("2025-03-17T00:00:00", " 2025-03-17 ", datetime.datetime(2025, 3, 17)):
         with pytest.raises(ValueError, match="fixing_date"):

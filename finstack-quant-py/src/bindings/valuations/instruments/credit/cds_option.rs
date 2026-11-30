@@ -8,14 +8,14 @@ use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
 
 use crate::bindings::core::money::{PyMoney, decimal_to_py};
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, opt_date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOptionStrike;
 use finstack_quant_valuations::market::conventions::CdsConvention;
 
 use super::super::super::convert::attributes_from_py;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOptionBuilder;
 
@@ -30,14 +30,6 @@ py_typed_instrument!(
         ),
     example,
 );
-
-/// Optional date as ``datetime.date`` or ``None``.
-fn opt_date_to_py<'py>(
-    py: Python<'py>,
-    date: Option<finstack_quant_core::dates::Date>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    date.map(|d| date_to_py(py, d)).transpose()
-}
 
 py_instrument_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instruments._credit.cds_option") |s| {
     option_type -> PyResult<String> = label(&s.inner.option_type);
@@ -84,9 +76,7 @@ py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_qu
     underlying_maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.underlying_maturity(date);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     settlement(value: &str) {
         let parsed = parse_label(value, "settlement")?;
     } => |b| b.settlement(parsed);
@@ -112,7 +102,7 @@ py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_qu
     strike_index_factor(value: f64) => |b| b.strike_index_factor(value);
     realized_loss(value: f64) => |b| b.realized_loss(value);
     coupon_bp(value: &Bound<'_, PyAny>) {
-        let coupon = crate::bindings::cashflows::builder::specs::decimal_bps_from_any(value)?;
+        let coupon = crate::bindings::extract::decimal_bps_from_any(value)?;
     } => |b| b.coupon_bp(coupon);
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;

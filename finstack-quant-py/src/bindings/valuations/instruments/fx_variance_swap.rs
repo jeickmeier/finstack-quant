@@ -5,14 +5,15 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_variance_swap::{
     FxVarianceSwap, FxVarianceSwapBuilder,
 };
 use pyo3::prelude::*;
 
-use super::super::convert::{attributes_from_py, business_day_convention_from_py};
+use super::super::convert::attributes_from_py;
+use crate::bindings::core::dates::calendar::extract_business_day_convention;
 
 py_typed_instrument!(
     PyFxVarianceSwap("FxVarianceSwap"),
@@ -80,9 +81,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
     spot_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.spot_id_opt(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     strike_variance(value: f64) => |b| b.strike_variance(value);
     start_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -91,9 +90,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
     settlement_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.settlement_date_opt(value);
     observation_frequency(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "observation_frequency")?;
@@ -105,7 +102,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
         let value = value.into();
     } => |b| b.quote_calendar_id(value);
     observation_business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = business_day_convention_from_py(value, "observation_business_day_convention")?;
+        let value = extract_business_day_convention(value)?;
     } => |b| b.observation_business_day_convention(value);
     observation_end_of_month(value: bool) => |b| b.observation_end_of_month(value);
     realized_var_method(value: &Bound<'_, PyAny>) {
@@ -125,9 +122,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
         let value = value.map(Into::into);
     } => |b| b.close_series_id_opt(value);
     previous_close_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.previous_close_date_opt(value);
     side(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "side")?;
@@ -153,17 +148,13 @@ py_py_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valua
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
     settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .settlement_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .settlement_date)
     };
     observation_frequency -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.observation_frequency);
     realized_var_method -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.realized_var_method);
     previous_close_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .previous_close_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .previous_close_date)
     };
 });

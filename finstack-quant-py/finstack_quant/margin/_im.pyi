@@ -8,6 +8,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._calculators import ImResult
 from finstack_quant.margin._im_curvature import SimmCurvatureSensitivity
@@ -44,14 +45,14 @@ class SimmSensitivities:
     True
     """
 
-    def __init__(self, base_currency: str) -> None:
+    def __init__(self, base_currency: Currency | str) -> None:
         """
         Create an empty SIMM sensitivity set.
 
         Parameters
         ----------
-        base_currency : str
-            Required ISO currency code for the currency in which the sensitivity
+        base_currency : Currency | str
+            Required currency or ISO code for the currency in which the sensitivity
             amounts are expressed.
 
         Raises
@@ -116,7 +117,7 @@ class SimmSensitivities:
         ...
 
     @staticmethod
-    def from_dataframe(frame: pd.DataFrame | pl.DataFrame | Any, base_currency: str) -> SimmSensitivities:
+    def from_dataframe(frame: pd.DataFrame | pl.DataFrame | Any, base_currency: Currency | str) -> SimmSensitivities:
         """
         Bulk-load sensitivities from the long-format table ``to_arrow`` /
         ``to_pandas`` emits (CRIF-style).
@@ -135,7 +136,7 @@ class SimmSensitivities:
             Curvature requires ``expiry_tenor``, uses ``issuer`` as factor,
             ``bucket`` as the curvature bucket and ``tenor`` as risk tenor.
             Other kinds may omit the expiry column or leave it null.
-        base_currency : str
+        base_currency : Currency | str
             Currency in which every ``amount`` is expressed (the table does
             not carry it).
 
@@ -164,13 +165,13 @@ class SimmSensitivities:
         """
         ...
 
-    def add_ir_delta(self, currency: str, tenor: str, amount: float) -> None:
+    def add_ir_delta(self, currency: Currency | str, tenor: str, amount: float) -> None:
         """
         Add an interest-rate delta bucket.
 
         Parameters
         ----------
-        currency : str
+        currency : Currency | str
             Currency risk factor, such as ``"USD"``.
         tenor : str
             SIMM tenor bucket, such as ``"2W"``, ``"1Y"``, ``"5Y"``, or
@@ -193,13 +194,13 @@ class SimmSensitivities:
         """
         ...
 
-    def add_ir_vega(self, currency: str, tenor: str, amount: float) -> None:
+    def add_ir_vega(self, currency: Currency | str, tenor: str, amount: float) -> None:
         """
         Add an interest-rate vega bucket.
 
         Parameters
         ----------
-        currency : str
+        currency : Currency | str
             Currency risk factor, such as ``"USD"``.
         tenor : str
             SIMM tenor bucket (see ``CONSTANTS["SIMM_TENORS"]``).
@@ -353,13 +354,13 @@ class SimmSensitivities:
         """
         ...
 
-    def add_fx_delta(self, currency: str, amount: float) -> None:
+    def add_fx_delta(self, currency: Currency | str, amount: float) -> None:
         """
         Add an FX delta sensitivity to a SIMM bucket.
 
         Parameters
         ----------
-        currency : str
+        currency : Currency | str
             FX risk-factor currency.
         amount : float
             Signed P&L in base_currency per 1% relative price increase,
@@ -372,15 +373,15 @@ class SimmSensitivities:
         """
         ...
 
-    def add_fx_vega(self, ccy1: str, ccy2: str, amount: float) -> None:
+    def add_fx_vega(self, ccy1: Currency | str, ccy2: Currency | str, amount: float) -> None:
         """
         Add an FX vega bucket for a currency pair.
 
         Parameters
         ----------
-        ccy1 : str
+        ccy1 : Currency | str
             First currency in the FX pair.
-        ccy2 : str
+        ccy2 : Currency | str
             Second currency in the FX pair.
         amount : float
             Signed sigma times dPV/dsigma in base_currency, before HVR, VRW
@@ -511,14 +512,14 @@ class SimmSensitivities:
         """
         ...
 
-    def scaled_to_currency(self, target_currency: str, fx_rate: float) -> SimmSensitivities:
+    def scaled_to_currency(self, target_currency: Currency | str, fx_rate: float) -> SimmSensitivities:
         """
         Return a copy re-expressed in another currency.
 
         Parameters
         ----------
-        target_currency : str
-            ISO-4217 code the amounts should be expressed in.
+        target_currency : Currency | str
+            Target currency or ISO-4217 code the amounts should be expressed in.
         fx_rate : float
             Value of one unit of the current ``base_currency`` in
             ``target_currency``; every amount is multiplied by it while the
@@ -856,7 +857,7 @@ class SimmCalculator:
     def calculate_from_sensitivities(
         self,
         sensitivities: SimmSensitivities,
-        currency: str,
+        currency: Currency | str,
         as_of: datetime.date | str,
     ) -> ImResult:
         """
@@ -867,7 +868,7 @@ class SimmCalculator:
         sensitivities : SimmSensitivities
             Sensitivity set to aggregate; validated first, so an unknown
             tenor or commodity bucket raises instead of pricing to zero.
-        currency : str
+        currency : Currency | str
             Must be ``"USD"`` and match ``sensitivities.base_currency``.
             Concentration thresholds are denominated in USD. Convert other
             reporting-currency inputs explicitly before calculation.
@@ -1025,7 +1026,7 @@ class ScheduleImCalculator(_FactoryOnly):
     def calculate_for_notional(
         self,
         notional: float,
-        currency: str,
+        currency: Currency | str,
         asset_class: str,
         maturity_years: float,
         as_of: datetime.date | str,
@@ -1038,8 +1039,8 @@ class ScheduleImCalculator(_FactoryOnly):
         notional : float
             Regulatory notional or caller-supplied exposure base. The schedule
             formula uses ``abs(notional)``.
-        currency : str
-            Currency code for the notional and result.
+        currency : Currency | str
+            Currency or ISO code for the notional and result.
         asset_class : str
             Schedule asset class alias.
         maturity_years : float
@@ -1072,7 +1073,7 @@ class ScheduleImCalculator(_FactoryOnly):
     def calculate_netting_set_with_ngr(
         self,
         positions: list[tuple[float, float, str, float]],
-        currency: str,
+        currency: Currency | str,
         as_of: datetime.date | str,
     ) -> ImResult | None:
         """
@@ -1088,7 +1089,7 @@ class ScheduleImCalculator(_FactoryOnly):
             Per-trade MTM, notional, schedule class label and finite nonnegative
             residual maturity in years. MTM signs determine NGR; each
             absolute notional receives its own class and maturity rate.
-        currency : str
+        currency : Currency | str
             Reporting currency for every MTM, notional, and result.
         as_of : datetime.date | str
             Calculation date stamped on the result.
@@ -1265,7 +1266,7 @@ class HaircutImCalculator(_FactoryOnly):
     def calculate_for_collateral(
         self,
         collateral_value: float,
-        currency: str,
+        currency: Currency | str,
         asset_class: CollateralAssetClass | str,
         currency_mismatch: bool,
         as_of: datetime.date | str,
@@ -1277,8 +1278,8 @@ class HaircutImCalculator(_FactoryOnly):
         ----------
         collateral_value : float
             Collateral market value in ``currency``.
-        currency : str
-            Currency code for the collateral value and result.
+        currency : Currency | str
+            Currency or ISO code for the collateral value and result.
         asset_class : CollateralAssetClass | str
             Collateral asset class (or its wire label) used for the haircut
             lookup and the breakdown key.

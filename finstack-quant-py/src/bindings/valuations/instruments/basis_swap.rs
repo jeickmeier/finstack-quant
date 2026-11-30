@@ -31,9 +31,7 @@ py_builder_setters!(PyBasisSwapBuilder("BasisSwapBuilder", module = "finstack_qu
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     primary_leg(value: &super::legs::PyFloatLegSpec) {
         let value = value.inner.clone();
     } => |b| b.primary_leg(value);

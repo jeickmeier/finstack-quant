@@ -35,7 +35,7 @@ impl PyStandardDealParams {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: StandardDealParams =
-            crate::bindings::module_utils::fields_from_py(py, fields, "StandardDealParams")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "StandardDealParams")?;
         Ok(Self { inner })
     }
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.standard_deal_params", "StandardDealParams.closing_date")]

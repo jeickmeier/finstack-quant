@@ -174,7 +174,7 @@ macro_rules! instrument_envelope_methods {
                 value: &pyo3::Bound<'py, pyo3::PyAny>,
             ) -> pyo3::PyResult<pyo3::PyRefMut<'py, Self>> {
                 let overrides: finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides =
-                    $crate::bindings::module_utils::py_to_serde(
+                    $crate::bindings::json_bridge::py_to_serde(
                         py,
                         value,
                         "instrument_pricing_overrides",
@@ -205,7 +205,7 @@ macro_rules! instrument_envelope_methods {
                 value: &pyo3::Bound<'py, pyo3::PyAny>,
             ) -> pyo3::PyResult<pyo3::PyRefMut<'py, Self>> {
                 let overrides: finstack_quant_valuations::instruments::pricing_overrides::ScenarioPricingOverrides =
-                    $crate::bindings::module_utils::py_to_serde(
+                    $crate::bindings::json_bridge::py_to_serde(
                         py,
                         value,
                         "scenario_pricing_overrides",

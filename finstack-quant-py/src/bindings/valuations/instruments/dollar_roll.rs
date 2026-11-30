@@ -3,7 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fixed_income::dollar_roll::{
     DollarRoll, DollarRollBuilder,
@@ -47,9 +47,7 @@ py_builder_setters!(PyDollarRollBuilder("DollarRollBuilder", module = "finstack_
     term(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "term")?;
     } => |b| b.term(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     front_settlement_year(value: i32) => |b| b.front_settlement_year(value);
     front_settlement_month(value: u8) => |b| b.front_settlement_month(value);
     back_settlement_year(value: i32) => |b| b.back_settlement_year(value);
@@ -58,21 +56,15 @@ py_builder_setters!(PyDollarRollBuilder("DollarRollBuilder", module = "finstack_
         let value = py_to_serde(value.py(), value, "settlement_class")?;
     } => |b| b.settlement_class(value);
     front_settlement_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.front_settlement_date_opt(value);
     back_settlement_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.back_settlement_date_opt(value);
     front_price(value: f64) => |b| b.front_price(value);
     back_price(value: f64) => |b| b.back_price(value);
     trade_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.trade_date_opt(value);
     prepayment_spec(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "prepayment_spec")?;
@@ -93,22 +85,16 @@ py_py_getters!(PyDollarRoll("DollarRoll", module = "finstack_quant.valuations.in
     term -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.term);
     settlement_class -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.settlement_class);
     front_settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .front_settlement_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .front_settlement_date)
     };
     back_settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .back_settlement_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .back_settlement_date)
     };
     trade_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .trade_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .trade_date)
     };
     prepayment_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.prepayment_spec);
 });

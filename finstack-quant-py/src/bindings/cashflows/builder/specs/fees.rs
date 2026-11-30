@@ -5,13 +5,13 @@ use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{FeeAccrualBasis, FeeBase, FeeSpec};
 use pyo3::prelude::*;
 
-use super::convert::{decimal_bps_from_any, normalize_decimal_fields};
 use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::schedule::PyStubKind;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::{PyMoney, decimal_to_py};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::extract::{decimal_bps_from_any, normalize_decimal_fields};
 use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
 use crate::errors::core_to_py;
 
@@ -145,11 +145,8 @@ impl PyFeeSpec {
         let variant = pyo3::types::PyDict::new(py);
         let fields = normalize_decimal_fields(py, fields, &[("bp", decimal_bps_from_any)])?;
         variant.set_item("periodic_bp", fields)?;
-        let inner: FeeSpec = crate::bindings::module_utils::py_to_serde(
-            py,
-            variant.as_any(),
-            "FeeSpec.periodic_bp",
-        )?;
+        let inner: FeeSpec =
+            crate::bindings::json_bridge::py_to_serde(py, variant.as_any(), "FeeSpec.periodic_bp")?;
         Ok(Self { inner })
     }
 

@@ -13,6 +13,10 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::date_utils::date_to_py;
+use crate::bindings::extract::{
+    date_decimal_pairs, decimal_bps_from_any, decimal_from_any, decimal_opt_to_py,
+    fields_with_decimal_from_py,
+};
 use crate::bindings::repr_support::enum_repr_from_serde as enum_repr;
 use crate::errors::core_to_py;
 

@@ -311,11 +311,9 @@ py_getters!(PyCovenantBreach("CovenantBreach", module = "finstack_quant.covenant
 });
 py_py_getters!(PyCovenantBreach("CovenantBreach", module = "finstack_quant.covenants._engine") |s, py, 'py| {
     breach_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.breach_date);
-    cure_deadline -> PyResult<Option<Bound<'py, PyAny>>> = s
+    cure_deadline -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
-        .cure_deadline
-        .map(|date| date_to_py(py, date))
-        .transpose();
+        .cure_deadline);
 });
 serde_repr!(PyCovenantBreach, "CovenantBreach");
 

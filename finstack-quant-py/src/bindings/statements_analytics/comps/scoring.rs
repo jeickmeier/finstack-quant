@@ -2,8 +2,8 @@
 
 use super::peers::{PyCompanyMetrics, PyPeerSet, parse_extractor};
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::module_utils::extract_typed_or_serde;
 use finstack_quant_statements_analytics::analysis::{
     DimensionScore, Multiple, PeerSet, PeerStats, RegressionResult, RelativeValueResult,
     ScoreDirection, ScoringDimension, compute_multiple as core_compute_multiple,
@@ -295,7 +295,7 @@ fn extract_dimensions(
             })
             .collect();
     }
-    crate::bindings::module_utils::py_to_serde(py, dimensions, "dimensions")
+    crate::bindings::json_bridge::py_to_serde(py, dimensions, "dimensions")
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._comps.scoring", "score_relative_value")]

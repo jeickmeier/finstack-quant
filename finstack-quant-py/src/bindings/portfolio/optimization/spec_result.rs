@@ -62,7 +62,7 @@ impl PyCandidatePosition {
             .with_min_weight(min_weight);
         if let Some(attributes) = attributes {
             inner.attributes =
-                crate::bindings::module_utils::py_to_serde(py, attributes.as_any(), "attributes")?;
+                crate::bindings::json_bridge::py_to_serde(py, attributes.as_any(), "attributes")?;
         }
         Ok(Self::from_inner(inner))
     }

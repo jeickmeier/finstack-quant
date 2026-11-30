@@ -2,7 +2,6 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{LabeledSquareMatrix, extract_labeled_square_dataframe};
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -194,12 +193,10 @@ serde_getters!(
 );
 
 py_py_getters!(PyFactorModelConfig("FactorModelConfig", module = "finstack_quant.models.factor._config") |s, py, 'py| {
-    bump_config -> PyResult<Option<Bound<'py, PyAny>>> = s
+    bump_config -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .bump_config
-        .as_ref()
-        .map(|value| serde_to_py(py, value))
-        .transpose();
+        .as_ref());
 });
 
 wire_methods!(

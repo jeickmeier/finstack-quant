@@ -2,8 +2,8 @@
 
 use super::parse::{extract_keys, extract_opt_f64_vec};
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::{py_to_json_value, py_to_serde};
 use crate::bindings::macros::wire_methods;
-use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::errors::core_to_py;
 use finstack_quant_features::{PanelOperation, PanelTransformResult, PanelTransformSpec};
 use pyo3::prelude::*;

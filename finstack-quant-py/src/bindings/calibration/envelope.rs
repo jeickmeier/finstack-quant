@@ -7,10 +7,10 @@
 use super::config::extract_config;
 use super::quotes::extract_market_datum;
 use super::step_params;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::py_to_json_value;
 use crate::bindings::pydoc::pydoc;
-use crate::errors::{core_to_py, serde_json_to_py};
+use crate::errors::core_to_py;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::prior_market::PriorMarketObject;
 use finstack_quant_calibration::api::schema::{
@@ -19,12 +19,6 @@ use finstack_quant_calibration::api::schema::{
 use indexmap::IndexMap;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use serde_json::Value;
-
-/// Deserialize a JSON object into `T` with a labelled error.
-pub(crate) fn from_value<T: serde::de::DeserializeOwned>(value: Value, label: &str) -> PyResult<T> {
-    serde_json::from_value(value).map_err(|e| serde_json_to_py(e, &format!("invalid {label}")))
-}
 
 fn extract_market_data(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Vec<MarketDatum>> {
     obj.try_iter()?
@@ -41,8 +35,11 @@ fn extract_prior_market(
     };
     obj.try_iter()?
         .map(|item| {
-            let value = py_to_json_value(py, &item?, "prior market object")?;
-            from_value(value, "prior market object (expected {\"kind\": ..., ...})")
+            py_to_serde(
+                py,
+                &item?,
+                "prior market object (expected {\"kind\": ..., ...})",
+            )
         })
         .collect()
 }

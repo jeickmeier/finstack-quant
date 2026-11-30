@@ -62,11 +62,7 @@ impl PyRateIndexConventions {
     #[doc = pydoc!("finstack_quant.valuations.market", "RateIndexConventions.ois_compounding")]
     #[getter]
     fn ois_compounding<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .ois_compounding
-            .as_ref()
-            .map(|c| serde_to_py(py, c))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.ois_compounding.as_ref())
     }
 
     fn __repr__(&self) -> String {
@@ -472,9 +468,13 @@ impl PyConventionRegistry {
 
     #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.resolve_cds")]
     #[pyo3(text_signature = "($self, currency, doc_clause)")]
-    fn resolve_cds(&self, currency: &str, doc_clause: &str) -> PyResult<PyCdsConventionSpec> {
+    fn resolve_cds(
+        &self,
+        currency: &Bound<'_, PyAny>,
+        doc_clause: &str,
+    ) -> PyResult<PyCdsConventionSpec> {
         let registry = global_registry()?;
-        let currency = crate::bindings::module_utils::parse_currency(currency)?;
+        let currency = crate::bindings::core::currency::extract_currency(currency)?;
         let doc_clause: CdsDocClause =
             crate::bindings::extract::parse_label(doc_clause, "CDS doc clause")?;
         let key = CdsConventionKey {
@@ -487,9 +487,9 @@ impl PyConventionRegistry {
 
     #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.primary_cds_family")]
     #[pyo3(text_signature = "($self, currency)")]
-    fn primary_cds_family(&self, currency: &str) -> PyResult<Option<String>> {
+    fn primary_cds_family(&self, currency: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
         let registry = global_registry()?;
-        let currency = crate::bindings::module_utils::parse_currency(currency)?;
+        let currency = crate::bindings::core::currency::extract_currency(currency)?;
         registry
             .primary_cds_family(currency)
             .map(|family| label(&family))

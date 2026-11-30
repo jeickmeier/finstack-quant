@@ -138,7 +138,7 @@ pub(super) fn dcf_sensitivity_on_results<'py>(
     let model = &model.inner;
     let results = &results.inner;
     let request = &request.inner;
-    let shocks = crate::bindings::module_utils::py_to_serde(py, shocks, "DCF shocks")?;
+    let shocks = crate::bindings::json_bridge::py_to_serde(py, shocks, "DCF shocks")?;
     let report = py
         .detach(move || {
             finstack_quant_statements_analytics::analysis::dcf_sensitivity_on_results(

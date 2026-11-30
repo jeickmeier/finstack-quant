@@ -1,7 +1,6 @@
 //! Dependency tracing and formula explanation Python bindings.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -205,12 +204,10 @@ py_getters!(PyExplanation("Explanation", module = "finstack_quant.statements_ana
 });
 
 py_py_getters!(PyExplanation("Explanation", module = "finstack_quant.statements_analytics._analysis.explain") |s, py, 'py| {
-    forecast -> PyResult<Option<Bound<'py, PyAny>>> = s
+    forecast -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .forecast
-        .as_ref()
-        .map(|forecast| serde_to_py(py, forecast))
-        .transpose();
+        .as_ref());
 });
 
 wire_methods!(

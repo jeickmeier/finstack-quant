@@ -239,7 +239,7 @@ impl PyCdsIndex {
         preset: PyRef<'_, PyCdsIndexParams>,
         params: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let params = crate::bindings::module_utils::py_to_serde::<
+        let params = crate::bindings::json_bridge::py_to_serde::<
             finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams,
         >(params.py(), params, "CdsTradeParams")?;
         finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex::from_preset(
@@ -306,9 +306,7 @@ py_builder_setters!(PyCdsIndexBuilder("CdsIndexBuilder", module = "finstack_quan
     index_name(value: &str) => |b| b.index_name(value.to_string());
     series(value: u16) => |b| b.series(value);
     version(value: u16) => |b| b.version(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     index_factor(value: f64) => |b| b.index_factor(value);
     side(value: &str) {
         let side = parse_label(value, "side")?;
@@ -355,10 +353,8 @@ py_py_getters!(PyCdsIndex("CdsIndex", module = "finstack_quant.valuations.instru
             .transpose()
     };
     margin_spec -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .margin_spec
-            .as_ref()
-            .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
 });

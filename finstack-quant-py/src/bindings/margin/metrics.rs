@@ -5,17 +5,16 @@
 //! each as the class constructor (the documented host idiom for
 //! compute-on-construct value objects).
 
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use pyo3::prelude::*;
 
-fn money(amount: f64, currency: &str) -> PyResult<Money> {
-    let ccy: Currency = currency.parse().map_err(crate::errors::core_to_py)?;
-    Money::new(amount, ccy).map_err(core_to_py)
+fn money(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Money> {
+    Money::new(amount, extract_currency(currency)?).map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization")]
@@ -46,7 +45,11 @@ py_getters!(PyMarginUtilization("MarginUtilization", module = "finstack_quant.ma
 impl PyMarginUtilization {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.__init__")]
     #[new]
-    fn new(posted_amount: f64, required_amount: f64, currency: &str) -> PyResult<Self> {
+    fn new(
+        posted_amount: f64,
+        required_amount: f64,
+        currency: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_margin::metrics::MarginUtilization::new(
                 money(posted_amount, currency)?,
@@ -117,7 +120,11 @@ py_getters!(PyExcessCollateral("ExcessCollateral", module = "finstack_quant.marg
 impl PyExcessCollateral {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.__init__")]
     #[new]
-    fn new(collateral_value: f64, required_value: f64, currency: &str) -> PyResult<Self> {
+    fn new(
+        collateral_value: f64,
+        required_value: f64,
+        currency: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_margin::metrics::ExcessCollateral::new(
                 money(collateral_value, currency)?,
@@ -202,7 +209,7 @@ impl PyMarginFundingCost {
         margin_posted: f64,
         funding_rate: f64,
         collateral_rate: f64,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_margin::metrics::MarginFundingCost::calculate(
@@ -283,7 +290,11 @@ py_getters!(PyHaircut01("Haircut01", module = "finstack_quant.margin._metrics") 
 impl PyHaircut01 {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.__init__")]
     #[new]
-    fn new(collateral_value: f64, current_haircut: f64, currency: &str) -> PyResult<Self> {
+    fn new(
+        collateral_value: f64,
+        current_haircut: f64,
+        currency: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_margin::metrics::Haircut01::calculate(
                 money(collateral_value, currency)?,

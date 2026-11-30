@@ -2,8 +2,7 @@
 
 use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
-use crate::bindings::date_utils::date_to_py;
-use crate::bindings::date_utils::dates_to_pylist;
+use crate::bindings::date_utils::{date_to_py, dates_to_pylist, opt_date_to_py};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -13,17 +12,12 @@ use finstack_quant_analytics::{
     BetaResult, CorrelationResult, DatedSeries, DrawdownEpisode, GreeksResult, LookbackReturns,
     LookbackSample, MultiFactorResult, PeriodStats, RollingGreeks,
 };
-use finstack_quant_core::dates::Date;
 use numpy::PyArray1;
 use pyo3::prelude::*;
 
 fn usize_to_i64(value: usize, field: &str) -> PyResult<i64> {
     i64::try_from(value)
         .map_err(|_| crate::errors::value_error(format!("{field} ({value}) exceeds i64 range")))
-}
-
-fn opt_date_to_py(py: Python<'_>, date: Option<Date>) -> PyResult<Option<Bound<'_, PyAny>>> {
-    date.map(|d| date_to_py(py, d)).transpose()
 }
 
 fn wrap_samples(samples: &[LookbackSample]) -> Vec<PyLookbackSample> {

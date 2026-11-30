@@ -6,7 +6,6 @@ use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
 
-use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     AdvanceRate, BorrowingBaseRules, ConcentrationLimit, ConcentrationScope, EligibilityRule,
@@ -50,7 +49,7 @@ impl PyEligibilityRule {
         Ok(Self {
             inner: EligibilityRule {
                 exclude_defaulted,
-                max_maturity: max_maturity.map(py_to_date).transpose()?,
+                max_maturity: crate::bindings::date_utils::opt_py_to_date(max_maturity)?,
                 max_days_past_due,
                 exclude_non_performing,
             },
@@ -60,10 +59,7 @@ impl PyEligibilityRule {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.borrowing_base", "EligibilityRule.max_maturity")]
     #[getter]
     fn max_maturity<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .max_maturity
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.max_maturity)
     }
 
     fn __repr__(&self) -> String {

@@ -128,16 +128,12 @@ fn brinson_fachler(py: Python<'_>, sectors: &Bound<'_, PyAny>) -> PyResult<PyBri
 #[pyfunction]
 #[pyo3(text_signature = "(periods)")]
 fn carino_link(py: Python<'_>, periods: &Bound<'_, PyAny>) -> PyResult<PyCarinoLinkedAttribution> {
-    if let Ok(typed) = periods.extract::<Vec<PyRef<'_, PyBrinsonPeriodResult>>>() {
-        let items: Vec<_> = typed.into_iter().map(|item| item.inner.clone()).collect();
-        return Ok(PyCarinoLinkedAttribution {
-            inner: py
-                .detach(move || finstack_quant_portfolio::brinson::carino_link(&items))
-                .map_err(portfolio_to_py)?,
-        });
-    }
     let periods: Vec<finstack_quant_portfolio::brinson::BrinsonPeriodResult> =
-        extract_records(py, periods, "periods")?;
+        if let Ok(typed) = periods.extract::<Vec<PyRef<'_, PyBrinsonPeriodResult>>>() {
+            typed.into_iter().map(|item| item.inner.clone()).collect()
+        } else {
+            extract_records(py, periods, "periods")?
+        };
     Ok(PyCarinoLinkedAttribution {
         inner: py.detach(move || {
             finstack_quant_portfolio::brinson::carino_link(&periods).map_err(portfolio_to_py)
@@ -170,7 +166,7 @@ fn brinson_linked(
             observations.push((period, fields));
         }
         let paired_records = PyList::new(py, observations)?;
-        let observations = crate::bindings::module_utils::py_to_serde(
+        let observations = crate::bindings::json_bridge::py_to_serde(
             py,
             paired_records.as_any(),
             "Brinson sector periods",

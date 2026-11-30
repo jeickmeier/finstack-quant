@@ -4,10 +4,10 @@
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::extract_date_iso;
 use crate::bindings::extract::parse_label;
+use crate::bindings::json_bridge::{py_to_json_value, py_to_serde};
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::errors::{core_to_py, serde_json_to_py, type_error, value_error};
 use finstack_quant_attribution::{ReturnContributionPosition, ReturnContributionSpec};
 use pyo3::prelude::*;

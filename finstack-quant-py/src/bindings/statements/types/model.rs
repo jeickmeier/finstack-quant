@@ -3,7 +3,6 @@
 use super::forecast::PyForecastSpec;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -147,8 +146,7 @@ impl PyNodeSpec {
         text_signature = "(*, node_id, node_type, name=None, values=None, availability_dates={}, forecast=None, formula_text=None, where_text=None, tags=[], value_type=None, rollup=None, meta={})"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let inner: NodeSpec =
-            crate::bindings::module_utils::fields_from_py(py, fields, "NodeSpec")?;
+        let inner: NodeSpec = crate::bindings::json_bridge::fields_from_py(py, fields, "NodeSpec")?;
         Ok(Self { inner })
     }
 }
@@ -244,7 +242,7 @@ impl PyFinancialModelSpec {
 
     #[doc = pydoc!("finstack_quant.statements._types.model", "FinancialModelSpec.with_meta")]
     fn with_meta(&self, key: &str, value: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let value = crate::bindings::module_utils::py_to_serde(value.py(), value, "value")?;
+        let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "value")?;
         Ok(Self::from_inner(self.inner.with_meta(key, value)))
     }
 
@@ -267,7 +265,7 @@ impl PyFinancialModelSpec {
     #[pyo3(text_signature = "($self, edits)")]
     fn apply_edits(&self, py: Python<'_>, edits: &Bound<'_, PyAny>) -> PyResult<Self> {
         let edits: Vec<finstack_quant_statements::types::ModelEdit> =
-            crate::bindings::module_utils::py_to_serde(py, edits, "model edits")?;
+            crate::bindings::json_bridge::py_to_serde(py, edits, "model edits")?;
         let mut inner = self.inner.clone();
         inner.apply_edits(&edits).map_err(statements_to_py)?;
         Ok(Self { inner })
@@ -330,12 +328,10 @@ serde_getters!(
 );
 
 py_py_getters!(PyFinancialModelSpec("FinancialModelSpec", module = "finstack_quant.statements._types.model") |s, py, 'py| {
-    capital_structure -> PyResult<Option<Bound<'py, PyAny>>> = s
+    capital_structure -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .capital_structure
-        .as_ref()
-        .map(|cs| serde_to_py(py, cs))
-        .transpose();
+        .as_ref());
 });
 
 serde_repr!(PyFinancialModelSpec, "FinancialModelSpec");

@@ -44,9 +44,7 @@ py_builder_setters!(PyForwardRateAgreementBuilder("ForwardRateAgreementBuilder",
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     start_date(value: &Bound<'_, PyAny>) {
         let value = py_to_date(value)?;
     } => |b| b.start_date(value);
@@ -86,10 +84,8 @@ py_builder_setters!(PyForwardRateAgreementBuilder("ForwardRateAgreementBuilder",
 
 py_py_getters!(PyForwardRateAgreement("ForwardRateAgreement", module = "finstack_quant.valuations.instruments._fra") |s, py, 'py| {
     fixing_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .fixing_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .fixing_date)
     };
     start_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);

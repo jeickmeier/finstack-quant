@@ -61,18 +61,14 @@ py_builder_setters!(PyFxSpotBuilder("FxSpotBuilder", module = "finstack_quant.va
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.quote_currency(value);
     settlement_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.settlement_date_opt(value);
     settlement_days(value: Option<u32>) => |b| b.settlement_days_opt(value);
     quoted_spot(value: Option<f64>) => |b| b.quoted_spot_opt(value);
     domestic_discount_curve_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.domestic_discount_curve_id_opt(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     base_calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.base_calendar_id_opt(value);
@@ -86,9 +82,7 @@ py_builder_setters!(PyFxSpotBuilder("FxSpotBuilder", module = "finstack_quant.va
 
 py_py_getters!(PyFxSpot("FxSpot", module = "finstack_quant.valuations.instruments._fx_spot") |s, py, 'py| {
     settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .settlement_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .settlement_date)
     };
 });

@@ -10,8 +10,8 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
+use crate::bindings::json_bridge::opt_py_to_serde;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::opt_py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
 use crate::bindings::valuations::instruments::macros::{
@@ -260,10 +260,7 @@ impl PyRebalanceRule {
     ) -> PyResult<Self> {
         let inner = RebalanceRule::Calendar {
             start: crate::bindings::date_utils::py_to_date(start)?,
-            end: end
-                .filter(|value| !value.is_none())
-                .map(crate::bindings::date_utils::py_to_date)
-                .transpose()?,
+            end: crate::bindings::date_utils::opt_py_to_date(end.filter(|value| !value.is_none()))?,
             frequency: crate::bindings::core::dates::tenor::extract_tenor(frequency)?,
             calendar_id: calendar_id.to_string(),
             business_day_convention: business_day_convention
@@ -316,7 +313,7 @@ impl PyCompositeSpec {
             rebalance_rule.inner.clone(),
         );
         inner.fx01_pair = fx01_pair
-            .map(|value| crate::bindings::module_utils::py_to_serde(value.py(), value, "FX01 pair"))
+            .map(|value| crate::bindings::json_bridge::py_to_serde(value.py(), value, "FX01 pair"))
             .transpose()?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })

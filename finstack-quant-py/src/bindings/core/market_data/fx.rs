@@ -12,6 +12,7 @@ use pyo3::wrap_pyfunction;
 
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{
     label_enum, py_getters, serde_repr, tabular_methods, typed_or_label, wire_methods,
@@ -152,16 +153,6 @@ fn pinned_quotes_table(
         .build()
 }
 
-/// Extract a numeric FX value as `f64`, rejecting Python `bool`.
-fn extract_fx_float(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64> {
-    if crate::bindings::dataframe_utils::is_bool_scalar(value) {
-        return Err(crate::errors::type_error(format!(
-            "{field} must be a number, not bool"
-        )));
-    }
-    value.extract::<f64>()
-}
-
 #[pymethods]
 impl PyFxMatrix {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxMatrix.__init__")]
@@ -190,7 +181,7 @@ impl PyFxMatrix {
         let quote_currency = extract_currency(quote)?;
         let date = py_to_date(date)?;
         let policy = extract_fx_policy(policy)?;
-        let rate = extract_fx_float(rate, "rate")?;
+        let rate = extract_real_f64(rate, "rate")?;
         self.inner
             .set_quote_on(base_currency, quote_currency, date, policy, rate)
             .map_err(core_to_py)
@@ -226,7 +217,7 @@ impl PyFxMatrix {
                 Ok((
                     extract_currency(base)?,
                     extract_currency(quote)?,
-                    extract_fx_float(rate, "rate")?,
+                    extract_real_f64(rate, "rate")?,
                 ))
             })
             .collect::<PyResult<Vec<_>>>()?;
@@ -244,7 +235,7 @@ impl PyFxMatrix {
         for (key, value) in quotes.iter() {
             let pair: String = key.extract()?;
             let pair: CurrencyPair = pair.parse().map_err(core_to_py)?;
-            parsed.push((pair.base, pair.quote, extract_fx_float(&value, "rate")?));
+            parsed.push((pair.base, pair.quote, extract_real_f64(&value, "rate")?));
         }
         FxMatrix::from_quotes(&parsed, optional_pivot(pivot_currency)?)
             .map(|matrix| Self {
@@ -320,7 +311,7 @@ impl PyFxPairConvention {
         quote: &Bound<'_, PyAny>,
         pip_size: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let pip_size = extract_fx_float(pip_size, "pip_size")?;
+        let pip_size = extract_real_f64(pip_size, "pip_size")?;
         FxPairConvention::new(extract_currency(base)?, extract_currency(quote)?, pip_size)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
@@ -344,7 +335,7 @@ impl PyFxPairConvention {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxPairConvention.rate_points")]
     #[pyo3(text_signature = "($self, pips)")]
     fn rate_points(&self, pips: &Bound<'_, PyAny>) -> PyResult<f64> {
-        let pips = extract_fx_float(pips, "pips")?;
+        let pips = extract_real_f64(pips, "pips")?;
         self.inner.rate_points(pips).map_err(core_to_py)
     }
 
@@ -368,7 +359,7 @@ py_getters!(PyFxPairConvention("FxPairConvention", module = "finstack_quant.core
 #[pyfunction]
 #[pyo3(text_signature = "(rate)")]
 fn invert_fx_rate(rate: &Bound<'_, PyAny>) -> PyResult<f64> {
-    let rate = extract_fx_float(rate, "rate")?;
+    let rate = extract_real_f64(rate, "rate")?;
     rust_invert_fx_rate(rate).map_err(core_to_py)
 }
 

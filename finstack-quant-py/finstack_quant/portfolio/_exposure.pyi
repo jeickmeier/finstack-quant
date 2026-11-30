@@ -8,6 +8,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.config import FinstackConfig
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.margin import CsaSpec, ExposureProfile, NettingSetId
@@ -332,7 +333,7 @@ def portfolio_exposure_profile(
 
 def instrument_exposure_profile(
     instrument: _InstrumentInput,
-    currency: str,
+    currency: Currency | str,
     market: MarketContext,
     pricing: FinstackConfig,
     spec: ExposureSimulationConfig,
@@ -343,8 +344,8 @@ def instrument_exposure_profile(
     ----------
     instrument : _InstrumentInput
         Typed Finstack instrument or validated envelope to reprice as one position.
-    currency : str
-        ISO 4217 code of the selected reporting currency.
+    currency : Currency | str
+        Selected reporting currency or its ISO 4217 code.
     market : MarketContext
         Immutable opening market and pricing observations.
     pricing : FinstackConfig

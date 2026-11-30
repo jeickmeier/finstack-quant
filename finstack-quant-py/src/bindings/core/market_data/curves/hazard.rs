@@ -218,11 +218,9 @@ py_getters!(PyHazardCurve("HazardCurve", module = "finstack_quant.core.market_da
 
 py_py_getters!(PyHazardCurve("HazardCurve", module = "finstack_quant.core.market_data._curves.hazard") |s, py, 'py| {
     base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
-    hazard_calibration -> PyResult<Option<Bound<'py, PyAny>>> = s
+    hazard_calibration -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
-        .hazard_calibration()
-        .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
-        .transpose();
+        .hazard_calibration());
 });
 
 impl PyHazardCurve {

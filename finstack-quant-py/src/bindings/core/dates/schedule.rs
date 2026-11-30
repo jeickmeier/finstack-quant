@@ -95,7 +95,7 @@ typed_or_label!(
 
 /// Convert a Python spec ``dict`` into a [`ScheduleSpec`].
 fn extract_schedule_spec(obj: &Bound<'_, PyAny>) -> PyResult<ScheduleSpec> {
-    crate::bindings::module_utils::py_to_serde(obj.py(), obj, "ScheduleSpec")
+    crate::bindings::json_bridge::py_to_serde(obj.py(), obj, "ScheduleSpec")
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule")]

@@ -30,11 +30,7 @@ impl PySimulationDiagnostics {
         &self,
         py: Python<'py>,
     ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        self.inner
-            .reserve_balance_path
-            .iter()
-            .map(|(date, amount)| Ok((date_to_py(py, *date)?, PyMoney::from_inner(*amount))))
-            .collect()
+        crate::bindings::extract::date_money_to_py(py, &self.inner.reserve_balance_path)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.reserve_interest_paid")]
@@ -43,20 +39,13 @@ impl PySimulationDiagnostics {
         &self,
         py: Python<'py>,
     ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        self.inner
-            .reserve_interest_paid
-            .iter()
-            .map(|(date, amount)| Ok((date_to_py(py, *date)?, PyMoney::from_inner(*amount))))
-            .collect()
+        crate::bindings::extract::date_money_to_py(py, &self.inner.reserve_interest_paid)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.early_amortization_date")]
     #[getter]
     fn early_amortization_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .early_amortization_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.early_amortization_date)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.diagnostics", "SimulationDiagnostics.tranche_draws")]

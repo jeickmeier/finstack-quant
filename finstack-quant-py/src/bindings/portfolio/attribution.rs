@@ -5,10 +5,10 @@ use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::errors::portfolio_to_py;
 use pyo3::prelude::*;

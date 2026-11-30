@@ -13,9 +13,19 @@
 //!   instrument that has no typed class.
 
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyInt};
+use rust_decimal::Decimal;
 
+use crate::bindings::core::money::{
+    PyMoney, decimal_to_py, is_python_decimal, try_extract_exact_decimal,
+};
+use crate::bindings::core::types::{PyBps, PyRate};
+use crate::bindings::dataframe_utils::{extract_real_f64, is_bool_scalar};
+use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::valuations::instruments::extract_typed_instrument;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, type_error, value_error};
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::pricer::{InstrumentEnvelopeInput, ParsedInstrument};
@@ -81,7 +91,7 @@ impl InstrumentArg {
 ///
 pub fn extract_instrument(obj: &Bound<'_, PyAny>) -> PyResult<InstrumentArg> {
     if obj.is_instance_of::<pyo3::types::PyDict>() {
-        return crate::bindings::module_utils::py_to_json_value(obj.py(), obj, "instrument")
+        return crate::bindings::json_bridge::py_to_json_value(obj.py(), obj, "instrument")
             .map(InstrumentArg::Envelope);
     }
     if let Some(typed) = extract_typed_instrument(obj)? {
@@ -245,7 +255,7 @@ pub(crate) fn extract_records<T: serde::de::DeserializeOwned + Send>(
     obj: &Bound<'_, PyAny>,
     label: &str,
 ) -> PyResult<T> {
-    use crate::bindings::module_utils::py_to_serde;
+    use crate::bindings::json_bridge::py_to_serde;
     if obj.is_instance_of::<pyo3::types::PyString>() {
         return Err(crate::errors::type_error(format!(
             "{label} must be a list, a dict or a DataFrame, not a string; load JSON text with json.loads"
@@ -259,4 +269,187 @@ pub(crate) fn extract_records<T: serde::de::DeserializeOwned + Send>(
             error
         }
     })
+}
+
+/// Extract a typed PyO3 wrapper or fall back to [`extract_records`].
+///
+/// Rejects raw JSON strings with `TypeError` just like [`extract_records`].
+pub(crate) fn extract_typed_or_records<P, T>(
+    py: Python<'_>,
+    value: &Bound<'_, PyAny>,
+    label: &str,
+    inner: impl FnOnce(&P) -> T,
+) -> PyResult<T>
+where
+    P: pyo3::PyClass,
+    T: serde::de::DeserializeOwned + Send,
+{
+    match value.cast::<P>() {
+        Ok(typed) => {
+            let borrowed = typed.try_borrow()?;
+            Ok(inner(&borrowed))
+        }
+        Err(_) => extract_records(py, value, label),
+    }
+}
+
+// Exact Decimal, scalar, and dated-money coercions
+
+/// Python sequence of `(date-like, Money)` pairs.
+pub(crate) type DateMoneyRows<'py> = Vec<(Bound<'py, PyAny>, PyMoney)>;
+
+/// Extract an `f64` observation from a `float`, `int` or `decimal.Decimal`
+/// (rejecting `bool`).
+///
+/// A `Decimal` converts to `f64` with ``Decimal.__float__`` and is rejected
+/// when non-finite.
+pub(crate) fn extract_f64(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64> {
+    if is_bool_scalar(value) {
+        return Err(type_error(format!(
+            "{field} must be float, int, or decimal.Decimal, not bool"
+        )));
+    }
+    if is_python_decimal(value)? {
+        let parsed: f64 = value.call_method0("__float__")?.extract()?;
+        if !parsed.is_finite() {
+            return Err(core_to_py(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::NonFiniteValue {
+                    kind: finstack_quant_core::NonFiniteKind::classify(parsed),
+                },
+            )));
+        }
+        return Ok(parsed);
+    }
+    extract_real_f64(value, field)
+        .map_err(|_| type_error(format!("{field} must be float, int, or decimal.Decimal")))
+}
+
+/// Extract a non-negative rounding scale (`int` in `0..=28`, rejecting `bool`).
+pub(crate) fn extract_scale(scale: &Bound<'_, PyAny>, label: &str) -> PyResult<u32> {
+    if is_bool_scalar(scale) {
+        return Err(type_error(format!("{label} must be an integer, not bool")));
+    }
+    if !scale.is_instance_of::<PyInt>() {
+        return Err(type_error(format!("{label} must be an int")));
+    }
+    let requested: i64 = scale.extract()?;
+    u32::try_from(requested)
+        .map_err(|_| value_error(format!("{label} must be in 0..=28, got {requested}")))
+}
+
+/// Extract a `rust_decimal::Decimal` from `decimal.Decimal`, `float`, `int`,
+/// or a numeric `str` (e.g. ``"0.05"``), rejecting `bool`.
+///
+/// Exact input types keep their full precision. Non-representable exact
+/// amounts are rejected instead of converted to binary64.
+pub(crate) fn decimal_from_any(obj: &Bound<'_, PyAny>) -> PyResult<Decimal> {
+    if is_bool_scalar(obj) {
+        return Err(type_error("value cannot be a bool"));
+    }
+    if let Some(value) = try_extract_exact_decimal(obj)? {
+        return Ok(value);
+    }
+    let value: f64 = obj
+        .extract()
+        .map_err(|_| type_error("expected decimal.Decimal, float, int, or str"))?;
+    finstack_quant_core::decimal::f64_to_decimal(value).map_err(|e| {
+        value_error(format!(
+            "value {value} is not representable as Decimal: {e}"
+        ))
+    })
+}
+
+/// Normalize a contractual decimal rate in its declared units.
+pub(crate) fn decimal_rate_from_any(obj: &Bound<'_, PyAny>) -> PyResult<Decimal> {
+    if let Ok(rate) = obj.cast::<PyRate>() {
+        return finstack_quant_core::decimal::f64_to_decimal(rate.borrow().inner.as_decimal())
+            .map_err(core_to_py);
+    }
+    if let Ok(bps) = obj.cast::<PyBps>() {
+        return Ok(Decimal::new(i64::from(bps.borrow().inner.as_bp()), 4));
+    }
+    decimal_from_any(obj)
+}
+
+/// Normalize a contractual quote expressed in basis points.
+pub(crate) fn decimal_bps_from_any(obj: &Bound<'_, PyAny>) -> PyResult<Decimal> {
+    if let Ok(bps) = obj.cast::<PyBps>() {
+        return Ok(Decimal::from(bps.borrow().inner.as_bp()));
+    }
+    if let Ok(rate) = obj.cast::<PyRate>() {
+        return rate.borrow().inner.as_bp_decimal().map_err(core_to_py);
+    }
+    decimal_from_any(obj)
+}
+
+type DecimalConverter = fn(&Bound<'_, PyAny>) -> PyResult<Decimal>;
+
+/// Read keyword arguments after normalizing the declared decimal fields.
+pub(crate) fn fields_with_decimal_from_py<T: serde::de::DeserializeOwned + Send>(
+    py: Python<'_>,
+    fields: Option<&Bound<'_, PyDict>>,
+    label: &str,
+    conversions: &[(&str, DecimalConverter)],
+) -> PyResult<T> {
+    let normalized = normalize_decimal_fields(py, fields, conversions)?;
+    crate::bindings::json_bridge::py_to_serde(py, normalized.as_any(), label)
+}
+
+/// Normalize unit-sensitive decimal fields without changing the caller's mapping.
+pub(crate) fn normalize_decimal_fields<'py>(
+    py: Python<'py>,
+    fields: Option<&Bound<'py, PyDict>>,
+    conversions: &[(&str, DecimalConverter)],
+) -> PyResult<Bound<'py, PyDict>> {
+    let normalized = match fields {
+        Some(fields) => fields.copy()?,
+        None => PyDict::new(py),
+    };
+    for &(field, convert) in conversions {
+        if let Some(value) = normalized.get_item(field)?
+            && !value.is_none()
+        {
+            normalized.set_item(field, convert(&value)?.to_string())?;
+        }
+    }
+    Ok(normalized)
+}
+
+/// Extract a list of `(date, Decimal)` pairs.
+pub(crate) fn date_decimal_pairs(
+    items: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+) -> PyResult<Vec<(Date, Decimal)>> {
+    items
+        .iter()
+        .map(|(d, v)| Ok((py_to_date(d)?, decimal_from_any(v)?)))
+        .collect()
+}
+
+/// Convert Python ``[(date, Money), ...]`` into Rust dated flows.
+pub(crate) fn extract_dated_flows(
+    flows: Vec<(Bound<'_, PyAny>, PyMoney)>,
+) -> PyResult<Vec<(Date, Money)>> {
+    flows
+        .iter()
+        .map(|(d, m)| Ok((py_to_date(d)?, m.inner)))
+        .collect()
+}
+
+/// Convert Rust `(Date, Money)` pairs into Python `(datetime.date, Money)` pairs.
+pub(crate) fn date_money_to_py<'py>(
+    py: Python<'py>,
+    items: &[(Date, Money)],
+) -> PyResult<DateMoneyRows<'py>> {
+    items
+        .iter()
+        .map(|&(d, m)| Ok((date_to_py(py, d)?, PyMoney::from_inner(m))))
+        .collect()
+}
+
+/// Convert an optional `Decimal` into `decimal.Decimal | None`.
+pub(crate) fn decimal_opt_to_py<'py>(
+    py: Python<'py>,
+    value: Option<Decimal>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    value.map(|v| decimal_to_py(py, v)).transpose()
 }

@@ -54,7 +54,7 @@ impl PyAdjustment {
     #[pyo3(text_signature = "($self, cap)")]
     fn with_cap(&self, cap: &Bound<'_, PyAny>) -> PyResult<Self> {
         let cap: AdjustmentCap =
-            crate::bindings::module_utils::py_to_serde(cap.py(), cap, "adjustment cap")?;
+            crate::bindings::json_bridge::py_to_serde(cap.py(), cap, "adjustment cap")?;
         Ok(Self {
             inner: self.inner.clone().with_cap(cap),
         })
@@ -81,12 +81,10 @@ py_getters!(PyAdjustment("Adjustment", module = "finstack_quant.statements._adju
 });
 
 py_py_getters!(PyAdjustment("Adjustment", module = "finstack_quant.statements._adjustments") |s, py, 'py| {
-    cap -> PyResult<Option<Bound<'py, PyAny>>> = s
+    cap -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .cap
-        .as_ref()
-        .map(|cap| crate::bindings::json_bridge::serde_to_py(py, cap))
-        .transpose();
+        .as_ref());
 });
 
 serde_repr!(PyAdjustment, "Adjustment");

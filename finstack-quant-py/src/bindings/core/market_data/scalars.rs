@@ -12,43 +12,17 @@ use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
-use crate::bindings::core::money::{PyMoney, is_python_decimal, money_from_amount};
+use crate::bindings::core::money::{PyMoney, money_from_amount};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::dataframe_utils::{extract_real_f64, is_bool_scalar};
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::dataframe_utils::is_bool_scalar;
+use crate::bindings::date_utils::{date_to_py, opt_date_to_py, py_to_date};
+use crate::bindings::extract::extract_f64;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-
-/// Extract an `f64` observation from a `float`, `int` or `decimal.Decimal`
-/// (rejecting `bool`).
-///
-/// A `Decimal` converts to `f64` with ``Decimal.__float__`` and is rejected
-/// when non-finite.
-pub(crate) fn extract_f64(value: &Bound<'_, PyAny>, field: &str) -> PyResult<f64> {
-    if is_bool_scalar(value) {
-        return Err(crate::errors::type_error(format!(
-            "{field} must be float, int, or decimal.Decimal, not bool"
-        )));
-    }
-    if is_python_decimal(value)? {
-        let parsed: f64 = value.call_method0("__float__")?.extract()?;
-        if !parsed.is_finite() {
-            return Err(core_to_py(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::NonFiniteValue {
-                    kind: finstack_quant_core::NonFiniteKind::classify(parsed),
-                },
-            )));
-        }
-        return Ok(parsed);
-    }
-    extract_real_f64(value, field).map_err(|_| {
-        crate::errors::type_error(format!("{field} must be float, int, or decimal.Decimal"))
-    })
-}
 
 pub(crate) fn extract_market_scalar(
     value: &Bound<'_, PyAny>,
@@ -193,16 +167,8 @@ py_py_getters!(PyScalarTimeSeries("ScalarTimeSeries", module = "finstack_quant.c
         .into_iter()
         .map(|(date, value)| Ok((date_to_py(py, date)?, value)))
         .collect();
-    first_date -> PyResult<Option<Bound<'py, PyAny>>> = s
-        .inner
-        .first_date()
-        .map(|d| date_to_py(py, d))
-        .transpose();
-    last_date -> PyResult<Option<Bound<'py, PyAny>>> = s
-        .inner
-        .last_date()
-        .map(|d| date_to_py(py, d))
-        .transpose();
+    first_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.first_date());
+    last_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.last_date());
 });
 
 tabular_methods!(

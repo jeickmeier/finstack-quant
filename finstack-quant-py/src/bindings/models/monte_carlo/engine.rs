@@ -1,11 +1,9 @@
 //! Path simulation, process helpers and canonical Monte Carlo convenience functions.
 
 use super::results::{PyMoneyEstimate, PyPathSummary};
-use crate::bindings::core::currency::extract_currency;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_models::monte_carlo::simulate::PathSimulationSpec;
 use pyo3::prelude::*;
 
@@ -18,16 +16,6 @@ fn simulate_paths(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyPathSum
         finstack_quant_models::monte_carlo::simulate::simulate_paths(&spec).map_err(core_to_py)
     })
     .map(PyPathSummary::from_inner)
-}
-
-/// Extract an optional currency argument without applying any default.
-///
-/// Canonical entry points in the Monte Carlo crate own the registry default;
-/// the binding only marshals an explicitly supplied currency.
-pub(super) fn extract_optional_currency(
-    currency: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<Currency>> {
-    currency.map(extract_currency).transpose()
 }
 
 #[doc = pydoc!("finstack_quant.models.monte_carlo._engine", "price_heston")]

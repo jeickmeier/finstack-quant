@@ -4,7 +4,7 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::{InstrumentId, PoolId};
 use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::{
     AgencyMbsPassthrough, AgencyMbsPassthroughBuilder,
@@ -77,9 +77,7 @@ py_builder_setters!(PyAgencyMbsPassthroughBuilder("AgencyMbsPassthroughBuilder",
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.issue_date(value);
     last_paid_accrual_end(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.last_paid_accrual_end_opt(value);
     maturity(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -104,10 +102,8 @@ py_py_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack
     pool_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.pool_type);
     issue_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.issue_date);
     last_paid_accrual_end -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .last_paid_accrual_end
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .last_paid_accrual_end)
     };
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
     prepayment_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.prepayment_spec);

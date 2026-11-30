@@ -2,14 +2,14 @@
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations::instruments::equity::equity_future::{
     EquityFuture, EquityFutureBuilder,
 };
 use pyo3::prelude::*;
 
-use super::super::convert::{attributes_from_py, optional_string_from_py, string_from_py};
+use super::super::convert::attributes_from_py;
 use super::listed::PyListedFutureTerms;
 
 py_typed_instrument!(
@@ -48,27 +48,17 @@ py_builder_setters!(PyEquityFutureBuilder("EquityFutureBuilder", module = "finst
     terms(value: &PyListedFutureTerms) {
         let value = value.inner.clone();
     } => |b| b.terms(value);
-    underlying_ticker(value: &Bound<'_, PyAny>) {
-        let value = string_from_py(value, "underlying_ticker")?.to_owned();
-    } => |b| b.underlying_ticker(value);
+    underlying_ticker(value: &str) => |b| b.underlying_ticker(value.to_owned());
     underlying_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.underlying_currency(value);
-    discount_curve_id(value: &Bound<'_, PyAny>) {
-        let value = CurveId::new(string_from_py(value, "discount_curve_id")?);
-    } => |b| b.discount_curve_id(value);
-    spot_id(value: &Bound<'_, PyAny>) {
-        let value = PriceId::new(string_from_py(value, "spot_id")?);
-    } => |b| b.spot_id(value);
-    div_yield_id(value: &Bound<'_, PyAny>) {
-        let value = optional_string_from_py(value, "div_yield_id")?.map(PriceId::new);
-    } => |b| b.div_yield_id_opt(value);
+    discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value));
+    spot_id(value: &str) => |b| b.spot_id(PriceId::new(value));
+    div_yield_id(value: Option<&str>) => |b| b.div_yield_id_opt(value.map(PriceId::new));
     discrete_dividends(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "discrete_dividends")?;
     } => |b| b.discrete_dividends(value);
-    vol_surface_id(value: &Bound<'_, PyAny>) {
-        let value = optional_string_from_py(value, "vol_surface_id")?.map(CurveId::new);
-    } => |b| b.vol_surface_id_opt(value);
+    vol_surface_id(value: Option<&str>) => |b| b.vol_surface_id_opt(value.map(CurveId::new));
     quanto(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "quanto")?;
     } => |b| b.quanto_opt(value);

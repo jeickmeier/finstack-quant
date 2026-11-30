@@ -12,9 +12,9 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::extract_typed_or_serde;
-use crate::bindings::valuations::convert::{attributes_from_py, money_from_py};
+use crate::bindings::valuations::convert::attributes_from_py;
 use crate::bindings::valuations::instruments::structured_credit::{
     PyAssetPool, PySimulationDiagnostics, PyStructuredCredit, PyTrancheCashflows,
 };
@@ -143,21 +143,13 @@ impl PyFacilityProjection {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.commitment_fees")]
     #[getter]
     fn commitment_fees<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        self.inner
-            .commitment_fees
-            .iter()
-            .map(|(date, amount)| Ok((date_to_py(py, *date)?, PyMoney::from_inner(*amount))))
-            .collect()
+        crate::bindings::extract::date_money_to_py(py, &self.inner.commitment_fees)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.draws")]
     #[getter]
     fn draws<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        self.inner
-            .draws
-            .iter()
-            .map(|(date, amount)| Ok((date_to_py(py, *date)?, PyMoney::from_inner(*amount))))
-            .collect()
+        crate::bindings::extract::date_money_to_py(py, &self.inner.draws)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.lender_cashflows")]
@@ -166,12 +158,8 @@ impl PyFacilityProjection {
         &self,
         py: Python<'py>,
     ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        self.inner
-            .lender_cashflows()
-            .map_err(core_to_py)?
-            .into_iter()
-            .map(|(date, amount)| Ok((date_to_py(py, date)?, PyMoney::from_inner(amount))))
-            .collect()
+        let flows = self.inner.lender_cashflows().map_err(core_to_py)?;
+        crate::bindings::extract::date_money_to_py(py, &flows)
     }
 
     fn __repr__(&self) -> String {
@@ -225,20 +213,16 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
     collateral(value: PyRef<'_, PyAssetPool>) => |b| b.collateral(value.inner.clone());
     borrowing_base_rules(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let rules: BorrowingBaseRules =
-            crate::bindings::module_utils::py_to_serde(py, value, "borrowing_base_rules")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "borrowing_base_rules")?;
     } => |b| b.borrowing_base_rules(rules);
-    commitment(value: &Bound<'_, PyAny>) {
-        let money = money_from_py(value, "commitment")?;
-    } => |b| b.commitment(money);
-    drawn(value: &Bound<'_, PyAny>) {
-        let money = money_from_py(value, "drawn")?;
-    } => |b| b.drawn(money);
+    commitment(value: &PyMoney) => |b| b.commitment(value.inner);
+    drawn(value: &PyMoney) => |b| b.drawn(value.inner);
     rate(value: &Bound<'_, PyAny>) {
         let spec = crate::bindings::valuations::convert::extract_rate_spec(value)?;
     } => |b| b.rate(spec);
     commitment_fee_bp(value: f64) {
-        let converted =
-            crate::bindings::valuations::convert::decimal_from_f64(value, "commitment_fee_bp")?;
+        let converted = finstack_quant_core::decimal::f64_to_decimal(value)
+            .map_err(|err| crate::errors::value_error(format!("invalid commitment_fee_bp: {err}")))?;
     } => |b| b.commitment_fee_bp(converted);
     closing_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
@@ -264,23 +248,23 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
     } => |b| b.calendar_id(converted.into());
     amortization_events(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let events: Vec<AmortizationEvent> =
-            crate::bindings::module_utils::py_to_serde(py, value, "amortization_events")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "amortization_events")?;
     } => |b| b.amortization_events(events);
     term_out(py: Python<'_>, value: &Bound<'_, PyAny>) {
         use super::facility_terms::PyTermOutSpec;
         let converted: TermOutSpec = if let Ok(spec) = value.cast::<PyTermOutSpec>() {
             spec.borrow().inner
         } else if value.is_instance_of::<pyo3::types::PyDict>() {
-            crate::bindings::module_utils::py_to_serde(py, value, "term_out")?
+            crate::bindings::json_bridge::py_to_serde(py, value, "term_out")?
         } else {
             PyTermOutSpec::new(value)?.inner
         };
     } => |b| b.term_out(converted);
     fees(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        let fees: DealFees = crate::bindings::module_utils::py_to_serde(py, value, "fees")?;
+        let fees: DealFees = crate::bindings::json_bridge::py_to_serde(py, value, "fees")?;
     } => |b| b.fees(fees);
     draws(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        let draws: Vec<DrawEvent> = crate::bindings::module_utils::py_to_serde(py, value, "draws")?;
+        let draws: Vec<DrawEvent> = crate::bindings::json_bridge::py_to_serde(py, value, "draws")?;
     } => |b| b.draws(draws);
     readvance_to_borrowing_base(value: bool) => |b| b.readvance_to_borrowing_base(value);
     liquidation_price_pct(value: f64) {
@@ -291,7 +275,7 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
     } => |b| b.discount_curve_id(converted);
     credit_model(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let model: CreditModelConfig =
-            crate::bindings::module_utils::py_to_serde(py, value, "credit_model")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "credit_model")?;
     } => |b| b.credit_model(model);
     prepayment_spec(value: &Bound<'_, PyAny>) {
         let spec =
@@ -324,18 +308,14 @@ py_py_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "finstack_q
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
     amortization_events -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.amortization_events);
     term_out -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .term_out
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     fees -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .fees
-            .as_ref()
-            .map(|fees| serde_to_py(py, fees))
-            .transpose()
+            .as_ref())
     };
     draws -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.draws);
     credit_model -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.credit_model);

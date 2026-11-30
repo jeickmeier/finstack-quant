@@ -28,7 +28,7 @@ impl PyRepLine {
         text_signature = "(*, id, balance, rate, maturity, seasoning_months, day_count, asset_type, spread_bp=None, forward_curve_id=None, index_floor_bp=None, reset_lag_days=None, cpr=None, cdr=None, recovery_rate=None, contractual_payment=None, amortization_term_months=None, io_months=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
-        let inner: RepLine = crate::bindings::module_utils::fields_from_py(py, fields, "RepLine")?;
+        let inner: RepLine = crate::bindings::json_bridge::fields_from_py(py, fields, "RepLine")?;
         Ok(Self { inner })
     }
 

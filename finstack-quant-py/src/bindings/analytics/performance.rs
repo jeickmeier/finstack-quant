@@ -589,7 +589,7 @@ impl PyPerformance {
         ref_date: Option<Bound<'_, PyAny>>,
         fiscal_config: Option<&PyFiscalConfig>,
     ) -> PyResult<PyLookbackReturns> {
-        let ref_date = ref_date.as_ref().map(py_to_date).transpose()?;
+        let ref_date = crate::bindings::date_utils::opt_py_to_date(ref_date.as_ref())?;
         let inner = self
             .inner
             .lookback_returns(ref_date, fiscal_config.map(|config| config.inner))
@@ -913,7 +913,7 @@ fn multi_factor_greeks(
 #[pyfunction]
 fn validate_summary(py: Python<'_>, table: &Bound<'_, PyAny>) -> PyResult<()> {
     let table: finstack_quant_core::table::TableEnvelope =
-        crate::bindings::module_utils::py_to_serde(py, table, "analytics summary")?;
+        crate::bindings::json_bridge::py_to_serde(py, table, "analytics summary")?;
     py.detach(|| finstack_quant_analytics::validate_summary(&table))
         .map_err(analytics_to_py)
 }

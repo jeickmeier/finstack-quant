@@ -51,7 +51,7 @@ macro_rules! scoring_input {
                 fields: Option<&Bound<'_, pyo3::types::PyDict>>,
             ) -> PyResult<Self> {
                 Ok(Self {
-                    inner: crate::bindings::module_utils::fields_from_py(py, fields, $name)?,
+                    inner: crate::bindings::json_bridge::fields_from_py(py, fields, $name)?,
                 })
             }
 
@@ -260,7 +260,7 @@ scoring_fn!(
 #[pyo3(text_signature = "(request)")]
 fn credit_score_report(request: &Bound<'_, PyAny>) -> PyResult<PyCreditScoreReport> {
     let request: CreditScoreRequest =
-        crate::bindings::module_utils::py_to_serde(request.py(), request, "CreditScoreRequest")?;
+        crate::bindings::json_bridge::py_to_serde(request.py(), request, "CreditScoreRequest")?;
     Ok(PyCreditScoreReport {
         inner: core_credit_score_report(&request).map_err(core_to_py)?,
     })

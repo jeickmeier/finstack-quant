@@ -105,12 +105,27 @@ pub(crate) fn optional_date_only(
     }
 }
 
+/// Convert an optional Python date-like object or ISO-8601 string to Rust.
+pub(crate) fn opt_py_to_date(
+    obj: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Option<finstack_quant_core::dates::Date>> {
+    obj.map(py_to_date).transpose()
+}
+
 /// Convert a Rust [`finstack_quant_core::dates::Date`] to a Python `datetime.date`.
 pub(crate) fn date_to_py<'py>(
     py: Python<'py>,
     date: finstack_quant_core::dates::Date,
 ) -> PyResult<Bound<'py, PyAny>> {
     PyDate::new(py, date.year(), date.month() as u8, date.day()).map(Bound::into_any)
+}
+
+/// Convert an optional Rust [`finstack_quant_core::dates::Date`] to `datetime.date | None`.
+pub(crate) fn opt_date_to_py<'py>(
+    py: Python<'py>,
+    date: Option<finstack_quant_core::dates::Date>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    date.map(|d| date_to_py(py, d)).transpose()
 }
 
 /// Convert a 1-based month number to [`time::Month`], mapping failures to `ValueError`.

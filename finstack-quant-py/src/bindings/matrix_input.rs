@@ -75,6 +75,49 @@ pub(crate) fn numpy_row_major(array: &PyReadonlyArray2<'_, f64>) -> Vec<f64> {
     array.as_array().iter().copied().collect()
 }
 
+/// Extract a rectangular matrix in logical row-major order regardless of NumPy strides.
+pub(crate) fn extract_rectangular_matrix(
+    matrix: &Bound<'_, PyAny>,
+    label: &str,
+) -> PyResult<(Vec<f64>, usize, usize)> {
+    if let Some(mat) = extract_2d_f64(matrix, label)? {
+        return Ok(mat);
+    }
+    let rows = match extract_numeric_sequence(matrix, label)? {
+        NumericSequence::Rows(rows) => rows,
+        NumericSequence::Flat(values) if values.is_empty() => return Ok((values, 0, 0)),
+        NumericSequence::Flat(_) => {
+            return Err(value_error(
+                "expected a rectangular nested list or 2-D array",
+            ));
+        }
+    };
+    let nrows = rows.len();
+    let ncols = rows.first().map_or(0, Vec::len);
+    if let Some((i, row)) = rows.iter().enumerate().find(|(_, row)| row.len() != ncols) {
+        return Err(value_error(format!(
+            "Row {i} has length {} but expected {ncols} (ragged matrix)",
+            row.len()
+        )));
+    }
+    Ok((rows.into_iter().flatten().collect(), nrows, ncols))
+}
+
+/// Extract an `n × n` matrix with inferred dimension from a NumPy array,
+/// DataFrame, Arrow table, or nested list.
+pub(crate) fn extract_square_matrix_inferred(
+    matrix: &Bound<'_, PyAny>,
+    label: &str,
+) -> PyResult<(Vec<f64>, usize)> {
+    let (flat, rows, cols) = extract_rectangular_matrix(matrix, label)?;
+    if rows != cols {
+        return Err(value_error(format!(
+            "Matrix must be square, got {rows}x{cols}"
+        )));
+    }
+    Ok((flat, rows))
+}
+
 /// Extract and flatten an `n x n` covariance-style matrix from a DataFrame,
 /// Arrow table, NumPy array, flat list, or nested rows.
 pub(crate) fn extract_square_matrix(

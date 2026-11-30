@@ -1,7 +1,7 @@
 //! Pricer bindings — European, Path-Dependent, LSMC.
 
-use super::engine::extract_optional_currency;
 use super::results::{PyLrmGreeks, PyLsmcResult, PyMoneyEstimate};
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::macros::py_getters;
 use crate::bindings::models::closed_form::option_market;
 use crate::bindings::pydoc::pydoc;
@@ -48,7 +48,7 @@ impl PyEuropeanPricer {
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMoneyEstimate> {
         let market = option_market(market)?;
-        let ccy = extract_optional_currency(currency)?;
+        let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
         py.detach(|| pricer.price_gbm(&market, num_steps, ccy))
             .map(PyMoneyEstimate::from_inner)
@@ -119,7 +119,7 @@ impl PyPathDependentPricer {
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMoneyEstimate> {
         let market = option_market(market)?;
-        let ccy = extract_optional_currency(currency)?;
+        let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
         py.detach(|| pricer.price_asian(&market, num_steps, ccy))
             .map(PyMoneyEstimate::from_inner)
@@ -136,7 +136,7 @@ impl PyPathDependentPricer {
         currency: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyLrmGreeks> {
         let market = option_market(market)?;
-        let ccy = extract_optional_currency(currency)?;
+        let ccy = currency.map(extract_currency).transpose()?;
         let pricer = &self.inner;
         py.detach(|| pricer.price_with_lrm_greeks(&market, num_steps, ccy))
             .map(PyLrmGreeks::from_inner)
@@ -223,7 +223,7 @@ impl PyLsmcPricer {
         basis_degree: Option<usize>,
     ) -> PyResult<PyLsmcResult> {
         let market = option_market(market)?;
-        let currency = extract_optional_currency(currency)?;
+        let currency = currency.map(extract_currency).transpose()?;
         py.detach(|| {
             self.inner
                 .price_american(&market, num_steps, currency, basis, basis_degree)
@@ -246,7 +246,7 @@ impl PyLsmcPricer {
         basis_degree: Option<usize>,
     ) -> PyResult<PyLsmcResult> {
         let market = option_market(market)?;
-        let currency = extract_optional_currency(currency)?;
+        let currency = currency.map(extract_currency).transpose()?;
         let pricer = &slf.inner;
         slf.py()
             .detach(|| {

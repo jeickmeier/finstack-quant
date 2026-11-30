@@ -197,11 +197,9 @@ py_getters!(PyDiscountCurve("DiscountCurve", module = "finstack_quant.core.marke
 
 py_py_getters!(PyDiscountCurve("DiscountCurve", module = "finstack_quant.core.market_data._curves.discount") |s, py, 'py| {
     base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
-    rate_calibration -> PyResult<Option<Bound<'py, PyAny>>> = s
+    rate_calibration -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
-        .rate_calibration()
-        .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
-        .transpose();
+        .rate_calibration());
 });
 
 impl PyDiscountCurve {

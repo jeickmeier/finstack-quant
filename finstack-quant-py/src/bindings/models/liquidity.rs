@@ -49,7 +49,7 @@ impl PyLiquidityProfile {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: LiquidityProfile =
-            crate::bindings::module_utils::fields_from_py(py, fields, "LiquidityProfile")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "LiquidityProfile")?;
         Ok(Self { inner })
     }
 }

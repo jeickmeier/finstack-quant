@@ -10,7 +10,7 @@
 use super::engine::{PyCovenantEngine, extract_metric_frame};
 use super::spec::PyCovenantSpec;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, dates_to_pylist, py_to_date};
+use crate::bindings::date_utils::{date_to_py, dates_to_pylist};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -65,7 +65,7 @@ impl PyCovenantForecastConfig {
         breach_probability_threshold: Option<f64>,
     ) -> PyResult<Self> {
         let defaults = CovenantForecastConfig::default();
-        let reference_date = reference_date.map(py_to_date).transpose()?;
+        let reference_date = crate::bindings::date_utils::opt_py_to_date(reference_date)?;
         Ok(Self::from_inner(CovenantForecastConfig {
             stochastic: stochastic.unwrap_or(defaults.stochastic),
             num_paths: num_paths.unwrap_or(defaults.num_paths),
@@ -108,11 +108,9 @@ py_getters!(PyCovenantForecastConfig("CovenantForecastConfig", module = "finstac
     breach_probability_threshold -> f64 = s.inner.breach_probability_threshold;
 });
 py_py_getters!(PyCovenantForecastConfig("CovenantForecastConfig", module = "finstack_quant.covenants._forecast") |s, py, 'py| {
-    reference_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+    reference_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
-        .reference_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
+        .reference_date);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.covenants._forecast", "CovenantForecast")]
@@ -154,16 +152,12 @@ py_getters!(PyCovenantForecast("CovenantForecast", module = "finstack_quant.cove
 });
 py_py_getters!(PyCovenantForecast("CovenantForecast", module = "finstack_quant.covenants._forecast") |s, py, 'py| {
     test_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.test_dates);
-    first_breach_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+    first_breach_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
-        .first_breach_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
-    min_headroom_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .first_breach_date);
+    min_headroom_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
-        .min_headroom_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
+        .min_headroom_date);
 });
 serde_repr!(PyCovenantForecast, "CovenantForecast");
 

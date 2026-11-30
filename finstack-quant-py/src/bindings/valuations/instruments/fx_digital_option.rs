@@ -5,7 +5,7 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::fx::fx_digital_option::{
     FxDigitalOption, FxDigitalOptionBuilder,
@@ -72,9 +72,7 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     domestic_discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.domestic_discount_curve_id(value);

@@ -1,13 +1,14 @@
 //! Typed portfolio and instrument path-exposure bindings.
 
 use crate::bindings::core::config::PyFinstackConfig;
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::dates_from_py;
 use crate::bindings::extract::extract_instrument;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::margin::PyExposureProfile;
 use crate::bindings::margin::types::{PyCsaSpec, PyNettingSetId};
-use crate::bindings::module_utils::{parse_currency, py_to_serde};
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, portfolio_to_py};
@@ -124,7 +125,7 @@ fn portfolio_exposure_profile(
 #[doc = pydoc!("finstack_quant.portfolio._exposure", "instrument_exposure_profile")]
 fn instrument_exposure_profile(
     instrument: &Bound<'_, PyAny>,
-    currency: &str,
+    currency: &Bound<'_, PyAny>,
     market: PyRef<'_, PyMarketContext>,
     pricing: &PyFinstackConfig,
     spec: &PyExposureSimulationConfig,
@@ -135,7 +136,7 @@ fn instrument_exposure_profile(
         .map_err(core_to_py)?;
     let market = &market.inner;
     let market: &finstack_quant_core::market_data::context::MarketContext = market;
-    let currency = parse_currency(currency)?;
+    let currency = extract_currency(currency)?;
     let inner = py
         .detach(|| {
             margin::instrument_exposure_profile(

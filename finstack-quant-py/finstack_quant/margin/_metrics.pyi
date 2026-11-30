@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 import pandas as pd
 import polars as pl
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 
 class MarginUtilization:
@@ -17,7 +18,7 @@ class MarginUtilization:
         Margin amount actually posted, in the CSA currency.
     required_amount : float
         Margin amount required by the CSA calculation, in the CSA currency.
-    currency : str
+    currency : Currency | str
         ISO currency code (both amounts use this currency).
 
     Returns
@@ -41,7 +42,7 @@ class MarginUtilization:
         self,
         posted_amount: float,
         required_amount: float,
-        currency: str,
+        currency: Currency | str,
     ) -> None:
         """
         Compare posted and required margin in one reporting currency.
@@ -52,7 +53,7 @@ class MarginUtilization:
             Margin already posted, in ``currency`` units.
         required_amount : float
             Margin requirement, in the same ``currency`` units.
-        currency : str
+        currency : Currency | str
             ISO-4217 code shared by both amounts.
 
         Raises
@@ -308,7 +309,7 @@ class ExcessCollateral:
         Collateral mark.
     required_value : float
         Required collateral.
-    currency : str
+    currency : Currency | str
         ISO currency code.
 
     Returns
@@ -331,7 +332,7 @@ class ExcessCollateral:
         self,
         collateral_value: float,
         required_value: float,
-        currency: str,
+        currency: Currency | str,
     ) -> None:
         """
         Compare collateral value with the required collateral amount.
@@ -342,7 +343,7 @@ class ExcessCollateral:
             Current collateral mark, in ``currency`` units.
         required_value : float
             Required collateral amount in the same currency.
-        currency : str
+        currency : Currency | str
             ISO-4217 code shared by both values.
 
         Raises
@@ -619,7 +620,7 @@ class MarginFundingCost:
         Funding rate (annualized).
     collateral_rate : float
         Rate earned on posted collateral, as a decimal.
-    currency : str
+    currency : Currency | str
         ISO currency code.
 
     Returns
@@ -644,7 +645,7 @@ class MarginFundingCost:
         margin_posted: float,
         funding_rate: float,
         collateral_rate: float,
-        currency: str,
+        currency: Currency | str,
     ) -> None:
         """
         Describe the annual funding spread and cost of posted margin.
@@ -657,7 +658,7 @@ class MarginFundingCost:
             Annual funding rate as a decimal, such as ``0.05`` for 5%.
         collateral_rate : float
             Annual collateral remuneration rate as a decimal.
-        currency : str
+        currency : Currency | str
             ISO-4217 code for the margin and calculated costs.
 
         Raises
@@ -960,7 +961,7 @@ class Haircut01:
         Collateral mark.
     current_haircut : float
         Current haircut as decimal.
-    currency : str
+    currency : Currency | str
         ISO currency code.
 
     Returns
@@ -984,7 +985,7 @@ class Haircut01:
         self,
         collateral_value: float,
         current_haircut: float,
-        currency: str,
+        currency: Currency | str,
     ) -> None:
         """
         Measure collateral-value sensitivity to a one-basis-point haircut increase.
@@ -995,7 +996,7 @@ class Haircut01:
             Pre-haircut collateral mark, in ``currency`` units.
         current_haircut : float
             Current haircut as a decimal fraction, such as ``0.05`` for 5%.
-        currency : str
+        currency : Currency | str
             ISO-4217 code for the collateral value and PV change.
 
         Raises

@@ -11,7 +11,7 @@ use pyo3::types::{PyDict, PyString};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
+use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations::instruments::fixed_income::bond::{CallPut, CallPutSchedule};
@@ -281,9 +281,7 @@ crate::bindings::macros::wire_methods!(
 
 py_builder_setters!(PyConvertibleBondBuilder("ConvertibleBondBuilder", module = "finstack_quant.valuations.instruments._convertible") |slf| {
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     issue_date(value: &Bound<'_, PyAny>) {
         let issue_date = py_to_date(value)?;
     } => |b| b.issue_date(issue_date);
@@ -326,18 +324,14 @@ py_py_getters!(PyConvertibleBond("ConvertibleBond", module = "finstack_quant.val
     issue_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.issue_date);
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
     soft_call_trigger -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .soft_call_trigger
-            .as_ref()
-            .map(|t| serde_to_py(py, t))
-            .transpose()
+            .as_ref())
     };
     resolved_settlement -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .resolved_settlement
-            .as_ref()
-            .map(|claim| serde_to_py(py, claim))
-            .transpose()
+            .as_ref())
     };
     cashflow_spec -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.cashflow_spec);
 });

@@ -37,7 +37,7 @@ impl PyFxForward {
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]
     fn from_trade_date(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let params = crate::bindings::module_utils::py_to_serde::<
+        let params = crate::bindings::json_bridge::py_to_serde::<
             finstack_quant_valuations::instruments::fx::fx_forward::FxForwardTradeDateParams,
         >(params.py(), params, "FxForwardTradeDateParams")?;
         finstack_quant_valuations::instruments::fx::fx_forward::FxForward::from_trade_date(params)
@@ -122,7 +122,7 @@ impl PyFxOption {
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]
     fn european(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let params = crate::bindings::module_utils::py_to_serde::<
+        let params = crate::bindings::json_bridge::py_to_serde::<
             finstack_quant_valuations::instruments::fx::fx_option::FxOptionParams,
         >(params.py(), params, "FxOptionParams")?;
         finstack_quant_valuations::instruments::fx::fx_option::FxOption::european(params)
@@ -170,7 +170,7 @@ py_instrument_getters!(PyFxOption("FxOption", module = "finstack_quant.valuation
 py_builder_setters!(PyFxForwardBuilder("FxForwardBuilder", module = "finstack_quant.valuations.instruments._fx") |slf| {
     spot_basis(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::FxSpotBasis =
-            crate::bindings::module_utils::py_to_serde(value.py(), value, "FxSpotBasis")?;
+            crate::bindings::json_bridge::py_to_serde(value.py(), value, "FxSpotBasis")?;
     } => |b| b.spot_basis(spec);
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
     base_currency(value: &Bound<'_, PyAny>) {
@@ -182,9 +182,7 @@ py_builder_setters!(PyFxForwardBuilder("FxForwardBuilder", module = "finstack_qu
     maturity(value: &Bound<'_, PyAny>) {
         let maturity = py_to_date(value)?;
     } => |b| b.maturity(maturity);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     contract_rate(value: f64) => |b| b.contract_rate(value);
     domestic_discount_curve_id(value: &str) => |b| b.domestic_discount_curve_id(CurveId::new(value.to_string()));
     foreign_discount_curve_id(value: &str) => |b| b.foreign_discount_curve_id(CurveId::new(value.to_string()));
@@ -199,11 +197,11 @@ py_builder_setters!(PyFxForwardBuilder("FxForwardBuilder", module = "finstack_qu
 py_builder_setters!(PyFxOptionBuilder("FxOptionBuilder", module = "finstack_quant.valuations.instruments._fx") |slf| {
     delivery(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::fx_option::FxOptionDelivery =
-            crate::bindings::module_utils::py_to_serde(value.py(), value, "FxOptionDelivery")?;
+            crate::bindings::json_bridge::py_to_serde(value.py(), value, "FxOptionDelivery")?;
     } => |b| b.delivery(spec);
     spot_basis(value: &Bound<'_, PyAny>) {
         let spec: finstack_quant_valuations::instruments::fx::FxSpotBasis =
-            crate::bindings::module_utils::py_to_serde(value.py(), value, "FxSpotBasis")?;
+            crate::bindings::json_bridge::py_to_serde(value.py(), value, "FxSpotBasis")?;
     } => |b| b.spot_basis(spec);
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
     base_currency(value: &Bound<'_, PyAny>) {
@@ -218,7 +216,7 @@ py_builder_setters!(PyFxOptionBuilder("FxOptionBuilder", module = "finstack_quan
     } => |b| b.option_type(option_type);
     delta_convention(value: &Bound<'_, PyAny>) {
         let convention: FxDeltaConvention =
-            crate::bindings::module_utils::py_to_serde(value.py(), value, "FxDeltaConvention")?;
+            crate::bindings::json_bridge::py_to_serde(value.py(), value, "FxDeltaConvention")?;
     } => |b| b.delta_convention(convention);
     expiry(value: &Bound<'_, PyAny>) {
         let expiry = py_to_date(value)?;
@@ -226,9 +224,7 @@ py_builder_setters!(PyFxOptionBuilder("FxOptionBuilder", module = "finstack_quan
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     domestic_discount_curve_id(value: &str) => |b| b.domestic_discount_curve_id(CurveId::new(value.to_string()));
     foreign_discount_curve_id(value: &str) => |b| b.foreign_discount_curve_id(CurveId::new(value.to_string()));
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value.to_string()));

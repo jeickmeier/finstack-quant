@@ -4,7 +4,7 @@
 
 use pyo3::prelude::*;
 
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, opt_date_to_py, opt_py_to_date, py_to_date};
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     BalloonSpec, LiquidationSpec, PenaltyStep, PrepaymentPenalty, SpecialServicingSpec,
@@ -12,12 +12,6 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
 
 /// ``(through, pct)`` pairs of a step-down schedule as Python dates.
 type PenaltySteps<'py> = Vec<(Bound<'py, PyAny>, f64)>;
-
-fn opt_date(
-    value: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<finstack_quant_core::dates::Date>> {
-    value.map(py_to_date).transpose()
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "BalloonSpec")]
 #[pyclass(
@@ -135,7 +129,7 @@ impl PyPrepaymentPenalty {
     #[pyo3(text_signature = "(through=None)")]
     fn lockout(through: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
         Self::build(PrepaymentPenalty::Lockout {
-            through: opt_date(through)?,
+            through: opt_py_to_date(through)?,
         })
     }
 
@@ -146,7 +140,7 @@ impl PyPrepaymentPenalty {
     fn fixed(pct: f64, through: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
         Self::build(PrepaymentPenalty::Fixed {
             pct,
-            through: opt_date(through)?,
+            through: opt_py_to_date(through)?,
         })
     }
 
@@ -182,7 +176,7 @@ impl PyPrepaymentPenalty {
             discount_curve_id: discount_curve_id.map(Into::into),
             reinvestment_rate,
             floor_pct,
-            through: opt_date(through)?,
+            through: opt_py_to_date(through)?,
         })
     }
 
@@ -206,7 +200,7 @@ impl PyPrepaymentPenalty {
             | PrepaymentPenalty::YieldMaintenance { through, .. } => *through,
             PrepaymentPenalty::StepDown { .. } => None,
         };
-        through.map(|date| date_to_py(py, date)).transpose()
+        opt_date_to_py(py, through)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.specs", "PrepaymentPenalty.schedule")]

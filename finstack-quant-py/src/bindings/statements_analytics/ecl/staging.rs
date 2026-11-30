@@ -90,7 +90,7 @@ impl PyQualitativeFlags {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let inner: rust_ecl::QualitativeFlags =
-            crate::bindings::module_utils::fields_from_py(py, fields, "QualitativeFlags")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "QualitativeFlags")?;
         Ok(Self { inner })
     }
 }
@@ -135,7 +135,7 @@ impl PyStagingConfig {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let inner: rust_ecl::StagingConfig =
-            crate::bindings::module_utils::fields_from_py(py, fields, "StagingConfig")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "StagingConfig")?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }

@@ -438,11 +438,9 @@ py_getters!(PyCovenantWaiver("CovenantWaiver", module = "finstack_quant.covenant
 });
 py_py_getters!(PyCovenantWaiver("CovenantWaiver", module = "finstack_quant.covenants._spec") |s, py, 'py| {
     effective_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.effective_date);
-    expiry_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+    expiry_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
-        .expiry_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
+        .expiry_date);
 });
 serde_repr!(PyCovenantWaiver, "CovenantWaiver");
 
@@ -464,7 +462,7 @@ impl PyCovenantWaiver {
         Ok(Self::from_inner(CovenantWaiver {
             covenant_id,
             effective_date: py_to_date(effective_date)?,
-            expiry_date: expiry_date.map(py_to_date).transpose()?,
+            expiry_date: crate::bindings::date_utils::opt_py_to_date(expiry_date)?,
             amended_threshold,
             description,
         }))

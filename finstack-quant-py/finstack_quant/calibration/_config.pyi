@@ -1,6 +1,7 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/calibration/config.rs``."""
 
 from typing import Any
+from finstack_quant.core.currency import Currency
 
 class SolverConfig:
     """Root-finder settings shared by every bootstrap step.
@@ -146,13 +147,13 @@ class RateBounds:
         """
 
     @staticmethod
-    def for_currency(currency: str) -> RateBounds:
+    def for_currency(currency: Currency | str) -> RateBounds:
         """Conventional bounds for a currency.
 
         Parameters
         ----------
-        currency : str
-            ISO 4217 alphabetic code, for example ``"USD"``.
+        currency : Currency | str
+            Currency instance or ISO 4217 alphabetic code, for example ``"USD"``.
 
         Returns
         -------
@@ -163,6 +164,8 @@ class RateBounds:
         ------
         ValueError
             If ``currency`` is not a valid ISO 4217 code.
+        TypeError
+            If ``currency`` is neither a ``Currency`` nor a ``str``.
 
         Examples:
         --------

@@ -2,7 +2,7 @@
 
 pub(super) use crate::bindings::dataframe_utils::extract_opt_f64_vec;
 use crate::bindings::dataframe_utils::observation_iter;
-use crate::bindings::module_utils::py_to_json_value;
+use crate::bindings::json_bridge::py_to_json_value;
 use crate::errors::{core_to_py, display_to_py, type_error, value_error};
 use pyo3::prelude::*;
 use serde_json::Value;

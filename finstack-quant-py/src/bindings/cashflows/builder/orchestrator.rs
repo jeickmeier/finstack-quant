@@ -12,9 +12,10 @@ use crate::errors::core_to_py;
 use super::schedule::PyCashFlowSchedule;
 use super::specs::{
     PyAmortizationSpec, PyCouponType, PyFeeSpec, PyFixedCouponSpec, PyFloatingCouponSpec,
-    PyPrincipalExchange, PyStepUpCouponSpec, date_decimal_pairs,
+    PyPrincipalExchange, PyStepUpCouponSpec,
 };
 use crate::bindings::core::market_data::context::PyMarketContext;
+use crate::bindings::extract::date_decimal_pairs;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder")]
 #[pyclass(

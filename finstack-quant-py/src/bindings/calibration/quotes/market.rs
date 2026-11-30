@@ -1,14 +1,13 @@
 //! Inflation, cross-currency, CDS tranche, FX spot, and price quote Python bindings.
 
-use super::super::envelope::from_value;
 use super::rates_vol::{PyCdsQuote, PyRateQuote, PyVolQuote, extract_pillar};
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::scalars::extract_market_scalar;
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{self, extract_basis_points};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_calibration::api::market_datum::{FxSpotDatum, MarketDatum, PriceDatum};
@@ -257,7 +256,7 @@ impl PyFxSpotDatum {
     ) -> PyResult<Self> {
         let from = extract_currency(from_)?;
         let to = extract_currency(to)?;
-        let rate = crate::bindings::core::market_data::scalars::extract_f64(rate, "rate")?;
+        let rate = crate::bindings::extract::extract_f64(rate, "rate")?;
         Ok(Self {
             inner: FxSpotDatum::new(id, from, to, rate).map_err(core_to_py)?,
         })
@@ -366,6 +365,5 @@ pub(crate) fn extract_market_datum(
     if let Ok(datum) = obj.cast::<PyPriceDatum>() {
         return Ok(MarketDatum::Price(datum.borrow().inner.clone()));
     }
-    let value = py_to_json_value(py, obj, "market datum")?;
-    from_value(value, "market datum (expected {\"kind\": ..., ...})")
+    py_to_serde(py, obj, "market datum (expected {\"kind\": ..., ...})")
 }

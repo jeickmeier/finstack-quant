@@ -5,14 +5,15 @@ use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrume
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::extract::label;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::rates::inflation_cap_floor::{
     InflationCapFloor, InflationCapFloorBuilder,
 };
 use pyo3::prelude::*;
 
-use super::super::convert::{attributes_from_py, business_day_convention_from_py};
+use super::super::convert::attributes_from_py;
+use crate::bindings::core::dates::calendar::extract_business_day_convention;
 
 py_typed_instrument!(
     PyInflationCapFloor("InflationCapFloor"),
@@ -45,9 +46,7 @@ py_builder_setters!(PyInflationCapFloorBuilder("InflationCapFloorBuilder", modul
     rate_option_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "rate_option_type")?;
     } => |b| b.rate_option_type(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     strike(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::money::decimal_from_py(value)?;
     } => |b| b.strike(value);
@@ -67,7 +66,7 @@ py_builder_setters!(PyInflationCapFloorBuilder("InflationCapFloorBuilder", modul
         let value = py_to_serde(value.py(), value, "stub")?;
     } => |b| b.stub(value);
     business_day_convention(value: &Bound<'_, PyAny>) {
-        let value = business_day_convention_from_py(value, "business_day_convention")?;
+        let value = extract_business_day_convention(value)?;
     } => |b| b.business_day_convention(value);
     calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);

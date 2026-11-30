@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.currency import Currency
 
 __all__ = [
     "CdsConventionSpec",
@@ -1505,14 +1506,14 @@ class ConventionRegistry:
         """
         ...
 
-    def resolve_cds(self, currency: str, doc_clause: CdsDocClause) -> CdsConventionSpec:
+    def resolve_cds(self, currency: Currency | str, doc_clause: CdsDocClause) -> CdsConventionSpec:
         """
         Resolve the CDS schedule conventions for a currency and doc clause.
 
         Parameters
         ----------
-        currency : str
-            ISO-4217 code of the contract currency (``"USD"``, ``"EUR"``).
+        currency : Currency | str
+            Contract currency or ISO-4217 code (``"USD"``, ``"EUR"``).
         doc_clause : {"cr14", "mr14", "mm14", "xr14", "isda_na", "isda_eu", "isda_as", "isda_au", "isda_nz", "custom"}
             ISDA doc clause or family name. The 2014 clauses map to the
             currency's primary family; ``"isda_na"`` is the SNAC /
@@ -1527,6 +1528,8 @@ class ConventionRegistry:
         ------
         ValueError
             If ``currency`` or ``doc_clause`` is not recognised.
+        TypeError
+            If ``currency`` is neither a ``Currency`` nor a ``str``.
         KeyError
             If no convention exists for the resolved family.
 
@@ -1538,14 +1541,14 @@ class ConventionRegistry:
         """
         ...
 
-    def primary_cds_family(self, currency: str) -> str | None:
+    def primary_cds_family(self, currency: Currency | str) -> str | None:
         """
         Return the primary CDS convention family for a currency.
 
         Parameters
         ----------
-        currency : str
-            ISO-4217 code (``"USD"`` -> ``"isda_na"``, ``"EUR"`` -> ``"isda_eu"``).
+        currency : Currency | str
+            Currency instance or ISO-4217 code (``"USD"`` -> ``"isda_na"``, ``"EUR"`` -> ``"isda_eu"``).
 
         Returns
         -------
@@ -1556,6 +1559,8 @@ class ConventionRegistry:
         ------
         ValueError
             If ``currency`` is not a valid ISO-4217 code.
+        TypeError
+            If ``currency`` is neither a ``Currency`` nor a ``str``.
 
         Examples
         --------

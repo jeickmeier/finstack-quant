@@ -4,7 +4,7 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::InstrumentId;
@@ -60,9 +60,7 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
     id(value: &str) {
         let value = InstrumentId::new(value);
     } => |b| b.id(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     side(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);

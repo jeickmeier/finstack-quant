@@ -292,7 +292,7 @@ impl PyDcfOptions {
         text_signature = "(*, mid_year_convention=False, equity_bridge=None, shares_outstanding=None, valuation_discounts=None, exit_multiple_metric_node=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
-        let inner = crate::bindings::module_utils::fields_from_py(py, fields, "DcfOptions")?;
+        let inner = crate::bindings::json_bridge::fields_from_py(py, fields, "DcfOptions")?;
         Ok(Self { inner })
     }
 }

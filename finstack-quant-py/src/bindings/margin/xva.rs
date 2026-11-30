@@ -1,12 +1,12 @@
 //! Python wrappers for XVA types (CVA/DVA/FVA configuration and results).
 
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dates_from_py, dates_to_pylist, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::parse_currency;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_margin::xva::types as xva;
@@ -178,14 +178,8 @@ impl PyExposureProfile {
     #[pyo3(signature = (**fields))]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.__init__")]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let fields = fields.map_or_else(|| Ok(PyDict::new(py)), |fields| fields.copy())?;
-        if let Some(diagnostics) = fields.get_item("diagnostics")?
-            && let Ok(diagnostics) = diagnostics.cast::<PyExposureDiagnostics>()
-        {
-            fields.set_item("diagnostics", serde_to_py(py, &diagnostics.borrow().inner)?)?;
-        }
         let inner: xva::ExposureProfile =
-            crate::bindings::module_utils::fields_from_py(py, Some(&fields), "ExposureProfile")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "ExposureProfile")?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self::from_inner(inner))
     }
@@ -196,7 +190,7 @@ impl PyExposureProfile {
     fn from_dataframe(
         frame: &Bound<'_, PyAny>,
         as_of: Option<&Bound<'_, PyAny>>,
-        currency: Option<&str>,
+        currency: Option<&Bound<'_, PyAny>>,
         basis: Option<&Bound<'_, PyAny>>,
         diagnostics: Option<&Bound<'_, PyAny>>,
         time_col: Option<&str>,
@@ -227,7 +221,7 @@ impl PyExposureProfile {
             )?;
         }
         if let Some(currency) = currency {
-            fields.set_item("currency", currency)?;
+            fields.set_item("currency", extract_currency(currency)?.to_string())?;
         }
         if let Some(basis) = basis {
             fields.set_item("basis", basis)?;
@@ -481,7 +475,7 @@ impl PyImProjectionSpec {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProjectionSpec.__init__")]
     fn new(
         as_of: &Bound<'_, PyAny>,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         netting_set: &super::types::PyNettingSetId,
         scope_source: String,
         dates: Vec<Bound<'_, PyAny>>,
@@ -490,7 +484,7 @@ impl PyImProjectionSpec {
         Ok(Self {
             inner: mva::ImProjectionSpec {
                 as_of: py_to_date(as_of)?,
-                currency: parse_currency(currency)?,
+                currency: extract_currency(currency)?,
                 netting_set: netting_set.inner.clone(),
                 scope_source,
                 dates: dates_from_py(&dates)?,
@@ -581,7 +575,7 @@ impl PyImProfile {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.__init__")]
     fn new(
         as_of: &Bound<'_, PyAny>,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         netting_set: &super::types::PyNettingSetId,
         source_id: String,
         dates: Vec<Bound<'_, PyAny>>,
@@ -589,7 +583,7 @@ impl PyImProfile {
     ) -> PyResult<Self> {
         let inner = mva::ImProfile {
             as_of: py_to_date(as_of)?,
-            currency: parse_currency(currency)?,
+            currency: extract_currency(currency)?,
             basis: mva::ImProjectionBasis::External {
                 source_id,
                 netting_set: netting_set.inner.clone(),

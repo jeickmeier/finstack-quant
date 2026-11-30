@@ -1,5 +1,6 @@
 //! Python bindings for `finstack_quant_core::types`.
 
+use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::macros::{label_enum, py_getters, serde_repr, typed_or_label, wire_methods};
 use crate::errors::{core_to_py, type_error};
 use finstack_quant_core::types::{Attributes, Bps, CreditRating, Rate};
@@ -36,17 +37,6 @@ impl PyRate {
     pub(crate) fn from_inner(inner: Rate) -> Self {
         Self { inner }
     }
-}
-
-/// Extract a numeric rate input as `f64`, rejecting `bool` (a Python `int`
-/// subclass) so `True` never becomes a rate of one.
-fn numeric_rate_input(value: &Bound<'_, PyAny>, what: &str) -> PyResult<f64> {
-    if crate::bindings::dataframe_utils::is_bool_scalar(value) {
-        return Err(type_error(format!("{what} must be a number, not bool")));
-    }
-    value
-        .extract::<f64>()
-        .map_err(|_| type_error(format!("{what} must be a number")))
 }
 
 impl Hash for PyRate {
@@ -88,7 +78,7 @@ impl PyRate {
     #[classmethod]
     #[pyo3(text_signature = "($cls, percent)")]
     fn from_percent(_cls: &Bound<'_, PyType>, percent: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Rate::from_percent(numeric_rate_input(percent, "percent")?)
+        Rate::from_percent(extract_real_f64(percent, "percent")?)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -97,7 +87,7 @@ impl PyRate {
     #[classmethod]
     #[pyo3(text_signature = "($cls, bp)")]
     fn from_bp(_cls: &Bound<'_, PyType>, bp: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Rate::from_bp(numeric_rate_input(bp, "bp")?)
+        Rate::from_bp(extract_real_f64(bp, "bp")?)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -151,7 +141,7 @@ impl PyRate {
     }
 
     fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let rhs = numeric_rate_input(rhs, "scalar")?;
+        let rhs = extract_real_f64(rhs, "scalar")?;
         self.inner
             .checked_mul(rhs)
             .map(Self::from_inner)
@@ -163,7 +153,7 @@ impl PyRate {
     }
 
     fn __truediv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let rhs = numeric_rate_input(rhs, "divisor")?;
+        let rhs = extract_real_f64(rhs, "divisor")?;
         self.inner
             .checked_div(rhs)
             .map(Self::from_inner)
@@ -240,7 +230,7 @@ impl PyBps {
     #[new]
     #[pyo3(text_signature = "(bp)")]
     fn new(bp: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let bp = numeric_rate_input(bp, "bp")?;
+        let bp = extract_real_f64(bp, "bp")?;
         Bps::try_new(bp).map(Self::from_inner).map_err(core_to_py)
     }
 

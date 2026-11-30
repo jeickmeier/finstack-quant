@@ -30,7 +30,7 @@ impl PyFxSwap {
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]
     fn from_trade_date(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let params: FxSwapTradeDateParams = crate::bindings::module_utils::py_to_serde(
+        let params: FxSwapTradeDateParams = crate::bindings::json_bridge::py_to_serde(
             params.py(),
             params,
             "FxSwapTradeDateParams",
@@ -85,9 +85,7 @@ py_builder_setters!(PyFxSwapBuilder("FxSwapBuilder", module = "finstack_quant.va
     far_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.far_date(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     domestic_discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.domestic_discount_curve_id(value);

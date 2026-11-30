@@ -238,7 +238,7 @@ fn parse_params(
     let Some(params) = params else {
         return Ok(IndexMap::new());
     };
-    let value = crate::bindings::module_utils::py_to_json_value(py, params, "forecast params")?;
+    let value = crate::bindings::json_bridge::py_to_json_value(py, params, "forecast params")?;
     match value {
         serde_json::Value::Object(map) => Ok(map
             .into_iter()

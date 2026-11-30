@@ -4,52 +4,15 @@ use finstack_quant_core::math::linalg;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 
-use crate::bindings::dataframe_utils::{
-    NumericSequence, extract_2d_f64, extract_f64_vec, extract_numeric_sequence,
-};
-use crate::errors::{CholeskyError, cholesky_err, core_to_py, value_error};
-
-/// Extract a matrix in logical row-major order regardless of NumPy strides.
-pub(super) fn extract_matrix(matrix: &Bound<'_, PyAny>) -> PyResult<(Vec<f64>, usize, usize)> {
-    if let Some(mat) = extract_2d_f64(matrix, "matrix")? {
-        return Ok(mat);
-    }
-    let rows = match extract_numeric_sequence(matrix, "matrix")? {
-        NumericSequence::Rows(rows) => rows,
-        NumericSequence::Flat(values) if values.is_empty() => return Ok((values, 0, 0)),
-        NumericSequence::Flat(_) => {
-            return Err(value_error(
-                "expected a rectangular nested list or 2-D array",
-            ));
-        }
-    };
-    let nrows = rows.len();
-    let ncols = rows.first().map_or(0, Vec::len);
-    if let Some((i, row)) = rows.iter().enumerate().find(|(_, row)| row.len() != ncols) {
-        return Err(value_error(format!(
-            "Row {i} has length {} but expected {ncols} (ragged matrix)",
-            row.len()
-        )));
-    }
-    Ok((rows.into_iter().flatten().collect(), nrows, ncols))
-}
-
-/// Extract an n×n matrix from a NumPy array or a nested list.
-fn square_matrix(matrix: &Bound<'_, PyAny>) -> PyResult<(Vec<f64>, usize)> {
-    let (flat, rows, cols) = extract_matrix(matrix)?;
-    if rows != cols {
-        return Err(crate::errors::value_error(format!(
-            "Matrix must be square, got {rows}x{cols}"
-        )));
-    }
-    Ok((flat, rows))
-}
+use crate::bindings::dataframe_utils::extract_f64_vec;
+use crate::bindings::matrix_input::{extract_rectangular_matrix, extract_square_matrix_inferred};
+use crate::errors::{CholeskyError, cholesky_err, core_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "cholesky_decomposition")]
 #[pyfunction]
 #[pyo3(text_signature = "(matrix)")]
 fn cholesky_decomposition(py: Python<'_>, matrix: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
-    let (flat, n) = square_matrix(matrix)?;
+    let (flat, n) = extract_square_matrix_inferred(matrix, "matrix")?;
     let result = py
         .detach(|| linalg::cholesky_decomposition(&flat, n))
         .map_err(cholesky_err)?;
@@ -64,7 +27,7 @@ fn cholesky_solve(
     chol: &Bound<'_, PyAny>,
     b: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<f64>> {
-    let (flat, _) = square_matrix(chol)?;
+    let (flat, _) = extract_square_matrix_inferred(chol, "matrix")?;
     let b = extract_f64_vec(b, "b")?;
     let mut x = vec![0.0; b.len()];
     py.detach(|| linalg::cholesky_solve(&flat, &b, &mut x))
@@ -80,7 +43,7 @@ fn apply_lower_triangular(
     l: &Bound<'_, PyAny>,
     z: &Bound<'_, PyAny>,
 ) -> PyResult<Vec<f64>> {
-    let (flat, n) = square_matrix(l)?;
+    let (flat, n) = extract_square_matrix_inferred(l, "matrix")?;
     let z = extract_f64_vec(z, "z")?;
     py.detach(|| linalg::apply_lower_triangular(&flat, n, &z))
         .map_err(core_to_py)
@@ -93,8 +56,8 @@ fn apply_lower_triangular_many<'py>(
     l: &Bound<'_, PyAny>,
     z: &Bound<'_, PyAny>,
 ) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
-    let (factor, n) = square_matrix(l)?;
-    let (draws, rows, cols) = extract_matrix(z)?;
+    let (factor, n) = extract_square_matrix_inferred(l, "matrix")?;
+    let (draws, rows, cols) = extract_rectangular_matrix(z, "matrix")?;
     if cols != n {
         return Err(crate::errors::value_error(format!(
             "each observation row must have {n} entries, got {cols}"
@@ -115,7 +78,7 @@ fn symmetric_eigen(
     py: Python<'_>,
     matrix: &Bound<'_, PyAny>,
 ) -> PyResult<(Vec<f64>, Vec<Vec<f64>>)> {
-    let (flat, n) = square_matrix(matrix)?;
+    let (flat, n) = extract_square_matrix_inferred(matrix, "matrix")?;
     let (values, vectors) = py
         .detach(|| linalg::symmetric_eigen(&flat, n))
         .map_err(cholesky_err)?;
@@ -130,7 +93,7 @@ fn ledoit_wolf_shrinkage(
     py: Python<'_>,
     observations: &Bound<'_, PyAny>,
 ) -> PyResult<(Vec<Vec<f64>>, f64)> {
-    let (flat, t, n) = extract_matrix(observations)?;
+    let (flat, t, n) = extract_rectangular_matrix(observations, "matrix")?;
     let result = py
         .detach(|| linalg::ledoit_wolf_shrinkage(&flat, t, n))
         .map_err(core_to_py)?;

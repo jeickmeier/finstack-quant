@@ -1,6 +1,7 @@
 //! Python wrappers for margin calculators (VM + IM result types).
 
 use super::types::{PyCsaSpec, PyImMethodology};
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{
@@ -137,10 +138,10 @@ impl PyVmCalculator {
         &self,
         exposure: f64,
         posted_collateral: f64,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyVmResult> {
-        let ccy: Currency = currency.parse().map_err(crate::errors::core_to_py)?;
+        let ccy = extract_currency(currency)?;
         let exp = Money::new(exposure, ccy).map_err(core_to_py)?;
         let posted = Money::new(posted_collateral, ccy).map_err(core_to_py)?;
         let as_of = py_to_date(as_of)?;

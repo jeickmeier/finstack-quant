@@ -55,9 +55,7 @@ py_instrument_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finsta
 
 py_builder_setters!(PyCreditDefaultSwapBuilder("CreditDefaultSwapBuilder", module = "finstack_quant.valuations.instruments._credit.cds") |slf| {
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     side(value: &str) {
         let side = parse_label(value, "side")?;
     } => |b| b.side(side);
@@ -99,17 +97,13 @@ py_py_getters!(PyCreditDefaultSwap("CreditDefaultSwap", module = "finstack_quant
             .transpose()
     };
     protection_effective_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .protection_effective_date
-            .map(|d| date_to_py(py, d))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .protection_effective_date)
     };
     protection_start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.protection_start());
     margin_spec -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .margin_spec
-            .as_ref()
-            .map(|spec| crate::bindings::json_bridge::serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
 });

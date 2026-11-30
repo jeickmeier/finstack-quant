@@ -11,7 +11,7 @@
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     self as sc, OasConfig, OasResult, ScenarioGrid, ScenarioTable, StructuredCredit, TrancheMetrics,

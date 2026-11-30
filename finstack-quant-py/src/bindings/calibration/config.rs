@@ -1,7 +1,7 @@
 //! Typed calibration settings: `CalibrationConfig`, `SolverConfig`, `ValidationConfig`, `RateBounds`.
 
+use crate::bindings::json_bridge::{fields_from_py, py_to_json_value};
 use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::{fields_from_py, py_to_json_value};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_calibration::validation::{RateBounds, ValidationConfig};
@@ -113,8 +113,8 @@ impl PyRateBounds {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._config", "RateBounds.for_currency")]
     #[staticmethod]
     #[pyo3(text_signature = "(currency)")]
-    fn for_currency(currency: &str) -> PyResult<Self> {
-        let currency = crate::bindings::module_utils::parse_currency(currency)?;
+    fn for_currency(currency: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let currency = crate::bindings::core::currency::extract_currency(currency)?;
         Ok(Self::from_inner(RateBounds::for_currency(currency)))
     }
 

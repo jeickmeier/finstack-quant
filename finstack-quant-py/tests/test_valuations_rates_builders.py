@@ -229,9 +229,9 @@ def test_builder_names_missing_field() -> None:
 
 
 def test_money_inputs_take_only_money() -> None:
-    with pytest.raises(TypeError, match=r"notional: expected finstack_quant\.core\.money\.Money, got float"):
+    with pytest.raises(TypeError, match=r"'float' object is not an instance of 'Money'"):
         InterestRateSwap.builder().notional(1_000_000.0)
-    with pytest.raises(TypeError, match=r"notional: expected finstack_quant\.core\.money\.Money"):
+    with pytest.raises(TypeError, match=r"'float' object is not an instance of 'Money'"):
         Bond.zero_coupon("ZC", 1_000_000.0, "2024-01-01", "2029-01-01", "periodic(1)", "USD-OIS")
 
 

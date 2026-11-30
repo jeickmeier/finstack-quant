@@ -5,7 +5,7 @@ use super::report::PyCalibrationValidationReport;
 use super::result::PyCalibrationResult;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::extract::extract_instrument;
-use crate::bindings::module_utils::py_to_json_value;
+use crate::bindings::json_bridge::py_to_json_value;
 use crate::errors::{calibration_envelope_to_py, calibration_execute_to_py};
 use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;

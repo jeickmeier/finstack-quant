@@ -16,7 +16,7 @@ pub(super) fn validate_instrument_json(
     let envelope = if let Ok(text) = json.cast::<PyString>() {
         InstrumentEnvelopeInput::Json(text.to_str()?)
     } else if json.is_instance_of::<PyDict>() {
-        InstrumentEnvelopeInput::Mapping(crate::bindings::module_utils::py_to_json_value(
+        InstrumentEnvelopeInput::Mapping(crate::bindings::json_bridge::py_to_json_value(
             py,
             json,
             "instrument",
@@ -28,7 +28,7 @@ pub(super) fn validate_instrument_json(
     };
     let overrides = metric_pricing_overrides
         .map(|patch| {
-            crate::bindings::module_utils::py_to_serde(
+            crate::bindings::json_bridge::py_to_serde(
                 py,
                 patch.as_any(),
                 "metric_pricing_overrides",
@@ -47,7 +47,7 @@ pub(super) fn instrument_envelope_from_spec<'py>(
     type_tag: &str,
     spec: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec = crate::bindings::module_utils::py_to_json_value(py, spec, "spec")?;
+    let spec = crate::bindings::json_bridge::py_to_json_value(py, spec, "spec")?;
     let envelope = finstack_quant_valuations::pricer::instrument_envelope_from_spec(type_tag, spec)
         .map_err(crate::errors::core_to_py)?;
     crate::bindings::json_bridge::serde_to_py(py, &envelope)

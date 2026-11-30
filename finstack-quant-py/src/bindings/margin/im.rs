@@ -8,11 +8,11 @@ use super::frame::sensitivity_rows;
 use super::im_curvature::PySimmCurvatureSensitivity;
 use super::types::{PyEligibleCollateralSchedule, extract_asset_class};
 use crate::bindings::core::config::PyFinstackConfig;
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::parse_label;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
-use crate::bindings::module_utils::parse_currency;
 use crate::errors::core_to_py;
 use finstack_quant_margin as fm;
 use pyo3::prelude::*;
@@ -44,18 +44,21 @@ impl PySimmSensitivities {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.__init__")]
     #[new]
     #[pyo3(signature = (base_currency))]
-    fn new(base_currency: &str) -> PyResult<Self> {
+    fn new(base_currency: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
-            inner: fm::types::SimmSensitivities::new(parse_currency(base_currency)?),
+            inner: fm::types::SimmSensitivities::new(extract_currency(base_currency)?),
         })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.from_dataframe")]
     #[staticmethod]
     #[pyo3(signature = (frame, base_currency))]
-    fn from_dataframe(frame: &Bound<'_, PyAny>, base_currency: &str) -> PyResult<Self> {
+    fn from_dataframe(
+        frame: &Bound<'_, PyAny>,
+        base_currency: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
         let inner = fm::types::SimmSensitivities::from_rows(
-            parse_currency(base_currency)?,
+            extract_currency(base_currency)?,
             &sensitivity_rows(frame)?,
         )
         .map_err(core_to_py)?;
@@ -64,17 +67,27 @@ impl PySimmSensitivities {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_ir_delta")]
     #[pyo3(signature = (currency, tenor, amount))]
-    fn add_ir_delta(&mut self, currency: &str, tenor: &str, amount: f64) -> PyResult<()> {
+    fn add_ir_delta(
+        &mut self,
+        currency: &Bound<'_, PyAny>,
+        tenor: &str,
+        amount: f64,
+    ) -> PyResult<()> {
         self.inner
-            .add_ir_delta(parse_currency(currency)?, tenor, amount);
+            .add_ir_delta(extract_currency(currency)?, tenor, amount);
         Ok(())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_ir_vega")]
     #[pyo3(signature = (currency, tenor, amount))]
-    fn add_ir_vega(&mut self, currency: &str, tenor: &str, amount: f64) -> PyResult<()> {
+    fn add_ir_vega(
+        &mut self,
+        currency: &Bound<'_, PyAny>,
+        tenor: &str,
+        amount: f64,
+    ) -> PyResult<()> {
         self.inner
-            .add_ir_vega(parse_currency(currency)?, tenor, amount);
+            .add_ir_vega(extract_currency(currency)?, tenor, amount);
         Ok(())
     }
 
@@ -134,16 +147,21 @@ impl PySimmSensitivities {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_fx_delta")]
     #[pyo3(signature = (currency, amount))]
-    fn add_fx_delta(&mut self, currency: &str, amount: f64) -> PyResult<()> {
-        self.inner.add_fx_delta(parse_currency(currency)?, amount);
+    fn add_fx_delta(&mut self, currency: &Bound<'_, PyAny>, amount: f64) -> PyResult<()> {
+        self.inner.add_fx_delta(extract_currency(currency)?, amount);
         Ok(())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.add_fx_vega")]
     #[pyo3(signature = (ccy1, ccy2, amount))]
-    fn add_fx_vega(&mut self, ccy1: &str, ccy2: &str, amount: f64) -> PyResult<()> {
+    fn add_fx_vega(
+        &mut self,
+        ccy1: &Bound<'_, PyAny>,
+        ccy2: &Bound<'_, PyAny>,
+        amount: f64,
+    ) -> PyResult<()> {
         self.inner
-            .add_fx_vega(parse_currency(ccy1)?, parse_currency(ccy2)?, amount);
+            .add_fx_vega(extract_currency(ccy1)?, extract_currency(ccy2)?, amount);
         Ok(())
     }
 
@@ -179,11 +197,15 @@ impl PySimmSensitivities {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.scaled_to_currency")]
     #[pyo3(signature = (target_currency, fx_rate))]
-    fn scaled_to_currency(&self, target_currency: &str, fx_rate: f64) -> PyResult<Self> {
+    fn scaled_to_currency(
+        &self,
+        target_currency: &Bound<'_, PyAny>,
+        fx_rate: f64,
+    ) -> PyResult<Self> {
         Ok(Self {
             inner: self
                 .inner
-                .scaled_to_currency(parse_currency(target_currency)?, fx_rate),
+                .scaled_to_currency(extract_currency(target_currency)?, fx_rate),
         })
     }
 
@@ -297,10 +319,10 @@ impl PySimmCalculator {
         &self,
         py: Python<'_>,
         sensitivities: &PySimmSensitivities,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyImResult> {
-        let ccy = parse_currency(currency)?;
+        let ccy = extract_currency(currency)?;
         let as_of = py_to_date(as_of)?;
         let inner = py
             .detach(|| {
@@ -364,12 +386,12 @@ impl PyScheduleImCalculator {
     fn calculate_for_notional(
         &self,
         notional: f64,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         asset_class: &str,
         maturity_years: f64,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyImResult> {
-        let ccy = parse_currency(currency)?;
+        let ccy = extract_currency(currency)?;
         let as_of = py_to_date(as_of)?;
         let asset_class = parse_label(asset_class, "asset_class")?;
         Ok(PyImResult::from_inner(
@@ -389,10 +411,10 @@ impl PyScheduleImCalculator {
     fn calculate_netting_set_with_ngr(
         &self,
         positions: Vec<(f64, f64, String, f64)>,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<Option<PyImResult>> {
-        let ccy = parse_currency(currency)?;
+        let ccy = extract_currency(currency)?;
         let as_of = py_to_date(as_of)?;
         let money_positions: Vec<_> = positions
             .into_iter()
@@ -475,12 +497,12 @@ impl PyHaircutImCalculator {
     fn calculate_for_collateral(
         &self,
         collateral_value: f64,
-        currency: &str,
+        currency: &Bound<'_, PyAny>,
         asset_class: &Bound<'_, PyAny>,
         currency_mismatch: bool,
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyImResult> {
-        let ccy = parse_currency(currency)?;
+        let ccy = extract_currency(currency)?;
         let as_of = py_to_date(as_of)?;
         Ok(PyImResult::from_inner(
             self.inner

@@ -3,10 +3,7 @@
 use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::date_utils::date_to_py;
 use crate::bindings::json_bridge::serde_to_py;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::TrancheCashflows;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_cashflows", "TrancheCashflows")]
@@ -30,16 +27,7 @@ crate::bindings::macros::wire_methods!(
     to_dict
 );
 
-/// Convert dated flows to ``(datetime.date, Money)`` pairs.
-fn flows_to_py<'py>(
-    py: Python<'py>,
-    flows: &[(Date, Money)],
-) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-    flows
-        .iter()
-        .map(|(date, amount)| Ok((date_to_py(py, *date)?, PyMoney::from_inner(*amount))))
-        .collect()
-}
+use crate::bindings::extract::date_money_to_py as flows_to_py;
 
 #[pymethods]
 impl PyTrancheCashflows {

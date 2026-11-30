@@ -10,10 +10,10 @@
 
 use crate::bindings::core::market_data::curves::PyVolSurface;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use finstack_quant_models::volatility::arbitrage::{

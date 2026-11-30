@@ -368,15 +368,7 @@ impl PyMoney {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.round")]
     #[pyo3(text_signature = "($self, scale, mode)")]
     fn round(&self, scale: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if crate::bindings::dataframe_utils::is_bool_scalar(scale)
-            || !scale.is_instance_of::<PyInt>()
-        {
-            return Err(type_error("rounding scale must be an int"));
-        }
-        let requested: i64 = scale.extract()?;
-        let scale = u32::try_from(requested).map_err(|_| {
-            crate::errors::value_error(format!("rounding scale must be in 0..=28, got {requested}"))
-        })?;
+        let scale = crate::bindings::extract::extract_scale(scale, "rounding scale")?;
         self.inner
             .round(scale, extract_rounding_mode(mode)?)
             .map(Self::from_inner)

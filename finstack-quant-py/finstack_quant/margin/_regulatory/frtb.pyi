@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.enums import NettingSetId
 
@@ -159,8 +160,8 @@ class FrtbSensitivities:
 
     Parameters
     ----------
-    base_currency : str
-        Reporting / base currency ISO code (required).
+    base_currency : Currency | str
+        Reporting / base currency or ISO code (required).
 
     Examples
     --------
@@ -168,14 +169,14 @@ class FrtbSensitivities:
     >>> sens.add_girr_delta("USD", "USD-OIS", "5Y", 100_000.0)
     """
 
-    def __init__(self, base_currency: str) -> None:
+    def __init__(self, base_currency: Currency | str) -> None:
         """
         Create an empty FRTB sensitivity set in one reporting currency.
 
         Parameters
         ----------
-        base_currency : str
-            Required recognized ISO-4217 currency code used for all SBA sensitivities
+        base_currency : Currency | str
+            Required reporting currency or recognized ISO-4217 code used for all SBA sensitivities
             and capital amounts.
 
         Raises
@@ -238,7 +239,7 @@ class FrtbSensitivities:
         ...
 
     @staticmethod
-    def from_dataframe(frame: pd.DataFrame | pl.DataFrame | Any, base_currency: str) -> FrtbSensitivities:
+    def from_dataframe(frame: pd.DataFrame | pl.DataFrame | Any, base_currency: Currency | str) -> FrtbSensitivities:
         """
         Bulk-load sensitivities from the long-format table ``to_arrow`` /
         ``to_pandas`` emits.
@@ -256,7 +257,7 @@ class FrtbSensitivities:
             pairs; ``rrao`` rows carry ``exotic_notional`` /
             ``other_notional``; each ``drc`` row is one default-risk
             position (a missing ``pnl_adjustment`` reads as ``0.0``).
-        base_currency : str
+        base_currency : Currency | str
             Reporting currency of every ``amount`` (the table does not
             carry it).
 
@@ -320,13 +321,13 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_girr_delta(self, currency: str, curve_id: str, tenor: str, amount: float) -> None:
+    def add_girr_delta(self, currency: Currency | str, curve_id: str, tenor: str, amount: float) -> None:
         """Add an ordinary GIRR yield delta at one qualified curve vertex.
 
         Parameters
         ----------
-        currency : str
-            ISO-4217 risk currency used to select the GIRR currency bucket.
+        currency : Currency | str
+            Risk currency or ISO-4217 code used to select the GIRR currency bucket.
         curve_id : str
             Exact yield curve identifier, such as USD-OIS or USD-SOFR-3M.
         tenor : str
@@ -345,7 +346,7 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_girr_inflation_delta(self, currency: str, amount: float) -> None:
+    def add_girr_inflation_delta(self, currency: Currency | str, amount: float) -> None:
         """
         Add a GIRR inflation delta sensitivity.
 
@@ -353,7 +354,7 @@ class FrtbSensitivities:
         ----------
         amount : float
             Base-currency P&L per 1 percentage point of inflation shift.
-        currency : str
+        currency : Currency | str
             Currency of the inflation curve; identifies the shocked risk factor.
         Raises
         ------
@@ -368,7 +369,7 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_girr_xccy_basis_delta(self, currency: str, amount: float) -> None:
+    def add_girr_xccy_basis_delta(self, currency: Currency | str, amount: float) -> None:
         """
         Add a GIRR cross-currency basis delta sensitivity.
 
@@ -376,7 +377,7 @@ class FrtbSensitivities:
         ----------
         amount : float
             Base-currency P&L per 1 percentage point of basis shift.
-        currency : str
+        currency : Currency | str
             Currency whose basis moves; identifies the shocked risk factor.
         Raises
         ------
@@ -684,15 +685,15 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_fx_delta(self, ccy1: str, ccy2: str, amount: float) -> None:
+    def add_fx_delta(self, ccy1: Currency | str, ccy2: Currency | str, amount: float) -> None:
         """
         Add an FX delta sensitivity for the pair (ccy1, ccy2).
 
         Parameters
         ----------
-        ccy1 : str
+        ccy1 : Currency | str
             First currency in the FX pair.
-        ccy2 : str
+        ccy2 : Currency | str
             Second currency in the FX pair.
         amount : float
             Base-currency P&L per 1 percentage point move in the exchange
@@ -792,7 +793,9 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_girr_vega(self, currency: str, option_maturity: str, underlying_tenor: str, amount: float) -> None:
+    def add_girr_vega(
+        self, currency: Currency | str, option_maturity: str, underlying_tenor: str, amount: float
+    ) -> None:
         """
         Add a GIRR vega sensitivity.
 
@@ -804,8 +807,8 @@ class FrtbSensitivities:
             Underlying swap tenor label such as ``"5Y"``.
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
-        currency : str
-            Currency code; identifies the shocked risk factor.
+        currency : Currency | str
+            Currency or ISO code; identifies the shocked risk factor.
 
         Raises
         ------
@@ -835,15 +838,15 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_fx_vega(self, ccy1: str, ccy2: str, maturity: str, amount: float) -> None:
+    def add_fx_vega(self, ccy1: Currency | str, ccy2: Currency | str, maturity: str, amount: float) -> None:
         """
         Add an FX vega sensitivity.
 
         Parameters
         ----------
-        ccy1 : str
+        ccy1 : Currency | str
             First currency in the FX pair.
-        ccy2 : str
+        ccy2 : Currency | str
             Second currency in the FX pair.
         maturity : str
             Option maturity label such as ``"1Y"``.
@@ -857,7 +860,7 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_girr_curvature(self, currency: str, cvr_up: float, cvr_down: float) -> None:
+    def add_girr_curvature(self, currency: Currency | str, cvr_up: float, cvr_down: float) -> None:
         """
         Add a GIRR curvature sensitivity.
 
@@ -869,8 +872,8 @@ class FrtbSensitivities:
         cvr_down : float
             Curvature risk position under the downward rate shock, in base
             currency.
-        currency : str
-            Currency code; identifies the shocked risk factor.
+        currency : Currency | str
+            Currency or ISO code; identifies the shocked risk factor.
 
         Raises
         ------
@@ -900,15 +903,15 @@ class FrtbSensitivities:
         """
         ...
 
-    def add_fx_curvature(self, ccy1: str, ccy2: str, cvr_up: float, cvr_down: float) -> None:
+    def add_fx_curvature(self, ccy1: Currency | str, ccy2: Currency | str, cvr_up: float, cvr_down: float) -> None:
         """
         Add an FX curvature sensitivity.
 
         Parameters
         ----------
-        ccy1 : str
+        ccy1 : Currency | str
             First currency in the FX pair.
-        ccy2 : str
+        ccy2 : Currency | str
             Second currency in the FX pair.
         cvr_up : float
             Curvature risk position under the upward FX shock.

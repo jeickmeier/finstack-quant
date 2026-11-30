@@ -1,7 +1,7 @@
 //! Python bindings for lightweight strategy allocation.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::extract::extract_records;
+use crate::bindings::extract::extract_typed_or_records;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -160,11 +160,10 @@ tabular_methods!(
 #[pyfunction]
 #[pyo3(text_signature = "(spec)")]
 fn allocate_weights(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyWeightAllocationResult> {
-    let spec = if let Ok(typed) = spec.cast::<PyWeightAllocationSpec>() {
-        typed.try_borrow()?.inner.clone()
-    } else {
-        extract_records(py, spec, "spec")?
-    };
+    let spec: WeightAllocationSpec =
+        extract_typed_or_records::<PyWeightAllocationSpec, _>(py, spec, "spec", |s| {
+            s.inner.clone()
+        })?;
     let inner = py
         .detach(move || finstack_quant_portfolio::allocation::allocate_weights(&spec))
         .map_err(portfolio_to_py)?;

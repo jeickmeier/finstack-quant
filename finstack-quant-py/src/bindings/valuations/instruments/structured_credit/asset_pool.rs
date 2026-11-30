@@ -3,8 +3,8 @@ use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
-use crate::bindings::valuations::convert::{money_from_py, typed_list_from_py};
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
+use crate::bindings::valuations::convert::typed_list_from_py;
 use crate::bindings::valuations::instruments::revolving_credit::PyRevolvingCredit;
 use crate::bindings::valuations::instruments::{PyBond, PyTermLoan};
 use crate::errors::core_to_py;
@@ -122,17 +122,15 @@ impl PyAssetPool {
     )]
     fn with_reserve(
         &self,
-        reserve_account: &Bound<'_, PyAny>,
+        reserve_account: &PyMoney,
         reserve_account_rate: f64,
-        reserve_target: Option<&Bound<'_, PyAny>>,
+        reserve_target: Option<&PyMoney>,
         reserve_interest_destination: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let inner = self.inner.clone().with_reserve(
-            money_from_py(reserve_account, "reserve_account")?,
+            reserve_account.inner,
             reserve_account_rate,
-            reserve_target
-                .map(|value| money_from_py(value, "reserve_target"))
-                .transpose()?,
+            reserve_target.map(|value| value.inner),
             reserve_interest_destination
                 .map(|value| extract_pool_option(value, "reserve_interest_destination"))
                 .transpose()?,
@@ -143,7 +141,7 @@ impl PyAssetPool {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.with_reinvestment_period")]
     fn with_reinvestment_period(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let period: ReinvestmentPeriod =
-            crate::bindings::module_utils::py_to_serde(py, value, "reinvestment_period")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "reinvestment_period")?;
         Ok(Self {
             inner: self.inner.clone().with_reinvestment_period(period),
         })
@@ -160,7 +158,7 @@ impl PyAssetPool {
         accounts: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
         let accounts: PoolAccounts =
-            crate::bindings::module_utils::fields_from_py(py, accounts, "PoolAccounts")?;
+            crate::bindings::json_bridge::fields_from_py(py, accounts, "PoolAccounts")?;
         Ok(Self {
             inner: self.inner.clone().with_accounts(accounts),
         })
@@ -206,21 +204,13 @@ impl PyAssetPool {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.instruments")]
     #[getter]
     fn instruments<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .instruments
-            .as_ref()
-            .map(|collateral| crate::bindings::json_bridge::serde_to_py(py, collateral))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.instruments.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.reinvestment_period")]
     #[getter]
     fn reinvestment_period<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .reinvestment_period
-            .as_ref()
-            .map(|period| crate::bindings::json_bridge::serde_to_py(py, period))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.reinvestment_period.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.total_balance")]

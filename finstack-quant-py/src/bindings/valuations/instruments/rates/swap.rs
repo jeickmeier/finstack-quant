@@ -12,7 +12,7 @@ use finstack_quant_core::types::InstrumentId;
 
 use super::super::super::convert::attributes_from_py;
 use super::super::legs::{PyFixedLegSpec, PyFloatLegSpec};
-use crate::bindings::valuations::convert::opt_serde_to_py;
+use crate::bindings::json_bridge::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwapBuilder;
 
@@ -33,7 +33,7 @@ impl PyInterestRateSwap {
     #[staticmethod]
     #[pyo3(text_signature = "(params)")]
     fn from_conventions(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let params = crate::bindings::module_utils::py_to_serde::<
+        let params = crate::bindings::json_bridge::py_to_serde::<
             finstack_quant_valuations::instruments::rates::irs::ConventionSwapParams,
         >(params.py(), params, "ConventionSwapParams")?;
         finstack_quant_valuations::instruments::rates::irs::InterestRateSwap::from_conventions(
@@ -60,9 +60,7 @@ py_instrument_getters!(PyInterestRateSwap("InterestRateSwap", module = "finstack
 
 py_builder_setters!(PyInterestRateSwapBuilder("InterestRateSwapBuilder", module = "finstack_quant.valuations.instruments._rates.swap") |slf| {
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     side(value: &str) {
         let side = parse_label(value, "side")?;
     } => |b| b.side(side);

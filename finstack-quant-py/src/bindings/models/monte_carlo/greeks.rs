@@ -4,7 +4,7 @@
 //! convenience entry points in `finstack_quant_models::monte_carlo::greeks::gbm_european`.
 
 use super::results::PyEstimate;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::monte_carlo::greeks::gbm_european::{self, GbmEuropeanFdSpec};

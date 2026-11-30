@@ -14,12 +14,12 @@ use crate::bindings::core::dates::schedule::PyStubKind;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 
-use super::super::super::convert::{attributes_from_py, money_from_py};
-use crate::bindings::cashflows::builder::specs::{decimal_bps_from_any, decimal_rate_from_any};
-use crate::bindings::valuations::convert::opt_serde_to_py;
+use super::super::super::convert::attributes_from_py;
+use crate::bindings::extract::{decimal_bps_from_any, decimal_rate_from_any};
+use crate::bindings::json_bridge::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::rates::cap_floor::CapFloorBuilder;
 
@@ -90,9 +90,7 @@ py_builder_setters!(PyCapFloorBuilder("CapFloorBuilder", module = "finstack_quan
     rate_option_type(value: &str) {
         let rate_option_type = parse_label(value, "rate_option_type")?;
     } => |b| b.rate_option_type(rate_option_type);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     strike(value: &Bound<'_, PyAny>) {
         let strike = decimal_field(value.py(), decimal_rate_from_any(value), "strike")?;
     } => |b| b.strike(strike);
@@ -100,10 +98,9 @@ py_builder_setters!(PyCapFloorBuilder("CapFloorBuilder", module = "finstack_quan
         let spread_bp = decimal_field(value.py(), decimal_bps_from_any(value), "spread_bp")?;
     } => |b| b.spread_bp(spread_bp);
     #[pyo3(text_signature = "($self, payment_date, amount)")]
-    premium(payment_date: &Bound<'_, PyAny>, amount: &Bound<'_, PyAny>) {
+    premium(payment_date: &Bound<'_, PyAny>, amount: &PyMoney) {
         let payment_date = py_to_date(payment_date)?;
-        let amount = money_from_py(amount, "amount")?;
-    } => |b| b.premium((payment_date, amount));
+    } => |b| b.premium((payment_date, amount.inner));
     start_date(value: &Bound<'_, PyAny>) {
         let start_date = py_to_date(value)?;
     } => |b| b.start_date(start_date);

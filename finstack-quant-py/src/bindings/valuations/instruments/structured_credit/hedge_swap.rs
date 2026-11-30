@@ -44,7 +44,7 @@ impl PyHedgeSwap {
         priority: Option<&str>,
     ) -> PyResult<Self> {
         let notional: SwapNotional = match notional {
-            Some(value) => crate::bindings::module_utils::py_to_serde(py, value, "notional")?,
+            Some(value) => crate::bindings::json_bridge::py_to_serde(py, value, "notional")?,
             None => SwapNotional::Contractual,
         };
         let priority: SwapPriority = match priority {

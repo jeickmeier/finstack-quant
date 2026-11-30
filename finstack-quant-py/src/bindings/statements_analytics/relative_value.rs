@@ -8,7 +8,6 @@ use super::comps::{
 };
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::label;
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -164,12 +163,10 @@ serde_getters!(
 );
 
 py_py_getters!(PyRelativeValueDimension("RelativeValueDimension", module = "finstack_quant.statements_analytics._relative_value") |s, py, 'py| {
-    x -> PyResult<Option<Bound<'py, PyAny>>> = s
+    x -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .x
-        .as_ref()
-        .map(|x| serde_to_py(py, x))
-        .transpose();
+        .as_ref());
 });
 
 serde_repr!(PyRelativeValueDimension, "RelativeValueDimension");
@@ -263,7 +260,7 @@ fn relative_value_report<'py>(
         .map(|company| extract_company_metrics(&company?))
         .collect::<PyResult<_>>()?;
     let config: RelativeValueReportConfig =
-        crate::bindings::module_utils::py_to_serde(py, config, "config")?;
+        crate::bindings::json_bridge::py_to_serde(py, config, "config")?;
     let inner =
         analysis::relative_value_report(&subject, &universe, &config).map_err(core_to_py)?;
     Ok(PyRelativeValueReport { inner })

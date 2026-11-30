@@ -14,12 +14,13 @@ use crate::bindings::core::dates::schedule::PyStubKind;
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::py_to_serde;
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 
-use super::super::convert::{attributes_from_py, money_from_py, opt_serde_to_py};
+use super::super::convert::attributes_from_py;
+use crate::bindings::json_bridge::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanBuilder;
 
@@ -90,9 +91,7 @@ py_builder_setters!(PyTermLoanBuilder("TermLoanBuilder", module = "finstack_quan
     currency(value: &Bound<'_, PyAny>) {
         let ccy = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.currency(ccy);
-    notional_limit(value: &Bound<'_, PyAny>) {
-        let money = money_from_py(value, "notional_limit")?;
-    } => |b| b.notional_limit(money);
+    notional_limit(value: &PyMoney) => |b| b.notional_limit(value.inner);
     issue_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.issue_date(date);

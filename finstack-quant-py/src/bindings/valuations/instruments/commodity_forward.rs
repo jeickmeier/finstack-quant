@@ -3,14 +3,15 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::extract::label;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::commodity::commodity_forward::{
     CommodityForward, CommodityForwardBuilder,
 };
 use pyo3::prelude::*;
 
-use super::super::convert::{attributes_from_py, business_day_convention_from_py};
+use super::super::convert::attributes_from_py;
+use crate::bindings::core::dates::calendar::extract_business_day_convention;
 
 py_typed_instrument!(
     PyCommodityForward("CommodityForward"),
@@ -97,7 +98,7 @@ py_builder_setters!(PyCommodityForwardBuilder("CommodityForwardBuilder", module 
     } => |b| b.settlement_calendar_id_opt(value);
     settlement_business_day_convention(value: &Bound<'_, PyAny>) {
         let value = (!value.is_none())
-            .then(|| business_day_convention_from_py(value, "settlement_business_day_convention"))
+            .then(|| extract_business_day_convention(value))
             .transpose()?;
     } => |b| b.settlement_business_day_convention_opt(value);
     attributes(value: &Bound<'_, PyAny>) {

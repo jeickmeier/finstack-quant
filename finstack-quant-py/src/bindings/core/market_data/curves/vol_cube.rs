@@ -10,8 +10,8 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 

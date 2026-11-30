@@ -11,7 +11,6 @@ use finstack_quant_core::types::CurveId;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
-use super::specs::date_money_to_py;
 use crate::bindings::cashflows::aggregation::PyPeriodAggregation;
 use crate::bindings::core::cashflow::{PyCashFlow, extract_cf_kind};
 use crate::bindings::core::currency::extract_currency;
@@ -20,9 +19,9 @@ use crate::bindings::core::dates::periods::PyPeriod;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::parse_label;
+use crate::bindings::extract::{date_money_to_py, decimal_from_any, parse_label};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, display_to_py, serde_json_to_py};
 
@@ -73,8 +72,8 @@ impl PyCashFlowMeta {
                 )?,
                 calendar_ids: calendar_ids.unwrap_or_default(),
                 commitment: commitment.map(|m| m.inner),
-                issue_date: issue_date.map(py_to_date).transpose()?,
-                maturity: maturity.map(py_to_date).transpose()?,
+                issue_date: crate::bindings::date_utils::opt_py_to_date(issue_date)?,
+                maturity: crate::bindings::date_utils::opt_py_to_date(maturity)?,
             },
         })
     }
@@ -82,13 +81,13 @@ impl PyCashFlowMeta {
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.issue_date")]
     #[getter]
     fn issue_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner.issue_date.map(|d| date_to_py(py, d)).transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.issue_date)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.maturity")]
     #[getter]
     fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner.maturity.map(|d| date_to_py(py, d)).transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, self.inner.maturity)
     }
 }
 
@@ -238,7 +237,7 @@ fn extract_flows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlow>> {
         }
         let mut flows = Vec::with_capacity(rows);
         for (i, date) in dates.iter().enumerate() {
-            let amount = super::specs::decimal_from_any(&amounts[i])?;
+            let amount = decimal_from_any(&amounts[i])?;
             let currency = extract_currency(&currencies[i])?;
             let reset = match resets.as_ref().map(|r| &r[i]) {
                 Some(r) if !is_missing(r)? => Some(py_to_date(r)?),

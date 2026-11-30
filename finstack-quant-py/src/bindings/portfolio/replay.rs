@@ -4,8 +4,9 @@ use super::attribution::PyPortfolioAttribution;
 use super::valuation::PyPortfolioValuation;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::date_to_py;
-use crate::bindings::extract::extract_records;
+use crate::bindings::date_utils::{date_to_py, opt_date_to_py};
+use crate::bindings::extract::extract_typed_or_records;
+use crate::bindings::json_bridge::encode_python_json;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -62,7 +63,7 @@ impl PyReplayConfig {
             None => finstack_quant_attribution::AttributionMethod::Parallel,
         };
         let valuation_options = match valuation_options {
-            Some(options) => crate::bindings::module_utils::py_to_serde(
+            Some(options) => crate::bindings::json_bridge::py_to_serde(
                 options.py(),
                 options,
                 "valuation_options",
@@ -133,16 +134,8 @@ py_py_getters!(PyReplaySummary("ReplaySummary", module = "finstack_quant.portfol
     end_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end_date);
     max_mtm_drawdown_peak_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.max_mtm_drawdown_peak_date);
     max_mtm_drawdown_trough_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.max_mtm_drawdown_trough_date);
-    max_mtm_drawdown_pct_peak_date -> PyResult<Option<Bound<'py, PyAny>>> = s
-        .inner
-        .max_mtm_drawdown_pct_peak_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
-    max_mtm_drawdown_pct_trough_date -> PyResult<Option<Bound<'py, PyAny>>> = s
-        .inner
-        .max_mtm_drawdown_pct_trough_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
+    max_mtm_drawdown_pct_peak_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_pct_peak_date);
+    max_mtm_drawdown_pct_trough_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_pct_trough_date);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult")]
@@ -195,15 +188,12 @@ tabular_methods!(
     module = "finstack_quant.portfolio._replay"
 );
 
-/// Parse the replay configuration from ``config`` (a dict).
+/// Parse the replay configuration from a typed `ReplayConfig` or dict.
 fn extract_replay_config(
     py: Python<'_>,
     config: &Bound<'_, PyAny>,
 ) -> PyResult<finstack_quant_portfolio::replay::ReplayConfig> {
-    if let Ok(config) = config.extract::<PyRef<'_, PyReplayConfig>>() {
-        return Ok(config.inner.clone());
-    }
-    extract_records(py, config, "replay config")
+    extract_typed_or_records::<PyReplayConfig, _>(py, config, "replay config", |c| c.inner.clone())
 }
 
 /// Resolve the snapshot timeline from a list of ``{"date", "market"}``
@@ -248,11 +238,8 @@ fn extract_replay_timeline(
         }
         return ReplayTimeline::new(pairs).map_err(portfolio_to_py);
     }
-    let entries = items
-        .iter()
-        .map(|item| crate::bindings::module_utils::py_to_json_value(py, item, "replay snapshot"))
-        .collect::<PyResult<Vec<_>>>()?;
-    let json = serde_json::Value::Array(entries).to_string();
+    let list = pyo3::types::PyList::new(py, items)?;
+    let json = encode_python_json(py, list.as_any())?;
     py.detach(move || ReplayTimeline::from_json_snapshots(&json))
         .map_err(portfolio_to_py)
 }

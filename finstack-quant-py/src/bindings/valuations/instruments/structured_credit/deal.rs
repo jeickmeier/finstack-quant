@@ -9,8 +9,8 @@ use crate::bindings::cashflows::builder::specs::{
 };
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::extract_typed_or_serde;
 use crate::bindings::valuations::convert::{attributes_from_py, typed_list_from_py};
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::BusinessDayConvention;
@@ -227,18 +227,18 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     market_conditions(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let market_conditions: MarketConditions =
-            crate::bindings::module_utils::py_to_serde(py, value, "market_conditions")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "market_conditions")?;
     } => |b| b.market_conditions(market_conditions);
     waterfall_rules(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let waterfall_rules: WaterfallRules =
-            crate::bindings::module_utils::py_to_serde(py, value, "waterfall_rules")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "waterfall_rules")?;
     } => |b| b.waterfall_rules(waterfall_rules);
     fees(py: Python<'_>, value: &Bound<'_, PyAny>) {
-        let fees: DealFees = crate::bindings::module_utils::py_to_serde(py, value, "fees")?;
+        let fees: DealFees = crate::bindings::json_bridge::py_to_serde(py, value, "fees")?;
     } => |b| b.fees(fees);
     credit_model(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: CreditModelConfig =
-            crate::bindings::module_utils::py_to_serde(py, value, "credit_model")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "credit_model")?;
     } => |b| b.credit_model(converted);
     prepayment_spec(value: &Bound<'_, PyAny>) {
         let spec =
@@ -258,31 +258,31 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     } => |b| b.recovery_spec(spec);
     stochastic_prepay_spec(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
-            crate::bindings::module_utils::py_to_serde(py, value, "stochastic_prepay_spec")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "stochastic_prepay_spec")?;
     } => |b| b.stochastic_prepay_spec(converted);
     stochastic_default_spec(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
-            crate::bindings::module_utils::py_to_serde(py, value, "stochastic_default_spec")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "stochastic_default_spec")?;
     } => |b| b.stochastic_default_spec(converted);
     stochastic_recovery_spec(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
-            crate::bindings::module_utils::py_to_serde(py, value, "stochastic_recovery_spec")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "stochastic_recovery_spec")?;
     } => |b| b.stochastic_recovery_spec(converted);
     correlation_structure(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted =
-            crate::bindings::module_utils::py_to_serde(py, value, "correlation_structure")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "correlation_structure")?;
     } => |b| b.correlation_structure(converted);
     delinquency(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::DelinquencyModel =
-            crate::bindings::module_utils::py_to_serde(py, value, "delinquency")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "delinquency")?;
     } => |b| b.delinquency(converted);
     card(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: finstack_quant_valuations::instruments::fixed_income::structured_credit::CardPortfolioSpec =
-            crate::bindings::module_utils::py_to_serde(py, value, "card")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "card")?;
     } => |b| b.card(converted);
     coverage_triggers(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let converted: Vec<finstack_quant_valuations::instruments::fixed_income::structured_credit::CoverageTestSpec> =
-            crate::bindings::module_utils::py_to_serde(py, value, "coverage_triggers")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "coverage_triggers")?;
     } => |b| b.coverage_triggers(converted);
     coverage_rules(value: &Bound<'_, PyAny>) {
         let rules = extract_typed_or_serde(value, "coverage_rules", |rules: &PyCoverageRules| {
@@ -311,11 +311,11 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     } => |b| b.loss_allocation(policy);
     tranche_draws(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let draws: Vec<TrancheDraw> =
-            crate::bindings::module_utils::py_to_serde(py, value, "tranche_draws")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "tranche_draws")?;
     } => |b| b.tranche_draws(draws);
     tranche_readvance(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let spec: TrancheReadvance =
-            crate::bindings::module_utils::py_to_serde(py, value, "tranche_readvance")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "tranche_readvance")?;
     } => |b| b.tranche_readvance(spec);
     loss_recognition(value: &str) {
         let timing: LossRecognition = parse_label(value, "loss_recognition")?;
@@ -323,7 +323,7 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     principal_covers_senior_interest(value: bool) => |b| b.principal_covers_senior_interest(value);
     deal_metadata(py: Python<'_>, value: &Bound<'_, PyAny>) {
         let metadata: Metadata =
-            crate::bindings::module_utils::py_to_serde(py, value, "deal_metadata")?;
+            crate::bindings::json_bridge::py_to_serde(py, value, "deal_metadata")?;
     } => |b| b.deal_metadata(metadata);
     attributes(value: &Bound<'_, PyAny>) {
         let attributes = attributes_from_py(value)?;
@@ -339,84 +339,64 @@ py_py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.v
     closing_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.closing_date);
     first_payment_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.first_payment_date);
     quote_settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .quote_settlement_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .quote_settlement_date)
     };
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
     credit_model -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.credit_model);
     stochastic_prepay_spec -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .credit_model
             .stochastic_prepay_spec
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     stochastic_default_spec -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .credit_model
             .stochastic_default_spec
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     stochastic_recovery_spec -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .credit_model
             .stochastic_recovery_spec
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     correlation_structure -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .credit_model
             .correlation_structure
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     delinquency -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .credit_model
             .delinquency
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     card -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .credit_model
             .card
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     market_conditions -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.market_conditions);
     deal_metadata -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.deal_metadata);
     fees -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .fees
-            .as_ref()
-            .map(|fees| serde_to_py(py, fees))
-            .transpose()
+            .as_ref())
     };
     coverage_triggers -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.coverage_triggers);
     tranche_draws -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.tranche_draws);
     tranche_readvance -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .tranche_readvance
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     waterfall_rules -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .waterfall_rules
-            .as_ref()
-            .map(|rules| serde_to_py(py, rules))
-            .transpose()
+            .as_ref())
     };
 });

@@ -3,7 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::basket::{Basket, BasketBuilder};
 use pyo3::prelude::*;
@@ -45,9 +45,7 @@ py_builder_setters!(PyBasketBuilder("BasketBuilder", module = "finstack_quant.va
     reporting_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.reporting_currency(value);
-    notional(value: &Bound<'_, PyAny>) {
-        let value = crate::bindings::valuations::convert::money_from_py(value, "notional")?;
-    } => |b| b.notional(value);
+    notional(value: &PyMoney) => |b| b.notional(value.inner);
     discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.discount_curve_id(value);

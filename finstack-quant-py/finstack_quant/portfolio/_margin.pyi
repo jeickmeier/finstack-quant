@@ -9,6 +9,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -842,7 +843,7 @@ class GirrQuoteTarget:
     def __init__(
         self,
         *,
-        risk_currency: str,
+        risk_currency: Currency | str,
         risk_curve_id: str,
         vertex: str,
         source: GirrQuoteSource,
@@ -852,8 +853,8 @@ class GirrQuoteTarget:
 
         Parameters
         ----------
-        risk_currency : str
-            ISO 4217 currency of the yield curve and regulatory risk factor.
+        risk_currency : Currency | str
+            Currency instance or ISO 4217 code of the yield curve and regulatory risk factor.
         risk_curve_id : str
             Exact risk grouping key, equal to the curve's identifier or to
             the discount identifier of reciprocal OIS views.
@@ -1115,7 +1116,7 @@ class CsrQuoteClassification:
         self,
         *,
         issuer: str,
-        currency: str,
+        currency: Currency | str,
         seniority: Literal["senior_secured", "senior", "subordinated", "junior"],
         bucket: int,
         source_id: str,
@@ -1127,8 +1128,8 @@ class CsrQuoteClassification:
         ----------
         issuer : str
             Exact nonempty issuer ID in the calibration.
-        currency : str
-            ISO 4217 native currency of the CDS payment and reference quote.
+        currency : Currency | str
+            Native currency or ISO 4217 code of the CDS payment and reference quote.
         seniority : str
             Contractual seniority from the curve's admitted issuer classification.
         bucket : int

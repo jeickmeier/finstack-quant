@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Literal
+from finstack_quant.core.currency import Currency
 from finstack_quant.models._closed_form import OptionMarketParams
 from finstack_quant.models.monte_carlo._results import LrmGreeks, LsmcResult, MoneyEstimate
 
@@ -120,7 +121,7 @@ class EuropeanPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         num_steps: int | None = None,
-        currency: str | None = None,
+        currency: Currency | str | None = None,
     ) -> MoneyEstimate:
         """
         Monte Carlo present value of a European option under exact GBM.
@@ -139,8 +140,8 @@ class EuropeanPricer:
             Time steps. Defaults to the registry default (``1``).
             Exact GBM is unbiased for any step size, so a European payoff
             only needs one step.
-        currency : str, optional
-            ISO currency code. Defaults to USD.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
 
         Returns
         -------
@@ -262,7 +263,7 @@ class PathDependentPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         num_steps: int | None = None,
-        currency: str | None = None,
+        currency: Currency | str | None = None,
     ) -> MoneyEstimate:
         """
         Price an arithmetic Asian option (post-initial fixings at every step).
@@ -281,8 +282,8 @@ class PathDependentPricer:
             Steps. Defaults to the registry default. The default fixing
             schedule is steps ``1..=num_steps`` and excludes the initial spot
             at step ``0``.
-        currency : str, optional
-            ISO currency code. Defaults to USD.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
 
         Returns
         -------
@@ -337,7 +338,7 @@ class PathDependentPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         num_steps: int | None = None,
-        currency: str | None = None,
+        currency: Currency | str | None = None,
     ) -> LrmGreeks:
         """
         Price an arithmetic Asian option with likelihood-ratio delta and vega.
@@ -364,8 +365,8 @@ class PathDependentPricer:
             of :meth:`price_asian`: every path is kept in memory, so
             ``num_paths * (num_steps + 1)`` may not exceed ``4_000_000``. A
             default pricer (100,000 paths) therefore accepts at most 39 steps.
-        currency : str, optional
-            ISO currency code. Defaults to USD.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
 
         Returns
         -------
@@ -680,7 +681,7 @@ class LsmcPricer:
     def price_american(
         self,
         market: OptionMarketParams | dict[str, Any],
-        currency: str | None = None,
+        currency: Currency | str | None = None,
         num_steps: int | None = None,
         basis: Literal["laguerre", "polynomial", "normalized_polynomial"] | None = None,
         basis_degree: int | None = None,
@@ -702,8 +703,8 @@ class LsmcPricer:
             yield, decimal); ``volatility`` (annualized GBM volatility,
             decimal); ``time_to_expiry`` (years); ``option_type`` (``"call"``
             or ``"put"``).
-        currency : str, optional
-            ISO currency code. Defaults to USD.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
         num_steps : int, optional
             Per-call exercise-grid override in ``[1, 100_000]``; defaults to
             the instance ``num_steps``. Subject to the retained-storage limit
@@ -754,7 +755,7 @@ class LsmcPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         pricing_seed: int,
-        currency: str | None = None,
+        currency: Currency | str | None = None,
         num_steps: int | None = None,
         basis: str | None = None,
         basis_degree: int | None = None,
@@ -780,8 +781,8 @@ class LsmcPricer:
             Seed for the pricing pass; must differ from the pricer's training
             seed (passing the same value reintroduces the in-sample bias and
             is rejected).
-        currency : str, optional
-            ISO currency code. Defaults to USD.
+        currency : Currency | str | None, optional
+            Currency instance or ISO currency code. Defaults to USD.
         num_steps : int, optional
             Per-call exercise-grid override in ``[1, 100_000]``; defaults to
             the instance ``num_steps``. Subject to the retained-storage limit

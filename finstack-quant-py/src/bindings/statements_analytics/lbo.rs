@@ -2,10 +2,10 @@
 
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
+use crate::bindings::json_bridge::fields_from_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::bindings::module_utils::fields_from_py;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::statements_to_py;
 use finstack_quant_statements_analytics::analysis as native;

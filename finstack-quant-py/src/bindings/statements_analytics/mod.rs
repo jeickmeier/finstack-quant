@@ -10,7 +10,7 @@ mod analysis;
 mod capital_structure;
 mod checks;
 mod comps;
-mod corkscrew;
+pub(crate) mod corkscrew;
 mod covenants;
 mod credit_context;
 pub(crate) mod ecl;

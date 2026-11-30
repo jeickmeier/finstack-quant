@@ -161,7 +161,7 @@ fn capital_structure_summary<'py>(
     let results = &results.inner;
     let model = &model.inner;
     let config: CapitalStructureSummaryConfig =
-        crate::bindings::module_utils::py_to_serde(py, config, "config")?;
+        crate::bindings::json_bridge::py_to_serde(py, config, "config")?;
     let inner =
         analysis::capital_structure_summary(results, model, &config).map_err(statements_to_py)?;
     Ok(PyCapitalStructureSummary { inner })

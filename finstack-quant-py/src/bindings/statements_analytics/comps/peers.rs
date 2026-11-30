@@ -2,8 +2,8 @@
 
 use crate::bindings::dataframe_utils::{is_bool_scalar, is_missing_cell};
 use crate::bindings::extract::label;
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
-use crate::bindings::module_utils::extract_typed_or_serde;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_statements_analytics::analysis::{
     CompanyMetrics, MetricExtractor, PeerFilter, PeerSet, PeriodBasis,
@@ -167,7 +167,7 @@ impl PyPeerFilter {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let inner: PeerFilter =
-            crate::bindings::module_utils::fields_from_py(py, fields, "PeerFilter")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "PeerFilter")?;
         Ok(Self { inner })
     }
 

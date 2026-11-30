@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.currency import Currency
 from finstack_quant.scenarios._operation_spec.hierarchy import HierarchyTarget
 from finstack_quant.scenarios._operation_spec.kinds import CurveKind, TenorMatchMode, TimeRollMode
 from finstack_quant.scenarios._operation_spec.rate_binding import RateBindingSpec
@@ -36,16 +37,16 @@ class OperationSpec(_FactoryOnly):
     """
 
     @classmethod
-    def market_fx_pct(cls, base: str, quote: str, pct: float) -> OperationSpec:
+    def market_fx_pct(cls, base: Currency | str, quote: Currency | str, pct: float) -> OperationSpec:
         """
         FX rate percent shift (``pct = 5.0`` strengthens ``base`` by 5%).
 
         Parameters
         ----------
-        base : str
-            Base currency code.
-        quote : str
-            Quote currency code.
+        base : Currency | str
+            Base currency or ISO 4217 code.
+        quote : Currency | str
+            Quote currency or ISO 4217 code.
         pct : float
             Percent shift applied to the FX rate.
 
@@ -58,6 +59,8 @@ class OperationSpec(_FactoryOnly):
         ------
         ValueError
             If ``base`` or ``quote`` is not a recognized ISO currency code.
+        TypeError
+            If ``base`` or ``quote`` is neither a ``Currency`` nor a ``str``.
 
         Examples
         --------

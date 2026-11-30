@@ -44,7 +44,7 @@ impl PyScorecardMetric {
         description: Option<&str>,
     ) -> PyResult<Self> {
         let thresholds: indexmap::IndexMap<String, (f64, f64)> = match thresholds {
-            Some(value) => crate::bindings::module_utils::py_to_serde(py, value, "thresholds")?,
+            Some(value) => crate::bindings::json_bridge::py_to_serde(py, value, "thresholds")?,
             None => indexmap::IndexMap::new(),
         };
         Ok(Self {

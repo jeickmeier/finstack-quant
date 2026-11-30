@@ -119,10 +119,7 @@ impl PyStatementResult {
         period: &str,
     ) -> PyResult<Option<Bound<'py, PyAny>>> {
         let pid = parse_period_id(period)?;
-        self.inner
-            .get_cell(node_id, &pid)
-            .map(|cell| crate::bindings::json_bridge::serde_to_py(py, cell))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.get_cell(node_id, &pid))
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.numeric_series")]
@@ -192,7 +189,7 @@ impl PyStatementResult {
         selection: &Bound<'py, PyAny>,
     ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
         let selection: finstack_quant_statements::evaluator::PricingFlowSelection =
-            crate::bindings::module_utils::py_to_serde(py, selection, "pricing flow selection")?;
+            crate::bindings::json_bridge::py_to_serde(py, selection, "pricing flow selection")?;
         self.inner
             .to_pricing_flows(&selection)
             .map_err(statements_to_py)?
@@ -270,18 +267,14 @@ serde_getters!(
 );
 
 py_py_getters!(PyStatementResult("StatementResult", module = "finstack_quant.statements._evaluator") |s, py, 'py| {
-    provenance -> PyResult<Option<Bound<'py, PyAny>>> = s
+    provenance -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .provenance
-        .as_ref()
-        .map(|provenance| crate::bindings::json_bridge::serde_to_py(py, provenance))
-        .transpose();
-    rollup_provenance -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .as_ref());
+    rollup_provenance -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .rollup_provenance
-        .as_ref()
-        .map(|provenance| crate::bindings::json_bridge::serde_to_py(py, provenance))
-        .transpose();
+        .as_ref());
 });
 
 crate::bindings::macros::tabular_methods!(

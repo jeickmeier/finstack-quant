@@ -226,11 +226,9 @@ py_getters!(PyForwardCurve("ForwardCurve", module = "finstack_quant.core.market_
 
 py_py_getters!(PyForwardCurve("ForwardCurve", module = "finstack_quant.core.market_data._curves.forward") |s, py, 'py| {
     base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
-    rate_calibration -> PyResult<Option<Bound<'py, PyAny>>> = s
+    rate_calibration -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
-        .rate_calibration()
-        .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
-        .transpose();
+        .rate_calibration());
 });
 
 impl PyForwardCurve {

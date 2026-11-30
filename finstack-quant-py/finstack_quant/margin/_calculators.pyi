@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.csa import CsaSpec
 from finstack_quant.margin._types.enums import ImMethodology
@@ -575,7 +576,7 @@ class VmCalculator:
         self,
         exposure: float,
         posted_collateral: float,
-        currency: str,
+        currency: Currency | str,
         as_of: datetime.date | str,
     ) -> VmResult:
         """
@@ -589,8 +590,8 @@ class VmCalculator:
         posted_collateral : float
             Signed collateral balance in ``currency``: positive held, negative
             posted, including pending agreed calls.
-        currency : str
-            ISO currency code; must equal the CSA base currency.
+        currency : Currency | str
+            Currency instance or ISO currency code; must equal the CSA base currency.
         as_of : datetime.date | str
             Valuation date as ``datetime.date``, ``datetime.datetime``,
             ``pandas.Timestamp`` or ISO ``YYYY-MM-DD`` string. A date that is

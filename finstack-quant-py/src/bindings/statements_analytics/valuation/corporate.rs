@@ -209,7 +209,7 @@ pub(super) fn run_corporate_analysis<'py>(
 ) -> PyResult<PyCorporateAnalysis> {
     let model = model.inner.clone();
     let options: CorporateAnalysisOptions =
-        crate::bindings::module_utils::opt_py_to_serde(py, options, "CorporateAnalysisOptions")?
+        crate::bindings::json_bridge::opt_py_to_serde(py, options, "CorporateAnalysisOptions")?
             .unwrap_or_default();
     let market = market.map(|market| market.inner.clone());
 

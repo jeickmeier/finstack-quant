@@ -1,8 +1,8 @@
 //! Typed authoring for factor definitions and their native market mappings.
 
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::wire_methods;
-use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_factor::{FactorDefinition, FactorId, MarketMapping};

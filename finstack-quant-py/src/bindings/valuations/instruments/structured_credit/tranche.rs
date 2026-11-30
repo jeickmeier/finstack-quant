@@ -69,21 +69,13 @@ impl PyTranche {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.oc_trigger")]
     #[getter]
     fn oc_trigger<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .oc_trigger
-            .as_ref()
-            .map(|trigger| crate::bindings::json_bridge::serde_to_py(py, trigger))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.oc_trigger.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "Tranche.ic_trigger")]
     #[getter]
     fn ic_trigger<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .ic_trigger
-            .as_ref()
-            .map(|trigger| crate::bindings::json_bridge::serde_to_py(py, trigger))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.ic_trigger.as_ref())
     }
 
     fn __repr__(&self) -> String {
@@ -210,7 +202,7 @@ py_builder_setters!(
         balance(value: PyRef<'_, PyMoney>) => |b| b.balance(value.inner);
         coupon(py: Python<'_>, value: &Bound<'_, pyo3::types::PyDict>) {
             let coupon: RateSpec =
-                crate::bindings::module_utils::py_to_serde(py, value.as_any(), "coupon")?;
+                crate::bindings::json_bridge::py_to_serde(py, value.as_any(), "coupon")?;
         } => |b| b.coupon(coupon);
         maturity(value: &Bound<'_, PyAny>) {
             let maturity = py_to_date(value)?;
@@ -230,11 +222,11 @@ py_builder_setters!(
         } => |b| b.rating(rating);
         oc_trigger(py: Python<'_>, value: &Bound<'_, PyAny>) {
             let trigger: CoverageTrigger =
-                crate::bindings::module_utils::py_to_serde(py, value, "oc_trigger")?;
+                crate::bindings::json_bridge::py_to_serde(py, value, "oc_trigger")?;
         } => |b| b.oc_trigger(trigger);
         ic_trigger(py: Python<'_>, value: &Bound<'_, PyAny>) {
             let trigger: CoverageTrigger =
-                crate::bindings::module_utils::py_to_serde(py, value, "ic_trigger")?;
+                crate::bindings::json_bridge::py_to_serde(py, value, "ic_trigger")?;
         } => |b| b.ic_trigger(trigger);
         attributes(value: &Bound<'_, PyAny>) {
             let attributes = attributes_from_py(value)?;

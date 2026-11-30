@@ -66,7 +66,8 @@ fn ols(
     y: &Bound<'_, PyAny>,
     add_intercept: bool,
 ) -> PyResult<PyOlsResult> {
-    let (data, rows, columns) = super::linalg::extract_matrix(x)?;
+    let (data, rows, columns) =
+        crate::bindings::matrix_input::extract_rectangular_matrix(x, "matrix")?;
     let responses = extract_series(y)?;
     py.detach(|| stats::ols(&data, rows, columns, &responses, add_intercept))
         .map(|inner| PyOlsResult { inner })

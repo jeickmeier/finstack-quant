@@ -14,94 +14,14 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::types::PyAttributes;
-use crate::bindings::date_utils::date_to_py;
-use crate::bindings::extract::{extract_rate_decimal, parse_label};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::extract_typed_or_serde;
+use crate::bindings::date_utils::opt_date_to_py;
+use crate::bindings::extract::extract_rate_decimal;
+use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::errors::{core_to_py, value_error};
-use finstack_quant_core::dates::BusinessDayConvention;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
-
-/// Borrow a Python string, reporting invalid scalar inputs as `ValueError`.
-///
-/// # Arguments
-///
-/// * `obj` - The Python string supplying an identifier or other text field.
-/// * `what` - Field name to include in a validation error.
-pub(crate) fn string_from_py<'a>(obj: &'a Bound<'_, PyAny>, what: &str) -> PyResult<&'a str> {
-    obj.extract()
-        .map_err(|_| value_error(format!("invalid {what}: expected a string")))
-}
-
-/// Borrow a Python string, with `None` clearing an optional field.
-///
-/// # Arguments
-///
-/// * `obj` - The Python string or `None` for an unset field.
-/// * `what` - Field name to include in a `ValueError` for invalid input.
-pub(crate) fn optional_string_from_py<'a>(
-    obj: &'a Bound<'_, PyAny>,
-    what: &str,
-) -> PyResult<Option<&'a str>> {
-    (!obj.is_none())
-        .then(|| string_from_py(obj, what))
-        .transpose()
-}
-
-/// Read a Python string as a canonical serde label.
-///
-/// # Arguments
-///
-/// * `obj` - The Python string in the exact wire spelling.
-/// * `what` - Field name to include in a `ValueError` for invalid input.
-pub(crate) fn label_from_py<T: serde::de::DeserializeOwned>(
-    obj: &Bound<'_, PyAny>,
-    what: &str,
-) -> PyResult<T> {
-    parse_label(string_from_py(obj, what)?, what)
-}
-
-/// Read a native business-day convention or its exact serde label.
-///
-/// # Arguments
-///
-/// * `obj` - A convention wrapper or its canonical string, such as `"modified_following"`.
-/// * `what` - Field name to include in a `ValueError` for invalid input.
-pub(crate) fn business_day_convention_from_py(
-    obj: &Bound<'_, PyAny>,
-    what: &str,
-) -> PyResult<BusinessDayConvention> {
-    if let Ok(convention) = obj.extract::<PyRef<'_, PyBusinessDayConvention>>() {
-        Ok(convention.inner)
-    } else {
-        label_from_py(obj, what)
-    }
-}
-
-/// Extract a `finstack_quant.core.money.Money` as Rust
-/// [`Money`](finstack_quant_core::money::Money).
-///
-/// # Arguments
-///
-/// * `obj` - A `finstack_quant.core.money.Money`; any other type (a bare
-///   number included) raises `TypeError`.
-/// * `what` - Parameter name used in error messages.
-pub(crate) fn money_from_py(
-    obj: &Bound<'_, PyAny>,
-    what: &str,
-) -> PyResult<finstack_quant_core::money::Money> {
-    if let Ok(money) = obj.cast::<PyMoney>() {
-        return Ok(money.borrow().inner);
-    }
-    Err(crate::errors::type_error(format!(
-        "{what}: expected finstack_quant.core.money.Money, got {}",
-        obj.get_type().name()?
-    )))
-}
 
 /// Coerce `Attributes | dict | None` to a Rust attribute bag.
 ///
@@ -134,7 +54,7 @@ pub(crate) fn attributes_from_py(
             obj.get_type().name()?
         )));
     }
-    crate::bindings::module_utils::py_to_serde(obj.py(), obj, "attributes")
+    crate::bindings::json_bridge::py_to_serde(obj.py(), obj, "attributes")
 }
 
 /// Coerce a `(date, Money)` pair (an upfront payment quote) to Rust.
@@ -159,7 +79,19 @@ pub(crate) fn dated_money_from_py(
             ))
         })?;
     let date = crate::bindings::date_utils::py_to_date(&date_obj)?;
-    let money = money_from_py(&money_obj, what)?;
+    let money = money_obj
+        .cast::<PyMoney>()
+        .map(|m| m.borrow().inner)
+        .map_err(|_| {
+            crate::errors::type_error(format!(
+                "{what}: expected finstack_quant.core.money.Money, got {}",
+                money_obj
+                    .get_type()
+                    .name()
+                    .map(|n| n.to_string())
+                    .unwrap_or_default()
+            ))
+        })?;
     Ok((date, money))
 }
 
@@ -179,7 +111,7 @@ pub(crate) fn take_builder<B>(inner: &mut Option<B>) -> PyResult<B> {
 /// The iterable is walked item by
 /// item, a typed `P` handing over its Rust row through `inner` and any other
 /// item going through the serde round trip of
-/// [`py_to_serde`](crate::bindings::module_utils::py_to_serde). Typed rows and
+/// [`py_to_serde`](crate::bindings::json_bridge::py_to_serde). Typed rows and
 /// dicts may be mixed.
 ///
 /// # Arguments
@@ -248,12 +180,6 @@ pub(crate) fn serialize_typed_instrument_json(
     )
 }
 
-/// Convert a Python float to `Decimal`, rejecting non-finite values.
-pub(crate) fn decimal_from_f64(value: f64, what: &str) -> PyResult<rust_decimal::Decimal> {
-    finstack_quant_core::decimal::f64_to_decimal(value)
-        .map_err(|err| value_error(format!("invalid {what}: {err}")))
-}
-
 /// Coerce `float | int | Rate | Bps` to a core `Rate` (decimal units).
 pub(crate) fn rate_from_py(
     obj: &Bound<'_, PyAny>,
@@ -275,7 +201,7 @@ pub(crate) fn extract_rate_spec(
 ) -> PyResult<finstack_quant_cashflows::builder::RateSpec> {
     use finstack_quant_cashflows::builder::RateSpec;
     if value.is_instance_of::<PyDict>() {
-        crate::bindings::module_utils::py_to_serde(value.py(), value, "rate")
+        crate::bindings::json_bridge::py_to_serde(value.py(), value, "rate")
     } else {
         rate_from_py(value, "rate").map(RateSpec::fixed_rate)
     }
@@ -286,16 +212,5 @@ pub(crate) fn instrument_expiry<'py>(
     py: Python<'py>,
     instrument: &dyn Instrument,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    instrument
-        .expiry()
-        .map(|date| date_to_py(py, date))
-        .transpose()
-}
-
-/// Serialize an optional serde value as `dict | None`.
-pub(crate) fn opt_serde_to_py<'py, T: serde::Serialize + Sync>(
-    py: Python<'py>,
-    value: Option<&T>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    value.map(|v| serde_to_py(py, v)).transpose()
+    opt_date_to_py(py, instrument.expiry())
 }

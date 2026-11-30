@@ -223,7 +223,7 @@ impl PyLeaseSpec {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: rust_re::LeaseSpec =
-            crate::bindings::module_utils::fields_from_py(py, fields, "LeaseSpec")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "LeaseSpec")?;
         Ok(Self { inner })
     }
 
@@ -441,7 +441,7 @@ impl PyPropertyTemplateNodes {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: rust_re::PropertyTemplateNodes =
-            crate::bindings::module_utils::fields_from_py(py, fields, "PropertyTemplateNodes")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "PropertyTemplateNodes")?;
         Ok(Self { inner })
     }
 }

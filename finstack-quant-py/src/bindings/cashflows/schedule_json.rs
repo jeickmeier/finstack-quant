@@ -1,6 +1,5 @@
 //! Cashflow schedule construction, validation and dated-flow extraction.
 
-use super::aggregation;
 use super::builder::schedule::{PyCashFlowMeta, PyCashFlowSchedule};
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -12,6 +11,8 @@ use crate::bindings::core::cashflow::{PyCashFlow, extract_cf_kind};
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
+use crate::bindings::date_utils::opt_py_to_date;
+use crate::bindings::extract::{date_money_to_py, extract_dated_flows};
 
 #[doc = pydoc!("finstack_quant.cashflows._schedule_json", "build_cashflow_schedule")]
 #[pyfunction]
@@ -26,11 +27,9 @@ pub(super) fn build_cashflow_schedule(
     as_of: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyCashFlowSchedule> {
     let spec: CashflowScheduleBuildSpec =
-        crate::bindings::module_utils::py_to_serde(py, spec, "CashflowScheduleBuildSpec")?;
+        crate::bindings::json_bridge::py_to_serde(py, spec, "CashflowScheduleBuildSpec")?;
     let market = market.map(|market| market.inner.clone());
-    let as_of = as_of
-        .map(crate::bindings::date_utils::py_to_date)
-        .transpose()?;
+    let as_of = opt_py_to_date(as_of)?;
     py.detach(move || spec.build_as_of(market.as_ref(), as_of))
         .map(PyCashFlowSchedule::from_inner)
         .map_err(crate::errors::core_to_py)
@@ -56,7 +55,7 @@ pub(super) fn dated_flows<'py>(
     py: Python<'py>,
     schedule: PyRef<'py, PyCashFlowSchedule>,
 ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-    super::builder::specs::date_money_to_py(
+    date_money_to_py(
         py,
         &schedule
             .inner
@@ -139,7 +138,7 @@ pub(super) fn schedule_from_dated_flows(
     day_count: PyRef<'_, PyDayCount>,
     opts: Option<PyRef<'_, PyScheduleBuildOpts>>,
 ) -> PyResult<PyCashFlowSchedule> {
-    let flows = aggregation::extract_dated_flows(flows)?;
+    let flows = extract_dated_flows(flows)?;
     let kind = extract_cf_kind(kind)?;
     let opts = opts.map_or_else(ScheduleBuildOpts::default, |o| o.inner.clone());
     Ok(PyCashFlowSchedule::from_inner(

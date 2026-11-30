@@ -17,8 +17,8 @@ use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::module_utils::{opt_py_to_serde, py_to_serde};
-use crate::bindings::valuations::convert::{attributes_from_py, money_from_py};
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
+use crate::bindings::valuations::convert::attributes_from_py;
 use crate::errors::core_to_py;
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -116,12 +116,8 @@ py_instrument_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_q
 
 py_builder_setters!(PyRevolvingCreditBuilder("RevolvingCreditBuilder", module = "finstack_quant.valuations.instruments._revolving_credit.facility") |slf| {
     id(value: &str) => |b| b.id(InstrumentId::new(value.to_string()));
-    commitment(value: &Bound<'_, PyAny>) {
-        let money = money_from_py(value, "commitment")?;
-    } => |b| b.commitment(money);
-    drawn(value: &Bound<'_, PyAny>) {
-        let money = money_from_py(value, "drawn")?;
-    } => |b| b.drawn(money);
+    commitment(value: &PyMoney) => |b| b.commitment(value.inner);
+    drawn(value: &PyMoney) => |b| b.drawn(value.inner);
     issue_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.issue_date(date);
@@ -206,18 +202,14 @@ py_py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.val
     margin_steps -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.margin_steps);
     scheduled_fees -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.scheduled_fees);
     oid_eir -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .oid_eir
-            .as_ref()
-            .map(|spec| serde_to_py(py, spec))
-            .transpose()
+            .as_ref())
     };
     lc -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner
             .lc
-            .as_ref()
-            .map(|lc| serde_to_py(py, lc))
-            .transpose()
+            .as_ref())
     };
     draw_repay_spec -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.draw_repay_spec);
 });

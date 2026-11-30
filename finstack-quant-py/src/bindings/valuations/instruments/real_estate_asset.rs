@@ -4,7 +4,7 @@ use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_instrument_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::module_utils::py_to_serde;
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::equity::real_estate::{
     RealEstateAsset, RealEstateAssetBuilder,
@@ -83,9 +83,7 @@ py_builder_setters!(PyRealEstateAssetBuilder("RealEstateAssetBuilder", module = 
     terminal_cap_rate(value: Option<f64>) => |b| b.terminal_cap_rate_opt(value);
     terminal_growth_rate(value: Option<f64>) => |b| b.terminal_growth_rate_opt(value);
     sale_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = value
-            .map(crate::bindings::date_utils::py_to_date)
-            .transpose()?;
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
     } => |b| b.sale_date_opt(value);
     sale_price(value: Option<&PyMoney>) {
         let value = value.map(|money| money.inner);
@@ -131,9 +129,7 @@ py_py_getters!(PyRealEstateAsset("RealEstateAsset", module = "finstack_quant.val
             .transpose()
     };
     sale_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        s.inner
-            .sale_date
-            .map(|value| crate::bindings::date_utils::date_to_py(py, value))
-            .transpose()
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner
+            .sale_date)
     };
 });

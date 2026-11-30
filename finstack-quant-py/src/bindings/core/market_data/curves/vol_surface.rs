@@ -14,26 +14,34 @@ use crate::bindings::extract::parse_label;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
-use crate::bindings::dataframe_utils::NumericSequence as VolInput;
+enum VolGrid {
+    Flat(Vec<f64>),
+    Matrix {
+        flat: Vec<f64>,
+        rows: usize,
+        cols: usize,
+    },
+    Rows(Vec<Vec<f64>>),
+}
 
-/// Preserve nested rows until the canonical Rust constructor validates their shape.
-fn extract_vol_grid(obj: &Bound<'_, PyAny>) -> PyResult<VolInput> {
-    use crate::bindings::dataframe_utils::{extract_2d_f64, extract_numeric_sequence};
+/// Preserve rectangular 2D buffers flat and nested Python rows until shape validation.
+fn extract_vol_grid(obj: &Bound<'_, PyAny>) -> PyResult<VolGrid> {
+    use crate::bindings::dataframe_utils::{
+        NumericSequence, extract_2d_f64, extract_numeric_sequence,
+    };
     use numpy::PyUntypedArrayMethods;
 
     let is_flat_array = obj
         .cast::<numpy::PyUntypedArray>()
         .is_ok_and(|array| array.ndim() == 1);
     if !is_flat_array && let Some((flat, rows, cols)) = extract_2d_f64(obj, "vols")? {
-        let values = if cols == 0 {
-            vec![Vec::new(); rows]
-        } else {
-            flat.chunks_exact(cols).map(<[f64]>::to_vec).collect()
-        };
-        return Ok(VolInput::Rows(values));
+        return Ok(VolGrid::Matrix { flat, rows, cols });
     }
 
-    extract_numeric_sequence(obj, "vols")
+    Ok(match extract_numeric_sequence(obj, "vols")? {
+        NumericSequence::Flat(values) => VolGrid::Flat(values),
+        NumericSequence::Rows(rows) => VolGrid::Rows(rows),
+    })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface")]
@@ -86,9 +94,27 @@ impl PyVolSurface {
 
         let expiries = extract_f64_vec(expiries, "expiries")?;
         let secondary_values = extract_f64_vec(secondary_values, "secondary_values")?;
-        let grid = extract_vol_grid(vols)?;
+        let grid = match extract_vol_grid(vols)? {
+            VolGrid::Flat(values) => Ok(values),
+            VolGrid::Matrix { flat, rows, cols } => {
+                if rows != expiries.len() {
+                    return Err(crate::errors::value_error(format!(
+                        "vol_rows has {rows} rows but expiries has {} entries",
+                        expiries.len()
+                    )));
+                }
+                if rows > 0 && cols != secondary_values.len() {
+                    return Err(crate::errors::value_error(format!(
+                        "vol_rows[0] has {cols} entries but secondary_values has {}",
+                        secondary_values.len()
+                    )));
+                }
+                Ok(flat)
+            }
+            VolGrid::Rows(rows) => Err(rows),
+        };
         let surface = match grid {
-            VolInput::Flat(values) => VolSurface::from_grid(
+            Ok(values) => VolSurface::from_grid(
                 id,
                 &expiries,
                 &secondary_values,
@@ -104,7 +130,7 @@ impl PyVolSurface {
                 Some(clock) => surface.with_expiry_clock(clock),
                 None => surface,
             }),
-            VolInput::Rows(rows) => {
+            Err(rows) => {
                 let mut builder = VolSurface::builder(id)
                     .expiries(&expiries)
                     .secondary_values(&secondary_values)

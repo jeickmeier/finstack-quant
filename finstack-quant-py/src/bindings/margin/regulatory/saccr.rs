@@ -50,11 +50,9 @@ py_getters!(PySaCcrTrade("SaCcrTrade", module = "finstack_quant.margin._regulato
     option_type -> PyResult<Option<String>> = s.inner.option_type.as_ref().map(label).transpose();
 });
 py_py_getters!(PySaCcrTrade("SaCcrTrade", module = "finstack_quant.margin._regulatory.saccr") |s, py, 'py| {
-    option_maturity_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+    option_maturity_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
-        .option_maturity_date
-        .map(|date| date_to_py(py, date))
-        .transpose();
+        .option_maturity_date);
     start_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start_date);
     end_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end_date);
 });
@@ -69,7 +67,7 @@ impl PySaCcrTrade {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: SaCcrTrade =
-            crate::bindings::module_utils::fields_from_py(py, fields, "SaCcrTrade")?;
+            crate::bindings::json_bridge::fields_from_py(py, fields, "SaCcrTrade")?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }

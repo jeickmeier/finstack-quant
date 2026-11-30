@@ -330,7 +330,7 @@ impl PyMertonMcCalibrationSpec {
         seed: Option<u64>,
     ) -> PyResult<Self> {
         let py = target.py();
-        let target = crate::bindings::module_utils::py_to_serde(py, target, "BondQuoteInput")?;
+        let target = crate::bindings::json_bridge::py_to_serde(py, target, "BondQuoteInput")?;
         let defaults = MertonMcCalibrationSpec::default();
         Ok(Self {
             inner: MertonMcCalibrationSpec {

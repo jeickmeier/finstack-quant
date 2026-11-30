@@ -117,21 +117,13 @@ impl PyValuationResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.provenance")]
     #[getter]
     fn provenance<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .provenance
-            .as_ref()
-            .map(|provenance| serde_to_py(py, provenance))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.provenance.as_ref())
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.explanation")]
     #[getter]
     fn explanation<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .explanation
-            .as_ref()
-            .map(|trace| serde_to_py(py, trace))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.explanation.as_ref())
     }
 
     #[doc = pydoc!("finstack_quant.valuations._result", "ValuationResult.concat")]
@@ -153,11 +145,7 @@ impl PyValuationResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.details")]
     #[getter]
     fn details<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .details
-            .as_ref()
-            .map(|details| serde_to_py(py, details))
-            .transpose()
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.details.as_ref())
     }
 
     // Foreign operands compare unequal immediately. Compare persisted JSON values
