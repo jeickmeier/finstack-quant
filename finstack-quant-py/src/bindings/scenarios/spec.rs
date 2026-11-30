@@ -2,8 +2,9 @@
 
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::extract::parse_label;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::errors::{display_to_py, scenarios_to_py};
+use crate::errors::scenarios_to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
@@ -79,43 +80,25 @@ impl PyScenarioSpec {
     fn mutates_instruments(&self) -> bool {
         self.inner.mutates_instruments()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ScenarioSpec(id={:?}, operations={}, priority={})",
-            self.inner.id,
-            self.inner.operations.len(),
-            self.inner.priority
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyScenarioSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.id")]
+py_getters!(PyScenarioSpec("ScenarioSpec", module = "finstack_quant.scenarios._spec") |s| {
     id -> &str = &s.inner.id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.name")]
     name -> Option<&str> = s.inner.name.as_deref();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.description")]
     description -> Option<&str> = s.inner.description.as_deref();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.operations")]
-    operations -> Vec<PyOperationSpec> = s.inner
-            .operations
-            .iter()
-            .cloned()
-            .map(|inner| PyOperationSpec { inner })
-            .collect();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.priority")]
+    operations -> Vec<PyOperationSpec> = s
+        .inner
+        .operations
+        .iter()
+        .cloned()
+        .map(|inner| PyOperationSpec { inner })
+        .collect();
     priority -> i32 = s.inner.priority;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.resolution_mode")]
     resolution_mode -> PyResult<String> = crate::bindings::extract::label(&s.inner.resolution_mode);
 });
+serde_repr!(PyScenarioSpec, "ScenarioSpec");
 
 impl PyScenarioSpec {
-    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| serde_json::to_string(&self.inner))
-            .map_err(display_to_py)
-    }
-
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
         py.detach(|| finstack_quant_scenarios::ScenarioSpec::from_json(json))
             .map(Self::from_inner)
@@ -123,11 +106,10 @@ impl PyScenarioSpec {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyScenarioSpec,
     "ScenarioSpec",
     module = "finstack_quant.scenarios._spec",
-    encode = encode_json,
     decode = decode_json
 );
 
@@ -150,46 +132,25 @@ impl PyTemplateMetadata {
     }
 }
 
-#[pymethods]
-impl PyTemplateMetadata {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.event_date")]
-    #[getter]
-    fn event_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.event_date)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "TemplateMetadata(id={:?}, name={:?})",
-            self.inner.id, self.inner.name
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyTemplateMetadata |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.id")]
+py_getters!(PyTemplateMetadata("TemplateMetadata", module = "finstack_quant.scenarios._spec") |s| {
     id -> &str = &s.inner.id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.name")]
     name -> &str = &s.inner.name;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.description")]
     description -> &str = &s.inner.description;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.asset_classes")]
-    asset_classes -> PyResult<Vec<String>> = s.inner
-            .asset_classes
-            .iter()
-            .map(|value| {
-                crate::bindings::extract::label(value)
-            })
-            .collect();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.tags")]
+    asset_classes -> PyResult<Vec<String>> = s
+        .inner
+        .asset_classes
+        .iter()
+        .map(crate::bindings::extract::label)
+        .collect();
     tags -> Vec<String> = s.inner.tags.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.severity")]
     severity -> PyResult<String> = crate::bindings::extract::label(&s.inner.severity);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "TemplateMetadata.components")]
     components -> Vec<String> = s.inner.components.clone();
 });
-
-crate::bindings::macros::wire_methods!(
+py_py_getters!(PyTemplateMetadata("TemplateMetadata", module = "finstack_quant.scenarios._spec") |s, py, 'py| {
+    event_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.event_date);
+});
+serde_repr!(PyTemplateMetadata, "TemplateMetadata");
+wire_methods!(
     PyTemplateMetadata,
     finstack_quant_scenarios::TemplateMetadata,
     "TemplateMetadata",
@@ -209,7 +170,7 @@ pub(crate) struct PyScenarioValidationReport {
     inner: finstack_quant_scenarios::ScenarioValidationReport,
 }
 
-crate::bindings::macros::serde_repr!(PyScenarioValidationReport, "ScenarioValidationReport");
+serde_repr!(PyScenarioValidationReport, "ScenarioValidationReport");
 
 impl PyScenarioValidationReport {
     pub(super) fn from_inner(inner: finstack_quant_scenarios::ScenarioValidationReport) -> Self {
@@ -217,20 +178,14 @@ impl PyScenarioValidationReport {
     }
 }
 
-crate::bindings::macros::py_getters!(PyScenarioValidationReport |s| {
-    #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.valid")]
+py_getters!(PyScenarioValidationReport("ScenarioValidationReport", module = "finstack_quant.scenarios._spec") |s| {
     valid -> bool = s.inner.valid;
-    #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.errors")]
     errors -> Vec<String> = s.inner.errors.clone();
-    #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.requires_instruments")]
     requires_instruments -> bool = s.inner.requires_instruments;
-    #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.mutates_instruments")]
     mutates_instruments -> bool = s.inner.mutates_instruments;
-    #[doc = pydoc!("finstack_quant.scenarios._spec", "ScenarioValidationReport.operation_count")]
     operation_count -> usize = s.inner.operation_count;
 });
-
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyScenarioValidationReport,
     finstack_quant_scenarios::ScenarioValidationReport,
     "ScenarioValidationReport",

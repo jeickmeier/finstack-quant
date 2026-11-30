@@ -23,7 +23,9 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
@@ -66,8 +68,8 @@ struct PyOptionMarketParams {
     inner: OptionMarketParams,
 }
 
-crate::bindings::macros::serde_repr!(PyOptionMarketParams, "OptionMarketParams");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyOptionMarketParams, "OptionMarketParams");
+wire_methods!(
     PyOptionMarketParams,
     OptionMarketParams,
     "OptionMarketParams",
@@ -110,30 +112,14 @@ impl PyOptionMarketParams {
     }
 }
 
-py_getters!(PyOptionMarketParams |s| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.option_type")]
+py_getters!(PyOptionMarketParams("OptionMarketParams", module = "finstack_quant.models._closed_form") |s| {
     option_type -> String = s.inner.option_type.to_string();
-});
-
-crate::bindings::macros::py_getters!(PyOptionMarketParams |market| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.spot")]
-    spot -> f64 = market.inner.spot;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.strike")]
-    strike -> f64 = market.inner.strike;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.rate")]
-    rate -> f64 = market.inner.rate;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.dividend_yield")]
-    dividend_yield -> f64 = market.inner.dividend_yield;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.volatility")]
-    volatility -> f64 = market.inner.volatility;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionMarketParams.time_to_expiry")]
-    time_to_expiry -> f64 = market.inner.time_to_expiry;
-
+    spot -> f64 = s.inner.spot;
+    strike -> f64 = s.inner.strike;
+    rate -> f64 = s.inner.rate;
+    dividend_yield -> f64 = s.inner.dividend_yield;
+    volatility -> f64 = s.inner.volatility;
+    time_to_expiry -> f64 = s.inner.time_to_expiry;
 });
 
 pub(crate) fn option_contract(contract: &Bound<'_, PyAny>) -> PyResult<OptionContractParams> {
@@ -157,8 +143,8 @@ struct PyOptionContractParams {
     inner: OptionContractParams,
 }
 
-crate::bindings::macros::serde_repr!(PyOptionContractParams, "OptionContractParams");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyOptionContractParams, "OptionContractParams");
+wire_methods!(
     PyOptionContractParams,
     OptionContractParams,
     "OptionContractParams",
@@ -198,27 +184,13 @@ impl PyOptionContractParams {
     }
 }
 
-py_getters!(PyOptionContractParams |s| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.option_type")]
+py_getters!(PyOptionContractParams("OptionContractParams", module = "finstack_quant.models._closed_form") |s| {
     option_type -> String = s.inner.option_type.to_string();
-});
-
-crate::bindings::macros::py_getters!(PyOptionContractParams |market| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.spot")]
-    spot -> f64 = market.inner.spot;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.strike")]
-    strike -> f64 = market.inner.strike;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.rate")]
-    rate -> f64 = market.inner.rate;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.dividend_yield")]
-    dividend_yield -> f64 = market.inner.dividend_yield;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionContractParams.time_to_expiry")]
-    time_to_expiry -> f64 = market.inner.time_to_expiry;
-
+    spot -> f64 = s.inner.spot;
+    strike -> f64 = s.inner.strike;
+    rate -> f64 = s.inner.rate;
+    dividend_yield -> f64 = s.inner.dividend_yield;
+    time_to_expiry -> f64 = s.inner.time_to_expiry;
 });
 
 const BS_GREEK_LABELS: [&str; 6] = ["delta", "gamma", "vega", "theta", "rho_r", "rho_q"];
@@ -258,25 +230,14 @@ impl PyBsGreeks {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyBsGreeks, "BsGreeks");
+serde_repr!(PyBsGreeks, "BsGreeks");
 
-py_getters!(PyBsGreeks |s| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.delta")]
+py_getters!(PyBsGreeks("BsGreeks", module = "finstack_quant.models._closed_form") |s| {
     delta -> f64 = s.inner.delta;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.gamma")]
     gamma -> f64 = s.inner.gamma;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.vega")]
     vega -> f64 = s.inner.vega;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.theta")]
     theta -> f64 = s.inner.theta;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.rho_r")]
     rho_r -> f64 = s.inner.rho_r;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "BsGreeks.rho_q")]
     rho_q -> f64 = s.inner.rho_q;
 });
 
@@ -346,16 +307,11 @@ impl PyForwardGreeks {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyForwardGreeks, "ForwardGreeks");
+serde_repr!(PyForwardGreeks, "ForwardGreeks");
 
-py_getters!(PyForwardGreeks |s| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "ForwardGreeks.delta")]
+py_getters!(PyForwardGreeks("ForwardGreeks", module = "finstack_quant.models._closed_form") |s| {
     delta -> f64 = s.inner.delta;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "ForwardGreeks.gamma")]
     gamma -> f64 = s.inner.gamma;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "ForwardGreeks.vega")]
     vega -> f64 = s.inner.vega;
 });
 
@@ -396,29 +352,19 @@ pub struct PyOptionCalculationResult {
     pub(crate) inner: OptionCalculationResult,
 }
 
-py_getters!(PyOptionCalculationResult |s| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionCalculationResult.price")]
+py_getters!(PyOptionCalculationResult("OptionCalculationResult", module = "finstack_quant.models._closed_form") |s| {
     price -> f64 = s.inner.price;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionCalculationResult.implied_vol")]
     implied_vol -> f64 = s.inner.implied_vol;
 });
 
-#[pymethods]
-impl PyOptionCalculationResult {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "OptionCalculationResult.greeks")]
-    #[getter]
-    fn greeks(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        match self.inner.greeks {
-            OptionGreeks::BlackScholes(greeks) => {
-                Ok(Py::new(py, PyBsGreeks::from_inner(greeks))?.into_any())
-            }
-            OptionGreeks::Forward(inner) => Ok(Py::new(py, PyForwardGreeks { inner })?.into_any()),
-        }
-    }
-}
+py_py_getters!(PyOptionCalculationResult("OptionCalculationResult", module = "finstack_quant.models._closed_form") |s, py, 'py| {
+    greeks -> PyResult<Py<PyAny>> = match s.inner.greeks {
+        OptionGreeks::BlackScholes(greeks) => Ok(Py::new(py, PyBsGreeks::from_inner(greeks))?.into_any()),
+        OptionGreeks::Forward(inner) => Ok(Py::new(py, PyForwardGreeks { inner })?.into_any()),
+    };
+});
 
-crate::bindings::macros::serde_repr!(PyOptionCalculationResult, "OptionCalculationResult");
+serde_repr!(PyOptionCalculationResult, "OptionCalculationResult");
 
 wire_methods!(
     PyOptionCalculationResult,
@@ -767,22 +713,13 @@ impl PyHestonParams {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyHestonParams, "HestonParams");
+serde_repr!(PyHestonParams, "HestonParams");
 
-py_getters!(PyHestonParams |s| {
-    #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams.v0")]
+py_getters!(PyHestonParams("HestonParams", module = "finstack_quant.models._closed_form") |s| {
     v0 -> f64 = s.inner.v0;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams.kappa")]
     kappa -> f64 = s.inner.kappa;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams.theta")]
     theta -> f64 = s.inner.theta;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams.vol_of_vol")]
     vol_of_vol -> f64 = s.inner.vol_of_vol;
-
-    #[doc = pydoc!("finstack_quant.models._closed_form", "HestonParams.rho")]
     rho -> f64 = s.inner.rho;
 });
 

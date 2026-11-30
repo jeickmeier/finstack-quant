@@ -3,7 +3,7 @@
 use super::report::PyCalibrationReport;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{contract_to_py, core_to_py};
 use finstack_quant_calibration::api::schema::CalibrationResultEnvelope;
@@ -47,48 +47,28 @@ impl PyCalibrationResult {
         py.detach(|| self.inner.content_hash()).map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._result", "CalibrationResultEnvelope.market")]
-    #[getter]
-    fn market(&self) -> PyResult<PyMarketContext> {
-        self.inner
-            .result
-            .market()
-            .map(PyMarketContext::from_inner)
-            .map_err(core_to_py)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._result", "CalibrationResultEnvelope.step_report")]
     #[pyo3(text_signature = "($self, step_id)")]
     fn step_report(&self, step_id: &str) -> PyResult<PyCalibrationReport> {
         let report = self.inner.result.step_report(step_id).map_err(core_to_py)?;
         Ok(PyCalibrationReport::from_inner(report.clone()))
     }
-
-    fn __repr__(&self) -> String {
-        let n = self.inner.result.step_reports.len();
-        format!(
-            "CalibrationResultEnvelope(success={}, steps={n}, iterations={}, max_residual_ratio={:.2e})",
-            crate::bindings::repr_support::py_bool(self.inner.result.report.success),
-            self.inner.result.report.iterations,
-            self.inner
-                .result
-                .report
-                .max_residual_ratio
-                .unwrap_or(f64::NAN),
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCalibrationResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._result", "CalibrationResultEnvelope.success")]
+py_getters!(PyCalibrationResult("CalibrationResultEnvelope", module = "finstack_quant.calibration._result") |s| {
+    market -> PyResult<PyMarketContext> = s
+        .inner
+        .result
+        .market()
+        .map(PyMarketContext::from_inner)
+        .map_err(core_to_py);
     success -> bool = s.inner.result.report.success;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._result", "CalibrationResultEnvelope.report")]
     report -> PyCalibrationReport = PyCalibrationReport::from_inner(s.inner.result.report.clone());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._result", "CalibrationResultEnvelope.step_ids")]
     step_ids -> Vec<String> = s.inner.result.step_ids();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._result", "CalibrationResultEnvelope.iterations")]
     iterations -> usize = s.inner.result.report.iterations;
 });
+
+serde_repr!(PyCalibrationResult, "CalibrationResultEnvelope");
 
 impl PyCalibrationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

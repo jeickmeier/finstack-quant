@@ -710,22 +710,22 @@ wire_methods!(
 
 macro_rules! py_series_methods {
     (
-        zero { $( $zmethod:ident => $zdoc:literal ),* $(,)? }
-        one { $( $omethod:ident ( $oarg:ident : $oty:ty ) => $odoc:literal ),* $(,)? }
-        two { $( $tmethod:ident ( $ta:ident : $taty:ty, $tb:ident : $tbty:ty ) => $tdoc:literal ),* $(,)? }
-        two_opt { $( $pmethod:ident ( $pa:ident : $paty:ty, $pb:ident : $pbty:ty = None ) => $pdoc:literal ),* $(,)? }
+        zero { $( $zmethod:ident ),* $(,)? }
+        one { $( $omethod:ident ( $oarg:ident : $oty:ty ) ),* $(,)? }
+        two { $( $tmethod:ident ( $ta:ident : $taty:ty, $tb:ident : $tbty:ty ) ),* $(,)? }
+        two_opt { $( $pmethod:ident ( $pa:ident : $paty:ty, $pb:ident : $pbty:ty = None ) ),* $(,)? }
     ) => {
         #[pymethods]
         impl PyPerformance {
             $(
-                #[doc = pydoc!("finstack_quant.analytics._performance", $zdoc)]
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($zmethod)))]
                 fn $zmethod(&self) -> PyResult<PyLabeledSeries> {
                     let values = self.inner.$zmethod().map_err(analytics_to_py)?;
                     self.metric_series(stringify!($zmethod), values)
                 }
             )*
             $(
-                #[doc = pydoc!("finstack_quant.analytics._performance", $odoc)]
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($omethod)))]
                 #[pyo3(signature = ($oarg))]
                 fn $omethod(&self, $oarg: $oty) -> PyResult<PyLabeledSeries> {
                     let values = self.inner.$omethod($oarg).map_err(analytics_to_py)?;
@@ -733,7 +733,7 @@ macro_rules! py_series_methods {
                 }
             )*
             $(
-                #[doc = pydoc!("finstack_quant.analytics._performance", $tdoc)]
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($tmethod)))]
                 #[pyo3(signature = ($ta, $tb))]
                 fn $tmethod(&self, $ta: $taty, $tb: $tbty) -> PyResult<PyLabeledSeries> {
                     let values = self.inner.$tmethod($ta, $tb).map_err(analytics_to_py)?;
@@ -741,7 +741,7 @@ macro_rules! py_series_methods {
                 }
             )*
             $(
-                #[doc = pydoc!("finstack_quant.analytics._performance", $pdoc)]
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($pmethod)))]
                 #[pyo3(signature = ($pa, $pb = None))]
                 fn $pmethod(&self, $pa: $paty, $pb: $pbty) -> PyResult<PyLabeledSeries> {
                     let values = self.inner.$pmethod($pa, $pb).map_err(analytics_to_py)?;
@@ -754,13 +754,13 @@ macro_rules! py_series_methods {
 
 macro_rules! py_rolling_methods {
     (
-        two { $( $rmethod2:ident => $rdoc2:literal ),* $(,)? }
-        three { $( $rmethod3:ident ( $rarg:ident : $rty:ty ) => $rdoc3:literal ),* $(,)? }
+        two { $( $rmethod2:ident ),* $(,)? }
+        three { $( $rmethod3:ident ( $rarg:ident : $rty:ty ) ),* $(,)? }
     ) => {
         #[pymethods]
         impl PyPerformance {
             $(
-                #[doc = pydoc!("finstack_quant.analytics._performance", $rdoc2)]
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($rmethod2)))]
                 #[pyo3(signature = (ticker_idx, window))]
                 fn $rmethod2(
                     &self,
@@ -776,7 +776,7 @@ macro_rules! py_rolling_methods {
                 }
             )*
             $(
-                #[doc = pydoc!("finstack_quant.analytics._performance", $rdoc3)]
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($rmethod3)))]
                 #[pyo3(signature = (ticker_idx, window, $rarg))]
                 fn $rmethod3(
                     &self,
@@ -798,59 +798,59 @@ macro_rules! py_rolling_methods {
 
 py_series_methods!(
     zero {
-        calmar => "Performance.calmar",
-        max_drawdown => "Performance.max_drawdown",
-        mean_drawdown => "Performance.mean_drawdown",
-        tracking_error => "Performance.tracking_error",
-        information_ratio => "Performance.information_ratio",
-        skewness => "Performance.skewness",
-        kurtosis => "Performance.kurtosis",
-        geometric_mean => "Performance.geometric_mean",
-        up_capture => "Performance.up_capture",
-        down_capture => "Performance.down_capture",
-        capture_ratio => "Performance.capture_ratio",
-        gain_to_pain => "Performance.gain_to_pain",
-        ulcer_index => "Performance.ulcer_index",
-        recovery_factor => "Performance.recovery_factor",
-        pain_index => "Performance.pain_index",
-        r_squared => "Performance.r_squared",
-        batting_average => "Performance.batting_average",
+        calmar,
+        max_drawdown,
+        mean_drawdown,
+        tracking_error,
+        information_ratio,
+        skewness,
+        kurtosis,
+        geometric_mean,
+        up_capture,
+        down_capture,
+        capture_ratio,
+        gain_to_pain,
+        ulcer_index,
+        recovery_factor,
+        pain_index,
+        r_squared,
+        batting_average,
     }
     one {
-        mean_return(annualize: bool) => "Performance.mean_return",
-        volatility(annualize: bool) => "Performance.volatility",
-        sharpe(risk_free_rate: f64) => "Performance.sharpe",
-        sortino(mar: f64) => "Performance.sortino",
-        value_at_risk(confidence: f64) => "Performance.value_at_risk",
-        expected_shortfall(confidence: f64) => "Performance.expected_shortfall",
-        downside_deviation(mar: f64) => "Performance.downside_deviation",
-        omega_ratio(threshold: f64) => "Performance.omega_ratio",
-        treynor(risk_free_rate: f64) => "Performance.treynor",
-        martin_ratio(risk_free_rate: f64) => "Performance.martin_ratio",
-        pain_ratio(risk_free_rate: f64) => "Performance.pain_ratio",
-        tail_ratio(confidence: f64) => "Performance.tail_ratio",
-        cdar(confidence: f64) => "Performance.cdar",
-        m_squared(risk_free_rate: f64) => "Performance.m_squared",
-        burke_ratio(risk_free_rate: f64) => "Performance.burke_ratio",
+        mean_return(annualize: bool),
+        volatility(annualize: bool),
+        sharpe(risk_free_rate: f64),
+        sortino(mar: f64),
+        value_at_risk(confidence: f64),
+        expected_shortfall(confidence: f64),
+        downside_deviation(mar: f64),
+        omega_ratio(threshold: f64),
+        treynor(risk_free_rate: f64),
+        martin_ratio(risk_free_rate: f64),
+        pain_ratio(risk_free_rate: f64),
+        tail_ratio(confidence: f64),
+        cdar(confidence: f64),
+        m_squared(risk_free_rate: f64),
+        burke_ratio(risk_free_rate: f64),
     }
     two {
-        modified_sharpe(risk_free_rate: f64, confidence: f64) => "Performance.modified_sharpe",
-        sterling_ratio(risk_free_rate: f64, n: usize) => "Performance.sterling_ratio",
+        modified_sharpe(risk_free_rate: f64, confidence: f64),
+        sterling_ratio(risk_free_rate: f64, n: usize),
     }
     two_opt {
-        parametric_var(confidence: f64, horizon_periods: Option<u64> = None) => "Performance.parametric_var",
-        cornish_fisher_var(confidence: f64, horizon_periods: Option<u64> = None) => "Performance.cornish_fisher_var",
+        parametric_var(confidence: f64, horizon_periods: Option<u64> = None),
+        cornish_fisher_var(confidence: f64, horizon_periods: Option<u64> = None),
     }
 );
 
 py_rolling_methods!(
     two {
-        rolling_volatility => "Performance.rolling_volatility",
-        rolling_returns => "Performance.rolling_returns",
+        rolling_volatility,
+        rolling_returns,
     }
     three {
-        rolling_sortino(mar: f64) => "Performance.rolling_sortino",
-        rolling_sharpe(risk_free_rate: f64) => "Performance.rolling_sharpe",
+        rolling_sortino(mar: f64),
+        rolling_sharpe(risk_free_rate: f64),
     }
 );
 

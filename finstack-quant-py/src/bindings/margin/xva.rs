@@ -1,9 +1,11 @@
 //! Python wrappers for XVA types (CVA/DVA/FVA configuration and results).
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, dates_from_py, dates_to_pylist, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::module_utils::parse_currency;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -28,6 +30,7 @@ pub struct PyFundingConfig {
     pub(super) inner: xva::FundingConfig,
 }
 
+serde_repr!(PyFundingConfig, "FundingConfig");
 wire_methods!(
     PyFundingConfig,
     xva::FundingConfig,
@@ -35,16 +38,12 @@ wire_methods!(
     module = "finstack_quant.margin._xva",
     validate
 );
-py_getters!(PyFundingConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.funding_spread_bp")]
+py_getters!(PyFundingConfig("FundingConfig", module = "finstack_quant.margin._xva") |s| {
     funding_spread_bp -> f64 = s.inner.funding_spread_bp;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.funding_benefit_bp")]
     funding_benefit_bp -> Option<f64> = s.inner.funding_benefit_bp;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.im_profile")]
     im_profile -> Option<PyImProfile> = s.inner.im_profile.as_ref().map(|inner| PyImProfile {
         inner: inner.clone(),
     });
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig.margin_funding_spread")]
     margin_funding_spread -> Option<PyMarginFundingSpread> = s
         .inner
         .margin_funding_spread
@@ -82,22 +81,6 @@ impl PyFundingConfig {
     fn effective_benefit_bp(&self) -> f64 {
         self.inner.effective_benefit_bp()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FundingConfig(funding_spread_bp={}, funding_benefit_bp={}, margin_funding_spread={:?}, im_profile={})",
-            self.inner.funding_spread_bp,
-            self.inner
-                .funding_benefit_bp
-                .map_or("None".to_string(), |v| v.to_string()),
-            self.inner.margin_funding_spread,
-            if self.inner.im_profile.is_some() {
-                "ImProfile(...)"
-            } else {
-                "None"
-            },
-        )
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics")]
@@ -111,18 +94,16 @@ pub struct PyExposureDiagnostics {
     pub(super) inner: xva::ExposureDiagnostics,
 }
 
+serde_repr!(PyExposureDiagnostics, "ExposureDiagnostics");
 wire_methods!(
     PyExposureDiagnostics,
     xva::ExposureDiagnostics,
     "ExposureDiagnostics",
     module = "finstack_quant.margin._xva"
 );
-py_getters!(PyExposureDiagnostics |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.market_roll_failures")]
+py_getters!(PyExposureDiagnostics("ExposureDiagnostics", module = "finstack_quant.margin._xva") |s| {
     market_roll_failures -> usize = s.inner.market_roll_failures;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.valuation_failures")]
     valuation_failures -> usize = s.inner.valuation_failures;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics.total_time_points")]
     total_time_points -> usize = s.inner.total_time_points;
 });
 
@@ -144,15 +125,6 @@ impl PyExposureDiagnostics {
             },
         }
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ExposureDiagnostics(market_roll_failures={}, valuation_failures={}, points={})",
-            self.inner.market_roll_failures,
-            self.inner.valuation_failures,
-            self.inner.total_time_points
-        )
-    }
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile")]
@@ -172,6 +144,7 @@ impl PyExposureProfile {
     }
 }
 
+serde_repr!(PyExposureProfile, "ExposureProfile");
 wire_methods!(
     PyExposureProfile,
     xva::ExposureProfile,
@@ -179,22 +152,25 @@ wire_methods!(
     module = "finstack_quant.margin._xva",
     validate
 );
-py_getters!(PyExposureProfile |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.currency")]
+py_getters!(PyExposureProfile("ExposureProfile", module = "finstack_quant.margin._xva") |s| {
     currency -> String = s.inner.currency.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.diagnostics")]
     diagnostics -> PyExposureDiagnostics = PyExposureDiagnostics {
         inner: s.inner.diagnostics.clone(),
     };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.times")]
     times -> Vec<f64> = s.inner.times.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.mtm_values")]
     mtm_values -> Vec<f64> = s.inner.mtm_values.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.epe")]
     epe -> Vec<f64> = s.inner.epe.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.ene")]
     ene -> Vec<f64> = s.inner.ene.clone();
 });
+py_py_getters!(PyExposureProfile("ExposureProfile", module = "finstack_quant.margin._xva") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.dates);
+});
+serde_getters!(
+    PyExposureProfile("ExposureProfile", module = "finstack_quant.margin._xva") | s | {
+        basis = &s.inner.basis;
+    }
+);
 
 #[pymethods]
 impl PyExposureProfile {
@@ -296,28 +272,6 @@ impl PyExposureProfile {
         Self::new(py, Some(&fields))
     }
 
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.as_of")]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::date_utils::date_to_py(py, self.inner.as_of)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.basis")]
-    fn basis<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.basis)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.dates")]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        self.inner
-            .dates
-            .iter()
-            .map(|&date| crate::bindings::date_utils::date_to_py(py, date))
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
@@ -342,15 +296,6 @@ impl PyExposureProfile {
             .getattr("attrs")?
             .set_item("finstack_exposure", metadata)?;
         Ok(frame)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ExposureProfile(as_of={}, currency={}, points={})",
-            self.inner.as_of,
-            self.inner.currency,
-            self.inner.times.len()
-        )
     }
 }
 
@@ -384,67 +329,41 @@ pub struct PyXvaResult {
     pub(super) inner: xva::XvaResult,
 }
 
+serde_repr!(PyXvaResult, "XvaResult");
 wire_methods!(
     PyXvaResult,
     xva::XvaResult,
     "XvaResult",
     module = "finstack_quant.margin._xva"
 );
-py_getters!(PyXvaResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.cva")]
+py_getters!(PyXvaResult("XvaResult", module = "finstack_quant.margin._xva") |s| {
     cva -> f64 = s.inner.cva;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.dva")]
     dva -> Option<f64> = s.inner.dva;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.fva")]
     fva -> Option<f64> = s.inner.fva;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.mva")]
     mva -> Option<f64> = s.inner.mva;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.mva_detail")]
     mva_detail -> Option<PyMvaResult> = s
         .inner
         .mva_detail
         .clone()
         .map(|inner| PyMvaResult { inner });
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.total_xva")]
     total_xva -> f64 = s.inner.total_xva;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.max_epe")]
     max_epe -> f64 = s.inner.max_epe;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.effective_epe")]
     effective_epe -> f64 = s.inner.effective_epe;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.epe_profile")]
     epe_profile -> Vec<(f64, f64)> = s.inner.epe_profile.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.ene_profile")]
     ene_profile -> Vec<(f64, f64)> = s.inner.ene_profile.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.effective_epe_profile")]
     effective_epe_profile -> Vec<(f64, f64)> = s.inner.effective_epe_profile.clone();
 });
+serde_getters!(
+    PyXvaResult("XvaResult", module = "finstack_quant.margin._xva") | s | {
+        cva_rows = &s.inner.cva_rows;
+        dva_rows = &s.inner.dva_rows;
+        fva_rows = &s.inner.fva_rows;
+        meta = &s.inner.meta;
+    }
+);
 
 #[pymethods]
 impl PyXvaResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.cva_rows")]
-    #[getter]
-    fn cva_rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.cva_rows)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.dva_rows")]
-    #[getter]
-    fn dva_rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.dva_rows)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.fva_rows")]
-    #[getter]
-    fn fva_rows<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.fva_rows)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult.to_profiles_table")]
     fn to_profiles_table(&self) -> PyResult<PyArrowTable> {
         let (times, epe_vals): (Vec<f64>, Vec<f64>) =
@@ -459,21 +378,6 @@ impl PyXvaResult {
             .f64("ene", ene_vals)?
             .f64("effective_epe", eff_epe_vals)?
             .build()
-    }
-
-    fn __repr__(&self) -> String {
-        fn opt(value: Option<f64>) -> String {
-            value.map_or("None".to_string(), |v| format!("{v:.4}"))
-        }
-        format!(
-            "XvaResult(cva={:.4}, dva={}, fva={}, mva={}, total_xva={:.4}, max_epe={:.2})",
-            self.inner.cva,
-            opt(self.inner.dva),
-            opt(self.inner.fva),
-            opt(self.inner.mva),
-            self.inner.total_xva,
-            self.inner.max_epe
-        )
     }
 }
 
@@ -647,6 +551,7 @@ pub struct PyImProfile {
     pub(super) inner: mva::ImProfile,
 }
 
+serde_repr!(PyImProfile, "ImProfile");
 wire_methods!(
     PyImProfile,
     mva::ImProfile,
@@ -654,14 +559,20 @@ wire_methods!(
     module = "finstack_quant.margin._xva",
     validate
 );
-py_getters!(PyImProfile |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.currency")]
+py_getters!(PyImProfile("ImProfile", module = "finstack_quant.margin._xva") |s| {
     currency -> String = s.inner.currency.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.times")]
     times -> Vec<f64> = s.inner.times();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.im_values")]
     im_values -> Vec<f64> = s.inner.im_values.clone();
 });
+py_py_getters!(PyImProfile("ImProfile", module = "finstack_quant.margin._xva") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.dates);
+});
+serde_getters!(
+    PyImProfile("ImProfile", module = "finstack_quant.margin._xva") | s | {
+        basis = &s.inner.basis;
+    }
+);
 
 #[pymethods]
 impl PyImProfile {
@@ -695,34 +606,8 @@ impl PyImProfile {
         self.inner.validate().map_err(core_to_py)
     }
 
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.as_of")]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.basis")]
-    fn basis<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.basis)
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile.dates")]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        self.inner
-            .dates
-            .iter()
-            .map(|&date| date_to_py(py, date))
-            .collect()
-    }
-
     fn __len__(&self) -> usize {
         self.inner.dates.len()
-    }
-
-    fn __repr__(&self) -> String {
-        format!("ImProfile(points={})", self.inner.dates.len())
     }
 }
 
@@ -761,25 +646,18 @@ wire_methods!(
     "MvaResult",
     module = "finstack_quant.margin._xva"
 );
-py_getters!(PyMvaResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.mva")]
+py_getters!(PyMvaResult("MvaResult", module = "finstack_quant.margin._xva") |s| {
     mva -> f64 = s.inner.mva;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.average_im")]
     average_im -> f64 = s.inner.average_im;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.im_profile")]
     im_profile -> PyImProfile = PyImProfile {
         inner: s.inner.im_profile.clone(),
     };
 });
-
-#[pymethods]
-impl PyMvaResult {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult.intervals")]
-    fn intervals<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.intervals)
+serde_getters!(
+    PyMvaResult("MvaResult", module = "finstack_quant.margin._xva") | s | {
+        intervals = &s.inner.intervals;
     }
-}
+);
 
 impl PyMvaResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

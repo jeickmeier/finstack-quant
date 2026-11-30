@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use super::hazard::PyHazardCurve;
 use super::helpers::columns_to_arrow_table;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve")]
@@ -54,26 +54,15 @@ impl PyBaseCorrelationCurve {
             .get_correlation(detachment_pct)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "BaseCorrelationCurve(id='{}', knots={})",
-            self.inner.id().as_str(),
-            self.inner.detachment_points().len()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyBaseCorrelationCurve |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.id")]
+serde_repr!(PyBaseCorrelationCurve, "BaseCorrelationCurve", arc);
+
+py_getters!(PyBaseCorrelationCurve("BaseCorrelationCurve", module = "finstack_quant.core.market_data._curves.credit") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.detachment_points")]
     detachment_points -> Vec<f64> = s.inner.detachment_points().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.correlations")]
     correlations -> Vec<f64> = s.inner.correlations().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.interp_style")]
     interp_style -> String = s.inner.interp_style().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "BaseCorrelationCurve.extrapolation")]
     extrapolation -> String = s.inner.extrapolation().to_string();
 });
 
@@ -206,13 +195,9 @@ impl PyCreditIndexData {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCreditIndexData |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.num_constituents")]
+py_getters!(PyCreditIndexData("CreditIndexData", module = "finstack_quant.core.market_data._curves.credit") |s| {
     num_constituents -> u16 = s.inner.num_constituents();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.recovery_rate")]
     recovery_rate -> f64 = s.inner.recovery_rate();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.index_credit_curve")]
     index_credit_curve -> PyHazardCurve = PyHazardCurve::from_inner(Arc::clone(s.inner.index_credit_curve()));
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.base_correlation_curve")]
     base_correlation_curve -> PyBaseCorrelationCurve = PyBaseCorrelationCurve::from_inner(Arc::clone(s.inner.base_correlation_curve()));
 });

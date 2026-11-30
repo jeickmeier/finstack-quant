@@ -2,7 +2,7 @@
 
 use super::report::PyCalibrationReport;
 use crate::bindings::core::market_data::curves::PyDiscountCurve;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::models::rates::hull_white::PyHullWhiteParams;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_calibration::hull_white::{
@@ -37,28 +37,16 @@ impl PySwaptionQuote {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "SwaptionQuote(expiry={}, tenor={}, volatility={}, is_normal_vol={})",
-            self.inner.expiry,
-            self.inner.tenor,
-            self.inner.volatility,
-            crate::bindings::repr_support::py_bool(self.inner.is_normal_vol)
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PySwaptionQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.expiry")]
+py_getters!(PySwaptionQuote("SwaptionQuote", module = "finstack_quant.calibration.hull_white") |s| {
     expiry -> f64 = s.inner.expiry;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.tenor")]
     tenor -> f64 = s.inner.tenor;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.volatility")]
     volatility -> f64 = s.inner.volatility;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "SwaptionQuote.is_normal_vol")]
     is_normal_vol -> bool = s.inner.is_normal_vol;
 });
+
+serde_repr!(PySwaptionQuote, "SwaptionQuote");
 
 wire_methods!(
     PySwaptionQuote,
@@ -95,31 +83,17 @@ impl PyCapFloorQuote {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CapFloorQuote(maturity={}, strike={}, volatility={}, is_cap={}, is_normal_vol={})",
-            self.inner.maturity,
-            self.inner.strike,
-            self.inner.volatility,
-            crate::bindings::repr_support::py_bool(self.inner.is_cap),
-            crate::bindings::repr_support::py_bool(self.inner.is_normal_vol)
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCapFloorQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.maturity")]
+py_getters!(PyCapFloorQuote("CapFloorQuote", module = "finstack_quant.calibration.hull_white") |s| {
     maturity -> f64 = s.inner.maturity;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.strike")]
     strike -> f64 = s.inner.strike;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.volatility")]
     volatility -> f64 = s.inner.volatility;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.is_cap")]
     is_cap -> bool = s.inner.is_cap;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.is_normal_vol")]
     is_normal_vol -> bool = s.inner.is_normal_vol;
 });
+
+serde_repr!(PyCapFloorQuote, "CapFloorQuote");
 
 wire_methods!(
     PyCapFloorQuote,
@@ -151,21 +125,14 @@ impl PyHullWhiteCalibrationParams {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "HullWhiteCalibrationParams(kappa={}, sigma={})",
-            self.inner.kappa, self.inner.sigma
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyHullWhiteCalibrationParams |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "HullWhiteCalibrationParams.kappa")]
+py_getters!(PyHullWhiteCalibrationParams("HullWhiteCalibrationParams", module = "finstack_quant.calibration.hull_white") |s| {
     kappa -> f64 = s.inner.kappa;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "HullWhiteCalibrationParams.sigma")]
     sigma -> f64 = s.inner.sigma;
 });
+
+serde_repr!(PyHullWhiteCalibrationParams, "HullWhiteCalibrationParams");
 
 wire_methods!(
     PyHullWhiteCalibrationParams,
@@ -209,33 +176,19 @@ impl PyCapFloorCalibrationConfig {
             },
         })
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CapFloorCalibrationConfig(fit_tolerance={}, frequency={:?}, fixed_kappa={}, initial_guess={})",
-            self.inner.fit_tolerance,
-            self.frequency(),
-            self.inner
-                .fixed_kappa
-                .map_or("None".to_string(), |k| k.to_string()),
-            self.initial_guess()
-                .map_or("None".to_string(), |p| p.__repr__())
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCapFloorCalibrationConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.fit_tolerance")]
+py_getters!(PyCapFloorCalibrationConfig("CapFloorCalibrationConfig", module = "finstack_quant.calibration.hull_white") |s| {
     fit_tolerance -> f64 = s.inner.fit_tolerance;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.frequency")]
     frequency -> String = s.inner.frequency.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.fixed_kappa")]
     fixed_kappa -> Option<f64> = s.inner.fixed_kappa;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorCalibrationConfig.initial_guess")]
-    initial_guess -> Option<PyHullWhiteCalibrationParams> = s.inner
+    initial_guess -> Option<PyHullWhiteCalibrationParams> = s
+        .inner
         .initial_guess
         .map(|inner| PyHullWhiteCalibrationParams { inner });
 });
+
+serde_repr!(PyCapFloorCalibrationConfig, "CapFloorCalibrationConfig");
 
 wire_methods!(
     PyCapFloorCalibrationConfig,
@@ -281,31 +234,20 @@ impl PyPiecewiseSigmaCalibrationConfig {
             },
         })
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PiecewiseSigmaCalibrationConfig(fixed_kappa={}, sigma_min={}, sigma_max={}, fit_tolerance={}, frequency={:?})",
-            self.inner.fixed_kappa,
-            self.inner.sigma_min,
-            self.inner.sigma_max,
-            self.inner.fit_tolerance,
-            self.frequency()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyPiecewiseSigmaCalibrationConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.fit_tolerance")]
+py_getters!(PyPiecewiseSigmaCalibrationConfig("PiecewiseSigmaCalibrationConfig", module = "finstack_quant.calibration.hull_white") |s| {
     fit_tolerance -> f64 = s.inner.fit_tolerance;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.fixed_kappa")]
     fixed_kappa -> f64 = s.inner.fixed_kappa;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.sigma_min")]
     sigma_min -> f64 = s.inner.sigma_min;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.sigma_max")]
     sigma_max -> f64 = s.inner.sigma_max;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "PiecewiseSigmaCalibrationConfig.frequency")]
     frequency -> String = s.inner.frequency.to_string();
 });
+
+serde_repr!(
+    PyPiecewiseSigmaCalibrationConfig,
+    "PiecewiseSigmaCalibrationConfig"
+);
 
 wire_methods!(
     PyPiecewiseSigmaCalibrationConfig,

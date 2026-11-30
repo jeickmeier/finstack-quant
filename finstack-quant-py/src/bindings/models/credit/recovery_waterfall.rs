@@ -48,24 +48,15 @@ impl PyRecoveryClaim {
     }
 }
 
-py_getters!(PyRecoveryClaim |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.id")]
+py_getters!(PyRecoveryClaim("RecoveryClaim", module = "finstack_quant.models.credit.recovery_waterfall") |s| {
     id -> String = s.inner.id.clone();
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.seniority")]
     seniority -> String = s.inner.seniority.clone();
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.priority")]
     priority -> u32 = s.inner.priority;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.principal")]
     principal -> f64 = s.inner.principal;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.accrued")]
     accrued -> f64 = s.inner.accrued;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.penalties")]
     penalties -> f64 = s.inner.penalties;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.collateral_value")]
     collateral_value -> Option<f64> = s.inner.collateral_value;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.collateral_haircut")]
     collateral_haircut -> f64 = s.inner.collateral_haircut;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim.total_claim")]
     total_claim -> f64 = s.inner.total_claim();
 });
 
@@ -91,24 +82,15 @@ pub struct PyRecoveryAllocation {
 
 crate::bindings::macros::serde_repr!(PyRecoveryAllocation, "RecoveryAllocation");
 
-py_getters!(PyRecoveryAllocation |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.id")]
+py_getters!(PyRecoveryAllocation("RecoveryAllocation", module = "finstack_quant.models.credit.recovery_waterfall") |s| {
     id -> String = s.inner.id.clone();
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.seniority")]
     seniority -> String = s.inner.seniority.clone();
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.priority")]
     priority -> u32 = s.inner.priority;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.total_claim")]
     total_claim -> f64 = s.inner.total_claim;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.collateral_recovery")]
     collateral_recovery -> f64 = s.inner.collateral_recovery;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.general_recovery")]
     general_recovery -> f64 = s.inner.general_recovery;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.total_recovery")]
     total_recovery -> f64 = s.inner.total_recovery;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.recovery_rate")]
     recovery_rate -> f64 = s.inner.recovery_rate;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryAllocation.deficiency")]
     deficiency -> f64 = s.inner.deficiency;
 });
 
@@ -144,14 +126,10 @@ pub struct PyRecoveryWaterfallResult {
 
 crate::bindings::macros::serde_repr!(PyRecoveryWaterfallResult, "RecoveryWaterfallResult");
 
-py_getters!(PyRecoveryWaterfallResult |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryWaterfallResult.total_distributed")]
+py_getters!(PyRecoveryWaterfallResult("RecoveryWaterfallResult", module = "finstack_quant.models.credit.recovery_waterfall") |s| {
     total_distributed -> f64 = s.inner.total_distributed;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryWaterfallResult.undistributed_estate")]
     undistributed_estate -> f64 = s.inner.undistributed_estate;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryWaterfallResult.apr_satisfied")]
     apr_satisfied -> bool = s.inner.apr_satisfied;
-    #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryWaterfallResult.allocations")]
     allocations -> Vec<PyRecoveryAllocation> = s
         .inner
         .allocations

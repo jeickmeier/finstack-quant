@@ -1,6 +1,6 @@
 //! Typed calibration settings: `CalibrationConfig`, `SolverConfig`, `ValidationConfig`, `RateBounds`.
 
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::{fields_from_py, py_to_json_value};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -63,22 +63,14 @@ impl PySolverConfig {
         inner.validate().map_err(core_to_py)?;
         Ok(Self::from_inner(inner))
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "SolverConfig(tolerance={:e}, max_iterations={})",
-            self.inner.tolerance(),
-            self.inner.max_iterations()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PySolverConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._config", "SolverConfig.tolerance")]
+py_getters!(PySolverConfig("SolverConfig", module = "finstack_quant.calibration._config") |s| {
     tolerance -> f64 = s.inner.tolerance();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._config", "SolverConfig.max_iterations")]
     max_iterations -> usize = s.inner.max_iterations();
 });
+
+serde_repr!(PySolverConfig, "SolverConfig");
 
 wire_methods!(
     PySolverConfig,
@@ -132,21 +124,14 @@ impl PyRateBounds {
     fn emerging_markets() -> Self {
         Self::from_inner(RateBounds::emerging_markets())
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "RateBounds(min_rate={}, max_rate={})",
-            self.inner.min_rate, self.inner.max_rate
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyRateBounds |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._config", "RateBounds.min_rate")]
+py_getters!(PyRateBounds("RateBounds", module = "finstack_quant.calibration._config") |s| {
     min_rate -> f64 = s.inner.min_rate;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._config", "RateBounds.max_rate")]
     max_rate -> f64 = s.inner.max_rate;
 });
+
+serde_repr!(PyRateBounds, "RateBounds");
 
 wire_methods!(
     PyRateBounds,
@@ -234,24 +219,17 @@ impl PyCalibrationConfig {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCalibrationConfig |s| {
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.solver")]
+py_getters!(PyCalibrationConfig("CalibrationConfig", module = "finstack_quant.calibration._config") |s| {
     solver -> PySolverConfig = PySolverConfig::from_inner(s.inner.solver.clone());
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.use_parallel")]
     use_parallel -> bool = s.inner.use_parallel;
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.fail_on_bad_fit")]
     fail_on_bad_fit -> bool = s.inner.fail_on_bad_fit;
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.compute_diagnostics")]
     compute_diagnostics -> bool = s.inner.compute_diagnostics;
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.validation_mode")]
     validation_mode -> String = s.inner.validation_mode.as_str().to_string();
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.rate_bounds")]
     rate_bounds -> PyRateBounds = PyRateBounds::from_inner(s.inner.rate_bounds.clone());
-    #[doc = pydoc!("finstack_quant.calibration._config", "CalibrationConfig.validation")]
     validation -> PyValidationConfig = PyValidationConfig::from_inner(s.inner.validation.clone());
 });
 
-crate::bindings::macros::serde_repr!(PyCalibrationConfig, "CalibrationConfig");
+serde_repr!(PyCalibrationConfig, "CalibrationConfig");
 
 wire_methods!(
     PyCalibrationConfig,

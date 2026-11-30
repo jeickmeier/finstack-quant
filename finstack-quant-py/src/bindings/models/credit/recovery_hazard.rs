@@ -1,8 +1,10 @@
 //! Dynamic recovery and endogenous hazard Python specifications.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::extract;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::{DynamicRecoverySpec, EndogenousHazardSpec};
@@ -87,24 +89,25 @@ impl PyDynamicRecoverySpec {
     fn recovery_at_notional(&self, notional: f64) -> f64 {
         self.inner.recovery_at_notional(notional)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "DynamicRecoverySpec.model")]
-    #[getter]
-    fn model<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, self.inner.model())
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyDynamicRecoverySpec, "DynamicRecoverySpec");
+serde_repr!(PyDynamicRecoverySpec, "DynamicRecoverySpec");
 
-py_getters!(PyDynamicRecoverySpec |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "DynamicRecoverySpec.kind")]
-    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(s.inner.model()).map_err(core_to_py);
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "DynamicRecoverySpec.base_recovery")]
+py_getters!(PyDynamicRecoverySpec("DynamicRecoverySpec", module = "finstack_quant.models.credit._recovery_hazard") |s| {
+    kind -> PyResult<String> = extract::tag(s.inner.model());
     base_recovery -> f64 = s.inner.base_recovery();
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "DynamicRecoverySpec.base_notional")]
     base_notional -> f64 = s.inner.base_notional();
 });
+
+serde_getters!(
+    PyDynamicRecoverySpec(
+        "DynamicRecoverySpec",
+        module = "finstack_quant.models.credit._recovery_hazard"
+    ) | s
+        | {
+            model = s.inner.model();
+        }
+);
 
 impl PyDynamicRecoverySpec {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -181,24 +184,25 @@ impl PyEndogenousHazardSpec {
         self.inner
             .hazard_after_pik_accrual(accreted_notional, asset_value)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.leverage_hazard_map")]
-    #[getter]
-    fn leverage_hazard_map<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, self.inner.leverage_hazard_map())
-    }
 }
 
-crate::bindings::macros::serde_repr!(PyEndogenousHazardSpec, "EndogenousHazardSpec");
+serde_repr!(PyEndogenousHazardSpec, "EndogenousHazardSpec");
 
-py_getters!(PyEndogenousHazardSpec |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.kind")]
-    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(s.inner.leverage_hazard_map()).map_err(core_to_py);
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.base_hazard_rate")]
+py_getters!(PyEndogenousHazardSpec("EndogenousHazardSpec", module = "finstack_quant.models.credit._recovery_hazard") |s| {
+    kind -> PyResult<String> = extract::tag(s.inner.leverage_hazard_map());
     base_hazard_rate -> f64 = s.inner.base_hazard_rate();
-    #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.base_leverage")]
     base_leverage -> f64 = s.inner.base_leverage();
 });
+
+serde_getters!(
+    PyEndogenousHazardSpec(
+        "EndogenousHazardSpec",
+        module = "finstack_quant.models.credit._recovery_hazard"
+    ) | s
+        | {
+            leverage_hazard_map = s.inner.leverage_hazard_map();
+        }
+);
 
 impl PyEndogenousHazardSpec {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

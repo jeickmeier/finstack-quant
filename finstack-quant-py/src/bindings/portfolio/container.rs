@@ -8,7 +8,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::extract_boxed_instrument;
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::display_to_py;
@@ -104,49 +104,21 @@ impl PyPosition {
             )?,
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.position_id")]
-    #[getter]
-    fn position_id(&self) -> &str {
-        self.inner.position_id.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.instrument_id")]
-    #[getter]
-    fn instrument_id(&self) -> &str {
-        &self.inner.instrument_id
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.entity_id")]
-    #[getter]
-    fn entity_id(&self) -> &str {
-        self.inner.entity_id.as_str()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.quantity")]
-    #[getter]
-    fn quantity(&self) -> f64 {
-        self.inner.quantity
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.book_id")]
-    #[getter]
-    fn book_id(&self) -> Option<&str> {
-        self.inner.book_id.as_ref().map(|id| id.as_str())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.unit")]
-    #[getter]
-    fn unit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.unit)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position.attributes")]
-    #[getter]
-    fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.attributes)
-    }
 }
+
+py_getters!(PyPosition("Position", module = "finstack_quant.portfolio._container") |s| {
+    position_id -> &str = s.inner.position_id.as_str();
+    instrument_id -> &str = &s.inner.instrument_id;
+    entity_id -> &str = s.inner.entity_id.as_str();
+    quantity -> f64 = s.inner.quantity;
+    book_id -> Option<&str> = s.inner.book_id.as_ref().map(|id| id.as_str());
+});
+serde_getters!(
+    PyPosition("Position", module = "finstack_quant.portfolio._container") | s | {
+        unit = &s.inner.unit;
+        attributes = &s.inner.attributes;
+    }
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio")]
 #[pyclass(
@@ -168,19 +140,46 @@ impl PyPortfolio {
     }
 }
 
+py_getters!(PyPortfolio("Portfolio", module = "finstack_quant.portfolio._container") |s| {
+    positions -> Vec<PyPosition> = s
+        .inner
+        .positions()
+        .iter()
+        .cloned()
+        .map(|inner| PyPosition { inner })
+        .collect();
+    id -> String = s.inner.id.clone();
+    name -> Option<String> = s.inner.name.clone();
+    base_currency -> String = s.inner.base_currency.to_string();
+    entity_ids -> Vec<String> = s
+        .inner
+        .get_entity_ids()
+        .map(|id| id.as_str().to_owned())
+        .collect();
+    position_ids -> Vec<String> = s
+        .inner
+        .get_position_ids()
+        .map(|id| id.as_str().to_owned())
+        .collect();
+});
+py_py_getters!(PyPortfolio("Portfolio", module = "finstack_quant.portfolio._container") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+    tags -> PyResult<Bound<'py, PyDict>> = {
+        let out = PyDict::new(py);
+        for (key, value) in &s.inner.tags {
+            out.set_item(key, value)?;
+        }
+        Ok(out)
+    };
+});
+serde_getters!(
+    PyPortfolio("Portfolio", module = "finstack_quant.portfolio._container") | s | {
+        meta = &s.inner.meta;
+    }
+);
+
 #[pymethods]
 impl PyPortfolio {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.positions")]
-    #[getter]
-    fn positions(&self) -> Vec<PyPosition> {
-        self.inner
-            .positions()
-            .iter()
-            .cloned()
-            .map(|inner| PyPosition { inner })
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.to_builder")]
     fn to_builder(&self) -> PyPortfolioBuilder {
         PyPortfolioBuilder {
@@ -244,64 +243,6 @@ impl PyPortfolio {
             return Ok(true);
         }
         Ok(self.to_json(py)? == other.to_json(py)?)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.id")]
-    #[getter]
-    fn id(&self) -> String {
-        self.inner.id.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.name")]
-    #[getter]
-    fn name(&self) -> Option<String> {
-        self.inner.name.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.base_currency")]
-    #[getter]
-    fn base_currency(&self) -> String {
-        self.inner.base_currency.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.tags")]
-    #[getter]
-    fn tags<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let out = PyDict::new(py);
-        for (key, value) in &self.inner.tags {
-            out.set_item(key, value)?;
-        }
-        Ok(out)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.entity_ids")]
-    #[getter]
-    fn entity_ids(&self) -> Vec<String> {
-        self.inner
-            .get_entity_ids()
-            .map(|id| id.as_str().to_owned())
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.position_ids")]
-    #[getter]
-    fn position_ids(&self) -> Vec<String> {
-        self.inner
-            .get_position_ids()
-            .map(|id| id.as_str().to_owned())
-            .collect()
     }
 
     fn __len__(&self) -> usize {
@@ -521,7 +462,7 @@ impl PyPosition {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyPosition,
     "Position",
     module = "finstack_quant.portfolio._container",
@@ -547,7 +488,7 @@ impl PyPortfolio {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyPortfolio,
     "Portfolio",
     module = "finstack_quant.portfolio._container",

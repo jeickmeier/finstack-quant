@@ -57,14 +57,8 @@ macro_rules! scoring_input {
 
         }
 
-        py_getters!($py_type |s| {
-            $(
-                #[doc = pydoc!(
-                    "finstack_quant.models.credit.scoring",
-                    concat!($name, ".", stringify!($field))
-                )]
-                $field -> f64 = s.inner.$field;
-            )+
+        py_getters!($py_type($name, module = "finstack_quant.models.credit.scoring") |s| {
+            $($field -> f64 = s.inner.$field;)+
         });
         crate::bindings::macros::serde_repr!(
             #[doc = pydoc!("finstack_quant.models.credit.scoring", concat!($name, ".__repr__"))]
@@ -170,14 +164,10 @@ impl PyScoringResult {
     }
 }
 
-py_getters!(PyScoringResult |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.score")]
+py_getters!(PyScoringResult("ScoringResult", module = "finstack_quant.models.credit.scoring") |s| {
     score -> f64 = s.inner.score;
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.zone")]
     zone -> PyResult<String> = crate::bindings::extract::label(&s.inner.zone);
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.implied_pd")]
     implied_pd -> Option<f64> = s.inner.implied_pd;
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "ScoringResult.model")]
     model -> String = s.inner.model.clone();
 });
 
@@ -229,10 +219,8 @@ crate::bindings::macros::serde_repr!(
     "CreditScoreReport"
 );
 
-py_getters!(PyCreditScoreReport |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "CreditScoreReport.result")]
+py_getters!(PyCreditScoreReport("CreditScoreReport", module = "finstack_quant.models.credit.scoring") |s| {
     result -> PyScoringResult = PyScoringResult::from_inner(s.inner.result.clone());
-    #[doc = pydoc!("finstack_quant.models.credit.scoring", "CreditScoreReport.grade")]
     grade -> Option<PyMasterScaleResult> = s.inner.grade.clone().map(PyMasterScaleResult::from_inner);
 });
 

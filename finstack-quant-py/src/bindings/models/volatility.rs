@@ -22,13 +22,14 @@
 //! `SabrSmile`, `SabrCalibrator`).
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use std::sync::Arc;
 
 use crate::bindings::core::market_data::curves::{
     PyFxDeltaVolSurface, PyVolCube, PyVolCubeExpirySlice, PyVolSurface,
 };
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
@@ -48,9 +49,10 @@ use pyo3::types::PyList;
     name = "SabrParameters",
     module = "finstack_quant.models.volatility",
     frozen,
+    eq,
     from_py_object
 )]
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct PySabrParameters {
     pub(crate) inner: SabrParameters,
 }
@@ -86,26 +88,9 @@ impl PySabrParameters {
             .implied_vol(forward, strike, t, quote_type)
             .map_err(core_to_py)
     }
-
-    // Foreign operands compare unequal without invoking their reflected comparison.
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
-        other
-            .extract::<PyRef<'_, PySabrParameters>>()
-            .map(|rhs| self.inner == rhs.inner)
-            .unwrap_or(false)
-    }
-
-    fn __repr__(&self) -> String {
-        let shift_repr = match self.inner.shift {
-            Some(s) => format!(", shift={s}"),
-            None => String::new(),
-        };
-        format!(
-            "SabrParameters(alpha={}, beta={}, nu={}, rho={}{})",
-            self.inner.alpha, self.inner.beta, self.inner.nu, self.inner.rho, shift_repr
-        )
-    }
 }
+
+serde_repr!(PySabrParameters, "SabrParameters");
 
 macro_rules! sabr_preset {
     (infallible $($name:ident),+ $(,)?) => {
@@ -148,16 +133,11 @@ sabr_preset!(
     shifted_lognormal(alpha, nu, rho, shift),
 );
 
-py_getters!(PySabrParameters |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters.alpha")]
+py_getters!(PySabrParameters("SabrParameters", module = "finstack_quant.models.volatility") |s| {
     alpha -> f64 = s.inner.alpha;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters.beta")]
     beta -> f64 = s.inner.beta;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters.nu")]
     nu -> f64 = s.inner.nu;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters.rho")]
     rho -> f64 = s.inner.rho;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters.shift")]
     shift -> Option<f64> = s.inner.shift;
 });
 
@@ -180,30 +160,22 @@ pub struct PySabrCalibrationOutcome {
     pub(crate) inner: SabrCalibrationOutcome,
 }
 
-crate::bindings::macros::serde_repr!(PySabrCalibrationOutcome, "SabrCalibrationOutcome");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PySabrCalibrationOutcome, "SabrCalibrationOutcome");
+wire_methods!(
     PySabrCalibrationOutcome,
     SabrCalibrationOutcome,
     "SabrCalibrationOutcome",
     module = "finstack_quant.models.volatility"
 );
 
-py_getters!(PySabrCalibrationOutcome |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.parameters")]
+py_getters!(PySabrCalibrationOutcome("SabrCalibrationOutcome", module = "finstack_quant.models.volatility") |s| {
     parameters -> PySabrParameters = PySabrParameters { inner: s.inner.parameters.clone() };
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.total_iterations")]
     total_iterations -> usize = s.inner.total_iterations;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.winning_iterations")]
     winning_iterations -> usize = s.inner.winning_iterations;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.residual_evaluations")]
     residual_evaluations -> usize = s.inner.residual_evaluations;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.winning_start")]
     winning_start -> [f64; 3] = s.inner.winning_start;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.quote_errors")]
     quote_errors -> Vec<f64> = s.inner.quote_errors.clone();
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.max_relative_quote_error")]
     max_relative_quote_error -> f64 = s.inner.max_relative_quote_error;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrationOutcome.parameters_at_bounds")]
     parameters_at_bounds -> Vec<String> = s.inner.parameters_at_bounds.clone();
 });
 
@@ -271,33 +243,6 @@ impl PySabrSmile {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_arrow")]
-    #[pyo3(signature = (strikes))]
-    fn to_arrow(&self, strikes: Vec<f64>) -> PyResult<PyArrowTable> {
-        self.sabr_smile_table(&strikes)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_pandas")]
-    #[pyo3(signature = (strikes))]
-    fn to_pandas<'py>(&self, py: Python<'py>, strikes: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.sabr_smile_table(&strikes)?)?;
-        PyArrowTable::to_pandas(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_polars")]
-    #[pyo3(signature = (strikes))]
-    fn to_polars<'py>(&self, py: Python<'py>, strikes: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.sabr_smile_table(&strikes)?)?;
-        PyArrowTable::to_polars(&table, py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.to_pyarrow")]
-    #[pyo3(signature = (strikes))]
-    fn to_pyarrow<'py>(&self, py: Python<'py>, strikes: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
-        let table = Bound::new(py, self.sabr_smile_table(&strikes)?)?;
-        PyArrowTable::to_pyarrow(&table, py)
-    }
-
     fn __repr__(&self) -> String {
         let p = self.inner.parameters();
         let shift_repr = match p.shift {
@@ -317,22 +262,28 @@ impl PySabrSmile {
     }
 }
 
-py_getters!(PySabrSmile |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.forward")]
+tabular_methods!(
+    PySabrSmile,
+    "SabrSmile",
+    module = "finstack_quant.models.volatility",
+    builder = sabr_smile_table,
+    required_arg = (strikes: Vec<f64>)
+);
+
+py_getters!(PySabrSmile("SabrSmile", module = "finstack_quant.models.volatility") |s| {
     forward -> f64 = s.inner.forward();
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrSmile.time_to_expiry")]
     time_to_expiry -> f64 = s.inner.time_to_expiry();
 });
 
 impl PySabrSmile {
-    fn sabr_smile_table(&self, strikes: &[f64]) -> PyResult<PyArrowTable> {
-        let vols = self.inner.generate_smile(strikes).map_err(core_to_py)?;
+    fn sabr_smile_table(&self, strikes: Vec<f64>) -> PyResult<PyArrowTable> {
+        let vols = self.inner.generate_smile(&strikes).map_err(core_to_py)?;
         let log_moneyness: Vec<f64> = strikes
             .iter()
             .map(|&k| self.inner.log_moneyness(k))
             .collect();
         TableBuilder::new()
-            .f64("strike", strikes.to_vec())?
+            .f64("strike", strikes)?
             .f64("vol", vols)?
             .f64("log_moneyness", log_moneyness)?
             .build()
@@ -417,12 +368,6 @@ impl PySabrCalibrator {
         }
     }
 
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.shift")]
-    #[getter]
-    fn shift<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.shift())
-    }
-
     fn __repr__(&self) -> String {
         let shift = match self.inner.shift() {
             SabrShift::None => "None".to_string(),
@@ -439,14 +384,21 @@ impl PySabrCalibrator {
     }
 }
 
-py_getters!(PySabrCalibrator |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.tolerance")]
+py_getters!(PySabrCalibrator("SabrCalibrator", module = "finstack_quant.models.volatility") |s| {
     tolerance -> f64 = s.inner.tolerance();
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.max_iterations")]
     max_iterations -> usize = s.inner.max_iterations();
-    #[doc = pydoc!("finstack_quant.models.volatility", "SabrCalibrator.atm_pinning")]
     atm_pinning -> bool = s.inner.atm_pinning();
 });
+
+serde_getters!(
+    PySabrCalibrator(
+        "SabrCalibrator",
+        module = "finstack_quant.models.volatility"
+    ) | s
+        | {
+            shift = &s.inner.shift();
+        }
+);
 
 #[doc = pydoc!("finstack_quant.models.volatility", "implied_vol_bachelier")]
 #[pyfunction]
@@ -676,18 +628,13 @@ impl PySviParams {
     }
 }
 
-crate::bindings::macros::serde_repr!(PySviParams, "SviParams");
+serde_repr!(PySviParams, "SviParams");
 
-py_getters!(PySviParams |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.a")]
+py_getters!(PySviParams("SviParams", module = "finstack_quant.models.volatility") |s| {
     a -> f64 = s.inner.a;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.b")]
     b -> f64 = s.inner.b;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.rho")]
     rho -> f64 = s.inner.rho;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.m")]
     m -> f64 = s.inner.m;
-    #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.sigma")]
     sigma -> f64 = s.inner.sigma;
 });
 
@@ -762,14 +709,10 @@ impl PyLocalVolSurface {
     }
 }
 
-py_getters!(PyLocalVolSurface |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.expiries")]
+py_getters!(PyLocalVolSurface("LocalVolSurface", module = "finstack_quant.models.volatility") |s| {
     expiries -> Vec<f64> = s.inner.expiries().to_vec();
-    #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.strikes")]
     strikes -> Vec<f64> = s.inner.strikes().to_vec();
-    #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.local_vols")]
     local_vols -> Vec<f64> = s.inner.local_vols().to_vec();
-    #[doc = pydoc!("finstack_quant.models.volatility", "LocalVolSurface.grid_shape")]
     grid_shape -> (usize, usize) = s.inner.grid_shape();
 });
 

@@ -3,7 +3,9 @@
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::{core_to_py, display_to_py, scenarios_to_py};
 use finstack_quant_scenarios::{
@@ -39,46 +41,28 @@ impl PyApplicationReport {
     }
 }
 
+py_getters!(PyApplicationReport("ApplicationReport", module = "finstack_quant.scenarios._engine") |s| {
+    operations_applied -> usize = s.inner.operations_applied;
+    user_operations -> usize = s.inner.user_operations;
+    expanded_operations -> usize = s.inner.expanded_operations;
+    warning_count -> usize = s.inner.warning_count();
+});
+serde_getters!(
+    PyApplicationReport(
+        "ApplicationReport",
+        module = "finstack_quant.scenarios._engine"
+    ) | s
+        | {
+            warnings = &s.inner.warnings;
+            meta = &s.inner.meta;
+            changes = &s.inner.changes;
+            applied_shocks = &s.inner.applied_shocks;
+            time_roll = &s.inner.time_roll;
+        }
+);
+
 #[pymethods]
 impl PyApplicationReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.warnings")]
-    #[getter]
-    fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.warnings)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .meta
-            .as_ref()
-            .map(|meta| serde_to_py(py, meta))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.changes")]
-    #[getter]
-    fn changes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.changes)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.applied_shocks")]
-    #[getter]
-    fn applied_shocks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.applied_shocks)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.time_roll")]
-    #[getter]
-    fn time_roll<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .time_roll
-            .as_ref()
-            .map(|roll| serde_to_py(py, roll))
-            .transpose()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.to_changes_table")]
     fn to_changes_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_changes_table().map_err(core_to_py)?;
@@ -113,18 +97,7 @@ impl PyApplicationReport {
     }
 }
 
-crate::bindings::macros::py_getters!(PyApplicationReport |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.operations_applied")]
-    operations_applied -> usize = s.inner.operations_applied;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.user_operations")]
-    user_operations -> usize = s.inner.user_operations;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.expanded_operations")]
-    expanded_operations -> usize = s.inner.expanded_operations;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.warning_count")]
-    warning_count -> usize = s.inner.warning_count();
-});
-
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyApplicationReport,
     ApplicationReport,
     "ApplicationReport",
@@ -148,24 +121,30 @@ pub struct PyApplicationResult {
     inner: ApplicationResult,
 }
 
+py_getters!(PyApplicationResult("ApplicationResult", module = "finstack_quant.scenarios._engine") |s| {
+    market -> PyMarketContext = PyMarketContext::from_inner(s.inner.market.clone());
+    model -> Option<PyFinancialModelSpec> = s.inner.model.as_ref().map(|inner| PyFinancialModelSpec {
+        inner: inner.clone(),
+    });
+    report -> PyApplicationReport = PyApplicationReport::from_inner(s.inner.report.clone());
+});
+py_py_getters!(PyApplicationResult("ApplicationResult", module = "finstack_quant.scenarios._engine") |s, py, 'py| {
+    instruments -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = s
+        .inner
+        .instruments
+        .as_ref()
+        .map(|inventory| {
+            finstack_quant_scenarios::instrument_envelopes(inventory)
+                .map_err(display_to_py)?
+                .iter()
+                .map(|envelope| serde_to_py(py, envelope))
+                .collect()
+        })
+        .transpose();
+});
+
 #[pymethods]
 impl PyApplicationResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationResult.instruments")]
-    #[getter]
-    fn instruments<'py>(&self, py: Python<'py>) -> PyResult<Option<Vec<Bound<'py, PyAny>>>> {
-        self.inner
-            .instruments
-            .as_ref()
-            .map(|inventory| {
-                finstack_quant_scenarios::instrument_envelopes(inventory)
-                    .map_err(display_to_py)?
-                    .iter()
-                    .map(|envelope| serde_to_py(py, envelope))
-                    .collect()
-            })
-            .transpose()
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "ApplicationResult(operations_applied={}, user_operations={}, expanded_operations={}, warnings={}, model={})",
@@ -177,17 +156,6 @@ impl PyApplicationResult {
         )
     }
 }
-
-crate::bindings::macros::py_getters!(PyApplicationResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationResult.market")]
-    market -> PyMarketContext = PyMarketContext::from_inner(s.inner.market.clone());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationResult.model")]
-    model -> Option<PyFinancialModelSpec> = s.inner.model.as_ref().map(|inner| PyFinancialModelSpec {
-            inner: inner.clone(),
-        });
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationResult.report")]
-    report -> PyApplicationReport = PyApplicationReport::from_inner(s.inner.report.clone());
-});
 
 impl PyApplicationResult {
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {

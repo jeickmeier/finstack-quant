@@ -8,6 +8,7 @@ use finstack_quant_portfolio::optimization::{
 use finstack_quant_portfolio::types::{AttributeTest, AttributeValue, ComparisonOp, PositionId};
 use finstack_quant_valuations::metrics::MetricId;
 
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::errors::portfolio_to_py;
 
 use super::enums::PyInequality;
@@ -120,17 +121,18 @@ impl PyPerPositionMetric {
     fn constant(_cls: &Bound<'_, PyType>, value: f64) -> Self {
         Self::from_inner(PerPositionMetric::Constant(value))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PerPositionMetric.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        crate::bindings::extract::tag(&self.inner)
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!("PerPositionMetric.{}(...)", self.kind()?))
-    }
 }
+
+py_getters!(PyPerPositionMetric("PerPositionMetric", module = "finstack_quant.portfolio._optimization.expressions") |s| {
+    kind -> PyResult<String> = crate::bindings::extract::tag(&s.inner);
+});
+serde_repr!(PyPerPositionMetric, "PerPositionMetric", variant);
+wire_methods!(
+    PyPerPositionMetric,
+    PerPositionMetric,
+    "PerPositionMetric",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter")]
 #[pyclass(
@@ -216,17 +218,18 @@ impl PyPositionFilter {
             filters.into_iter().map(|f| f.inner).collect(),
         ))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "PositionFilter.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        crate::bindings::extract::tag(&self.inner)
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!("PositionFilter.{}(...)", self.kind()?))
-    }
 }
+
+py_getters!(PyPositionFilter("PositionFilter", module = "finstack_quant.portfolio._optimization.expressions") |s| {
+    kind -> PyResult<String> = crate::bindings::extract::tag(&s.inner);
+});
+serde_repr!(PyPositionFilter, "PositionFilter", variant);
+wire_methods!(
+    PyPositionFilter,
+    PositionFilter,
+    "PositionFilter",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "MetricExpr")]
 #[pyclass(
@@ -277,17 +280,18 @@ impl PyMetricExpr {
             filter: filter.map(|f| f.inner),
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "MetricExpr.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        crate::bindings::extract::tag(&self.inner)
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!("MetricExpr.{}(...)", self.kind()?))
-    }
 }
+
+py_getters!(PyMetricExpr("MetricExpr", module = "finstack_quant.portfolio._optimization.expressions") |s| {
+    kind -> PyResult<String> = crate::bindings::extract::tag(&s.inner);
+});
+serde_repr!(PyMetricExpr, "MetricExpr", variant);
+wire_methods!(
+    PyMetricExpr,
+    MetricExpr,
+    "MetricExpr",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective")]
 #[pyclass(
@@ -322,25 +326,21 @@ impl PyObjective {
     fn minimize(_cls: &Bound<'_, PyType>, expr: PyMetricExpr) -> Self {
         Self::from_inner(Objective::Minimize(expr.inner))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective.direction")]
-    #[getter]
-    fn direction(&self) -> PyResult<String> {
-        crate::bindings::extract::tag(&self.inner)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Objective.expr")]
-    #[getter]
-    fn expr(&self) -> PyMetricExpr {
-        match &self.inner {
-            Objective::Maximize(e) | Objective::Minimize(e) => PyMetricExpr::from_inner(e.clone()),
-        }
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!("Objective.{}(...)", self.direction()?))
-    }
 }
+
+py_getters!(PyObjective("Objective", module = "finstack_quant.portfolio._optimization.expressions") |s| {
+    direction -> PyResult<String> = crate::bindings::extract::tag(&s.inner);
+    expr -> PyMetricExpr = match &s.inner {
+        Objective::Maximize(e) | Objective::Minimize(e) => PyMetricExpr::from_inner(e.clone()),
+    };
+});
+serde_repr!(PyObjective, "Objective", variant);
+wire_methods!(
+    PyObjective,
+    Objective,
+    "Objective",
+    module = "finstack_quant.portfolio._optimization.expressions"
+);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint")]
 #[pyclass(
@@ -459,58 +459,16 @@ impl PyConstraint {
     fn with_label(&self, label: String) -> Self {
         Self::from_inner(self.inner.clone().with_label(label))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        crate::bindings::extract::tag(&self.inner)
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        let kind = self.kind()?;
-        Ok(match self.inner.label() {
-            Some(lbl) => format!("Constraint.{kind}(label={lbl:?})"),
-            None => format!("Constraint.{kind}(...)"),
-        })
-    }
 }
 
-crate::bindings::macros::wire_methods!(
-    PyPerPositionMetric,
-    PerPositionMetric,
-    "PerPositionMetric",
-    module = "finstack_quant.portfolio._optimization.expressions"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyPositionFilter,
-    PositionFilter,
-    "PositionFilter",
-    module = "finstack_quant.portfolio._optimization.expressions"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyMetricExpr,
-    MetricExpr,
-    "MetricExpr",
-    module = "finstack_quant.portfolio._optimization.expressions"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyObjective,
-    Objective,
-    "Objective",
-    module = "finstack_quant.portfolio._optimization.expressions"
-);
-
-crate::bindings::macros::wire_methods!(
+py_getters!(PyConstraint("Constraint", module = "finstack_quant.portfolio._optimization.expressions") |s| {
+    kind -> PyResult<String> = crate::bindings::extract::tag(&s.inner);
+    label -> Option<String> = s.inner.label().map(str::to_owned);
+});
+serde_repr!(PyConstraint, "Constraint", variant);
+wire_methods!(
     PyConstraint,
     Constraint,
     "Constraint",
     module = "finstack_quant.portfolio._optimization.expressions"
 );
-
-crate::bindings::macros::py_getters!(PyConstraint |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.expressions", "Constraint.label")]
-    label -> Option<String> = item.inner.label().map(str::to_owned);
-});

@@ -5,11 +5,12 @@ use finstack_quant_portfolio::factor_model::{
 };
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::display_to_py;
-
-use crate::bindings::json_bridge::serde_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment")]
 #[pyclass(
@@ -29,56 +30,33 @@ impl PyPositionAssignment {
     }
 }
 
-#[pymethods]
-impl PyPositionAssignment {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.position_id")]
-    #[getter]
-    fn position_id(&self) -> String {
-        self.inner.position_id.as_str().to_owned()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.n_mappings")]
-    #[getter]
-    fn n_mappings(&self) -> usize {
-        self.inner.mappings.len()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.mappings")]
-    #[getter]
-    fn mappings<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, String, f64)>> {
-        self.inner
-            .mappings
-            .iter()
-            .map(|(dependency, factor_id, beta)| {
-                Ok((serde_to_py(py, dependency)?, factor_id.to_string(), *beta))
-            })
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "PositionAssignment.factor_ids")]
-    #[getter]
-    fn factor_ids(&self) -> Vec<String> {
-        self.inner
-            .mappings
-            .iter()
-            .map(|(_, fid, _)| fid.as_str().to_owned())
-            .collect()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PositionAssignment(position_id={:?}, n_mappings={})",
-            self.inner.position_id.as_str(),
-            self.inner.mappings.len(),
-        )
-    }
-}
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyPositionAssignment,
     PositionAssignment,
     "PositionAssignment",
     module = "finstack_quant.portfolio._factor_model.assignment"
 );
+py_getters!(PyPositionAssignment("PositionAssignment", module = "finstack_quant.portfolio._factor_model.assignment") |s| {
+    position_id -> String = s.inner.position_id.as_str().to_owned();
+    n_mappings -> usize = s.inner.mappings.len();
+    factor_ids -> Vec<String> = s
+        .inner
+        .mappings
+        .iter()
+        .map(|(_, fid, _)| fid.as_str().to_owned())
+        .collect();
+});
+py_py_getters!(PyPositionAssignment("PositionAssignment", module = "finstack_quant.portfolio._factor_model.assignment") |s, py, 'py| {
+    mappings -> PyResult<Vec<(Bound<'py, PyAny>, String, f64)>> = s
+        .inner
+        .mappings
+        .iter()
+        .map(|(dependency, factor_id, beta)| {
+            Ok((serde_to_py(py, dependency)?, factor_id.to_string(), *beta))
+        })
+        .collect();
+});
+serde_repr!(PyPositionAssignment, "PositionAssignment");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "UnmatchedEntry")]
 #[pyclass(
@@ -98,33 +76,25 @@ impl PyUnmatchedEntry {
     }
 }
 
-#[pymethods]
-impl PyUnmatchedEntry {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "UnmatchedEntry.position_id")]
-    #[getter]
-    fn position_id(&self) -> String {
-        self.inner.position_id.as_str().to_owned()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "UnmatchedEntry.dependency")]
-    #[getter]
-    fn dependency<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.dependency)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "UnmatchedEntry(position_id={:?})",
-            self.inner.position_id.as_str(),
-        )
-    }
-}
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyUnmatchedEntry,
     UnmatchedEntry,
     "UnmatchedEntry",
     module = "finstack_quant.portfolio._factor_model.assignment"
 );
+py_getters!(PyUnmatchedEntry("UnmatchedEntry", module = "finstack_quant.portfolio._factor_model.assignment") |s| {
+    position_id -> String = s.inner.position_id.as_str().to_owned();
+});
+serde_getters!(
+    PyUnmatchedEntry(
+        "UnmatchedEntry",
+        module = "finstack_quant.portfolio._factor_model.assignment"
+    ) | s
+        | {
+            dependency = &s.inner.dependency;
+        }
+);
+serde_repr!(PyUnmatchedEntry, "UnmatchedEntry");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport")]
 #[pyclass(
@@ -144,30 +114,32 @@ impl PyFactorAssignmentReport {
     }
 }
 
+wire_methods!(
+    PyFactorAssignmentReport,
+    FactorAssignmentReport,
+    "FactorAssignmentReport",
+    module = "finstack_quant.portfolio._factor_model.assignment"
+);
+py_getters!(PyFactorAssignmentReport("FactorAssignmentReport", module = "finstack_quant.portfolio._factor_model.assignment") |s| {
+    assignments -> Vec<PyPositionAssignment> = s
+        .inner
+        .assignments
+        .iter()
+        .cloned()
+        .map(PyPositionAssignment::from_inner)
+        .collect();
+    unmatched -> Vec<PyUnmatchedEntry> = s
+        .inner
+        .unmatched
+        .iter()
+        .cloned()
+        .map(PyUnmatchedEntry::from_inner)
+        .collect();
+});
+serde_repr!(PyFactorAssignmentReport, "FactorAssignmentReport");
+
 #[pymethods]
 impl PyFactorAssignmentReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.assignments")]
-    #[getter]
-    fn assignments(&self) -> Vec<PyPositionAssignment> {
-        self.inner
-            .assignments
-            .iter()
-            .cloned()
-            .map(PyPositionAssignment::from_inner)
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.unmatched")]
-    #[getter]
-    fn unmatched(&self) -> Vec<PyUnmatchedEntry> {
-        self.inner
-            .unmatched
-            .iter()
-            .cloned()
-            .map(PyUnmatchedEntry::from_inner)
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.assignment", "FactorAssignmentReport.to_unmatched_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_unmatched_table(&self) -> PyResult<PyArrowTable> {
@@ -185,21 +157,7 @@ impl PyFactorAssignmentReport {
             .utf8("dependency_json", dependencies)?
             .build()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FactorAssignmentReport(assignments={}, unmatched={})",
-            self.inner.assignments.len(),
-            self.inner.unmatched.len(),
-        )
-    }
 }
-crate::bindings::macros::wire_methods!(
-    PyFactorAssignmentReport,
-    FactorAssignmentReport,
-    "FactorAssignmentReport",
-    module = "finstack_quant.portfolio._factor_model.assignment"
-);
 
 impl PyFactorAssignmentReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

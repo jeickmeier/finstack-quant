@@ -13,7 +13,9 @@ use super::helpers::{
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 
@@ -104,41 +106,23 @@ impl PyInflationCurve {
     fn inflation_rate(&self, t1: f64, t2: f64) -> PyResult<f64> {
         self.inner.inflation_rate(t1, t2).map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.base_date")]
-    #[getter]
-    fn base_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.base_date())
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "InflationCurve(id='{}', base_date='{}', base_cpi={}, knots={})",
-            self.inner.id().as_str(),
-            self.inner.base_date(),
-            self.inner.base_cpi(),
-            self.inner.knots().len(),
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyInflationCurve |s| {
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.id")]
+serde_repr!(PyInflationCurve, "InflationCurve", arc);
+
+py_getters!(PyInflationCurve("InflationCurve", module = "finstack_quant.core.market_data._curves.inflation") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.day_count")]
     day_count -> String = s.inner.day_count().to_string();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.calendar_id")]
     calendar_id -> Option<&str> = s.inner.calendar_id();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.base_cpi")]
     base_cpi -> f64 = s.inner.base_cpi();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.knots")]
     knots -> Vec<f64> = s.inner.knots().to_vec();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.cpi_levels")]
     cpi_levels -> Vec<f64> = s.inner.cpi_levels().to_vec();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.interp_style")]
     interp_style -> String = s.inner.interp_style().to_string();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.extrapolation")]
     extrapolation -> String = s.inner.extrapolation().to_string();
+});
+
+py_py_getters!(PyInflationCurve("InflationCurve", module = "finstack_quant.core.market_data._curves.inflation") |s, py, 'py| {
+    base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
 });
 
 impl PyInflationCurve {

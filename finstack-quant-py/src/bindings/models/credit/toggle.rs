@@ -1,8 +1,11 @@
 //! Credit state and PIK toggle exercise model Python bindings.
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -52,20 +55,14 @@ impl PyCreditState {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyCreditState, "CreditState");
+serde_repr!(PyCreditState, "CreditState");
 
-py_getters!(PyCreditState |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.hazard_rate")]
+py_getters!(PyCreditState("CreditState", module = "finstack_quant.models.credit._toggle") |s| {
     hazard_rate -> f64 = s.inner.hazard_rate;
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.distance_to_default")]
     distance_to_default -> Option<f64> = s.inner.distance_to_default;
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.leverage")]
     leverage -> f64 = s.inner.leverage;
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.accreted_notional")]
     accreted_notional -> f64 = s.inner.accreted_notional;
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.coupon_due")]
     coupon_due -> f64 = s.inner.coupon_due;
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState.asset_value")]
     asset_value -> Option<f64> = s.inner.asset_value;
 });
 
@@ -152,24 +149,21 @@ impl PyToggleExerciseModel {
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.params")]
-    #[getter]
-    fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        match &self.inner {
-            ToggleExerciseModel::Threshold(spec) => serde_to_py(py, spec),
-            ToggleExerciseModel::Stochastic(spec) => serde_to_py(py, spec),
-            ToggleExerciseModel::OptimalExercise(spec) => serde_to_py(py, spec),
-        }
-    }
 }
 
-py_getters!(PyToggleExerciseModel |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._toggle", "ToggleExerciseModel.kind")]
-    kind -> PyResult<String> = finstack_quant_core::wire::serde_tag(&s.inner).map_err(core_to_py);
+py_getters!(PyToggleExerciseModel("ToggleExerciseModel", module = "finstack_quant.models.credit._toggle") |s| {
+    kind -> PyResult<String> = extract::tag(&s.inner);
 });
 
-crate::bindings::macros::serde_repr!(PyToggleExerciseModel, "ToggleExerciseModel");
+py_py_getters!(PyToggleExerciseModel("ToggleExerciseModel", module = "finstack_quant.models.credit._toggle") |s, py, 'py| {
+    params -> PyResult<Bound<'py, PyAny>> = match &s.inner {
+        ToggleExerciseModel::Threshold(spec) => serde_to_py(py, spec),
+        ToggleExerciseModel::Stochastic(spec) => serde_to_py(py, spec),
+        ToggleExerciseModel::OptimalExercise(spec) => serde_to_py(py, spec),
+    };
+});
+
+serde_repr!(PyToggleExerciseModel, "ToggleExerciseModel");
 
 wire_methods!(
     PyToggleExerciseModel,

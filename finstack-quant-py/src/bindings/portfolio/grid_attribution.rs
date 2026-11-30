@@ -9,8 +9,9 @@ use pyo3::types::{PyAny, PyModule};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult")]
@@ -25,74 +26,38 @@ pub struct PyGridAttributionResult {
     pub(crate) inner: finstack_quant_portfolio::grid_attribution::GridAttributionResult,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyGridAttributionResult,
     finstack_quant_portfolio::grid_attribution::GridAttributionResult,
     "GridAttributionResult",
     module = "finstack_quant.portfolio._grid_attribution"
 );
+py_getters!(PyGridAttributionResult("GridAttributionResult", module = "finstack_quant.portfolio._grid_attribution") |s| {
+    portfolio_return -> f64 = s.inner.portfolio_return;
+    benchmark_return -> f64 = s.inner.benchmark_return;
+    active_return -> f64 = s.inner.active_return;
+    total_curve -> f64 = s.inner.total_curve;
+    total_sector -> f64 = s.inner.total_sector;
+    total_selection -> f64 = s.inner.total_selection;
+});
+serde_getters!(
+    PyGridAttributionResult(
+        "GridAttributionResult",
+        module = "finstack_quant.portfolio._grid_attribution"
+    ) | s
+        | {
+            curve_effects = &s.inner.curve_effects;
+            sector_effects = &s.inner.sector_effects;
+        }
+);
+serde_repr!(PyGridAttributionResult, "GridAttributionResult");
 
 #[pymethods]
 impl PyGridAttributionResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.portfolio_return")]
-    #[getter]
-    fn portfolio_return(&self) -> f64 {
-        self.inner.portfolio_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.benchmark_return")]
-    #[getter]
-    fn benchmark_return(&self) -> f64 {
-        self.inner.benchmark_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.active_return")]
-    #[getter]
-    fn active_return(&self) -> f64 {
-        self.inner.active_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.curve_effects")]
-    #[getter]
-    fn curve_effects<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.curve_effects)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.sector_effects")]
-    #[getter]
-    fn sector_effects<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.sector_effects)
-    }
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.total_curve")]
-    #[getter]
-    fn total_curve(&self) -> f64 {
-        self.inner.total_curve
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.total_sector")]
-    #[getter]
-    fn total_sector(&self) -> f64 {
-        self.inner.total_sector
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.total_selection")]
-    #[getter]
-    fn total_selection(&self) -> f64 {
-        self.inner.total_selection
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridAttributionResult.to_sector_effects_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_sector_effects_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&self.inner.to_sector_effects_table().map_err(core_to_py)?)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "GridAttributionResult(cells={}, active_return={})",
-            self.inner.curve_effects.len(),
-            self.inner.active_return,
-        )
     }
 }
 
@@ -120,59 +85,29 @@ pub struct PyGridCarinoLinkedResult {
     pub(crate) inner: finstack_quant_portfolio::grid_attribution::GridCarinoLinkedResult,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyGridCarinoLinkedResult,
     finstack_quant_portfolio::grid_attribution::GridCarinoLinkedResult,
     "GridCarinoLinkedResult",
     module = "finstack_quant.portfolio._grid_attribution"
 );
-
-#[pymethods]
-impl PyGridCarinoLinkedResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridCarinoLinkedResult.periods")]
-    #[getter]
-    fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.periods)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridCarinoLinkedResult.portfolio_return_compounded")]
-    #[getter]
-    fn portfolio_return_compounded(&self) -> f64 {
-        self.inner.portfolio_return_compounded
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridCarinoLinkedResult.benchmark_return_compounded")]
-    #[getter]
-    fn benchmark_return_compounded(&self) -> f64 {
-        self.inner.benchmark_return_compounded
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridCarinoLinkedResult.linked_curve")]
-    #[getter]
-    fn linked_curve(&self) -> f64 {
-        self.inner.linked_curve
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridCarinoLinkedResult.linked_sector")]
-    #[getter]
-    fn linked_sector(&self) -> f64 {
-        self.inner.linked_sector
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._grid_attribution", "GridCarinoLinkedResult.linked_selection")]
-    #[getter]
-    fn linked_selection(&self) -> f64 {
-        self.inner.linked_selection
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "GridCarinoLinkedResult(periods={}, linked_selection={})",
-            self.inner.periods.len(),
-            self.inner.linked_selection,
-        )
-    }
-}
+py_getters!(PyGridCarinoLinkedResult("GridCarinoLinkedResult", module = "finstack_quant.portfolio._grid_attribution") |s| {
+    portfolio_return_compounded -> f64 = s.inner.portfolio_return_compounded;
+    benchmark_return_compounded -> f64 = s.inner.benchmark_return_compounded;
+    linked_curve -> f64 = s.inner.linked_curve;
+    linked_sector -> f64 = s.inner.linked_sector;
+    linked_selection -> f64 = s.inner.linked_selection;
+});
+serde_getters!(
+    PyGridCarinoLinkedResult(
+        "GridCarinoLinkedResult",
+        module = "finstack_quant.portfolio._grid_attribution"
+    ) | s
+        | {
+            periods = &s.inner.periods;
+        }
+);
+serde_repr!(PyGridCarinoLinkedResult, "GridCarinoLinkedResult");
 
 impl PyGridCarinoLinkedResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

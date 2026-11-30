@@ -36,8 +36,7 @@ label_enum!(
     }
 );
 
-py_getters!(PyWeightingScheme |s| {
-    #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "WeightingScheme.label")]
+py_getters!(PyWeightingScheme("WeightingScheme", module = "finstack_quant.portfolio._optimization.enums") |s| {
     label -> PyResult<String> = tag(&s.inner);
 });
 
@@ -69,8 +68,7 @@ label_enum!(
     }
 );
 
-py_getters!(PyMissingMetricPolicy |s| {
-    #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "MissingMetricPolicy.label")]
+py_getters!(PyMissingMetricPolicy("MissingMetricPolicy", module = "finstack_quant.portfolio._optimization.enums") |s| {
     label -> PyResult<String> = tag(&s.inner);
 });
 
@@ -103,8 +101,7 @@ label_enum!(
     }
 );
 
-py_getters!(PyInequality |s| {
-    #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "Inequality.label")]
+py_getters!(PyInequality("Inequality", module = "finstack_quant.portfolio._optimization.enums") |s| {
     label -> PyResult<String> = tag(&s.inner);
 });
 
@@ -136,8 +133,7 @@ label_enum!(
     }
 );
 
-py_getters!(PyTradeDirection |s| {
-    #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "TradeDirection.label")]
+py_getters!(PyTradeDirection("TradeDirection", module = "finstack_quant.portfolio._optimization.enums") |s| {
     label -> PyResult<String> = tag(&s.inner);
 });
 
@@ -169,7 +165,6 @@ label_enum!(
     }
 );
 
-py_getters!(PyTradeType |s| {
-    #[doc = pydoc!("finstack_quant.portfolio._optimization.enums", "TradeType.label")]
+py_getters!(PyTradeType("TradeType", module = "finstack_quant.portfolio._optimization.enums") |s| {
     label -> PyResult<String> = tag(&s.inner);
 });

@@ -225,12 +225,9 @@ impl PyArrowTable {
     }
 }
 
-crate::bindings::macros::py_getters!(PyArrowTable |s| {
-    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.num_rows")]
+crate::bindings::macros::py_getters!(PyArrowTable("ArrowTable", module = "finstack_quant.core.table") |s| {
     num_rows -> usize = s.batch.num_rows();
-    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.num_columns")]
     num_columns -> usize = s.batch.num_columns();
-    #[doc = pydoc!("finstack_quant.core.table", "ArrowTable.shape")]
     shape -> (usize, usize) = (s.batch.num_rows(), s.batch.num_columns());
 });
 
@@ -719,12 +716,9 @@ impl PyLabeledSeries {
     }
 }
 
-crate::bindings::macros::py_getters!(PyLabeledSeries |s| {
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.name")]
+crate::bindings::macros::py_getters!(PyLabeledSeries("LabeledSeries", module = "finstack_quant.core.table") |s| {
     name -> &str = &s.name;
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.index_name")]
     index_name -> &str = &s.index_name;
-    #[doc = pydoc!("finstack_quant.core.table", "LabeledSeries.index")]
     index -> Vec<String> = s.labels.clone();
 });
 

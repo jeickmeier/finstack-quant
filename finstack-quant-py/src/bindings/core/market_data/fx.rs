@@ -13,7 +13,9 @@ use pyo3::wrap_pyfunction;
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::macros::{label_enum, tabular_methods, typed_or_label, wire_methods};
+use crate::bindings::macros::{
+    label_enum, py_getters, serde_repr, tabular_methods, typed_or_label, wire_methods,
+};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 
@@ -62,20 +64,12 @@ impl PyFxRateResult {
     fn __float__(&self) -> f64 {
         self.inner.rate
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FxRateResult(rate={}, triangulated={})",
-            self.inner.rate,
-            crate::bindings::repr_support::py_bool(self.inner.triangulated),
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyFxRateResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxRateResult.rate")]
+serde_repr!(PyFxRateResult, "FxRateResult");
+
+py_getters!(PyFxRateResult("FxRateResult", module = "finstack_quant.core.market_data._fx") |s| {
     rate -> f64 = s.inner.rate;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxRateResult.triangulated")]
     triangulated -> bool = s.inner.triangulated;
 });
 
@@ -364,12 +358,9 @@ impl PyFxPairConvention {
     }
 }
 
-crate::bindings::macros::py_getters!(PyFxPairConvention |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxPairConvention.base")]
+py_getters!(PyFxPairConvention("FxPairConvention", module = "finstack_quant.core.market_data._fx") |s| {
     base -> PyCurrency = PyCurrency::from_inner(s.inner.get_base());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxPairConvention.quote")]
     quote -> PyCurrency = PyCurrency::from_inner(s.inner.get_quote());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._fx", "FxPairConvention.pip_size")]
     pip_size -> f64 = s.inner.get_pip_size();
 });
 

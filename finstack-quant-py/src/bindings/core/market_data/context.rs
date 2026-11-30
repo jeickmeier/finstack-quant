@@ -11,7 +11,7 @@ use pyo3::types::PyModule;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, type_error};
 
@@ -389,11 +389,10 @@ impl PyMarketContext {
     }
 }
 
-crate::bindings::macros::py_getters!(PyMarketContext |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.fx")]
+py_getters!(PyMarketContext("MarketContext", module = "finstack_quant.core.market_data._context") |s| {
     fx -> Option<PyFxMatrix> = s.inner.fx().map(|arc_fx| PyFxMatrix {
-            inner: Arc::clone(arc_fx),
-        });
+        inner: Arc::clone(arc_fx),
+    });
 });
 
 wire_methods!(
@@ -418,39 +417,11 @@ pub struct PyConvertedMoney {
     pub(crate) inner: ConvertedMoney,
 }
 
-#[pymethods]
-impl PyConvertedMoney {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "ConvertedMoney.rate")]
-    #[getter]
-    fn rate(&self) -> Option<PyFxRateResult> {
-        self.inner
-            .rate
-            .clone()
-            .map(|inner| PyFxRateResult { inner })
-    }
+serde_repr!(PyConvertedMoney, "ConvertedMoney");
 
-    fn __repr__(&self) -> String {
-        let rate = self.inner.rate.as_ref().map_or_else(
-            || "None".to_string(),
-            |rate| {
-                format!(
-                    "FxRateResult(rate={}, triangulated={})",
-                    rate.rate,
-                    crate::bindings::repr_support::py_bool(rate.triangulated)
-                )
-            },
-        );
-        format!(
-            "ConvertedMoney(amount=Money({}, '{}'), rate={rate})",
-            self.inner.amount.amount_decimal(),
-            self.inner.amount.currency()
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyConvertedMoney |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "ConvertedMoney.amount")]
+py_getters!(PyConvertedMoney("ConvertedMoney", module = "finstack_quant.core.market_data._context") |s| {
     amount -> PyMoney = PyMoney::from_inner(s.inner.amount);
+    rate -> Option<PyFxRateResult> = s.inner.rate.clone().map(|inner| PyFxRateResult { inner });
 });
 
 impl PyConvertedMoney {

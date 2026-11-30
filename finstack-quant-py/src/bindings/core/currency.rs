@@ -2,7 +2,7 @@
 
 use std::str::FromStr;
 
-use crate::bindings::macros::{typed_or_label, wire_methods};
+use crate::bindings::macros::{py_getters, typed_or_label, wire_methods};
 use finstack_quant_core::currency::Currency;
 use pyo3::IntoPyObjectExt;
 use pyo3::basic::CompareOp;
@@ -79,10 +79,8 @@ impl PyCurrency {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCurrency |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.numeric")]
+py_getters!(PyCurrency("Currency", module = "finstack_quant.core.currency") |s| {
     numeric -> u16 = s.inner.numeric();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.currency", "Currency.decimals")]
     decimals -> u8 = s.inner.decimals();
 });
 

@@ -1,7 +1,7 @@
 //! Python bindings for holiday calendars and business-day adjustment.
 
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{label_enum, typed_or_label};
+use crate::bindings::macros::{label_enum, py_getters, typed_or_label};
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{
     BusinessDayConvention, CalendarMetadata, HolidayCalendar, adjust, available_calendars,
@@ -116,14 +116,10 @@ impl PyCalendarMetadata {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCalendarMetadata |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.id")]
+py_getters!(PyCalendarMetadata("CalendarMetadata", module = "finstack_quant.core.dates._calendar") |s| {
     id -> &'static str = s.inner.id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.name")]
     name -> &'static str = s.inner.name;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.ignore_weekends")]
     ignore_weekends -> bool = s.inner.ignore_weekends;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "CalendarMetadata.supported_years")]
     supported_years -> Option<(Option<i32>, Option<i32>)> = s.inner.supported_years;
 });
 
@@ -223,8 +219,7 @@ impl PyHolidayCalendar {
     }
 }
 
-crate::bindings::macros::py_getters!(PyHolidayCalendar |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar.metadata")]
+py_getters!(PyHolidayCalendar("HolidayCalendar", module = "finstack_quant.core.dates._calendar") |s| {
     metadata -> Option<PyCalendarMetadata> = s.cal.metadata().map(PyCalendarMetadata::from_inner);
 });
 

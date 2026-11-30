@@ -4,8 +4,9 @@
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::extract_date_iso;
 use crate::bindings::extract::parse_label;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::errors::{core_to_py, serde_json_to_py, type_error, value_error};
 use finstack_quant_attribution::{ReturnContributionPosition, ReturnContributionSpec};
@@ -180,34 +181,6 @@ pub(crate) struct PyReturnContributionResult {
 
 #[pymethods]
 impl PyReturnContributionResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.instrument_contribution")]
-    #[getter]
-    fn instrument_contribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.instrument_contribution)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.group_contribution")]
-    #[getter]
-    fn group_contribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.group_contribution)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.factor_contribution")]
-    #[getter]
-    fn factor_contribution<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.factor_contribution)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.benchmark_relative")]
-    #[getter]
-    fn benchmark_relative<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .benchmark_relative
-            .as_ref()
-            .map(|value| serde_to_py(py, value))
-            .transpose()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.to_group_table")]
     fn to_group_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&self.inner.to_group_table().map_err(core_to_py)?)
@@ -236,18 +209,25 @@ impl PyReturnContributionResult {
     }
 }
 
-crate::bindings::macros::py_getters!(PyReturnContributionResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.portfolio_return")]
+py_getters!(PyReturnContributionResult("ReturnContributionResult", module = "finstack_quant.attribution._return_contribution") |s| {
     portfolio_return -> f64 = s.inner.portfolio_return;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.specific_return")]
     specific_return -> Option<f64> = s.inner.specific_return;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult.warnings")]
     warnings -> Vec<String> = s.inner.warnings.clone();
 });
-
-crate::bindings::macros::serde_repr!(PyReturnContributionResult, "ReturnContributionResult");
-
-crate::bindings::macros::wire_methods!(
+serde_getters!(
+    PyReturnContributionResult(
+        "ReturnContributionResult",
+        module = "finstack_quant.attribution._return_contribution"
+    ) | s
+        | {
+            instrument_contribution = &s.inner.instrument_contribution;
+            group_contribution = &s.inner.group_contribution;
+            factor_contribution = &s.inner.factor_contribution;
+            benchmark_relative = &s.inner.benchmark_relative;
+        }
+);
+serde_repr!(PyReturnContributionResult, "ReturnContributionResult");
+wire_methods!(
     PyReturnContributionResult,
     finstack_quant_attribution::ReturnContributionResult,
     "ReturnContributionResult",

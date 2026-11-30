@@ -3,8 +3,7 @@
 use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::PyPnlAttribution};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, serde_getters, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, display_to_py, scenarios_to_py};
 use pyo3::prelude::*;
 
@@ -78,12 +77,6 @@ pub(crate) struct PyHorizonResult {
 
 #[pymethods]
 impl PyHorizonResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.warnings")]
-    #[getter]
-    fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.scenario_report.warnings)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.factor_contribution")]
     fn factor_contribution(&self, factor: &str) -> PyResult<f64> {
         use finstack_quant_attribution::AttributionFactor;
@@ -107,26 +100,27 @@ impl PyHorizonResult {
     }
 }
 
-crate::bindings::macros::py_getters!(PyHorizonResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.attribution")]
+py_getters!(PyHorizonResult("HorizonResult", module = "finstack_quant.scenarios._horizon") |s| {
     attribution -> PyPnlAttribution = PyPnlAttribution {
-            inner: s.inner.attribution.clone(),
-        };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.initial_value")]
+        inner: s.inner.attribution.clone(),
+    };
     initial_value -> f64 = s.inner.initial_value.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.terminal_value")]
     terminal_value -> f64 = s.inner.terminal_value.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.currency")]
     currency -> String = s.inner.initial_value.currency().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.horizon_days")]
     horizon_days -> Option<i64> = s.inner.horizon_days;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.total_return")]
     total_return -> f64 = s.inner.total_return();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.annualized_return")]
     annualized_return -> Option<f64> = s.inner.annualized_return();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.scenario_report")]
     scenario_report -> PyApplicationReport = PyApplicationReport::from_inner(s.inner.scenario_report.clone());
 });
+serde_getters!(
+    PyHorizonResult(
+        "HorizonResult",
+        module = "finstack_quant.scenarios._horizon"
+    ) | s
+        | {
+            warnings = &s.inner.scenario_report.warnings;
+        }
+);
 
 impl PyHorizonResult {
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
@@ -142,7 +136,7 @@ impl PyHorizonResult {
     }
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyHorizonResult,
     "HorizonResult",
     module = "finstack_quant.scenarios._horizon",

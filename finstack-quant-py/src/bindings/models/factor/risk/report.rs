@@ -150,14 +150,11 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._report"
 );
 
-py_getters!(PyPositionRiskReport |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskReport.decomposition")]
+py_getters!(PyPositionRiskReport("PositionRiskReport", module = "finstack_quant.models.factor.risk._report") |s| {
     decomposition -> PyPositionRiskDecomposition =
         PyPositionRiskDecomposition::from_inner(s.inner.decomposition.clone());
-    #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskReport.budget")]
     budget -> Option<PyRiskBudgetResult> =
         s.inner.budget.clone().map(PyRiskBudgetResult::from_inner);
-    #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskReport.stress")]
     stress -> Option<PyStressAttribution> =
         s.inner.stress.clone().map(PyStressAttribution::from_inner);
 });

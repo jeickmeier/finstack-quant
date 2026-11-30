@@ -2,7 +2,7 @@
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::value_error;
@@ -79,23 +79,12 @@ impl PyPathSummary {
     }
 }
 
-py_getters!(PyPathSummary |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.num_paths")]
+py_getters!(PyPathSummary("PathSummary", module = "finstack_quant.models.monte_carlo._results") |s| {
     num_paths -> usize = s.inner.num_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.num_simulated_paths")]
     num_simulated_paths -> usize = s.inner.num_simulated_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.dim")]
     dim -> usize = s.inner.dim;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.times")]
     times -> Vec<f64> = s.inner.times.clone();
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.factor_names")]
     factor_names -> Vec<String> = s.inner.factor_names.clone();
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.values")]
     values -> Vec<f64> = s.inner.values.clone();
 });
 
@@ -167,50 +156,22 @@ impl PyMoneyEstimate {
     fn relative_stderr(&self) -> f64 {
         self.inner.relative_stderr()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "MoneyEstimate(mean={}, stderr={:.6}, n={})",
-            self.inner.mean, self.inner.stderr, self.inner.num_paths,
-        )
-    }
 }
 
-py_getters!(PyMoneyEstimate |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.mean")]
+serde_repr!(PyMoneyEstimate, "MoneyEstimate");
+
+py_getters!(PyMoneyEstimate("MoneyEstimate", module = "finstack_quant.models.monte_carlo._results") |s| {
     mean -> PyMoney = PyMoney::from_inner(s.inner.mean);
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.stderr")]
     stderr -> f64 = s.inner.stderr;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.std_dev")]
     std_dev -> Option<f64> = s.inner.std_dev;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.ci_lower")]
     ci_lower -> PyMoney = PyMoney::from_inner(s.inner.ci_95.0);
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.ci_upper")]
     ci_upper -> PyMoney = PyMoney::from_inner(s.inner.ci_95.1);
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.num_paths")]
     num_paths -> usize = s.inner.num_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.num_simulated_paths")]
     num_simulated_paths -> usize = s.inner.num_simulated_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.median")]
     median -> Option<f64> = s.inner.median;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.percentile_25")]
     percentile_25 -> Option<f64> = s.inner.percentile_25;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.percentile_75")]
     percentile_75 -> Option<f64> = s.inner.percentile_75;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.min")]
     min -> Option<f64> = s.inner.min;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "MoneyEstimate.max")]
     max -> Option<f64> = s.inner.max;
 });
 
@@ -239,51 +200,20 @@ impl PyEstimate {
     }
 }
 
-#[pymethods]
-impl PyEstimate {
-    fn __repr__(&self) -> String {
-        format!(
-            "Estimate(mean={:.6}, stderr={:.6}, n={})",
-            self.inner.mean, self.inner.stderr, self.inner.num_paths,
-        )
-    }
-}
+serde_repr!(PyEstimate, "Estimate");
 
-py_getters!(PyEstimate |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.mean")]
+py_getters!(PyEstimate("Estimate", module = "finstack_quant.models.monte_carlo._results") |s| {
     mean -> f64 = s.inner.mean;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.stderr")]
     stderr -> f64 = s.inner.stderr;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.std_dev")]
     std_dev -> Option<f64> = s.inner.std_dev;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.ci_lower")]
     ci_lower -> f64 = s.inner.ci_95.0;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.ci_upper")]
     ci_upper -> f64 = s.inner.ci_95.1;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.num_paths")]
     num_paths -> usize = s.inner.num_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.num_simulated_paths")]
     num_simulated_paths -> usize = s.inner.num_simulated_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.median")]
     median -> Option<f64> = s.inner.median;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.percentile_25")]
     percentile_25 -> Option<f64> = s.inner.percentile_25;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.percentile_75")]
     percentile_75 -> Option<f64> = s.inner.percentile_75;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.min")]
     min -> Option<f64> = s.inner.min;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "Estimate.max")]
     max -> Option<f64> = s.inner.max;
 });
 
@@ -323,12 +253,9 @@ impl PyLrmGreeks {
     }
 }
 
-py_getters!(PyLrmGreeks |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "LrmGreeks.price")]
+py_getters!(PyLrmGreeks("LrmGreeks", module = "finstack_quant.models.monte_carlo._results") |s| {
     price -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.price.clone());
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "LrmGreeks.delta")]
     delta -> PyEstimate = PyEstimate::from_inner(s.inner.delta.clone());
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "LrmGreeks.vega")]
     vega -> PyEstimate = PyEstimate::from_inner(s.inner.vega.clone());
 });
 
@@ -401,23 +328,12 @@ wire_methods!(
     module = "finstack_quant.models.monte_carlo._results"
 );
 
-py_getters!(PyExerciseBoundaryPoint |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.step")]
+py_getters!(PyExerciseBoundaryPoint("ExerciseBoundaryPoint", module = "finstack_quant.models.monte_carlo._results") |s| {
     step -> usize = s.inner.step;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.time")]
     time -> f64 = s.inner.time;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.critical_spot")]
     critical_spot -> Option<f64> = s.inner.critical_spot;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.itm_paths")]
     itm_paths -> usize = s.inner.itm_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.exercised_paths")]
     exercised_paths -> usize = s.inner.exercised_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "ExerciseBoundaryPoint.continuation_coeffs")]
     continuation_coeffs -> Vec<f64> = s.inner.continuation_coeffs.clone();
 });
 
@@ -446,11 +362,8 @@ impl PyLsmcResult {
     }
 }
 
-py_getters!(PyLsmcResult |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "LsmcResult.estimate")]
+py_getters!(PyLsmcResult("LsmcResult", module = "finstack_quant.models.monte_carlo._results") |s| {
     estimate -> PyMoneyEstimate = PyMoneyEstimate::from_inner(s.inner.estimate.clone());
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "LsmcResult.exercise_boundary")]
     exercise_boundary -> Vec<PyExerciseBoundaryPoint> = s
         .inner
         .exercise_boundary

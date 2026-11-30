@@ -13,7 +13,7 @@ use pyo3::types::{PyFloat, PyInt, PyList, PyString, PyType};
 
 use crate::bindings::core::config::{PyFinstackConfig, extract_rounding_mode};
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, py_py_getters, wire_methods};
 use crate::errors::{core_to_py, type_error};
 
 static DECIMAL_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -226,18 +226,6 @@ impl PyMoney {
         .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.amount_decimal")]
-    #[getter]
-    fn amount_decimal<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        decimal_to_py(py, self.inner.amount_decimal())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.currency")]
-    #[getter]
-    fn currency(&self, py: Python<'_>) -> PyResult<Py<PyCurrency>> {
-        Py::new(py, PyCurrency::from_inner(self.inner.currency()))
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.format_with")]
     #[pyo3(signature = (decimals=None, show_currency=None, group=None, rounding=None))]
     fn format_with(
@@ -426,9 +414,13 @@ impl PyMoney {
     // (`__add__`, etc.) and rebind the variable to a fresh `Money`.
 }
 
-crate::bindings::macros::py_getters!(PyMoney |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.amount")]
+py_getters!(PyMoney("Money", module = "finstack_quant.core.money") |s| {
     amount -> f64 = s.inner.amount();
+    currency -> PyCurrency = PyCurrency::from_inner(s.inner.currency());
+});
+
+py_py_getters!(PyMoney("Money", module = "finstack_quant.core.money") |s, py, 'py| {
+    amount_decimal -> PyResult<Bound<'py, PyAny>> = decimal_to_py(py, s.inner.amount_decimal());
 });
 
 wire_methods!(

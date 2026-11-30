@@ -8,7 +8,7 @@ use finstack_quant_valuations::metrics::MetricId;
 
 use crate::bindings::core::currency::PyCurrency;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, portfolio_to_py};
 
 use crate::bindings::core::market_data::context::PyMarketContext;
@@ -26,40 +26,29 @@ pub(crate) struct PyPortfolioPrimitiveExposureReport {
     pub(crate) inner: PortfolioPrimitiveExposureReport,
 }
 
+wire_methods!(
+    PyPortfolioPrimitiveExposureReport,
+    PortfolioPrimitiveExposureReport,
+    "PortfolioPrimitiveExposureReport",
+    module = "finstack_quant.portfolio._primitive"
+);
+py_getters!(PyPortfolioPrimitiveExposureReport("PortfolioPrimitiveExposureReport", module = "finstack_quant.portfolio._primitive") |s| {
+    base_currency -> PyCurrency = PyCurrency::from_inner(s.inner.base_currency);
+    path_count -> usize = s.inner.paths.len();
+    aggregate_count -> usize = s.inner.aggregates.len();
+});
+serde_repr!(
+    PyPortfolioPrimitiveExposureReport,
+    "PortfolioPrimitiveExposureReport"
+);
+
 #[pymethods]
 impl PyPortfolioPrimitiveExposureReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.base_currency")]
-    #[getter]
-    fn base_currency(&self) -> PyCurrency {
-        PyCurrency::from_inner(self.inner.base_currency)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.path_count")]
-    #[getter]
-    fn path_count(&self) -> usize {
-        self.inner.paths.len()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.aggregate_count")]
-    #[getter]
-    fn aggregate_count(&self) -> usize {
-        self.inner.aggregates.len()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport.to_paths_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_paths_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_paths_table().map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PortfolioPrimitiveExposureReport(base_currency={}, paths={}, aggregates={})",
-            self.inner.base_currency,
-            self.inner.paths.len(),
-            self.inner.aggregates.len()
-        )
     }
 }
 
@@ -105,10 +94,3 @@ pub(super) fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()>
     m.add_function(wrap_pyfunction!(primitive_exposures, m)?)?;
     Ok(())
 }
-
-crate::bindings::macros::wire_methods!(
-    PyPortfolioPrimitiveExposureReport,
-    PortfolioPrimitiveExposureReport,
-    "PortfolioPrimitiveExposureReport",
-    module = "finstack_quant.portfolio._primitive"
-);

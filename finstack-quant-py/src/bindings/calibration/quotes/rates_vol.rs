@@ -2,9 +2,8 @@
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::extract::{extract_basis_points, extract_rate_decimal};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::extract::{self, extract_basis_points, extract_rate_decimal};
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -146,16 +145,13 @@ impl PyRateQuote {
     }
 }
 
-crate::bindings::macros::py_getters!(PyRateQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.id")]
+py_getters!(PyRateQuote("RateQuote", module = "finstack_quant.calibration._quotes.rates_vol") |s| {
     id -> String = s.inner.id().as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.value")]
     value -> f64 = s.inner.value();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote.implied_rate")]
     implied_rate -> f64 = s.inner.implied_rate();
 });
 
-crate::bindings::macros::serde_repr!(PyRateQuote, "RateQuote");
+serde_repr!(PyRateQuote, "RateQuote");
 
 wire_methods!(
     PyRateQuote,
@@ -221,7 +217,7 @@ impl PyCdsQuote {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.type")]
+    #[doc = pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
     fn quote_type(&self) -> &'static str {
@@ -230,32 +226,27 @@ impl PyCdsQuote {
             CdsQuote::CdsUpfront { .. } => "cds_upfront",
         }
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.convention")]
-    #[getter]
-    fn convention<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, self.inner.convention())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.pillar")]
-    #[getter]
-    fn pillar<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, self.inner.pillar())
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCdsQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.id")]
+py_getters!(PyCdsQuote("CdsQuote", module = "finstack_quant.calibration._quotes.rates_vol") |s| {
     id -> String = s.inner.id().as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.entity")]
     entity -> String = s.inner.entity().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.recovery_rate")]
     recovery_rate -> f64 = s.inner.recovery_rate();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote.coupon_bp")]
     coupon_bp -> f64 = s.inner.coupon_bp();
 });
 
-crate::bindings::macros::serde_repr!(PyCdsQuote, "CdsQuote");
+serde_getters!(
+    PyCdsQuote(
+        "CdsQuote",
+        module = "finstack_quant.calibration._quotes.rates_vol"
+    ) | s
+        | {
+            convention = s.inner.convention();
+            pillar = s.inner.pillar();
+        }
+);
+
+serde_repr!(PyCdsQuote, "CdsQuote");
 
 wire_methods!(
     PyCdsQuote,
@@ -352,26 +343,20 @@ impl PyVolQuote {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.type")]
+    #[doc = pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
-    fn quote_type(&self) -> &'static str {
-        match self.inner {
-            VolQuote::OptionVol { .. } => "option_vol",
-            VolQuote::SwaptionVol { .. } => "swaption_vol",
-            VolQuote::CapFloorVol { .. } => "cap_floor_vol",
-        }
+    fn quote_type(&self) -> PyResult<String> {
+        extract::tag(&self.inner)
     }
 }
 
-crate::bindings::macros::py_getters!(PyVolQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.id")]
+py_getters!(PyVolQuote("VolQuote", module = "finstack_quant.calibration._quotes.rates_vol") |s| {
     id -> String = s.inner.id().as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.volatility")]
     volatility -> f64 = s.inner.volatility();
 });
 
-crate::bindings::macros::serde_repr!(PyVolQuote, "VolQuote");
+serde_repr!(PyVolQuote, "VolQuote");
 
 wire_methods!(
     PyVolQuote,

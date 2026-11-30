@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::dataframe_utils::is_bool_scalar;
-use crate::bindings::macros::{label_enum, typed_or_label, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, serde_repr, typed_or_label, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
 use crate::errors::{core_to_py, type_error, value_error};
 use finstack_quant_core::config::{FinstackConfig, RoundingMode, ToleranceConfig};
@@ -87,17 +87,11 @@ impl PyToleranceConfig {
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ToleranceConfig(generic_epsilon={:?})",
-            self.inner.generic_epsilon
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyToleranceConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "ToleranceConfig.generic_epsilon")]
+serde_repr!(PyToleranceConfig, "ToleranceConfig");
+
+py_getters!(PyToleranceConfig("ToleranceConfig", module = "finstack_quant.core.config") |s| {
     generic_epsilon -> f64 = s.inner.generic_epsilon;
 });
 
@@ -281,10 +275,8 @@ impl PyFinstackConfig {
     }
 }
 
-crate::bindings::macros::py_getters!(PyFinstackConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.rounding_mode")]
+py_getters!(PyFinstackConfig("FinstackConfig", module = "finstack_quant.core.config") |s| {
     rounding_mode -> Option<PyRoundingMode> = s.inner.rounding_mode().map(PyRoundingMode::from_inner);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig.tolerances")]
     tolerances -> PyToleranceConfig = PyToleranceConfig::from_inner(s.inner.tolerances);
 });
 

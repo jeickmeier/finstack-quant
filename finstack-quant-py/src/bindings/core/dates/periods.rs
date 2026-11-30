@@ -1,7 +1,9 @@
 //! Python bindings for period types from [`finstack_quant_core::dates`].
 
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::macros::{label_enum, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    label_enum, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -50,10 +52,8 @@ label_enum!(
     }
 );
 
-crate::bindings::macros::py_getters!(PyPeriodKind |s| {
-    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.annualization_factor")]
+py_getters!(PyPeriodKind("PeriodKind", module = "finstack_quant.core.dates._periods") |s| {
     annualization_factor -> u16 = s.inner.annualization_factor();
-    #[doc = pydoc!("finstack_quant.core.dates._periods", "PeriodKind.slots_per_year")]
     slots_per_year -> Option<u16> = s.inner.slots_per_year();
 });
 
@@ -174,14 +174,10 @@ impl PyPeriodId {
     }
 }
 
-crate::bindings::macros::py_getters!(PyPeriodId |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.year")]
+py_getters!(PyPeriodId("PeriodId", module = "finstack_quant.core.dates._periods") |s| {
     year -> i32 = s.inner.year();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.index")]
     index -> u16 = s.inner.index();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.kind")]
     kind -> PyPeriodKind = PyPeriodKind::from_inner(s.inner.kind());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodId.is_fiscal")]
     is_fiscal -> bool = s.inner.is_fiscal();
 });
 
@@ -208,38 +204,21 @@ impl PyPeriod {
 
 #[pymethods]
 impl PyPeriod {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.start")]
-    #[getter]
-    fn start<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.start)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.end")]
-    #[getter]
-    fn end<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.end)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "Period(id='{}', start='{}', end='{}', is_actual={})",
-            self.inner.id,
-            self.inner.start,
-            self.inner.end,
-            crate::bindings::repr_support::py_bool(self.inner.is_actual),
-        )
-    }
-
     fn __str__(&self) -> String {
         self.inner.id.to_string()
     }
 }
 
-crate::bindings::macros::py_getters!(PyPeriod |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.id")]
+serde_repr!(PyPeriod, "Period");
+
+py_getters!(PyPeriod("Period", module = "finstack_quant.core.dates._periods") |s| {
     id -> PyPeriodId = PyPeriodId::from_inner(s.inner.id);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "Period.is_actual")]
     is_actual -> bool = s.inner.is_actual;
+});
+
+py_py_getters!(PyPeriod("Period", module = "finstack_quant.core.dates._periods") |s, py, 'py| {
+    start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start);
+    end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end);
 });
 
 wire_methods!(
@@ -272,21 +251,6 @@ impl PyPeriodPlan {
 
 #[pymethods]
 impl PyPeriodPlan {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodPlan.calendar")]
-    #[getter]
-    fn calendar<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.get_calendar())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "PeriodPlan.periods")]
-    #[getter]
-    fn periods(&self) -> Vec<PyPeriod> {
-        self.inner
-            .iter()
-            .map(|p| PyPeriod::from_inner(p.clone()))
-            .collect()
-    }
-
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         PyList::new(py, self.periods())?.into_any().try_iter()
     }
@@ -307,6 +271,16 @@ impl PyPeriodPlan {
         }
     }
 }
+
+py_getters!(PyPeriodPlan("PeriodPlan", module = "finstack_quant.core.dates._periods") |s| {
+    periods -> Vec<PyPeriod> = s.inner.iter().map(|p| PyPeriod::from_inner(p.clone())).collect();
+});
+
+serde_getters!(
+    PyPeriodPlan("PeriodPlan", module = "finstack_quant.core.dates._periods") | s | {
+        calendar = &s.inner.get_calendar();
+    }
+);
 
 impl PyPeriodPlan {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
@@ -393,10 +367,8 @@ impl PyFiscalConfig {
     }
 }
 
-crate::bindings::macros::py_getters!(PyFiscalConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.start_month")]
+py_getters!(PyFiscalConfig("FiscalConfig", module = "finstack_quant.core.dates._periods") |s| {
     start_month -> u8 = s.inner.start_month();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._periods", "FiscalConfig.start_day")]
     start_day -> u8 = s.inner.start_day();
 });
 

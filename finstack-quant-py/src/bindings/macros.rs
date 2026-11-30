@@ -270,30 +270,35 @@ pub(crate) use wire_methods;
 macro_rules! serde_repr {
     ($(#[$doc:meta])* $py_type:ident, $name:literal) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, repr_id_first_from_serde
+            @impl $(#[$doc])* $py_type, $name, [], repr_id_first_from_serde
+        );
+    };
+    ($(#[$doc:meta])* $py_type:ident, $name:literal, arc) => {
+        $crate::bindings::macros::serde_repr!(
+            @impl $(#[$doc])* $py_type, $name, [*], repr_id_first_from_serde
         );
     };
     ($(#[$doc:meta])* $py_type:ident, $name:literal, variant) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, constructor_repr_from_serde
+            @impl $(#[$doc])* $py_type, $name, [], constructor_repr_from_serde
         );
     };
     ($(#[$doc:meta])* $py_type:ident, $name:literal, field_order) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, repr_from_serde
+            @impl $(#[$doc])* $py_type, $name, [], repr_from_serde
         );
     };
     ($(#[$doc:meta])* $py_type:ident, $name:literal, enum_fields) => {
         $crate::bindings::macros::serde_repr!(
-            @impl $(#[$doc])* $py_type, $name, enum_repr_from_serde
+            @impl $(#[$doc])* $py_type, $name, [], enum_repr_from_serde
         );
     };
-    (@impl $(#[$doc:meta])* $py_type:ident, $name:literal, $render:ident) => {
+    (@impl $(#[$doc:meta])* $py_type:ident, $name:literal, [$($deref:tt)?], $render:ident) => {
         #[::pyo3::pymethods]
         impl $py_type {
             $(#[$doc])*
             fn __repr__(&self) -> String {
-                $crate::bindings::repr_support::$render($name, &self.inner)
+                $crate::bindings::repr_support::$render($name, &$($deref)? self.inner)
             }
         }
     };

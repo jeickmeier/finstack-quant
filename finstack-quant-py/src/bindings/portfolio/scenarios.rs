@@ -3,7 +3,9 @@
 use crate::bindings::attribution::extract_attribution_method;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
 use crate::bindings::scenarios::engine::PyApplicationReport;
@@ -25,24 +27,19 @@ pub struct PyScenarioRevalueView {
     inner: finstack_quant_portfolio::scenarios::ScenarioRevalueView,
 }
 
-crate::bindings::macros::serde_repr!(PyScenarioRevalueView, "ScenarioRevalueView");
-
-#[pymethods]
-impl PyScenarioRevalueView {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioRevalueView.valuation")]
-    fn valuation(&self) -> PyPortfolioValuation {
-        PyPortfolioValuation::from_inner(self.inner.valuation.clone())
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioRevalueView.report")]
-    fn report(&self) -> PyApplicationReport {
-        PyApplicationReport {
-            inner: self.inner.report.clone(),
-        }
-    }
-}
+serde_repr!(PyScenarioRevalueView, "ScenarioRevalueView");
+wire_methods!(
+    PyScenarioRevalueView,
+    finstack_quant_portfolio::scenarios::ScenarioRevalueView,
+    "ScenarioRevalueView",
+    module = "finstack_quant.portfolio._scenarios"
+);
+py_getters!(PyScenarioRevalueView("ScenarioRevalueView", module = "finstack_quant.portfolio._scenarios") |s| {
+    valuation -> PyPortfolioValuation = PyPortfolioValuation::from_inner(s.inner.valuation.clone());
+    report -> PyApplicationReport = PyApplicationReport {
+        inner: s.inner.report.clone(),
+    };
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "apply_scenario_and_revalue")]
 #[pyfunction]
@@ -61,14 +58,12 @@ fn apply_scenario_and_revalue(
         finstack_quant_portfolio::valuation::PortfolioValuationOptions,
     >(py, options, "PortfolioValuationOptions")?;
     let config = finstack_quant_core::config::FinstackConfig::default();
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let inner = py
         .detach(|| {
             finstack_quant_portfolio::scenarios::apply_scenario_and_revalue(
-                portfolio_ref,
+                portfolio,
                 &scenario,
-                market_ref,
+                market,
                 &config,
                 options.as_ref(),
             )
@@ -88,48 +83,28 @@ pub struct PyScenarioAttributionView {
     inner: finstack_quant_portfolio::scenarios::ScenarioAttributionView,
 }
 
-crate::bindings::macros::serde_repr!(PyScenarioAttributionView, "ScenarioAttributionView");
-
-#[pymethods]
-impl PyScenarioAttributionView {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioAttributionView.revaluation")]
-    #[getter]
-    fn revaluation(&self) -> PyScenarioRevalueView {
-        PyScenarioRevalueView {
-            inner: self.inner.revaluation.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioAttributionView.market_attribution")]
-    #[getter]
-    fn market_attribution(&self) -> super::attribution::PyPortfolioAttribution {
-        super::attribution::PyPortfolioAttribution::from_inner(
-            self.inner.market_attribution.clone(),
-        )
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioAttributionView.contract_pnl")]
-    #[getter]
-    fn contract_pnl(&self) -> PyScenarioPnl {
-        PyScenarioPnl {
-            inner: self.inner.contract_pnl.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioAttributionView.mark_pnl")]
-    #[getter]
-    fn mark_pnl(&self) -> PyScenarioPnl {
-        PyScenarioPnl {
-            inner: self.inner.mark_pnl.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioAttributionView.total_pnl")]
-    #[getter]
-    fn total_pnl(&self) -> crate::bindings::core::money::PyMoney {
-        crate::bindings::core::money::PyMoney::from_inner(self.inner.total_pnl)
-    }
-}
+serde_repr!(PyScenarioAttributionView, "ScenarioAttributionView");
+wire_methods!(
+    PyScenarioAttributionView,
+    finstack_quant_portfolio::scenarios::ScenarioAttributionView,
+    "ScenarioAttributionView",
+    module = "finstack_quant.portfolio._scenarios"
+);
+py_getters!(PyScenarioAttributionView("ScenarioAttributionView", module = "finstack_quant.portfolio._scenarios") |s| {
+    revaluation -> PyScenarioRevalueView = PyScenarioRevalueView {
+        inner: s.inner.revaluation.clone(),
+    };
+    market_attribution -> super::attribution::PyPortfolioAttribution =
+        super::attribution::PyPortfolioAttribution::from_inner(s.inner.market_attribution.clone());
+    contract_pnl -> PyScenarioPnl = PyScenarioPnl {
+        inner: s.inner.contract_pnl.clone(),
+    };
+    mark_pnl -> PyScenarioPnl = PyScenarioPnl {
+        inner: s.inner.mark_pnl.clone(),
+    };
+    total_pnl -> crate::bindings::core::money::PyMoney =
+        crate::bindings::core::money::PyMoney::from_inner(s.inner.total_pnl);
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "attribute_scenario_pnl")]
 #[pyfunction]
@@ -149,16 +124,10 @@ fn attribute_scenario_pnl(
         .map(|value| extract_attribution_method(value, "method"))
         .transpose()?
         .unwrap_or_default();
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let config = finstack_quant_core::config::FinstackConfig::default();
     py.detach(|| {
         finstack_quant_portfolio::scenarios::attribute_scenario_pnl(
-            portfolio_ref,
-            &scenario,
-            market_ref,
-            &config,
-            &method,
+            portfolio, &scenario, market, &config, &method,
         )
     })
     .map(|inner| PyScenarioAttributionView { inner })
@@ -173,32 +142,23 @@ fn scenario_pnl(
     portfolio: PyRef<'_, PyPortfolio>,
     scenarios: Vec<PyRef<'_, PyScenarioSpec>>,
     market: PyRef<'_, PyMarketContext>,
-) -> PyResult<Vec<crate::bindings::portfolio::scenarios::PyScenarioPnlBatchItem>> {
+) -> PyResult<Vec<PyScenarioPnlBatchItem>> {
     let portfolio = &portfolio.inner;
     let scenarios: Vec<finstack_quant_scenarios::ScenarioSpec> =
         scenarios.iter().map(|spec| spec.inner.clone()).collect();
     let market = &market.inner;
     let config = finstack_quant_core::config::FinstackConfig::default();
 
-    // Extract plain Rust references before detaching: the typed access
-    // wrappers own PyRefs and are not Ungil, while their Rust inners are
-    // Send + Sync. Parsing happens above, so the complete batch evaluation
-    // releases the GIL without touching Python state.
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let results = py
         .detach(|| {
             finstack_quant_portfolio::scenarios::scenario_pnl(
-                portfolio_ref,
-                &scenarios,
-                market_ref,
-                &config,
+                portfolio, &scenarios, market, &config,
             )
         })
         .map_err(portfolio_to_py)?;
     Ok(results
         .into_iter()
-        .map(|inner| crate::bindings::portfolio::scenarios::PyScenarioPnlBatchItem { inner })
+        .map(|inner| PyScenarioPnlBatchItem { inner })
         .collect())
 }
 
@@ -214,25 +174,29 @@ pub struct PyScenarioPnl {
     pub(crate) inner: finstack_quant_portfolio::scenarios::ScenarioPnl,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyScenarioPnl,
     finstack_quant_portfolio::scenarios::ScenarioPnl,
     "ScenarioPnl",
     module = "finstack_quant.portfolio._scenarios"
 );
-
-#[pymethods]
-impl PyScenarioPnl {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.by_position")]
-    #[getter]
-    fn by_position<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+py_getters!(PyScenarioPnl("ScenarioPnl", module = "finstack_quant.portfolio._scenarios") |s| {
+    total -> f64 = s.inner.total.amount();
+    currency -> String = s.inner.total.currency().to_string();
+});
+py_py_getters!(PyScenarioPnl("ScenarioPnl", module = "finstack_quant.portfolio._scenarios") |s, py, 'py| {
+    by_position -> PyResult<Bound<'py, PyDict>> = {
         let out = PyDict::new(py);
-        for (id, money) in &self.inner.by_position {
+        for (id, money) in &s.inner.by_position {
             out.set_item(id.as_str(), money.amount())?;
         }
         Ok(out)
-    }
+    };
+});
+serde_repr!(PyScenarioPnl, "ScenarioPnl");
 
+#[pymethods]
+impl PyScenarioPnl {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
         let labels: Vec<String> = self
@@ -276,39 +240,22 @@ pub struct PyScenarioPnlBatchItem {
     pub(crate) inner: finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyScenarioPnlBatchItem,
     finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem,
     "ScenarioPnlBatchItem",
     module = "finstack_quant.portfolio._scenarios"
 );
-
-#[pymethods]
-impl PyScenarioPnlBatchItem {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.pnl")]
-    #[getter]
-    fn pnl(&self) -> PyScenarioPnl {
-        PyScenarioPnl {
-            inner: self.inner.pnl.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.report")]
-    #[getter]
-    fn report(&self) -> crate::bindings::scenarios::engine::PyApplicationReport {
-        crate::bindings::scenarios::engine::PyApplicationReport {
-            inner: self.inner.report.clone(),
-        }
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ScenarioPnlBatchItem(scenario_id={:?}, positions={})",
-            self.inner.scenario_id,
-            self.inner.pnl.by_position.len(),
-        )
-    }
-}
+py_getters!(PyScenarioPnlBatchItem("ScenarioPnlBatchItem", module = "finstack_quant.portfolio._scenarios") |s| {
+    scenario_id -> String = s.inner.scenario_id.clone();
+    pnl -> PyScenarioPnl = PyScenarioPnl {
+        inner: s.inner.pnl.clone(),
+    };
+    report -> PyApplicationReport = PyApplicationReport {
+        inner: s.inner.report.clone(),
+    };
+});
+serde_repr!(PyScenarioPnlBatchItem, "ScenarioPnlBatchItem");
 
 impl PyScenarioPnlBatchItem {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -334,31 +281,3 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(scenario_pnl, m)?)?;
     Ok(())
 }
-
-crate::bindings::macros::wire_methods!(
-    PyScenarioRevalueView,
-    finstack_quant_portfolio::scenarios::ScenarioRevalueView,
-    "ScenarioRevalueView",
-    module = "finstack_quant.portfolio._scenarios"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyScenarioAttributionView,
-    finstack_quant_portfolio::scenarios::ScenarioAttributionView,
-    "ScenarioAttributionView",
-    module = "finstack_quant.portfolio._scenarios"
-);
-
-crate::bindings::macros::py_getters!(PyScenarioPnl |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.total")]
-    total -> f64 = item.inner.total.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.currency")]
-    currency -> String = item.inner.total.currency().to_string();
-});
-
-crate::bindings::macros::py_getters!(PyScenarioPnlBatchItem |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.scenario_id")]
-    scenario_id -> String = item.inner.scenario_id.clone();
-});
-
-crate::bindings::macros::serde_repr!(PyScenarioPnl, "ScenarioPnl");

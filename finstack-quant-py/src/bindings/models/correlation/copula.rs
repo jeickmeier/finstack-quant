@@ -75,17 +75,10 @@ crate::bindings::macros::serde_repr!(
     "CopulaSpec"
 );
 
-py_getters!(PyCopulaSpec |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.is_gaussian")]
+py_getters!(PyCopulaSpec("CopulaSpec", module = "finstack_quant.models.correlation._copula") |s| {
     is_gaussian -> bool = s.inner.is_gaussian();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.is_student_t")]
     is_student_t -> bool = s.inner.is_student_t();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.is_rfl")]
     is_rfl -> bool = s.inner.is_rfl();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.is_multi_factor")]
     is_multi_factor -> bool = s.inner.is_multi_factor();
 });
 
@@ -137,10 +130,7 @@ impl PyCopula {
     }
 }
 
-py_getters!(PyCopula |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.num_factors")]
+py_getters!(PyCopula("Copula", module = "finstack_quant.models.correlation._copula") |s| {
     num_factors -> usize = s.inner.num_factors();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.model_name")]
     model_name -> &'static str = s.inner.model_name();
 });

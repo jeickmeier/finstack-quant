@@ -10,7 +10,7 @@
 //! the foreign operand to supply a reflected comparison.
 
 use super::config::PyFinstackConfig;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, index_error};
 use finstack_quant_core::rating_scales::{
     RATING_SCALES_EXTENSION_KEY, RatingLevel, RatingScaleEntry, RatingScaleRegistry,
@@ -50,15 +50,6 @@ impl PyRatingLevel {
             .map_err(core_to_py)
     }
 
-    fn __repr__(&self) -> String {
-        format!(
-            "RatingLevel(name={:?}, score={}, min_score={})",
-            self.inner.get_name(),
-            self.inner.get_score(),
-            self.inner.get_min_score()
-        )
-    }
-
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other
             .extract::<PyRef<'_, PyRatingLevel>>()
@@ -67,12 +58,11 @@ impl PyRatingLevel {
     }
 }
 
-crate::bindings::macros::py_getters!(PyRatingLevel |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.name")]
+serde_repr!(PyRatingLevel, "RatingLevel");
+
+py_getters!(PyRatingLevel("RatingLevel", module = "finstack_quant.core.rating_scales") |s| {
     name -> &str = s.inner.get_name();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.score")]
     score -> f64 = s.inner.get_score();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingLevel.min_score")]
     min_score -> f64 = s.inner.get_min_score();
 });
 
@@ -120,17 +110,6 @@ impl PyScorecardScale {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.ratings")]
-    #[getter]
-    fn ratings(&self) -> Vec<PyRatingLevel> {
-        self.inner
-            .get_ratings()
-            .iter()
-            .cloned()
-            .map(PyRatingLevel::from_inner)
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.classify")]
     #[pyo3(text_signature = "($self, score)")]
     fn classify(&self, score: f64) -> PyResult<PyRatingLevel> {
@@ -171,21 +150,20 @@ impl PyScorecardScale {
             .extract::<PyRef<'_, PyScorecardScale>>()
             .is_ok_and(|rhs| self.inner == rhs.inner)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ScorecardScale(scale_name={:?}, ratings={})",
-            self.inner.get_scale_name(),
-            self.inner.get_ratings().len()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyScorecardScale |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.scale_name")]
+serde_repr!(PyScorecardScale, "ScorecardScale");
+
+py_getters!(PyScorecardScale("ScorecardScale", module = "finstack_quant.core.rating_scales") |s| {
     scale_name -> &str = s.inner.get_scale_name();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "ScorecardScale.description")]
     description -> Option<&str> = s.inner.get_description();
+    ratings -> Vec<PyRatingLevel> = s
+        .inner
+        .get_ratings()
+        .iter()
+        .cloned()
+        .map(PyRatingLevel::from_inner)
+        .collect();
 });
 
 impl PyScorecardScale {
@@ -230,14 +208,6 @@ impl PyRatingScaleEntry {
             .map_err(core_to_py)
     }
 
-    fn __repr__(&self) -> String {
-        format!(
-            "RatingScaleEntry(id={:?}, source={:?})",
-            self.inner.get_id(),
-            self.inner.get_source()
-        )
-    }
-
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other
             .extract::<PyRef<'_, PyRatingScaleEntry>>()
@@ -246,12 +216,11 @@ impl PyRatingScaleEntry {
     }
 }
 
-crate::bindings::macros::py_getters!(PyRatingScaleEntry |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.id")]
+serde_repr!(PyRatingScaleEntry, "RatingScaleEntry");
+
+py_getters!(PyRatingScaleEntry("RatingScaleEntry", module = "finstack_quant.core.rating_scales") |s| {
     id -> &str = s.inner.get_id();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.source")]
     source -> &str = s.inner.get_source();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleEntry.scale")]
     scale -> PyScorecardScale = PyScorecardScale::from_inner(s.inner.get_scale().clone());
 });
 
@@ -293,17 +262,6 @@ impl PyRatingScaleRegistry {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.rating_scales")]
-    #[getter]
-    fn rating_scales(&self) -> Vec<PyRatingScaleEntry> {
-        self.inner
-            .get_rating_scales()
-            .iter()
-            .cloned()
-            .map(|inner| PyRatingScaleEntry { inner })
-            .collect()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.rating_scales", "RatingScaleRegistry.scale_ids")]
     #[pyo3(text_signature = "($self)")]
     fn scale_ids(&self) -> Vec<String> {
@@ -340,19 +298,24 @@ impl PyRatingScaleRegistry {
             .map_err(core_to_py)
     }
 
-    fn __repr__(&self) -> String {
-        format!(
-            "RatingScaleRegistry(scale_ids={:?})",
-            self.inner.scale_ids()
-        )
-    }
-
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other
             .extract::<PyRef<'_, PyRatingScaleRegistry>>()
             .is_ok_and(|rhs| self.inner == rhs.inner)
     }
 }
+
+serde_repr!(PyRatingScaleRegistry, "RatingScaleRegistry");
+
+py_getters!(PyRatingScaleRegistry("RatingScaleRegistry", module = "finstack_quant.core.rating_scales") |s| {
+    rating_scales -> Vec<PyRatingScaleEntry> = s
+        .inner
+        .get_rating_scales()
+        .iter()
+        .cloned()
+        .map(|inner| PyRatingScaleEntry { inner })
+        .collect();
+});
 
 wire_methods!(
     PyRatingScaleRegistry,

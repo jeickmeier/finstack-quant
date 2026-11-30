@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 
 use super::helpers::columns_to_arrow_table;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice")]
@@ -55,36 +55,18 @@ impl PyVolCubeExpirySlice {
         .map(|slice| Self::from_inner(Arc::new(slice)))
         .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        let (n_ten, n_strk) = self.inner.grid_shape();
-        format!(
-            "VolCubeExpirySlice(id='{}', expiry={}, grid_shape=({}, {}), quote_type='{}')",
-            self.inner.id().as_str(),
-            self.inner.expiry(),
-            n_ten,
-            n_strk,
-            self.inner.quote_type()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyVolCubeExpirySlice |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.id")]
+serde_repr!(PyVolCubeExpirySlice, "VolCubeExpirySlice", arc);
+
+py_getters!(PyVolCubeExpirySlice("VolCubeExpirySlice", module = "finstack_quant.core.market_data._curves.cube_expiry_slice") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.expiry")]
     expiry -> f64 = s.inner.expiry();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.tenors")]
     tenors -> Vec<f64> = s.inner.tenors().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.strikes")]
     strikes -> Vec<f64> = s.inner.strikes().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.vols")]
     vols -> Vec<f64> = s.inner.vols().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.quote_type")]
     quote_type -> String = s.inner.quote_type().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.displacements")]
     displacements -> Option<Vec<f64>> = s.inner.displacements().map(<[f64]>::to_vec);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice.grid_shape")]
     grid_shape -> (usize, usize) = s.inner.grid_shape();
 });
 

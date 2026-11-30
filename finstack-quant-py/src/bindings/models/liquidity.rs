@@ -10,7 +10,7 @@
 //! pickle and pandas exits.
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -54,46 +54,21 @@ impl PyLiquidityProfile {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyLiquidityProfile, "LiquidityProfile");
+serde_repr!(PyLiquidityProfile, "LiquidityProfile");
 
-py_getters!(PyLiquidityProfile |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.instrument_id")]
+py_getters!(PyLiquidityProfile("LiquidityProfile", module = "finstack_quant.models.liquidity") |s| {
     instrument_id -> String = s.inner.instrument_id.clone();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.mid")]
     mid -> f64 = s.inner.mid;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.bid")]
     bid -> f64 = s.inner.bid;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.ask")]
     ask -> f64 = s.inner.ask;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.avg_daily_volume")]
     avg_daily_volume -> f64 = s.inner.avg_daily_volume;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.avg_trade_size")]
     avg_trade_size -> f64 = s.inner.avg_trade_size;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.spread_volatility")]
     spread_volatility -> f64 = s.inner.spread_volatility;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.spread_volatility_kind")]
     spread_volatility_kind -> PyResult<String> = crate::bindings::extract::label(&s.inner.spread_volatility_kind);
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.observation_days")]
     observation_days -> u32 = s.inner.observation_days;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.spread")]
     spread -> f64 = s.inner.spread();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.relative_spread")]
     relative_spread -> f64 = s.inner.relative_spread();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.half_spread")]
     half_spread -> f64 = s.inner.half_spread();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LiquidityProfile.relative_spread_volatility")]
     relative_spread_volatility -> f64 = s.inner.relative_spread_volatility();
 });
 
@@ -144,28 +119,15 @@ impl PyTradeParams {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyTradeParams, "TradeParams");
+serde_repr!(PyTradeParams, "TradeParams");
 
-py_getters!(PyTradeParams |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.quantity")]
+py_getters!(PyTradeParams("TradeParams", module = "finstack_quant.models.liquidity") |s| {
     quantity -> f64 = s.inner.quantity;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.horizon_days")]
     horizon_days -> f64 = s.inner.horizon_days;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.daily_volatility")]
     daily_volatility -> f64 = s.inner.daily_volatility;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.profile")]
     profile -> PyLiquidityProfile = PyLiquidityProfile::from_inner(s.inner.profile.clone());
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.risk_aversion")]
     risk_aversion -> Option<f64> = s.inner.risk_aversion;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.reference_price")]
     reference_price -> Option<f64> = s.inner.reference_price;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "TradeParams.effective_reference_price")]
     effective_reference_price -> f64 = s.inner.effective_reference_price();
 });
 
@@ -226,22 +188,13 @@ impl PyImpactEstimate {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyImpactEstimate, "ImpactEstimate");
+serde_repr!(PyImpactEstimate, "ImpactEstimate");
 
-py_getters!(PyImpactEstimate |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.permanent_impact")]
+py_getters!(PyImpactEstimate("ImpactEstimate", module = "finstack_quant.models.liquidity") |s| {
     permanent_impact -> f64 = s.inner.permanent_impact;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.temporary_impact")]
     temporary_impact -> f64 = s.inner.temporary_impact;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.total_cost")]
     total_cost -> f64 = s.inner.total_cost;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.cost_bp")]
     cost_bp -> f64 = s.inner.cost_bp;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ImpactEstimate.execution_risk")]
     execution_risk -> f64 = s.inner.execution_risk;
 });
 
@@ -287,22 +240,13 @@ impl PyExecutionTrajectory {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyExecutionTrajectory, "ExecutionTrajectory");
+serde_repr!(PyExecutionTrajectory, "ExecutionTrajectory");
 
-py_getters!(PyExecutionTrajectory |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory.quantities")]
+py_getters!(PyExecutionTrajectory("ExecutionTrajectory", module = "finstack_quant.models.liquidity") |s| {
     quantities -> Vec<f64> = s.inner.quantities.clone();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory.remaining")]
     remaining -> Vec<f64> = s.inner.remaining.clone();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory.time_points")]
     time_points -> Vec<f64> = s.inner.time_points.clone();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory.expected_cost")]
     expected_cost -> f64 = s.inner.expected_cost;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "ExecutionTrajectory.cost_variance")]
     cost_variance -> f64 = s.inner.cost_variance;
 });
 
@@ -374,19 +318,12 @@ impl PyLvarBangiaScalar {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyLvarBangiaScalar, "LvarBangiaScalar");
+serde_repr!(PyLvarBangiaScalar, "LvarBangiaScalar");
 
-py_getters!(PyLvarBangiaScalar |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar.var")]
+py_getters!(PyLvarBangiaScalar("LvarBangiaScalar", module = "finstack_quant.models.liquidity") |s| {
     var -> f64 = s.inner.var;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar.spread_cost")]
     spread_cost -> f64 = s.inner.spread_cost;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar.lvar")]
     lvar -> f64 = s.inner.lvar;
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "LvarBangiaScalar.lvar_ratio")]
     lvar_ratio -> f64 = s.inner.lvar_ratio;
 });
 
@@ -477,16 +414,11 @@ impl PyAlmgrenChrissModel {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyAlmgrenChrissModel, "AlmgrenChrissModel");
+serde_repr!(PyAlmgrenChrissModel, "AlmgrenChrissModel");
 
-py_getters!(PyAlmgrenChrissModel |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.gamma")]
+py_getters!(PyAlmgrenChrissModel("AlmgrenChrissModel", module = "finstack_quant.models.liquidity") |s| {
     gamma -> f64 = s.inner.gamma();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.eta")]
     eta -> f64 = s.inner.eta();
-
-    #[doc = pydoc!("finstack_quant.models.liquidity", "AlmgrenChrissModel.delta")]
     delta -> f64 = s.inner.delta();
 });
 
@@ -559,14 +491,11 @@ impl PyKyleLambdaModel {
             .map(PyExecutionTrajectory::from_inner)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!("KyleLambdaModel(lambda_={:?})", self.inner.lambda())
-    }
 }
 
-py_getters!(PyKyleLambdaModel |s| {
-    #[doc = pydoc!("finstack_quant.models.liquidity", "KyleLambdaModel.lambda_")]
+serde_repr!(PyKyleLambdaModel, "KyleLambdaModel");
+
+py_getters!(PyKyleLambdaModel("KyleLambdaModel", module = "finstack_quant.models.liquidity") |s| {
     lambda_ -> f64 = s.inner.lambda();
 });
 

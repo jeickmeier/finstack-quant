@@ -9,35 +9,19 @@ use finstack_quant_core::market_data::scalars::{
 };
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyModule};
+use pyo3::types::PyModule;
 
 use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::money::{PyMoney, is_python_decimal, money_from_amount};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{extract_real_f64, is_bool_scalar};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
-
-fn to_datetime_indexed_pandas<'py>(
-    py: Python<'py>,
-    table: PyArrowTable,
-    date_cols: &[&str],
-    index_col: &str,
-) -> PyResult<Bound<'py, PyAny>> {
-    let pd = py.import("pandas")?;
-    let table_py = Bound::new(py, table)?;
-    let frame = PyArrowTable::to_pandas(&table_py, py)?;
-    let updates = PyDict::new(py);
-    for &col in date_cols {
-        let dt_col = pd.call_method1("to_datetime", (frame.get_item(col)?,))?;
-        updates.set_item(col, dt_col)?;
-    }
-    let frame = frame.call_method("assign", (), Some(&updates))?;
-    frame.call_method1("set_index", (index_col,))
-}
 
 /// Extract an `f64` observation from a `float`, `int` or `decimal.Decimal`
 /// (rejecting `bool`).
@@ -167,23 +151,13 @@ impl PyScalarTimeSeries {
         Ok(Self { inner })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.observations")]
-    #[getter]
-    fn observations<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> {
-        self.inner
-            .observations()
-            .into_iter()
-            .map(|(date, value)| Ok((date_to_py(py, date)?, value)))
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.get_value")]
+    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.get_value")]
     #[pyo3(text_signature = "($self, date)")]
     fn get_value(&self, date: &Bound<'_, PyAny>) -> PyResult<f64> {
         self.inner.get_value(py_to_date(date)?).map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.get_value_exact")]
+    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.get_value_exact")]
     #[pyo3(text_signature = "($self, date)")]
     fn get_value_exact(&self, date: &Bound<'_, PyAny>) -> PyResult<f64> {
         self.inner
@@ -191,51 +165,44 @@ impl PyScalarTimeSeries {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.first_date")]
-    #[getter]
-    fn first_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .first_date()
-            .map(|d| date_to_py(py, d))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.last_date")]
-    #[getter]
-    fn last_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .last_date()
-            .map(|d| date_to_py(py, d))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.to_pandas")]
+    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.to_pandas")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        to_datetime_indexed_pandas(py, self.to_arrow_table()?, &["date"], "date")
+        self.to_arrow_table()?
+            .to_pandas_with_datetime_dates(py)?
+            .call_method1("set_index", ("date",))
     }
 
     fn __len__(&self) -> usize {
         self.inner.len()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ScalarTimeSeries(id={:?}, observations={})",
-            self.inner.id().as_str(),
-            self.inner.len()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyScalarTimeSeries |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.id")]
+serde_repr!(PyScalarTimeSeries, "ScalarTimeSeries");
+
+py_getters!(PyScalarTimeSeries("ScalarTimeSeries", module = "finstack_quant.core.market_data._scalars") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.currency")]
     currency -> Option<PyCurrency> = s.inner.currency().map(PyCurrency::from_inner);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.interpolation")]
     interpolation -> String = s.inner.interpolation().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.extrapolation")]
     extrapolation -> String = s.inner.extrapolation().to_string();
+});
+
+py_py_getters!(PyScalarTimeSeries("ScalarTimeSeries", module = "finstack_quant.core.market_data._scalars") |s, py, 'py| {
+    observations -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = s
+        .inner
+        .observations()
+        .into_iter()
+        .map(|(date, value)| Ok((date_to_py(py, date)?, value)))
+        .collect();
+    first_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .first_date()
+        .map(|d| date_to_py(py, d))
+        .transpose();
+    last_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .last_date()
+        .map(|d| date_to_py(py, d))
+        .transpose();
 });
 
 tabular_methods!(
@@ -288,23 +255,15 @@ impl PyInflationObservation {
             },
         })
     }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationObservation.reference_month")]
-    #[getter]
-    fn reference_month<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.reference_month)
-    }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationObservation.available_on")]
-    #[getter]
-    fn available_on<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.available_on)
-    }
 }
 
-crate::bindings::macros::py_getters!(PyInflationObservation |s| {
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationObservation.value")]
+py_getters!(PyInflationObservation("InflationObservation", module = "finstack_quant.core.market_data._scalars") |s| {
     value -> f64 = s.inner.value;
+});
+
+py_py_getters!(PyInflationObservation("InflationObservation", module = "finstack_quant.core.market_data._scalars") |s, py, 'py| {
+    reference_month -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.reference_month);
+    available_on -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.available_on);
 });
 
 #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationExpectedRelease")]
@@ -344,25 +303,13 @@ impl PyInflationExpectedRelease {
             },
         })
     }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationExpectedRelease.reference_month")]
-    #[getter]
-    fn reference_month<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.reference_month)
-    }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationExpectedRelease.expected_release")]
-    #[getter]
-    fn expected_release<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.expected_release)
-    }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationExpectedRelease.known_on")]
-    #[getter]
-    fn known_on<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.known_on)
-    }
 }
+
+py_py_getters!(PyInflationExpectedRelease("InflationExpectedRelease", module = "finstack_quant.core.market_data._scalars") |s, py, 'py| {
+    reference_month -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.reference_month);
+    expected_release -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.expected_release);
+    known_on -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.known_on);
+});
 
 #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex")]
 #[pyclass(
@@ -475,50 +422,33 @@ impl PyInflationIndex {
             .transpose()
     }
 
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.knowledge_date")]
-    #[getter]
-    fn knowledge_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.knowledge_date())
-    }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.observations")]
-    #[getter]
-    fn observations(&self) -> Vec<PyInflationObservation> {
-        self.inner
-            .observations()
-            .iter()
-            .map(|&inner| PyInflationObservation { inner })
-            .collect()
-    }
-
     #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.to_pandas")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        to_datetime_indexed_pandas(
-            py,
-            self.to_arrow_table()?,
-            &["reference_month", "available_on"],
-            "reference_month",
-        )
+        self.to_arrow_table()?
+            .to_pandas_with_datetime_dates(py)?
+            .call_method1("set_index", ("reference_month",))
     }
 
     fn __len__(&self) -> usize {
         self.inner.len()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "InflationIndex(id={:?}, observations={})",
-            self.inner.id(),
-            self.inner.len()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyInflationIndex |s| {
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.id")]
+serde_repr!(PyInflationIndex, "InflationIndex", arc);
+
+py_getters!(PyInflationIndex("InflationIndex", module = "finstack_quant.core.market_data._scalars") |s| {
     id -> &str = s.inner.id();
-    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.currency")]
     currency -> PyCurrency = PyCurrency::from_inner(s.inner.currency());
+    observations -> Vec<PyInflationObservation> = s
+        .inner
+        .observations()
+        .iter()
+        .map(|&inner| PyInflationObservation { inner })
+        .collect();
+});
+
+py_py_getters!(PyInflationIndex("InflationIndex", module = "finstack_quant.core.market_data._scalars") |s, py, 'py| {
+    knowledge_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.knowledge_date());
 });
 
 impl PyInflationIndex {

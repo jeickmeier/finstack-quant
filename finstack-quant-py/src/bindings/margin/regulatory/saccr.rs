@@ -5,8 +5,9 @@ use super::super::types::{PyNettingSetId, extract_netting_set_id};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::sa_ccr::{
@@ -27,6 +28,7 @@ pub struct PySaCcrTrade {
     pub(crate) inner: SaCcrTrade,
 }
 
+serde_repr!(PySaCcrTrade, "SaCcrTrade");
 wire_methods!(
     PySaCcrTrade,
     SaCcrTrade,
@@ -34,30 +36,27 @@ wire_methods!(
     module = "finstack_quant.margin._regulatory.saccr",
     validate
 );
-py_getters!(PySaCcrTrade |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.trade_id")]
+py_getters!(PySaCcrTrade("SaCcrTrade", module = "finstack_quant.margin._regulatory.saccr") |s| {
     trade_id -> &str = &s.inner.trade_id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.underlier")]
     underlier -> &str = &s.inner.underlier;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.hedging_set")]
     hedging_set -> &str = &s.inner.hedging_set;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.asset_class")]
     asset_class -> PyResult<String> = label(&s.inner.asset_class);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.supervisory_category")]
     supervisory_category -> PyResult<Option<String>> = s.inner.supervisory_category.as_ref().map(label).transpose();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.notional")]
     notional -> f64 = s.inner.notional;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.direction")]
     direction -> f64 = s.inner.direction;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.supervisory_delta")]
     supervisory_delta -> f64 = s.inner.supervisory_delta;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.mtm")]
     mtm -> f64 = s.inner.mtm;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.is_option")]
     is_option -> bool = s.inner.is_option;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.option_type")]
     option_type -> PyResult<Option<String>> = s.inner.option_type.as_ref().map(label).transpose();
+});
+py_py_getters!(PySaCcrTrade("SaCcrTrade", module = "finstack_quant.margin._regulatory.saccr") |s, py, 'py| {
+    option_maturity_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .option_maturity_date
+        .map(|date| date_to_py(py, date))
+        .transpose();
+    start_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start_date);
+    end_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end_date);
 });
 
 #[pymethods]
@@ -111,42 +110,6 @@ impl PySaCcrTrade {
             })
             .collect()
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.option_maturity_date")]
-    #[getter]
-    fn option_maturity_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .option_maturity_date
-            .map(|date| date_to_py(py, date))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.start_date")]
-    #[getter]
-    fn start_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.start_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.end_date")]
-    #[getter]
-    fn end_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.end_date)
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "SaCcrTrade(trade_id={:?}, asset_class={:?}, notional={:.2}, start_date={}, end_date={}, direction={}, supervisory_delta={}, mtm={:.2}, is_option={})",
-            self.inner.trade_id,
-            self.asset_class()?,
-            self.inner.notional,
-            self.inner.start_date,
-            self.inner.end_date,
-            self.inner.direction,
-            self.inner.supervisory_delta,
-            self.inner.mtm,
-            py_bool(self.inner.is_option),
-        ))
-    }
 }
 
 impl PySaCcrTrade {
@@ -180,23 +143,19 @@ wire_methods!(
     module = "finstack_quant.margin._regulatory.saccr",
     validate
 );
-py_getters!(PySaCcrNettingSetConfig |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.netting_set_id")]
+py_getters!(PySaCcrNettingSetConfig("SaCcrNettingSetConfig", module = "finstack_quant.margin._regulatory.saccr") |s| {
     netting_set_id -> PyNettingSetId = PyNettingSetId {
         inner: s.inner.netting_set_id.clone(),
     };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.is_margined")]
     is_margined -> bool = s.inner.is_margined;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.collateral")]
     collateral -> f64 = s.inner.collateral;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.threshold")]
     threshold -> f64 = s.inner.threshold;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.mta")]
     mta -> f64 = s.inner.mta;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.nica")]
     nica -> f64 = s.inner.nica;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days;
+});
+py_py_getters!(PySaCcrNettingSetConfig("SaCcrNettingSetConfig", module = "finstack_quant.margin._regulatory.saccr") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
 });
 
 #[pymethods]
@@ -248,12 +207,6 @@ impl PySaCcrNettingSetConfig {
         self.inner.validate().map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "SaCcrNettingSetConfig(netting_set_id={}, as_of={}, is_margined={}, collateral={:.2}, threshold={:.2}, mta={:.2}, nica={:.2}, mpor_days={})",
@@ -279,8 +232,7 @@ pub struct PySaCcrEngine {
     inner: SaCcrEngine,
 }
 
-py_getters!(PySaCcrEngine |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrEngine.alpha")]
+py_getters!(PySaCcrEngine("SaCcrEngine", module = "finstack_quant.margin._regulatory.saccr") |s| {
     alpha -> f64 = s.inner.alpha();
 });
 
@@ -334,28 +286,21 @@ impl PyEadResult {
     }
 }
 
+serde_repr!(PyEadResult, "EadResult");
 wire_methods!(
     PyEadResult,
     EadResult,
     "EadResult",
     module = "finstack_quant.margin._regulatory.saccr"
 );
-py_getters!(PyEadResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.ead")]
+py_getters!(PyEadResult("EadResult", module = "finstack_quant.margin._regulatory.saccr") |s| {
     ead -> f64 = s.inner.ead;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.rc")]
     rc -> f64 = s.inner.rc;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.pfe")]
     pfe -> f64 = s.inner.pfe;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.multiplier")]
     multiplier -> f64 = s.inner.multiplier;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.add_on_aggregate")]
     add_on_aggregate -> f64 = s.inner.add_on_aggregate;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.alpha")]
     alpha -> f64 = s.inner.alpha;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.maturity_factor")]
     maturity_factor -> f64 = s.inner.maturity_factor;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.add_on_by_asset_class")]
     add_on_by_asset_class -> PyResult<BTreeMap<String, f64>> = s
         .inner
         .add_on_by_asset_class
@@ -363,27 +308,23 @@ py_getters!(PyEadResult |s| {
         .map(|(ac, v)| Ok((label(ac)?, *v)))
         .collect();
 });
+serde_getters!(
+    PyEadResult(
+        "EadResult",
+        module = "finstack_quant.margin._regulatory.saccr"
+    ) | s
+        | {
+            meta = &s.inner.meta;
+        }
+);
 
 #[pymethods]
 impl PyEadResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult.to_add_on_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_add_on_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_add_on_table().map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "EadResult(ead={:.2}, rc={:.2}, pfe={:.2}, alpha={:.2})",
-            self.inner.ead, self.inner.rc, self.inner.pfe, self.inner.alpha
-        )
     }
 }
 

@@ -9,8 +9,9 @@ use pyo3::types::{PyAny, PyDict, PyList, PyModule};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult")]
@@ -25,65 +26,30 @@ pub struct PyBrinsonPeriodResult {
     pub(crate) inner: finstack_quant_portfolio::brinson::BrinsonPeriodResult,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyBrinsonPeriodResult,
     finstack_quant_portfolio::brinson::BrinsonPeriodResult,
     "BrinsonPeriodResult",
     module = "finstack_quant.portfolio._brinson"
 );
-
-#[pymethods]
-impl PyBrinsonPeriodResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.sectors")]
-    #[getter]
-    fn sectors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.sectors)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_allocation")]
-    #[getter]
-    fn total_allocation(&self) -> f64 {
-        self.inner.total_allocation
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_selection")]
-    #[getter]
-    fn total_selection(&self) -> f64 {
-        self.inner.total_selection
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_interaction")]
-    #[getter]
-    fn total_interaction(&self) -> f64 {
-        self.inner.total_interaction
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.portfolio_return")]
-    #[getter]
-    fn portfolio_return(&self) -> f64 {
-        self.inner.portfolio_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.benchmark_return")]
-    #[getter]
-    fn benchmark_return(&self) -> f64 {
-        self.inner.benchmark_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "BrinsonPeriodResult.total_excess_return")]
-    #[getter]
-    fn total_excess_return(&self) -> f64 {
-        self.inner.total_excess_return
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "BrinsonPeriodResult(sectors={}, total_excess_return={})",
-            self.inner.sectors.len(),
-            self.inner.total_excess_return,
-        )
-    }
-}
+py_getters!(PyBrinsonPeriodResult("BrinsonPeriodResult", module = "finstack_quant.portfolio._brinson") |s| {
+    total_allocation -> f64 = s.inner.total_allocation;
+    total_selection -> f64 = s.inner.total_selection;
+    total_interaction -> f64 = s.inner.total_interaction;
+    portfolio_return -> f64 = s.inner.portfolio_return;
+    benchmark_return -> f64 = s.inner.benchmark_return;
+    total_excess_return -> f64 = s.inner.total_excess_return;
+});
+serde_getters!(
+    PyBrinsonPeriodResult(
+        "BrinsonPeriodResult",
+        module = "finstack_quant.portfolio._brinson"
+    ) | s
+        | {
+            sectors = &s.inner.sectors;
+        }
+);
+serde_repr!(PyBrinsonPeriodResult, "BrinsonPeriodResult");
 
 impl PyBrinsonPeriodResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -109,65 +75,30 @@ pub struct PyCarinoLinkedAttribution {
     pub(crate) inner: finstack_quant_portfolio::brinson::CarinoLinkedAttribution,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCarinoLinkedAttribution,
     finstack_quant_portfolio::brinson::CarinoLinkedAttribution,
     "CarinoLinkedAttribution",
     module = "finstack_quant.portfolio._brinson"
 );
-
-#[pymethods]
-impl PyCarinoLinkedAttribution {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.periods")]
-    #[getter]
-    fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.periods)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.portfolio_return_compounded")]
-    #[getter]
-    fn portfolio_return_compounded(&self) -> f64 {
-        self.inner.portfolio_return_compounded
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.benchmark_return_compounded")]
-    #[getter]
-    fn benchmark_return_compounded(&self) -> f64 {
-        self.inner.benchmark_return_compounded
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_sectors")]
-    #[getter]
-    fn linked_sectors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.linked_sectors)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_allocation")]
-    #[getter]
-    fn linked_allocation(&self) -> f64 {
-        self.inner.linked_allocation
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_selection")]
-    #[getter]
-    fn linked_selection(&self) -> f64 {
-        self.inner.linked_selection
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._brinson", "CarinoLinkedAttribution.linked_interaction")]
-    #[getter]
-    fn linked_interaction(&self) -> f64 {
-        self.inner.linked_interaction
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CarinoLinkedAttribution(periods={}, sectors={})",
-            self.inner.periods.len(),
-            self.inner.linked_sectors.len(),
-        )
-    }
-}
+py_getters!(PyCarinoLinkedAttribution("CarinoLinkedAttribution", module = "finstack_quant.portfolio._brinson") |s| {
+    portfolio_return_compounded -> f64 = s.inner.portfolio_return_compounded;
+    benchmark_return_compounded -> f64 = s.inner.benchmark_return_compounded;
+    linked_allocation -> f64 = s.inner.linked_allocation;
+    linked_selection -> f64 = s.inner.linked_selection;
+    linked_interaction -> f64 = s.inner.linked_interaction;
+});
+serde_getters!(
+    PyCarinoLinkedAttribution(
+        "CarinoLinkedAttribution",
+        module = "finstack_quant.portfolio._brinson"
+    ) | s
+        | {
+            periods = &s.inner.periods;
+            linked_sectors = &s.inner.linked_sectors;
+        }
+);
+serde_repr!(PyCarinoLinkedAttribution, "CarinoLinkedAttribution");
 
 impl PyCarinoLinkedAttribution {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

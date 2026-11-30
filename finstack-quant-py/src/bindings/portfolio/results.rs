@@ -1,10 +1,9 @@
 //! Python binding for the `PortfolioResult` envelope.
 
-use crate::bindings::json_bridge::serde_to_py;
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::portfolio::metrics::PyPortfolioMetrics;
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
 use pyo3::prelude::*;
-use pyo3::types::PyAny;
 use pyo3::types::PyModule;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult")]
@@ -24,6 +23,27 @@ impl PyPortfolioResult {
         Self { inner }
     }
 }
+
+wire_methods!(
+    PyPortfolioResult,
+    finstack_quant_portfolio::PortfolioResult,
+    "PortfolioResult",
+    module = "finstack_quant.portfolio._results"
+);
+py_getters!(PyPortfolioResult("PortfolioResult", module = "finstack_quant.portfolio._results") |s| {
+    valuation -> PyPortfolioValuation = PyPortfolioValuation::from_inner(s.inner.valuation.clone());
+    metrics -> PyPortfolioMetrics = PyPortfolioMetrics::from_inner(s.inner.metrics.clone());
+});
+serde_getters!(
+    PyPortfolioResult(
+        "PortfolioResult",
+        module = "finstack_quant.portfolio._results"
+    ) | s
+        | {
+            meta = &s.inner.meta;
+        }
+);
+serde_repr!(PyPortfolioResult, "PortfolioResult");
 
 #[pymethods]
 impl PyPortfolioResult {
@@ -52,33 +72,6 @@ impl PyPortfolioResult {
             timestamp,
         ))
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult.valuation")]
-    #[getter]
-    fn valuation(&self) -> PyPortfolioValuation {
-        PyPortfolioValuation::from_inner(self.inner.valuation.clone())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult.metrics")]
-    #[getter]
-    fn metrics(&self) -> PyPortfolioMetrics {
-        PyPortfolioMetrics::from_inner(self.inner.metrics.clone())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
-    fn __repr__(&self) -> String {
-        let total = &self.inner.valuation.total_base_currency;
-        format!(
-            "PortfolioResult(total={} {})",
-            total.amount(),
-            total.currency(),
-        )
-    }
 }
 
 /// Register the results bindings on the portfolio submodule.
@@ -86,10 +79,3 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPortfolioResult>()?;
     Ok(())
 }
-
-crate::bindings::macros::wire_methods!(
-    PyPortfolioResult,
-    finstack_quant_portfolio::PortfolioResult,
-    "PortfolioResult",
-    module = "finstack_quant.portfolio._results"
-);

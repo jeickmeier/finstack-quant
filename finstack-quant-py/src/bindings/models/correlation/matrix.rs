@@ -4,6 +4,7 @@ use super::copula::PyCopulaSpec;
 use super::recovery::PyRecoverySpec;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::matrix_input::extract_flat_or_square_matrix;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, correlation_to_py};
@@ -80,26 +81,13 @@ impl PyCorrelatedBernoulli {
     }
 }
 
-py_getters!(PyCorrelatedBernoulli |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.p1")]
+py_getters!(PyCorrelatedBernoulli("CorrelatedBernoulli", module = "finstack_quant.models.correlation._matrix") |s| {
     p1 -> f64 = s.inner.p1();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.p2")]
     p2 -> f64 = s.inner.p2();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.correlation")]
     correlation -> f64 = s.inner.correlation();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.joint_p11")]
     joint_p11 -> f64 = s.inner.joint_p11();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.joint_p10")]
     joint_p10 -> f64 = s.inner.joint_p10();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.joint_p01")]
     joint_p01 -> f64 = s.inner.joint_p01();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.joint_p00")]
     joint_p00 -> f64 = s.inner.joint_p00();
 });
 
@@ -141,20 +129,11 @@ impl PyCreditExposure {
 
 crate::bindings::macros::serde_repr!(PyCreditExposure, "CreditExposure");
 
-py_getters!(PyCreditExposure |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.id")]
+py_getters!(PyCreditExposure("CreditExposure", module = "finstack_quant.models.correlation._matrix") |s| {
     id -> String = s.inner.id.clone();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.notional")]
     notional -> f64 = s.inner.notional;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.default_probability")]
     default_probability -> f64 = s.inner.default_probability;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.lgd")]
     lgd -> f64 = s.inner.lgd;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.factor_loadings")]
     factor_loadings -> Vec<f64> = s.inner.factor_loadings.clone();
 });
 
@@ -196,17 +175,10 @@ impl PyPortfolioLossConfig {
 
 crate::bindings::macros::serde_repr!(PyPortfolioLossConfig, "PortfolioLossConfig");
 
-py_getters!(PyPortfolioLossConfig |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossConfig.num_paths")]
+py_getters!(PyPortfolioLossConfig("PortfolioLossConfig", module = "finstack_quant.models.correlation._matrix") |s| {
     num_paths -> usize = s.inner.num_paths;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossConfig.seed")]
     seed -> u64 = s.inner.seed;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossConfig.confidence")]
     confidence -> f64 = s.inner.confidence;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossConfig.copula")]
     copula -> PyCopulaSpec = PyCopulaSpec::from_inner(s.inner.copula.clone());
 });
 
@@ -273,20 +245,11 @@ impl PyPortfolioLossResult {
 
 crate::bindings::macros::serde_repr!(PyPortfolioLossResult, "PortfolioLossResult");
 
-py_getters!(PyPortfolioLossResult |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.losses")]
+py_getters!(PyPortfolioLossResult("PortfolioLossResult", module = "finstack_quant.models.correlation._matrix") |s| {
     losses -> Vec<f64> = s.inner.losses.clone();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.expected_loss")]
     expected_loss -> f64 = s.inner.expected_loss;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.var")]
     var -> f64 = s.inner.var;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.expected_shortfall")]
     expected_shortfall -> f64 = s.inner.expected_shortfall;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.confidence")]
     confidence -> f64 = s.inner.confidence;
 });
 
@@ -324,38 +287,17 @@ pub struct PyTrancheLossStatistics {
 
 crate::bindings::macros::serde_repr!(PyTrancheLossStatistics, "TrancheLossStatistics");
 
-py_getters!(PyTrancheLossStatistics |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.attachment")]
+py_getters!(PyTrancheLossStatistics("TrancheLossStatistics", module = "finstack_quant.models.correlation._matrix") |s| {
     attachment -> f64 = s.inner.attachment;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.detachment")]
     detachment -> f64 = s.inner.detachment;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.tranche_notional")]
     tranche_notional -> f64 = s.inner.tranche_notional;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.expected_loss_fraction")]
     expected_loss_fraction -> f64 = s.inner.expected_loss_fraction;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.expected_loss_amount")]
     expected_loss_amount -> f64 = s.inner.expected_loss_amount;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.var_fraction")]
     var_fraction -> f64 = s.inner.var_fraction;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.var_amount")]
     var_amount -> f64 = s.inner.var_amount;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.expected_shortfall_fraction")]
     expected_shortfall_fraction -> f64 = s.inner.expected_shortfall_fraction;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.expected_shortfall_amount")]
     expected_shortfall_amount -> f64 = s.inner.expected_shortfall_amount;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.prob_attachment_breached")]
     prob_attachment_breached -> f64 = s.inner.prob_attachment_breached;
-
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.prob_full_writedown")]
     prob_full_writedown -> f64 = s.inner.prob_full_writedown;
 });
 
@@ -440,18 +382,6 @@ pub(super) fn simulate_portfolio_loss(
         .map_err(core_to_py)
 }
 
-/// Read a correlation matrix given flat row-major, or as nested rows / a 2-D
-/// NumPy array flattened by the Rust `flatten_square_matrix` (which owns the
-/// `n x n` shape check). A flat input's length is checked by the Rust
-/// correlation routine itself.
-fn extract_square_matrix(
-    py: Python<'_>,
-    matrix: &Bound<'_, PyAny>,
-    n: usize,
-) -> PyResult<Vec<f64>> {
-    crate::bindings::matrix_input::extract_flat_or_square_matrix(py, matrix, n, "matrix")
-}
-
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "correlation_bounds")]
 #[pyfunction]
 #[pyo3(text_signature = "(p1, p2)")]
@@ -467,7 +397,7 @@ pub(super) fn validate_correlation_matrix(
     matrix: &Bound<'_, PyAny>,
     n: usize,
 ) -> PyResult<()> {
-    let matrix = extract_square_matrix(py, matrix, n)?;
+    let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
     py.detach(|| linalg::validate_correlation_matrix(&matrix, n))
         .map_err(|err| correlation_to_py(corr::Error::from(err)))
 }
@@ -482,7 +412,7 @@ pub(super) fn nearest_correlation(
     max_iter: Option<usize>,
     tol: Option<f64>,
 ) -> PyResult<Vec<f64>> {
-    let matrix = extract_square_matrix(py, matrix, n)?;
+    let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
     // Single source of truth for the defaults: the Rust
     // `NearestCorrelationOpts::default()` (max_iter = 200, tol = 1e-10).
     let defaults = linalg::NearestCorrelationOpts::default();
@@ -502,7 +432,7 @@ pub(super) fn cholesky_correlation(
     matrix: &Bound<'_, PyAny>,
     n: usize,
 ) -> PyResult<Vec<f64>> {
-    let matrix = extract_square_matrix(py, matrix, n)?;
+    let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
     py.detach(|| {
         finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n)
             .map(|f| f.factor_matrix().to_vec())

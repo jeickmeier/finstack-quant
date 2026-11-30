@@ -35,8 +35,7 @@ wire_methods!(
     module = "finstack_quant.margin._im",
     rust_json
 );
-py_getters!(PySimmSensitivities |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmSensitivities.base_currency")]
+py_getters!(PySimmSensitivities("SimmSensitivities", module = "finstack_quant.margin._im") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 });
 
@@ -250,10 +249,8 @@ pub struct PySimmCalculator {
     pub(super) inner: fm::calculators::im::SimmCalculator,
 }
 
-py_getters!(PySimmCalculator |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.version")]
+py_getters!(PySimmCalculator("SimmCalculator", module = "finstack_quant.margin._im") |s| {
     version -> &'static str = s.inner.version().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days();
 });
 
@@ -326,8 +323,7 @@ pub struct PyScheduleImCalculator {
     inner: fm::calculators::im::schedule::ScheduleImCalculator,
 }
 
-py_getters!(PyScheduleImCalculator |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "ScheduleImCalculator.mpor_days")]
+py_getters!(PyScheduleImCalculator("ScheduleImCalculator", module = "finstack_quant.margin._im") |s| {
     mpor_days -> u32 = s.inner.mpor_days;
 });
 
@@ -437,12 +433,10 @@ pub struct PyHaircutImCalculator {
     inner: fm::calculators::im::HaircutImCalculator,
 }
 
-py_getters!(PyHaircutImCalculator |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.eligible_collateral")]
+py_getters!(PyHaircutImCalculator("HaircutImCalculator", module = "finstack_quant.margin._im") |s| {
     eligible_collateral -> PyEligibleCollateralSchedule = PyEligibleCollateralSchedule {
         inner: s.inner.eligible_collateral().clone(),
     };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "HaircutImCalculator.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days();
 });
 

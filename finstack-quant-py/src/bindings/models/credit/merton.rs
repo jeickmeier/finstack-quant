@@ -373,20 +373,13 @@ impl PyMertonModel {
 
 crate::bindings::macros::serde_repr!(PyMertonModel, "MertonModel");
 
-py_getters!(PyMertonModel |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.asset_value")]
+py_getters!(PyMertonModel("MertonModel", module = "finstack_quant.models.credit._merton") |s| {
     asset_value -> f64 = s.inner.asset_value();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.asset_vol")]
     asset_vol -> f64 = s.inner.asset_vol();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.debt_barrier")]
     debt_barrier -> f64 = s.inner.debt_barrier();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.risk_free_rate")]
     risk_free_rate -> f64 = s.inner.risk_free_rate();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.payout_rate")]
     payout_rate -> f64 = s.inner.payout_rate();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.barrier_type")]
     barrier_type -> PyBarrierType = PyBarrierType::from_inner(*s.inner.barrier_type());
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.dynamics")]
     dynamics -> PyAssetDynamics = PyAssetDynamics::from_inner(*s.inner.dynamics());
 });
 
@@ -426,20 +419,14 @@ crate::bindings::macros::serde_repr!(
     "MertonReport"
 );
 
-py_getters!(PyMertonReport |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.model")]
+py_getters!(PyMertonReport("MertonReport", module = "finstack_quant.models.credit._merton") |s| {
     model -> PyMertonModel = PyMertonModel {
         inner: s.inner.model.clone(),
     };
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.default_point")]
     default_point -> Option<f64> = s.inner.default_point;
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.horizons")]
     horizons -> Vec<f64> = s.inner.horizons.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.default_probabilities")]
     default_probabilities -> Vec<f64> = s.inner.default_probabilities.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.distance_to_default")]
     distance_to_default -> Vec<f64> = s.inner.distance_to_default.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.grades")]
     grades -> Vec<pd::PyMasterScaleResult> = s
         .inner
         .grades
@@ -447,22 +434,15 @@ py_getters!(PyMertonReport |s| {
         .cloned()
         .map(pd::PyMasterScaleResult::from_inner)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.implied_spread")]
     implied_spread -> Option<Vec<f64>> = s.inner.implied_spread.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.debt_spread")]
     debt_spread -> Option<Vec<f64>> = s.inner.debt_spread.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.maturity")]
     maturity -> f64 = s.inner.maturity;
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.recovery")]
     recovery -> f64 = s.inner.recovery;
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.cds_par_spread")]
     cds_par_spread -> Option<f64> = s.inner.cds_par_spread;
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.implied_equity")]
     implied_equity -> Option<(f64, f64)> = s
         .inner
         .implied_equity
         .map(|equity| (equity.value, equity.vol));
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.errors")]
     errors -> std::collections::BTreeMap<&'static str, String> = s
         .inner
         .errors

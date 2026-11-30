@@ -213,14 +213,10 @@ impl PyTenor {
     }
 }
 
-crate::bindings::macros::py_getters!(PyTenor |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.count")]
+crate::bindings::macros::py_getters!(PyTenor("Tenor", module = "finstack_quant.core.dates._tenor") |s| {
     count -> u32 = s.inner.count();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.unit")]
     unit -> PyTenorUnit = PyTenorUnit::from_inner(s.inner.unit());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.months")]
     months -> Option<u32> = s.inner.months();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._tenor", "Tenor.days")]
     days -> Option<u32> = s.inner.days();
 });
 

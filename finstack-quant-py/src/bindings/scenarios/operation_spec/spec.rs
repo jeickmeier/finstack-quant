@@ -423,8 +423,7 @@ impl PyOperationSpec {
     }
 }
 
-crate::bindings::macros::py_getters!(PyOperationSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.kind")]
+crate::bindings::macros::py_getters!(PyOperationSpec("OperationSpec", module = "finstack_quant.scenarios._operation_spec.spec") |s| {
     kind -> &'static str = s.inner.kind();
 });
 

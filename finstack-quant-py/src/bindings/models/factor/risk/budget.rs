@@ -1,6 +1,6 @@
 use super::contributions::PyPositionRiskDecomposition;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -50,22 +50,16 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._budget"
 );
 
-py_getters!(PyPositionBudgetEntry |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.position_id")]
+py_getters!(PyPositionBudgetEntry("PositionBudgetEntry", module = "finstack_quant.models.factor.risk._budget") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.actual_component_var")]
     actual_component_var -> f64 = s.inner.actual_component_var;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.target_component_var")]
     target_component_var -> f64 = s.inner.target_component_var;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.utilization")]
     utilization -> f64 = s.inner.utilization;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.excess")]
     excess -> f64 = s.inner.excess;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.breach")]
     breach -> bool = s.inner.breach;
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "PositionBudgetEntry.__repr__")]
     PyPositionBudgetEntry,
     "PositionBudgetEntry"
@@ -108,12 +102,9 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._budget"
 );
 
-py_getters!(PyRiskBudgetResult |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "RiskBudgetResult.total_overbudget")]
+py_getters!(PyRiskBudgetResult("RiskBudgetResult", module = "finstack_quant.models.factor.risk._budget") |s| {
     total_overbudget -> f64 = s.inner.total_overbudget;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "RiskBudgetResult.has_breach")]
     has_breach -> bool = s.inner.has_breach;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "RiskBudgetResult.positions")]
     positions -> Vec<PyPositionBudgetEntry> = s
         .inner
         .positions
@@ -123,18 +114,11 @@ py_getters!(PyRiskBudgetResult |s| {
         .collect();
 });
 
-#[pymethods]
-impl PyRiskBudgetResult {
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "RiskBudgetResult.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "RiskBudgetResult(positions={}, total_overbudget={}, has_breach={})",
-            self.inner.positions.len(),
-            self.inner.total_overbudget,
-            crate::bindings::repr_support::py_bool(self.inner.has_breach),
-        )
-    }
-}
+    PyRiskBudgetResult,
+    "RiskBudgetResult"
+);
 
 impl PyRiskBudgetResult {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

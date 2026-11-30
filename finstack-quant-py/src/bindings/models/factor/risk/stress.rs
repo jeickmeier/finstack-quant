@@ -1,6 +1,6 @@
 use super::functions::extract_pnl_input;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{
@@ -33,18 +33,14 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._stress"
 );
 
-py_getters!(PyStressPositionEntry |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.position_id")]
+py_getters!(PyStressPositionEntry("StressPositionEntry", module = "finstack_quant.models.factor.risk._stress") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.avg_tail_pnl")]
     avg_tail_pnl -> f64 = s.inner.avg_tail_pnl;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.pct_of_tail_loss")]
     pct_of_tail_loss -> f64 = s.inner.pct_of_tail_loss;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.worst_scenario_pnl")]
     worst_scenario_pnl -> f64 = s.inner.worst_scenario_pnl;
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressPositionEntry.__repr__")]
     PyStressPositionEntry,
     "StressPositionEntry"
@@ -81,29 +77,18 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._stress"
 );
 
-py_getters!(PyTailScenarioBreakdown |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.scenario_index")]
+py_getters!(PyTailScenarioBreakdown("TailScenarioBreakdown", module = "finstack_quant.models.factor.risk._stress") |s| {
     scenario_index -> usize = s.inner.scenario_index;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.portfolio_pnl")]
     portfolio_pnl -> f64 = s.inner.portfolio_pnl;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.position_pnls")]
     position_pnls -> Vec<f64> = s.inner.position_pnls.clone();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.position_ids")]
     position_ids -> Option<Vec<String>> = s.inner.get_position_ids().map(|ids| ids.to_vec());
 });
 
-#[pymethods]
-impl PyTailScenarioBreakdown {
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "TailScenarioBreakdown(scenario_index={}, portfolio_pnl={}, positions={})",
-            self.inner.scenario_index,
-            self.inner.portfolio_pnl,
-            self.inner.position_pnls.len(),
-        )
-    }
-}
+    PyTailScenarioBreakdown,
+    "TailScenarioBreakdown"
+);
 
 tabular_methods!(
     PyTailScenarioBreakdown,
@@ -148,19 +133,15 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._stress"
 );
 
-py_getters!(PyStressAttribution |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.var_threshold")]
+py_getters!(PyStressAttribution("StressAttribution", module = "finstack_quant.models.factor.risk._stress") |s| {
     var_threshold -> f64 = s.inner.var_threshold;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.n_tail_scenarios")]
     n_tail_scenarios -> usize = s.inner.n_tail_scenarios;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.position_ids")]
     position_ids -> Vec<String> = s
         .inner
         .position_ids
         .iter()
         .map(|id| id.as_str().to_owned())
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.position_contributions")]
     position_contributions -> Vec<PyStressPositionEntry> = s
         .inner
         .position_contributions
@@ -168,7 +149,6 @@ py_getters!(PyStressAttribution |s| {
         .cloned()
         .map(PyStressPositionEntry::from_inner)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.tail_scenarios")]
     tail_scenarios -> Vec<PyTailScenarioBreakdown> = s
         .inner
         .tail_scenarios_with_position_ids()
@@ -177,6 +157,12 @@ py_getters!(PyStressAttribution |s| {
         .collect();
 });
 
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.__repr__")]
+    PyStressAttribution,
+    "StressAttribution"
+);
+
 #[pymethods]
 impl PyStressAttribution {
     #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.to_scenario_table")]
@@ -184,17 +170,6 @@ impl PyStressAttribution {
     fn to_scenario_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_scenario_table().map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "StressAttribution.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "StressAttribution(var_threshold={}, n_tail_scenarios={}, position_contributions={}, tail_scenarios={})",
-            self.inner.var_threshold,
-            self.inner.n_tail_scenarios,
-            self.inner.position_contributions.len(),
-            self.inner.tail_scenarios.len(),
-        )
     }
 }
 

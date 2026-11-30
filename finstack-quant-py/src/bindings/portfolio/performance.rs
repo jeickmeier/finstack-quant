@@ -10,7 +10,7 @@ use pyo3::types::{PyAny, PyDict, PyList, PyModule, PyString, PyTuple};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn")]
@@ -25,49 +25,19 @@ pub struct PyLinkedReturn {
     pub(crate) inner: finstack_quant_portfolio::performance::LinkedReturn,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyLinkedReturn,
     finstack_quant_portfolio::performance::LinkedReturn,
     "LinkedReturn",
     module = "finstack_quant.portfolio._performance"
 );
-
-#[pymethods]
-impl PyLinkedReturn {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.cumulative")]
-    #[getter]
-    fn cumulative(&self) -> f64 {
-        self.inner.cumulative
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.annualised")]
-    #[getter]
-    fn annualised(&self) -> f64 {
-        self.inner.annualised
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.is_annualised")]
-    #[getter]
-    fn is_annualised(&self) -> bool {
-        self.inner.is_annualised
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn.num_periods")]
-    #[getter]
-    fn num_periods(&self) -> usize {
-        self.inner.num_periods
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "LinkedReturn(cumulative={}, annualised={}, is_annualised={}, num_periods={})",
-            self.inner.cumulative,
-            self.inner.annualised,
-            self.inner.is_annualised,
-            self.inner.num_periods,
-        )
-    }
-}
+py_getters!(PyLinkedReturn("LinkedReturn", module = "finstack_quant.portfolio._performance") |s| {
+    cumulative -> f64 = s.inner.cumulative;
+    annualised -> f64 = s.inner.annualised;
+    is_annualised -> bool = s.inner.is_annualised;
+    num_periods -> usize = s.inner.num_periods;
+});
+serde_repr!(PyLinkedReturn, "LinkedReturn");
 
 impl PyLinkedReturn {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

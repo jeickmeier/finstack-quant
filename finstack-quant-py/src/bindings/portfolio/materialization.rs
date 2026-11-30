@@ -13,7 +13,9 @@ use pyo3::types::{PyByteArray, PyBytes, PyDict, PyModule, PyString};
 
 use super::container::PyPortfolio;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::{diagnostics_to_py, materialization_to_py, type_error};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "InstrumentArtifactCache")]
@@ -42,18 +44,6 @@ impl PyInstrumentArtifactCache {
         }
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "InstrumentArtifactCache.size")]
-    #[getter]
-    fn size(&self) -> usize {
-        self.inner.len()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "InstrumentArtifactCache.decode_count")]
-    #[getter]
-    fn decode_count(&self) -> usize {
-        self.inner.decode_count()
-    }
-
     fn __len__(&self) -> usize {
         self.inner.len()
     }
@@ -66,6 +56,11 @@ impl PyInstrumentArtifactCache {
         )
     }
 }
+
+py_getters!(PyInstrumentArtifactCache("InstrumentArtifactCache", module = "finstack_quant.portfolio._materialization") |s| {
+    size -> usize = s.inner.len();
+    decode_count -> usize = s.inner.decode_count();
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport")]
 #[pyclass(
@@ -87,85 +82,41 @@ impl PyMaterializationReport {
     }
 }
 
-#[pymethods]
-impl PyMaterializationReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.diagnostics")]
-    #[getter]
-    fn diagnostics(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        diagnostics_to_py(py, &self.inner.report)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.truncated")]
-    #[getter]
-    fn truncated(&self) -> bool {
-        self.inner.report.truncated
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.unique_instruments")]
-    #[getter]
-    fn unique_instruments(&self) -> usize {
-        self.inner.unique_instruments
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.positions")]
-    #[getter]
-    fn positions(&self) -> usize {
-        self.inner.positions
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.dependencies")]
-    #[getter]
-    fn dependencies(&self) -> usize {
-        self.inner.dependencies
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.cache_hits")]
-    #[getter]
-    fn cache_hits(&self) -> usize {
-        self.inner.cache_hits
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.input_bytes")]
-    #[getter]
-    fn input_bytes(&self) -> usize {
-        self.inner.input_bytes
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.timing_available")]
-    #[getter]
-    fn timing_available(&self) -> bool {
-        self.inner.timing_available
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._materialization", "MaterializationReport.phase_nanos")]
-    #[getter]
-    fn phase_nanos(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+py_getters!(PyMaterializationReport("MaterializationReport", module = "finstack_quant.portfolio._materialization") |s| {
+    truncated -> bool = s.inner.report.truncated;
+    unique_instruments -> usize = s.inner.unique_instruments;
+    positions -> usize = s.inner.positions;
+    dependencies -> usize = s.inner.dependencies;
+    cache_hits -> usize = s.inner.cache_hits;
+    input_bytes -> usize = s.inner.input_bytes;
+    timing_available -> bool = s.inner.timing_available;
+});
+py_py_getters!(PyMaterializationReport("MaterializationReport", module = "finstack_quant.portfolio._materialization") |s, py, 'py| {
+    diagnostics -> PyResult<Py<PyAny>> = diagnostics_to_py(py, &s.inner.report);
+    phase_nanos -> PyResult<Py<PyAny>> = {
         let phases = PyDict::new(py);
-        phases.set_item("parse", self.inner.phase_nanos.parse)?;
+        phases.set_item("parse", s.inner.phase_nanos.parse)?;
         phases.set_item(
             "validate_versions",
-            self.inner.phase_nanos.validate_versions,
+            s.inner.phase_nanos.validate_versions,
         )?;
         phases.set_item(
             "decode_instruments",
-            self.inner.phase_nanos.decode_instruments,
+            s.inner.phase_nanos.decode_instruments,
         )?;
-        phases.set_item("build_positions", self.inner.phase_nanos.build_positions)?;
-        phases.set_item("index_build", self.inner.phase_nanos.index_build)?;
+        phases.set_item("build_positions", s.inner.phase_nanos.build_positions)?;
+        phases.set_item("index_build", s.inner.phase_nanos.index_build)?;
         Ok(phases.into_any().unbind())
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "MaterializationReport(unique_instruments={}, positions={}, dependencies={}, cache_hits={}, input_bytes={})",
-            self.inner.unique_instruments,
-            self.inner.positions,
-            self.inner.dependencies,
-            self.inner.cache_hits,
-            self.inner.input_bytes
-        )
-    }
-}
+    };
+});
+serde_repr!(PyMaterializationReport, "MaterializationReport");
+wire_methods!(
+    PyMaterializationReport,
+    MaterializationReport,
+    "MaterializationReport",
+    module = "finstack_quant.portfolio._materialization",
+    arc
+);
 
 impl PyMaterializationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -247,11 +198,3 @@ pub fn register(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyMaterializationReport>()?;
     Ok(())
 }
-
-crate::bindings::macros::wire_methods!(
-    PyMaterializationReport,
-    MaterializationReport,
-    "MaterializationReport",
-    module = "finstack_quant.portfolio._materialization",
-    arc
-);

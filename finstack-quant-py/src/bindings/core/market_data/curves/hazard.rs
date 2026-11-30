@@ -15,7 +15,9 @@ use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, dates_from_py, py_to_date};
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 
@@ -198,52 +200,29 @@ impl PyHazardCurve {
             .map(|curve| Self::from_inner(Arc::new(curve)))
             .map_err(core_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.base_date")]
-    #[getter]
-    fn base_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.base_date())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.hazard_calibration")]
-    #[getter]
-    fn hazard_calibration<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .hazard_calibration()
-            .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
-            .transpose()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "HazardCurve(id='{}', base_date='{}', knots={}, recovery_rate={})",
-            self.inner.id().as_str(),
-            self.inner.base_date(),
-            self.inner.knots().len(),
-            self.inner.recovery_rate()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyHazardCurve |wrapper| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.id")]
+serde_repr!(PyHazardCurve, "HazardCurve", arc);
+
+py_getters!(PyHazardCurve("HazardCurve", module = "finstack_quant.core.market_data._curves.hazard") |wrapper| {
     id -> &str = wrapper.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.recovery_rate")]
     recovery_rate -> f64 = wrapper.inner.recovery_rate();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.knots")]
     knots -> Vec<f64> = wrapper.inner.knots().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.hazard_rates")]
     hazard_rates -> Vec<f64> = wrapper.inner.hazard_rates().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.day_count")]
     day_count -> String = wrapper.inner.day_count().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.calendar_id")]
     calendar_id -> Option<String> = wrapper.inner.calendar_id().map(str::to_owned);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.currency")]
     currency -> Option<PyCurrency> = wrapper.inner.currency().map(PyCurrency::from_inner);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.issuer")]
     issuer -> Option<String> = wrapper.inner.issuer().map(str::to_owned);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.seniority")]
     seniority -> Option<String> = wrapper.inner.seniority().map(|s| s.to_string());
+});
+
+py_py_getters!(PyHazardCurve("HazardCurve", module = "finstack_quant.core.market_data._curves.hazard") |s, py, 'py| {
+    base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
+    hazard_calibration -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .hazard_calibration()
+        .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
+        .transpose();
 });
 
 impl PyHazardCurve {

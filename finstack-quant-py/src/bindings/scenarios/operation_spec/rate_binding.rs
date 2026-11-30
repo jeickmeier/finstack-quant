@@ -1,6 +1,7 @@
 //! Rate-binding spec wrapper.
 
 use crate::bindings::core::dates::daycount::PyDayCount;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::errors::scenarios_to_py;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::RateBindingSpec;
@@ -51,33 +52,19 @@ impl PyRateBindingSpec {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(scenarios_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "RateBindingSpec(node_id={:?}, curve_id={:?}, tenor={:?})",
-            self.inner.node_id.as_str(),
-            self.inner.curve_id.as_str(),
-            self.inner.tenor,
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyRateBindingSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.node_id")]
+py_getters!(PyRateBindingSpec("RateBindingSpec", module = "finstack_quant.scenarios._operation_spec.rate_binding") |s| {
     node_id -> String = s.inner.node_id.as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.curve_id")]
     curve_id -> String = s.inner.curve_id.as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.tenor")]
     tenor -> String = s.inner.tenor.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.compounding")]
     compounding -> PyCompounding = PyCompounding {
-            inner: s.inner.compounding,
-        };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.rate_binding", "RateBindingSpec.day_count")]
+        inner: s.inner.compounding,
+    };
     day_count -> Option<PyDayCount> = s.inner.day_count.map(PyDayCount::from_inner);
 });
-
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyRateBindingSpec, "RateBindingSpec");
+wire_methods!(
     PyRateBindingSpec,
     RateBindingSpec,
     "RateBindingSpec",

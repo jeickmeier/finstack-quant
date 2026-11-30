@@ -2,7 +2,9 @@
 
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{label_enum, typed_or_label, wire_methods};
+use crate::bindings::macros::{
+    label_enum, py_getters, py_py_getters, serde_repr, typed_or_label, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{
@@ -160,18 +162,6 @@ impl PyDayCountContext {
         Ok(Self { inner })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._daycount", "DayCountContext.coupon_period")]
-    #[getter]
-    fn coupon_period<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
-        self.inner
-            .get_coupon_period()
-            .map(|(s, e)| Ok((date_to_py(py, s)?, date_to_py(py, e)?)))
-            .transpose()
-    }
-
     fn __repr__(&self) -> String {
         let state = &self.inner;
         let calendar_id = match state.get_calendar_id() {
@@ -200,15 +190,19 @@ impl PyDayCountContext {
     }
 }
 
-crate::bindings::macros::py_getters!(PyDayCountContext |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._daycount", "DayCountContext.calendar_id")]
+py_getters!(PyDayCountContext("DayCountContext", module = "finstack_quant.core.dates._daycount") |s| {
     calendar_id -> Option<&str> = s.inner.get_calendar_id();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._daycount", "DayCountContext.frequency")]
     frequency -> Option<PyTenor> = s.inner.get_frequency().map(PyTenor::from_inner);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._daycount", "DayCountContext.bus_basis")]
     bus_basis -> Option<u16> = s.inner.get_bus_basis();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._daycount", "DayCountContext.end_is_termination_date")]
     end_is_termination_date -> Option<bool> = s.inner.get_end_is_termination_date();
+});
+
+py_py_getters!(PyDayCountContext("DayCountContext", module = "finstack_quant.core.dates._daycount") |s, py, 'py| {
+    coupon_period -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> = s
+        .inner
+        .get_coupon_period()
+        .map(|(start, end)| Ok((date_to_py(py, start)?, date_to_py(py, end)?)))
+        .transpose();
 });
 
 wire_methods!(
@@ -255,32 +249,22 @@ impl PyVolatilityClock {
         Ok(Self { inner })
     }
 
-    #[getter]
-    #[doc = pydoc!("finstack_quant.core.dates._daycount", "VolatilityClock.reference_date")]
-    fn reference_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.get_reference_date())
-    }
-
     #[doc = pydoc!("finstack_quant.core.dates._daycount", "VolatilityClock.expiry_time")]
     fn expiry_time(&self, expiry_date: &Bound<'_, PyAny>) -> PyResult<f64> {
         let expiry = py_to_date(expiry_date)?;
         self.inner.expiry_time(expiry).map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "VolatilityClock(reference_date={}, day_count='{}')",
-            self.inner.get_reference_date(),
-            self.inner.get_day_count()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyVolatilityClock |s| {
-    #[doc = pydoc!("finstack_quant.core.dates._daycount", "VolatilityClock.day_count")]
+serde_repr!(PyVolatilityClock, "VolatilityClock");
+
+py_getters!(PyVolatilityClock("VolatilityClock", module = "finstack_quant.core.dates._daycount") |s| {
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.get_day_count());
-    #[doc = pydoc!("finstack_quant.core.dates._daycount", "VolatilityClock.context")]
     context -> PyDayCountContext = PyDayCountContext::from_inner(s.inner.get_context().clone());
+});
+
+py_py_getters!(PyVolatilityClock("VolatilityClock", module = "finstack_quant.core.dates._daycount") |s, py, 'py| {
+    reference_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_reference_date());
 });
 
 wire_methods!(

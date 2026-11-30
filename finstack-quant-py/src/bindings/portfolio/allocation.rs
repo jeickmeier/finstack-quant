@@ -2,8 +2,9 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::{core_to_py, portfolio_to_py};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
@@ -124,41 +125,24 @@ pub struct PyWeightAllocationResult {
     pub(crate) inner: finstack_quant_portfolio::allocation::WeightAllocationResult,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyWeightAllocationResult,
     finstack_quant_portfolio::allocation::WeightAllocationResult,
     "WeightAllocationResult",
     module = "finstack_quant.portfolio._allocation"
 );
-
-#[pymethods]
-impl PyWeightAllocationResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationResult.scheme")]
-    #[getter]
-    fn scheme<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.scheme)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationResult.allocations")]
-    #[getter]
-    fn allocations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.allocations)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationResult.diagnostics")]
-    #[getter]
-    fn diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.diagnostics)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "WeightAllocationResult(allocations={}, weights_sum={})",
-            self.inner.allocations.len(),
-            self.inner.diagnostics.weights_sum,
-        )
-    }
-}
+serde_getters!(
+    PyWeightAllocationResult(
+        "WeightAllocationResult",
+        module = "finstack_quant.portfolio._allocation"
+    ) | s
+        | {
+            scheme = &s.inner.scheme;
+            allocations = &s.inner.allocations;
+            diagnostics = &s.inner.diagnostics;
+        }
+);
+serde_repr!(PyWeightAllocationResult, "WeightAllocationResult");
 
 impl PyWeightAllocationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -196,40 +180,37 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyStrategyAllocationInput,
     StrategyAllocationInput,
     "StrategyAllocationInput",
     module = "finstack_quant.portfolio._allocation"
 );
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyWeightAllocationSpec,
     WeightAllocationSpec,
     "WeightAllocationSpec",
     module = "finstack_quant.portfolio._allocation"
 );
 
-crate::bindings::macros::py_getters!(PyStrategyAllocationInput |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "StrategyAllocationInput.id")]
-    id -> String = item.inner.id.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "StrategyAllocationInput.fixed_weight")]
-    fixed_weight -> Option<f64> = item.inner.fixed_weight;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "StrategyAllocationInput.returns")]
-    returns -> Vec<f64> = item.inner.returns.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "StrategyAllocationInput.risk_budget")]
-    risk_budget -> Option<f64> = item.inner.risk_budget;
+py_getters!(PyStrategyAllocationInput("StrategyAllocationInput", module = "finstack_quant.portfolio._allocation") |s| {
+    id -> String = s.inner.id.clone();
+    fixed_weight -> Option<f64> = s.inner.fixed_weight;
+    returns -> Vec<f64> = s.inner.returns.clone();
+    risk_budget -> Option<f64> = s.inner.risk_budget;
 });
 
-crate::bindings::macros::py_getters!(PyWeightAllocationSpec |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationSpec.scheme")]
-    scheme -> PyResult<String> = crate::bindings::extract::label(&item.inner.scheme);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationSpec.total_capital")]
-    total_capital -> f64 = item.inner.total_capital;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationSpec.strategies")]
-    strategies -> Vec<PyStrategyAllocationInput> = item.inner.strategies.iter().cloned().map(|inner| PyStrategyAllocationInput { inner }).collect();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationSpec.covariance")]
-    covariance -> Option<Vec<Vec<f64>>> = item.inner.covariance.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "WeightAllocationSpec.money_decimal_places")]
-    money_decimal_places -> u32 = item.inner.money_decimal_places;
+py_getters!(PyWeightAllocationSpec("WeightAllocationSpec", module = "finstack_quant.portfolio._allocation") |s| {
+    scheme -> PyResult<String> = crate::bindings::extract::label(&s.inner.scheme);
+    total_capital -> f64 = s.inner.total_capital;
+    strategies -> Vec<PyStrategyAllocationInput> = s
+        .inner
+        .strategies
+        .iter()
+        .cloned()
+        .map(|inner| PyStrategyAllocationInput { inner })
+        .collect();
+    covariance -> Option<Vec<Vec<f64>>> = s.inner.covariance.clone();
+    money_decimal_places -> u32 = s.inner.money_decimal_places;
 });

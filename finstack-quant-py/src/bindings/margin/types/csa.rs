@@ -3,7 +3,9 @@
 use super::enums::{PyImCollateralResult, PyImMethodology, PyMarginTenor, extract_asset_class};
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::module_utils::{extract_typed_or_serde, parse_currency};
 use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
@@ -40,6 +42,7 @@ pub(crate) struct PyCsaSpecBuilder {
     inner: Option<fm::types::CsaSpecBuilder>,
 }
 
+serde_repr!(PyCsaSpec, "CsaSpec");
 wire_methods!(
     PyCsaSpec,
     fm::types::CsaSpec,
@@ -47,49 +50,36 @@ wire_methods!(
     module = "finstack_quant.margin._types.csa",
     validate
 );
-py_getters!(PyCsaSpec |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.id")]
+py_getters!(PyCsaSpec("CsaSpec", module = "finstack_quant.margin._types.csa") |s| {
     id -> &str = &s.inner.id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.calendar_id")]
     calendar_id -> &str = &s.inner.calendar_id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.collateral_curve_id")]
     collateral_curve_id -> &str = s.inner.collateral_curve_id.as_str();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.base_currency")]
     base_currency -> String = s.inner.base_currency.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.requires_im")]
     requires_im -> bool = s.inner.requires_im();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.vm_threshold")]
     vm_threshold -> f64 = s.inner.vm_threshold().amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.vm_mta")]
     vm_mta -> f64 = s.inner.vm_params.mta.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.vm_rounding")]
     vm_rounding -> f64 = s.inner.vm_params.rounding.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.vm_independent_amount")]
     vm_independent_amount -> f64 = s.inner.vm_params.independent_amount.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.vm_frequency")]
     vm_frequency -> PyMarginTenor = PyMarginTenor {
         inner: s.inner.vm_params.frequency,
     };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.vm_settlement_lag")]
     vm_settlement_lag -> u32 = s.inner.vm_params.settlement_lag;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.im_methodology")]
     im_methodology -> Option<PyImMethodology> = s.inner.im_params.as_ref().map(|p| PyImMethodology {
         inner: p.methodology,
     });
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.im_mpor_days")]
     im_mpor_days -> Option<u32> = s.inner.im_params.as_ref().map(|p| p.mpor_days);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.im_threshold")]
     im_threshold -> Option<f64> = s.inner.im_threshold().map(Money::amount);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.im_mta")]
     im_mta -> Option<f64> = s.inner.im_params.as_ref().map(|p| p.mta.amount());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.im_segregated")]
     im_segregated -> Option<bool> = s.inner.im_params.as_ref().map(|p| p.segregated);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.eligible_collateral")]
     eligible_collateral -> PyEligibleCollateralSchedule = PyEligibleCollateralSchedule {
         inner: s.inner.eligible_collateral.clone(),
     };
 });
+serde_getters!(
+    PyCsaSpec("CsaSpec", module = "finstack_quant.margin._types.csa") | s | {
+        call_timing = &s.inner.call_timing;
+    }
+);
 
 impl PyCsaSpecBuilder {
     fn take(&mut self) -> PyResult<fm::types::CsaSpecBuilder> {
@@ -265,36 +255,9 @@ impl PyCsaSpec {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.call_timing")]
-    #[getter]
-    fn call_timing<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.call_timing)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
-    }
-
-    fn __repr__(&self) -> String {
-        let im = match self.inner.im_params.as_ref() {
-            Some(p) => format!(
-                "im={}(mpor={}, threshold={:.2}, mta={:.2})",
-                p.methodology,
-                p.mpor_days,
-                p.threshold.amount(),
-                p.mta.amount()
-            ),
-            None => "im=None".to_string(),
-        };
-        format!(
-            "CsaSpec(id={:?}, currency={}, vm_threshold={:.2}, vm_mta={:.2}, vm_frequency={}, {im})",
-            self.inner.id,
-            self.inner.base_currency,
-            self.vm_threshold(),
-            self.vm_mta(),
-            self.inner.vm_params.frequency,
-        )
     }
 }
 
@@ -322,18 +285,16 @@ pub struct PyEligibleCollateralSchedule {
     pub(crate) inner: fm::types::EligibleCollateralSchedule,
 }
 
+serde_repr!(PyEligibleCollateralSchedule, "EligibleCollateralSchedule");
 wire_methods!(
     PyEligibleCollateralSchedule,
     fm::types::EligibleCollateralSchedule,
     "EligibleCollateralSchedule",
     module = "finstack_quant.margin._types.csa"
 );
-py_getters!(PyEligibleCollateralSchedule |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "EligibleCollateralSchedule.rehypothecation_allowed")]
+py_getters!(PyEligibleCollateralSchedule("EligibleCollateralSchedule", module = "finstack_quant.margin._types.csa") |s| {
     rehypothecation_allowed -> bool = s.inner.rehypothecation_allowed;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "EligibleCollateralSchedule.eligible_count")]
     eligible_count -> usize = s.inner.eligible.len();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "EligibleCollateralSchedule.default_haircut")]
     default_haircut -> Option<f64> = s.inner.default_haircut;
 });
 
@@ -407,23 +368,6 @@ impl PyEligibleCollateralSchedule {
         let breaches = self.inner.check_concentration_limits(&allocations);
         let table = fm::types::ConcentrationBreach::to_table(&breaches).map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    fn __repr__(&self) -> String {
-        let classes: Vec<String> = self
-            .inner
-            .eligible
-            .iter()
-            .map(|e| e.asset_class.to_string())
-            .collect();
-        format!(
-            "EligibleCollateralSchedule(eligible=[{}], default_haircut={}, rehypothecation_allowed={})",
-            classes.join(", "),
-            self.inner
-                .default_haircut
-                .map_or("None".to_string(), |h| h.to_string()),
-            py_bool(self.inner.rehypothecation_allowed)
-        )
     }
 }
 

@@ -1,8 +1,9 @@
 //! Typed calibration report, diagnostics, quote-quality and validation-report wrappers.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use finstack_quant_calibration::api::validate::CalibrationValidationReport;
@@ -28,18 +29,14 @@ impl PyQuoteQuality {
     }
 }
 
-crate::bindings::macros::py_getters!(PyQuoteQuality |s| {
-    #[doc = pydoc!("finstack_quant.calibration._report", "QuoteQuality.quote_label")]
+py_getters!(PyQuoteQuality("QuoteQuality", module = "finstack_quant.calibration._report") |s| {
     quote_label -> String = s.inner.quote_label.clone();
-    #[doc = pydoc!("finstack_quant.calibration._report", "QuoteQuality.quote_value")]
     quote_value -> Option<f64> = s.inner.quote_value;
-    #[doc = pydoc!("finstack_quant.calibration._report", "QuoteQuality.residual")]
     residual -> f64 = s.inner.residual;
-    #[doc = pydoc!("finstack_quant.calibration._report", "QuoteQuality.sensitivity")]
     sensitivity -> f64 = s.inner.sensitivity;
 });
 
-crate::bindings::macros::serde_repr!(PyQuoteQuality, "QuoteQuality");
+serde_repr!(PyQuoteQuality, "QuoteQuality");
 
 wire_methods!(
     PyQuoteQuality,
@@ -66,39 +63,21 @@ impl PyCalibrationDiagnostics {
     }
 }
 
-#[pymethods]
-impl PyCalibrationDiagnostics {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationDiagnostics.per_quote")]
-    #[getter]
-    fn per_quote(&self) -> Vec<PyQuoteQuality> {
-        self.inner
-            .per_quote
-            .iter()
-            .cloned()
-            .map(PyQuoteQuality::from_inner)
-            .collect()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CalibrationDiagnostics(quotes={}, max_residual={:.3e}, rms_residual={:.3e})",
-            self.inner.per_quote.len(),
-            self.inner.max_residual,
-            self.inner.rms_residual
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyCalibrationDiagnostics |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationDiagnostics.condition_number")]
+py_getters!(PyCalibrationDiagnostics("CalibrationDiagnostics", module = "finstack_quant.calibration._report") |s| {
+    per_quote -> Vec<PyQuoteQuality> = s
+        .inner
+        .per_quote
+        .iter()
+        .cloned()
+        .map(PyQuoteQuality::from_inner)
+        .collect();
     condition_number -> Option<f64> = s.inner.condition_number;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationDiagnostics.jacobian")]
     jacobian -> Option<Vec<Vec<f64>>> = s.inner.jacobian.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationDiagnostics.max_residual")]
     max_residual -> f64 = s.inner.max_residual;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationDiagnostics.rms_residual")]
     rms_residual -> f64 = s.inner.rms_residual;
 });
+
+serde_repr!(PyCalibrationDiagnostics, "CalibrationDiagnostics");
 
 impl PyCalibrationDiagnostics {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -157,93 +136,60 @@ impl PyCalibrationReport {
     }
 }
 
-#[pymethods]
-impl PyCalibrationReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.residuals")]
-    #[getter]
-    fn residuals<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+py_getters!(PyCalibrationReport("CalibrationReport", module = "finstack_quant.calibration._report") |s| {
+    diagnostics -> Option<PyCalibrationDiagnostics> = s
+        .inner
+        .diagnostics
+        .clone()
+        .map(PyCalibrationDiagnostics::from_inner);
+    success -> bool = s.inner.success;
+    iterations -> usize = s.inner.iterations;
+    objective_value -> f64 = s.inner.objective_value;
+    max_residual -> f64 = s.inner.max_residual;
+    rmse -> f64 = s.inner.rmse;
+    max_residual_ratio -> Option<f64> = s.inner.max_residual_ratio;
+    rmse_ratio -> Option<f64> = s.inner.rmse_ratio;
+    validation_passed -> bool = s.inner.validation_passed;
+    validation_error -> Option<String> = s.inner.validation_error.clone();
+    convergence_reason -> String = s.inner.convergence_reason.clone();
+    solver_tolerance -> f64 = s.inner.solver_config.tolerance();
+    solver_max_iterations -> usize = s.inner.solver_config.max_iterations();
+    model_version -> Option<String> = s.inner.model_version.clone();
+    worst_quote_id -> Option<String> = s.inner.worst_quote_id.clone();
+    worst_quote_residual -> Option<f64> = s.inner.worst_quote_residual;
+    success_tolerance -> Option<f64> = s.inner.success_tolerance;
+    solver_method -> Option<&'static str> = s.inner.solver_method.map(|method| method.as_str());
+    residual_units -> Option<&'static str> = s.inner.residual_units.map(|units| units.as_str());
+});
+
+py_py_getters!(PyCalibrationReport("CalibrationReport", module = "finstack_quant.calibration._report") |s, py, 'py| {
+    residuals -> PyResult<Bound<'py, PyDict>> = {
         let dict = PyDict::new(py);
-        for (key, value) in &self.inner.residuals {
+        for (key, value) in &s.inner.residuals {
             dict.set_item(key, *value)?;
         }
         Ok(dict)
-    }
-
-    #[doc = pydoc!("finstack_quant.calibration._report", "CalibrationReport.metadata")]
-    #[getter]
-    fn metadata<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+    };
+    metadata -> PyResult<Bound<'py, PyDict>> = {
         let dict = PyDict::new(py);
-        for (key, value) in &self.inner.metadata {
+        for (key, value) in &s.inner.metadata {
             dict.set_item(key, value)?;
         }
         Ok(dict)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.fitted_slices")]
-    #[getter]
-    fn fitted_slices<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.fitted_slices)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.diagnostics")]
-    #[getter]
-    fn diagnostics(&self) -> Option<PyCalibrationDiagnostics> {
-        self.inner
-            .diagnostics
-            .clone()
-            .map(PyCalibrationDiagnostics::from_inner)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CalibrationReport(success={}, quotes={}, iterations={}, max_residual={:.3e}, rmse={:.3e})",
-            crate::bindings::repr_support::py_bool(self.inner.success),
-            self.inner.residuals.len(),
-            self.inner.iterations,
-            self.inner.max_residual,
-            self.inner.rmse
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyCalibrationReport |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.success")]
-    success -> bool = s.inner.success;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.iterations")]
-    iterations -> usize = s.inner.iterations;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.objective_value")]
-    objective_value -> f64 = s.inner.objective_value;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.max_residual")]
-    max_residual -> f64 = s.inner.max_residual;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.rmse")]
-    rmse -> f64 = s.inner.rmse;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.max_residual_ratio")]
-    max_residual_ratio -> Option<f64> = s.inner.max_residual_ratio;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.rmse_ratio")]
-    rmse_ratio -> Option<f64> = s.inner.rmse_ratio;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.validation_passed")]
-    validation_passed -> bool = s.inner.validation_passed;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.validation_error")]
-    validation_error -> Option<String> = s.inner.validation_error.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.convergence_reason")]
-    convergence_reason -> String = s.inner.convergence_reason.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.solver_tolerance")]
-    solver_tolerance -> f64 = s.inner.solver_config.tolerance();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.solver_max_iterations")]
-    solver_max_iterations -> usize = s.inner.solver_config.max_iterations();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.model_version")]
-    model_version -> Option<String> = s.inner.model_version.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.worst_quote_id")]
-    worst_quote_id -> Option<String> = s.inner.worst_quote_id.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.worst_quote_residual")]
-    worst_quote_residual -> Option<f64> = s.inner.worst_quote_residual;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationReport.success_tolerance")]
-    success_tolerance -> Option<f64> = s.inner.success_tolerance;
-    #[doc = pydoc!("finstack_quant.calibration._report", "CalibrationReport.solver_method")]
-    solver_method -> Option<&'static str> = s.inner.solver_method.map(|method| method.as_str());
-    #[doc = pydoc!("finstack_quant.calibration._report", "CalibrationReport.residual_units")]
-    residual_units -> Option<&'static str> = s.inner.residual_units.map(|units| units.as_str());
+    };
 });
+
+serde_getters!(
+    PyCalibrationReport(
+        "CalibrationReport",
+        module = "finstack_quant.calibration._report"
+    ) | s
+        | {
+            fitted_slices = &s.inner.fitted_slices;
+        }
+);
+
+serde_repr!(PyCalibrationReport, "CalibrationReport");
 
 impl PyCalibrationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -281,36 +227,22 @@ impl PyCalibrationValidationReport {
     }
 }
 
-#[pymethods]
-impl PyCalibrationValidationReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationValidationReport.errors")]
-    #[getter]
-    fn errors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.errors)
-    }
-
-    #[doc = pydoc!(
-        "finstack_quant.calibration._report",
-        "CalibrationValidationReport.dependency_graph"
-    )]
-    #[getter]
-    fn dependency_graph<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.dependency_graph)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CalibrationValidationReport(errors={}, steps={})",
-            self.inner.errors.len(),
-            self.inner.dependency_graph.nodes.len()
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyCalibrationValidationReport |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationValidationReport.is_valid")]
+py_getters!(PyCalibrationValidationReport("CalibrationValidationReport", module = "finstack_quant.calibration._report") |s| {
     is_valid -> bool = s.inner.is_valid();
 });
+
+serde_getters!(
+    PyCalibrationValidationReport(
+        "CalibrationValidationReport",
+        module = "finstack_quant.calibration._report"
+    ) | s
+        | {
+            errors = &s.inner.errors;
+            dependency_graph = &s.inner.dependency_graph;
+        }
+);
+
+serde_repr!(PyCalibrationValidationReport, "CalibrationValidationReport");
 
 impl PyCalibrationValidationReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

@@ -68,8 +68,7 @@ impl PyLatentFactorSpec {
     }
 }
 
-py_getters!(PyLatentFactorSpec |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorSpec.num_factors")]
+py_getters!(PyLatentFactorSpec("LatentFactorSpec", module = "finstack_quant.models.correlation._latent") |s| {
     num_factors -> usize = s.inner.num_factors();
 });
 
@@ -110,20 +109,11 @@ impl PyLatentFactorKind {
     }
 }
 
-py_getters!(PyLatentFactorKind |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind.num_factors")]
+py_getters!(PyLatentFactorKind("LatentFactorKind", module = "finstack_quant.models.correlation._latent") |s| {
     num_factors -> usize = s.inner.num_factors();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind.correlation_matrix")]
     correlation_matrix -> Vec<f64> = s.inner.correlation_matrix().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind.volatilities")]
     volatilities -> Vec<f64> = s.inner.volatilities().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind.factor_names")]
     factor_names -> Vec<&'static str> = s.inner.factor_names();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentFactorKind.model_name")]
     model_name -> &'static str = s.inner.model_name();
 });
 
@@ -168,14 +158,9 @@ impl PyLatentSingleFactor {
     }
 }
 
-py_getters!(PyLatentSingleFactor |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentSingleFactor.volatility")]
+py_getters!(PyLatentSingleFactor("LatentSingleFactor", module = "finstack_quant.models.correlation._latent") |s| {
     volatility -> f64 = s.inner.volatility();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentSingleFactor.mean_reversion")]
     mean_reversion -> f64 = s.inner.mean_reversion();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentSingleFactor.num_factors")]
     num_factors -> usize = s.inner.num_factors();
 });
 
@@ -241,23 +226,12 @@ impl PyLatentTwoFactor {
     }
 }
 
-py_getters!(PyLatentTwoFactor |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.prepay_vol")]
+py_getters!(PyLatentTwoFactor("LatentTwoFactor", module = "finstack_quant.models.correlation._latent") |s| {
     prepay_vol -> f64 = s.inner.prepay_vol();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.credit_vol")]
     credit_vol -> f64 = s.inner.credit_vol();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.correlation")]
     correlation -> f64 = s.inner.correlation();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.num_factors")]
     num_factors -> usize = s.inner.num_factors();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.cholesky_l10")]
     cholesky_l10 -> f64 = s.inner.cholesky_l10();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.cholesky_l11")]
     cholesky_l11 -> f64 = s.inner.cholesky_l11();
 });
 
@@ -316,13 +290,8 @@ impl PyLatentMultiFactor {
     }
 }
 
-py_getters!(PyLatentMultiFactor |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentMultiFactor.num_factors")]
+py_getters!(PyLatentMultiFactor("LatentMultiFactor", module = "finstack_quant.models.correlation._latent") |s| {
     num_factors -> usize = s.inner.num_factors();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentMultiFactor.correlation_matrix")]
     correlation_matrix -> Vec<f64> = s.inner.correlation_matrix().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentMultiFactor.volatilities")]
     volatilities -> Vec<f64> = s.inner.volatilities().to_vec();
 });

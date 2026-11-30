@@ -42,11 +42,8 @@ label_enum!(
     }
 );
 
-py_getters!(PyCurveKind |s| {
-    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "CurveKind.name")]
+py_getters!(PyCurveKind("CurveKind", module = "finstack_quant.scenarios._operation_spec.kinds") |s| {
     name -> String = format!("{:?}", s.inner);
-
-    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "CurveKind.value")]
     value -> PyResult<String> = label(&s.inner);
 });
 
@@ -78,11 +75,8 @@ label_enum!(
     }
 );
 
-py_getters!(PyTenorMatchMode |s| {
-    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TenorMatchMode.name")]
+py_getters!(PyTenorMatchMode("TenorMatchMode", module = "finstack_quant.scenarios._operation_spec.kinds") |s| {
     name -> String = format!("{:?}", s.inner);
-
-    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TenorMatchMode.value")]
     value -> PyResult<String> = label(&s.inner);
 });
 
@@ -115,11 +109,8 @@ label_enum!(
     }
 );
 
-py_getters!(PyTimeRollMode |s| {
-    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TimeRollMode.name")]
+py_getters!(PyTimeRollMode("TimeRollMode", module = "finstack_quant.scenarios._operation_spec.kinds") |s| {
     name -> String = format!("{:?}", s.inner);
-
-    #[doc = pydoc!("finstack_quant.scenarios._operation_spec.kinds", "TimeRollMode.value")]
     value -> PyResult<String> = label(&s.inner);
 });
 

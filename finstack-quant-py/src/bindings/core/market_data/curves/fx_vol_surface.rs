@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use super::helpers::{CurveOptions, columns_to_arrow_table, extract_expiry_clock, parse_option};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface")]
@@ -104,52 +104,28 @@ impl PyFxDeltaVolSurface {
             inner: Arc::new(surface),
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.expiry_clock")]
-    #[getter]
-    fn expiry_clock(&self) -> Option<crate::bindings::core::dates::daycount::PyVolatilityClock> {
-        self.inner
-            .expiry_clock()
-            .cloned()
-            .map(crate::bindings::core::dates::daycount::PyVolatilityClock::from_inner)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FxDeltaVolSurface(id='{}', pair='{}', num_expiries={}, has_10d={})",
-            self.inner.id().as_str(),
-            self.inner.pair(),
-            self.inner.expiries().len(),
-            crate::bindings::repr_support::py_bool(self.inner.rr_10d().is_some())
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyFxDeltaVolSurface |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.id")]
+serde_repr!(PyFxDeltaVolSurface, "FxDeltaVolSurface", arc);
+
+py_getters!(PyFxDeltaVolSurface("FxDeltaVolSurface", module = "finstack_quant.core.market_data._curves.fx_vol_surface") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.expiries")]
     expiries -> Vec<f64> = s.inner.expiries().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.atm_vols")]
     atm_vols -> Vec<f64> = s.inner.atm_vols().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.rr_25d")]
     rr_25d -> Vec<f64> = s.inner.rr_25d().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.bf_25d")]
     bf_25d -> Vec<f64> = s.inner.bf_25d().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.rr_10d")]
     rr_10d -> Option<Vec<f64>> = s.inner.rr_10d().map(<[f64]>::to_vec);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.bf_10d")]
     bf_10d -> Option<Vec<f64>> = s.inner.bf_10d().map(<[f64]>::to_vec);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.pair")]
     pair -> String = s.inner.pair().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.delta_convention")]
     delta_convention -> String = s.inner.delta_convention().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.atm_convention")]
     atm_convention -> String = s.inner.atm_convention().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.butterfly_convention")]
     butterfly_convention -> String = s.inner.butterfly_convention().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface.quote_type")]
     quote_type -> String = s.inner.quote_type().to_string();
+    expiry_clock -> Option<crate::bindings::core::dates::daycount::PyVolatilityClock> = s
+        .inner
+        .expiry_clock()
+        .cloned()
+        .map(crate::bindings::core::dates::daycount::PyVolatilityClock::from_inner);
 });
 
 impl PyFxDeltaVolSurface {

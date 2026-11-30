@@ -4,7 +4,9 @@ use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::date_utils::dates_to_pylist;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use finstack_quant_analytics::{
@@ -38,38 +40,25 @@ pub struct PyPeriodStats {
     pub(super) inner: PeriodStats,
 }
 
-py_getters!(PyPeriodStats |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.n_obs")]
+py_getters!(PyPeriodStats("PeriodStats", module = "finstack_quant.analytics._types") |s| {
     n_obs -> usize = s.inner.n_obs;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.wins")]
     wins -> usize = s.inner.wins;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.losses")]
     losses -> usize = s.inner.losses;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.best")]
     best -> f64 = s.inner.best;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.worst")]
     worst -> f64 = s.inner.worst;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.consecutive_wins")]
     consecutive_wins -> usize = s.inner.consecutive_wins;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.consecutive_losses")]
     consecutive_losses -> usize = s.inner.consecutive_losses;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.win_rate")]
     win_rate -> f64 = s.inner.win_rate;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.avg_return")]
     avg_return -> f64 = s.inner.avg_return;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.avg_win")]
     avg_win -> f64 = s.inner.avg_win;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.avg_loss")]
     avg_loss -> f64 = s.inner.avg_loss;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.payoff_ratio")]
     payoff_ratio -> f64 = s.inner.payoff_ratio;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.profit_factor")]
     profit_factor -> f64 = s.inner.profit_factor;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.cpc_index")]
     cpc_index -> f64 = s.inner.cpc_index;
-    #[doc = pydoc!("finstack_quant.analytics._types", "PeriodStats.kelly_risk_fraction")]
     kelly_risk_fraction -> f64 = s.inner.kelly_risk_fraction;
 });
+
+serde_repr!(PyPeriodStats, "PeriodStats");
 
 #[pymethods]
 impl PyPeriodStats {
@@ -81,13 +70,6 @@ impl PyPeriodStats {
             .map(|(name, value)| (name.to_owned(), value))
             .unzip();
         Ok(PyLabeledSeries::from_f64("period_stats", labels, values)?.with_index_name("metric"))
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PeriodStats(win_rate={:.4}, avg_return={:.6})",
-            self.inner.win_rate, self.inner.avg_return
-        )
     }
 }
 
@@ -149,30 +131,16 @@ pub struct PyBetaResult {
     pub(super) inner: BetaResult,
 }
 
-py_getters!(PyBetaResult |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "BetaResult.beta")]
+py_getters!(PyBetaResult("BetaResult", module = "finstack_quant.analytics._types") |s| {
     beta -> f64 = s.inner.beta;
-    #[doc = pydoc!("finstack_quant.analytics._types", "BetaResult.std_err")]
     std_err -> f64 = s.inner.std_err;
-    #[doc = pydoc!("finstack_quant.analytics._types", "BetaResult.ci_lower")]
     ci_lower -> f64 = s.inner.ci_lower;
-    #[doc = pydoc!("finstack_quant.analytics._types", "BetaResult.ci_upper")]
     ci_upper -> f64 = s.inner.ci_upper;
-    #[doc = pydoc!("finstack_quant.analytics._types", "BetaResult.n_obs")]
     n_obs -> usize = s.inner.n_obs;
-    #[doc = pydoc!("finstack_quant.analytics._types", "BetaResult.confidence_level")]
     confidence_level -> f64 = s.inner.confidence_level;
 });
 
-#[pymethods]
-impl PyBetaResult {
-    fn __repr__(&self) -> String {
-        format!(
-            "BetaResult(beta={:.4}, se={:.4}, ci=[{:.4}, {:.4}])",
-            self.inner.beta, self.inner.std_err, self.inner.ci_lower, self.inner.ci_upper
-        )
-    }
-}
+serde_repr!(PyBetaResult, "BetaResult");
 
 impl PyBetaResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -194,28 +162,15 @@ pub struct PyGreeksResult {
     pub(super) inner: GreeksResult,
 }
 
-py_getters!(PyGreeksResult |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "GreeksResult.alpha")]
+py_getters!(PyGreeksResult("GreeksResult", module = "finstack_quant.analytics._types") |s| {
     alpha -> f64 = s.inner.alpha;
-    #[doc = pydoc!("finstack_quant.analytics._types", "GreeksResult.beta")]
     beta -> f64 = s.inner.beta;
-    #[doc = pydoc!("finstack_quant.analytics._types", "GreeksResult.r_squared")]
     r_squared -> f64 = s.inner.r_squared;
-    #[doc = pydoc!("finstack_quant.analytics._types", "GreeksResult.adjusted_r_squared")]
     adjusted_r_squared -> f64 = s.inner.adjusted_r_squared;
-    #[doc = pydoc!("finstack_quant.analytics._types", "GreeksResult.n_obs")]
     n_obs -> usize = s.inner.n_obs;
 });
 
-#[pymethods]
-impl PyGreeksResult {
-    fn __repr__(&self) -> String {
-        format!(
-            "GreeksResult(alpha={:.6}, beta={:.4}, r2={:.4}, adj_r2={:.4})",
-            self.inner.alpha, self.inner.beta, self.inner.r_squared, self.inner.adjusted_r_squared
-        )
-    }
-}
+serde_repr!(PyGreeksResult, "GreeksResult");
 
 impl PyGreeksResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -236,28 +191,13 @@ pub struct PyRollingGreeks {
     pub(super) inner: RollingGreeks,
 }
 
-#[pymethods]
-impl PyRollingGreeks {
-    #[doc = pydoc!("finstack_quant.analytics._types", "RollingGreeks.dates")]
-    #[getter]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        dates_to_pylist(py, &self.inner.dates)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "RollingGreeks.alphas")]
-    #[getter]
-    fn alphas<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.alphas)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "RollingGreeks.betas")]
-    #[getter]
-    fn betas<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.betas)
-    }
+py_py_getters!(PyRollingGreeks("RollingGreeks", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.dates);
+    alphas -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.alphas);
+    betas -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.betas);
+});
 
-    fn __repr__(&self) -> String {
-        format!("RollingGreeks(len={})", self.inner.dates.len())
-    }
-}
+serde_repr!(PyRollingGreeks, "RollingGreeks");
 
 impl PyRollingGreeks {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -279,34 +219,19 @@ pub struct PyMultiFactorResult {
     pub(super) inner: MultiFactorResult,
 }
 
-py_getters!(PyMultiFactorResult |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.alpha")]
+py_getters!(PyMultiFactorResult("MultiFactorResult", module = "finstack_quant.analytics._types") |s| {
     alpha -> f64 = s.inner.alpha;
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.r_squared")]
     r_squared -> f64 = s.inner.r_squared;
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.adjusted_r_squared")]
     adjusted_r_squared -> f64 = s.inner.adjusted_r_squared;
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.residual_vol")]
     residual_vol -> f64 = s.inner.residual_vol;
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.n_obs")]
     n_obs -> usize = s.inner.n_obs;
 });
 
-#[pymethods]
-impl PyMultiFactorResult {
-    #[doc = pydoc!("finstack_quant.analytics._types", "MultiFactorResult.betas")]
-    #[getter]
-    fn betas<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.betas)
-    }
+py_py_getters!(PyMultiFactorResult("MultiFactorResult", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    betas -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.betas);
+});
 
-    fn __repr__(&self) -> String {
-        format!(
-            "MultiFactorResult(alpha={:.6}, r2={:.4}, adj_r2={:.4})",
-            self.inner.alpha, self.inner.r_squared, self.inner.adjusted_r_squared
-        )
-    }
-}
+serde_repr!(PyMultiFactorResult, "MultiFactorResult");
 
 tabular_methods!(
     PyMultiFactorResult,
@@ -349,38 +274,18 @@ pub struct PyDrawdownEpisode {
     pub(super) inner: DrawdownEpisode,
 }
 
-py_getters!(PyDrawdownEpisode |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "DrawdownEpisode.duration_days")]
+py_getters!(PyDrawdownEpisode("DrawdownEpisode", module = "finstack_quant.analytics._types") |s| {
     duration_days -> i64 = s.inner.duration_days;
-    #[doc = pydoc!("finstack_quant.analytics._types", "DrawdownEpisode.max_drawdown")]
     max_drawdown -> f64 = s.inner.max_drawdown;
 });
 
-#[pymethods]
-impl PyDrawdownEpisode {
-    #[doc = pydoc!("finstack_quant.analytics._types", "DrawdownEpisode.start")]
-    #[getter]
-    fn start<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.start)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "DrawdownEpisode.valley")]
-    #[getter]
-    fn valley<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.valley)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "DrawdownEpisode.end")]
-    #[getter]
-    fn end<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        opt_date_to_py(py, self.inner.end)
-    }
+py_py_getters!(PyDrawdownEpisode("DrawdownEpisode", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start);
+    valley -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.valley);
+    end -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.end);
+});
 
-    fn __repr__(&self) -> String {
-        format!(
-            "DrawdownEpisode(dd={:.4}, days={})",
-            self.inner.max_drawdown, self.inner.duration_days
-        )
-    }
-}
+serde_repr!(PyDrawdownEpisode, "DrawdownEpisode");
 
 impl PyDrawdownEpisode {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -401,49 +306,25 @@ pub struct PyLookbackReturns {
     pub(super) inner: LookbackReturns,
 }
 
-py_getters!(PyLookbackReturns |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.ticker_names")]
+py_getters!(PyLookbackReturns("LookbackReturns", module = "finstack_quant.analytics._types") |s| {
     ticker_names -> Vec<String> = s.inner.ticker_names.clone();
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.fiscal_config")]
     fiscal_config -> PyFiscalConfig = PyFiscalConfig { inner: s.inner.fiscal_config };
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.mtd_samples")]
     mtd_samples -> Vec<PyLookbackSample> = wrap_samples(&s.inner.mtd_samples);
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.qtd_samples")]
     qtd_samples -> Vec<PyLookbackSample> = wrap_samples(&s.inner.qtd_samples);
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.ytd_samples")]
     ytd_samples -> Vec<PyLookbackSample> = wrap_samples(&s.inner.ytd_samples);
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.fytd_samples")]
     fytd_samples -> Vec<PyLookbackSample> = wrap_samples(&s.inner.fytd_samples);
+});
+
+py_py_getters!(PyLookbackReturns("LookbackReturns", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    ref_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.ref_date);
+    mtd -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.mtd);
+    qtd -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.qtd);
+    ytd -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.ytd);
+    fytd -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.fytd);
 });
 
 #[pymethods]
 impl PyLookbackReturns {
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.ref_date")]
-    #[getter]
-    fn ref_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.ref_date)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.mtd")]
-    #[getter]
-    fn mtd<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.mtd)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.qtd")]
-    #[getter]
-    fn qtd<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.qtd)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.ytd")]
-    #[getter]
-    fn ytd<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.ytd)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackReturns.fytd")]
-    #[getter]
-    fn fytd<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.fytd)
-    }
-
     fn __repr__(&self) -> String {
         format!(
             "LookbackReturns(mtd_len={}, fytd_len={})",
@@ -471,32 +352,16 @@ pub struct PyDatedSeries {
     pub(super) inner: DatedSeries,
 }
 
-py_getters!(PyDatedSeries |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "DatedSeries.value_column")]
+py_getters!(PyDatedSeries("DatedSeries", module = "finstack_quant.analytics._types") |s| {
     value_column -> &'static str = s.inner.value_column.as_str();
 });
 
-#[pymethods]
-impl PyDatedSeries {
-    #[doc = pydoc!("finstack_quant.analytics._types", "DatedSeries.values")]
-    #[getter]
-    fn values<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        PyArray1::from_slice(py, &self.inner.values)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "DatedSeries.dates")]
-    #[getter]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        dates_to_pylist(py, &self.inner.dates)
-    }
+py_py_getters!(PyDatedSeries("DatedSeries", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    values -> Bound<'py, PyArray1<f64>> = PyArray1::from_slice(py, &s.inner.values);
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.dates);
+});
 
-    fn __repr__(&self) -> String {
-        format!(
-            "DatedSeries(name={:?}, len={})",
-            self.inner.value_column.as_str(),
-            self.inner.values.len()
-        )
-    }
-}
+serde_repr!(PyDatedSeries, "DatedSeries");
 
 impl PyDatedSeries {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -513,26 +378,16 @@ pub struct PyLookbackSample {
     pub(super) inner: LookbackSample,
 }
 
-crate::bindings::macros::serde_repr!(PyLookbackSample, "LookbackSample");
+serde_repr!(PyLookbackSample, "LookbackSample");
 
-py_getters!(PyLookbackSample |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackSample.n_obs")]
+py_getters!(PyLookbackSample("LookbackSample", module = "finstack_quant.analytics._types") |s| {
     n_obs -> usize = s.inner.n_obs;
 });
 
-#[pymethods]
-impl PyLookbackSample {
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackSample.holding_start")]
-    #[getter]
-    fn holding_start<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        opt_date_to_py(py, self.inner.holding_start)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "LookbackSample.holding_end")]
-    #[getter]
-    fn holding_end<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        opt_date_to_py(py, self.inner.holding_end)
-    }
-}
+py_py_getters!(PyLookbackSample("LookbackSample", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    holding_start -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.holding_start);
+    holding_end -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.holding_end);
+});
 
 #[doc = pydoc!("finstack_quant.analytics._types", "CorrelationResult")]
 #[pyclass(
@@ -544,35 +399,18 @@ pub struct PyCorrelationResult {
     pub(super) inner: CorrelationResult,
 }
 
-py_getters!(PyCorrelationResult |s| {
-    #[doc = pydoc!("finstack_quant.analytics._types", "CorrelationResult.tickers")]
+py_getters!(PyCorrelationResult("CorrelationResult", module = "finstack_quant.analytics._types") |s| {
     tickers -> Vec<String> = s.inner.tickers.clone();
-    #[doc = pydoc!("finstack_quant.analytics._types", "CorrelationResult.matrix")]
     matrix -> Vec<Vec<f64>> = s.inner.matrix.clone();
-    #[doc = pydoc!("finstack_quant.analytics._types", "CorrelationResult.n_obs")]
     n_obs -> usize = s.inner.n_obs;
 });
 
-#[pymethods]
-impl PyCorrelationResult {
-    #[doc = pydoc!("finstack_quant.analytics._types", "CorrelationResult.start_date")]
-    #[getter]
-    fn start_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.start_date)
-    }
-    #[doc = pydoc!("finstack_quant.analytics._types", "CorrelationResult.end_date")]
-    #[getter]
-    fn end_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.end_date)
-    }
+py_py_getters!(PyCorrelationResult("CorrelationResult", module = "finstack_quant.analytics._types") |s, py, 'py| {
+    start_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start_date);
+    end_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end_date);
+});
 
-    fn __repr__(&self) -> String {
-        format!(
-            "CorrelationResult(tickers={:?}, n_obs={}, start_date={}, end_date={})",
-            self.inner.tickers, self.inner.n_obs, self.inner.start_date, self.inner.end_date
-        )
-    }
-}
+serde_repr!(PyCorrelationResult, "CorrelationResult");
 
 impl PyCorrelationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

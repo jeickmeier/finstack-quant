@@ -17,7 +17,9 @@ use super::helpers::{
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve")]
@@ -179,48 +181,27 @@ impl PyDiscountCurve {
     fn forward(&self, t1: f64, t2: f64) -> PyResult<f64> {
         self.inner.forward(t1, t2).map_err(core_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.base_date")]
-    #[getter]
-    fn base_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.base_date())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.rate_calibration")]
-    #[getter]
-    fn rate_calibration<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .rate_calibration()
-            .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
-            .transpose()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "DiscountCurve(id='{}', base_date='{}', knots={}, day_count='{}')",
-            self.inner.id().as_str(),
-            self.inner.base_date(),
-            self.inner.knots().len(),
-            self.inner.day_count()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyDiscountCurve |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.id")]
+serde_repr!(PyDiscountCurve, "DiscountCurve", arc);
+
+py_getters!(PyDiscountCurve("DiscountCurve", module = "finstack_quant.core.market_data._curves.discount") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.knots")]
     knots -> Vec<f64> = s.inner.knots().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.dfs")]
     dfs -> Vec<f64> = s.inner.dfs().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.day_count")]
     day_count -> String = s.inner.day_count().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id().map(str::to_owned);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.interp_style")]
     interp_style -> String = s.inner.interp_style().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.extrapolation")]
     extrapolation -> String = s.inner.extrapolation().to_string();
+});
+
+py_py_getters!(PyDiscountCurve("DiscountCurve", module = "finstack_quant.core.market_data._curves.discount") |s, py, 'py| {
+    base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
+    rate_calibration -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .rate_calibration()
+        .map(|recipe| crate::bindings::json_bridge::serde_to_py(py, recipe))
+        .transpose();
 });
 
 impl PyDiscountCurve {

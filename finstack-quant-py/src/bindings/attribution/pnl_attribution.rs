@@ -3,7 +3,9 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 use finstack_quant_attribution::PnlAttribution;
 use pyo3::prelude::*;
@@ -26,20 +28,65 @@ pub(crate) struct PyPnlAttribution {
     pub(crate) inner: finstack_quant_attribution::PnlAttribution,
 }
 
+py_getters!(PyPnlAttribution("PnlAttribution", module = "finstack_quant.attribution._pnl_attribution") |s| {
+    total_pnl -> f64 = s.inner.total_pnl.amount();
+    mark_to_market_pnl -> Option<f64> = s.inner.mark_to_market_pnl.map(|m| m.amount());
+    pv_t0 -> Option<f64> = s.inner.pv_t0.map(|m| m.amount());
+    pv_t1 -> Option<f64> = s.inner.pv_t1.map(|m| m.amount());
+    carry -> f64 = s.inner.carry.amount();
+    rates_curves_pnl -> f64 = s.inner.rates_curves_pnl.amount();
+    credit_curves_pnl -> f64 = s.inner.credit_curves_pnl.amount();
+    inflation_curves_pnl -> f64 = s.inner.inflation_curves_pnl.amount();
+    correlations_pnl -> f64 = s.inner.correlations_pnl.amount();
+    fx_pnl -> f64 = s.inner.fx_pnl.amount();
+    fx_translation_pnl -> f64 = s.inner.fx_translation_pnl.amount();
+    vol_pnl -> f64 = s.inner.vol_pnl.amount();
+    cross_factor_pnl -> f64 = s.inner.cross_factor_pnl.amount();
+    model_params_pnl -> f64 = s.inner.model_params_pnl.amount();
+    market_scalars_pnl -> f64 = s.inner.market_scalars_pnl.amount();
+    residual -> f64 = s.inner.residual.amount();
+    currency -> String = s.inner.total_pnl.currency().to_string();
+    instrument_id -> &str = &s.inner.meta.instrument_id;
+    method -> String = s.inner.meta.method.as_str().to_owned();
+    num_repricings -> usize = s.inner.meta.num_repricings;
+    residual_pct -> f64 = s.inner.meta.residual_pct;
+    notes -> Vec<String> = s.inner.meta.notes.clone();
+    result_invalid -> bool = s.inner.result_invalid;
+    tolerance_abs -> f64 = s.inner.meta.tolerance_abs;
+    tolerance_pct -> f64 = s.inner.meta.tolerance_pct;
+});
+py_py_getters!(PyPnlAttribution("PnlAttribution", module = "finstack_quant.attribution._pnl_attribution") |s, py, 'py| {
+    t0 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.meta.t0);
+    t1 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.meta.t1);
+});
+serde_getters!(
+    PyPnlAttribution(
+        "PnlAttribution",
+        module = "finstack_quant.attribution._pnl_attribution"
+    ) | s
+        | {
+            rounding = &s.inner.meta.rounding;
+            fx_policy = &s.inner.meta.fx_policy;
+            execution_policy = &s.inner.meta.execution_policy;
+            waterfall_steps = &s.inner.waterfall_steps;
+            sensitivity_steps = &s.inner.sensitivity_steps;
+            carry_detail = &s.inner.carry_detail;
+            rates_detail = &s.inner.rates_detail;
+            credit_detail = &s.inner.credit_detail;
+            inflation_detail = &s.inner.inflation_detail;
+            correlations_detail = &s.inner.correlations_detail;
+            fx_detail = &s.inner.fx_detail;
+            vol_detail = &s.inner.vol_detail;
+            cross_factor_detail = &s.inner.cross_factor_detail;
+            model_params_detail = &s.inner.model_params_detail;
+            scalars_detail = &s.inner.scalars_detail;
+            credit_factor_detail = &s.inner.credit_factor_detail;
+            credit_carry_decomposition = &s.inner.credit_carry_decomposition;
+        }
+);
+
 #[pymethods]
 impl PyPnlAttribution {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.t0")]
-    #[getter]
-    fn t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.meta.t0)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.t1")]
-    #[getter]
-    fn t1<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.meta.t1)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.required_metrics")]
     fn required_metrics(&self) -> Vec<String> {
         self.inner
@@ -47,108 +94,6 @@ impl PyPnlAttribution {
             .into_iter()
             .map(|metric| metric.to_string())
             .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.rounding")]
-    #[getter]
-    fn rounding<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta.rounding)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.fx_policy")]
-    #[getter]
-    fn fx_policy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta.fx_policy)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.execution_policy")]
-    #[getter]
-    fn execution_policy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta.execution_policy)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.waterfall_steps")]
-    #[getter]
-    fn waterfall_steps<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.waterfall_steps)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.sensitivity_steps")]
-    #[getter]
-    fn sensitivity_steps<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.sensitivity_steps)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.carry_detail")]
-    #[getter]
-    fn carry_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.carry_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.rates_detail")]
-    #[getter]
-    fn rates_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.rates_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.credit_detail")]
-    #[getter]
-    fn credit_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.credit_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.inflation_detail")]
-    #[getter]
-    fn inflation_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.inflation_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.correlations_detail")]
-    #[getter]
-    fn correlations_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.correlations_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.fx_detail")]
-    #[getter]
-    fn fx_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.fx_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.vol_detail")]
-    #[getter]
-    fn vol_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.vol_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.cross_factor_detail")]
-    #[getter]
-    fn cross_factor_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.cross_factor_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.model_params_detail")]
-    #[getter]
-    fn model_params_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.model_params_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.scalars_detail")]
-    #[getter]
-    fn scalars_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.scalars_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.credit_factor_detail")]
-    #[getter]
-    fn credit_factor_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.credit_factor_detail)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.credit_carry_decomposition")]
-    #[getter]
-    fn credit_carry_decomposition<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.credit_carry_decomposition)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.pct_of_total")]
@@ -235,60 +180,7 @@ impl PyPnlAttribution {
     }
 }
 
-crate::bindings::macros::py_getters!(PyPnlAttribution |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.total_pnl")]
-    total_pnl -> f64 = s.inner.total_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.mark_to_market_pnl")]
-    mark_to_market_pnl -> Option<f64> = s.inner.mark_to_market_pnl.map(|m| m.amount());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.pv_t0")]
-    pv_t0 -> Option<f64> = s.inner.pv_t0.map(|m| m.amount());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.pv_t1")]
-    pv_t1 -> Option<f64> = s.inner.pv_t1.map(|m| m.amount());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.carry")]
-    carry -> f64 = s.inner.carry.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.rates_curves_pnl")]
-    rates_curves_pnl -> f64 = s.inner.rates_curves_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.credit_curves_pnl")]
-    credit_curves_pnl -> f64 = s.inner.credit_curves_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.inflation_curves_pnl")]
-    inflation_curves_pnl -> f64 = s.inner.inflation_curves_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.correlations_pnl")]
-    correlations_pnl -> f64 = s.inner.correlations_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.fx_pnl")]
-    fx_pnl -> f64 = s.inner.fx_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.fx_translation_pnl")]
-    fx_translation_pnl -> f64 = s.inner.fx_translation_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.vol_pnl")]
-    vol_pnl -> f64 = s.inner.vol_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.cross_factor_pnl")]
-    cross_factor_pnl -> f64 = s.inner.cross_factor_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.model_params_pnl")]
-    model_params_pnl -> f64 = s.inner.model_params_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.market_scalars_pnl")]
-    market_scalars_pnl -> f64 = s.inner.market_scalars_pnl.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.residual")]
-    residual -> f64 = s.inner.residual.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.currency")]
-    currency -> String = s.inner.total_pnl.currency().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.instrument_id")]
-    instrument_id -> &str = &s.inner.meta.instrument_id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.method")]
-    method -> String = s.inner.meta.method.as_str().to_owned();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.num_repricings")]
-    num_repricings -> usize = s.inner.meta.num_repricings;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.residual_pct")]
-    residual_pct -> f64 = s.inner.meta.residual_pct;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.notes")]
-    notes -> Vec<String> = s.inner.meta.notes.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.result_invalid")]
-    result_invalid -> bool = s.inner.result_invalid;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.tolerance_abs")]
-    tolerance_abs -> f64 = s.inner.meta.tolerance_abs;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._pnl_attribution", "PnlAttribution.tolerance_pct")]
-    tolerance_pct -> f64 = s.inner.meta.tolerance_pct;
-});
-
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyPnlAttribution,
     finstack_quant_attribution::PnlAttribution,
     "PnlAttribution",

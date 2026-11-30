@@ -3,8 +3,9 @@
 use super::super::frame::sensitivity_rows;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::module_utils::{extract_typed_or_serde, parse_currency};
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::frtb::{
@@ -71,8 +72,7 @@ wire_methods!(
     "FrtbSensitivities",
     module = "finstack_quant.margin._regulatory.frtb"
 );
-py_getters!(PyFrtbSensitivities |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.base_currency")]
+py_getters!(PyFrtbSensitivities("FrtbSensitivities", module = "finstack_quant.margin._regulatory.frtb") |s| {
     base_currency -> String = s.inner.base_currency.to_string();
 });
 
@@ -345,15 +345,13 @@ pub struct PyFrtbSbaEngine {
     inner: FrtbSbaEngine,
 }
 
-py_getters!(PyFrtbSbaEngine |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaEngine.scenarios")]
+py_getters!(PyFrtbSbaEngine("FrtbSbaEngine", module = "finstack_quant.margin._regulatory.frtb") |s| {
     scenarios -> PyResult<Vec<String>> = s
         .inner
         .scenarios()
         .iter()
         .map(label)
         .collect();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaEngine.risk_classes")]
     risk_classes -> PyResult<Vec<String>> = s
         .inner
         .risk_classes()
@@ -431,28 +429,21 @@ impl PyFrtbSbaResult {
     }
 }
 
+serde_repr!(PyFrtbSbaResult, "FrtbSbaResult");
 wire_methods!(
     PyFrtbSbaResult,
     FrtbSbaResult,
     "FrtbSbaResult",
     module = "finstack_quant.margin._regulatory.frtb"
 );
-py_getters!(PyFrtbSbaResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.total")]
+py_getters!(PyFrtbSbaResult("FrtbSbaResult", module = "finstack_quant.margin._regulatory.frtb") |s| {
     total -> f64 = s.inner.total;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.drc")]
     drc -> f64 = s.inner.drc;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.rrao")]
     rrao -> f64 = s.inner.rrao;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.binding_scenario")]
     binding_scenario -> PyResult<String> = label(&s.inner.binding_scenario);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.delta_by_risk_class")]
     delta_by_risk_class -> PyResult<BTreeMap<String, f64>> = Self::labeled(&s.inner.delta_by_risk_class);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.vega_by_risk_class")]
     vega_by_risk_class -> PyResult<BTreeMap<String, f64>> = Self::labeled(&s.inner.vega_by_risk_class);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.curvature_by_risk_class")]
     curvature_by_risk_class -> PyResult<BTreeMap<String, f64>> = Self::labeled(&s.inner.curvature_by_risk_class);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.scenario_charges")]
     scenario_charges -> PyResult<BTreeMap<String, f64>> = s
         .inner
         .scenario_charges
@@ -460,21 +451,19 @@ py_getters!(PyFrtbSbaResult |s| {
         .map(|(sc, v)| Ok((label(sc)?, *v)))
         .collect();
 });
+serde_getters!(
+    PyFrtbSbaResult(
+        "FrtbSbaResult",
+        module = "finstack_quant.margin._regulatory.frtb"
+    ) | s
+        | {
+            scenario_breakdown = &s.inner.scenario_breakdown;
+            meta = &s.inner.meta;
+        }
+);
 
 #[pymethods]
 impl PyFrtbSbaResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.scenario_breakdown")]
-    #[getter]
-    fn scenario_breakdown<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.scenario_breakdown)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.meta")]
-    #[getter]
-    fn meta<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.meta)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult.to_breakdown_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_breakdown_table(&self) -> PyResult<PyArrowTable> {
@@ -487,16 +476,6 @@ impl PyFrtbSbaResult {
     fn to_scenario_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_scenario_table().map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "FrtbSbaResult(total={:.2}, drc={:.2}, rrao={:.2}, binding_scenario={:?})",
-            self.inner.total,
-            self.inner.drc,
-            self.inner.rrao,
-            self.binding_scenario()?
-        ))
     }
 }
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -46,33 +46,15 @@ impl PySabrParameterData {
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        let shift = self
-            .inner
-            .shift()
-            .map_or_else(|| "None".to_string(), |s| s.to_string());
-        format!(
-            "SabrParameterData(alpha={}, beta={}, rho={}, nu={}, shift={})",
-            self.inner.alpha(),
-            self.inner.beta(),
-            self.inner.rho(),
-            self.inner.nu(),
-            shift
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PySabrParameterData |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData.alpha")]
+serde_repr!(PySabrParameterData, "SabrParameterData");
+
+py_getters!(PySabrParameterData("SabrParameterData", module = "finstack_quant.core.market_data._curves.vol_cube") |s| {
     alpha -> f64 = s.inner.alpha();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData.beta")]
     beta -> f64 = s.inner.beta();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData.rho")]
     rho -> f64 = s.inner.rho();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData.nu")]
     nu -> f64 = s.inner.nu();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData.shift")]
     shift -> Option<f64> = s.inner.shift();
 });
 
@@ -172,41 +154,23 @@ impl PyVolCube {
             .forward_at(exp_idx, tenor_idx)
             .map_err(core_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.params")]
-    #[getter]
-    fn params(&self) -> Vec<PySabrParameterData> {
-        self.inner
-            .params()
-            .iter()
-            .copied()
-            .map(PySabrParameterData::from_inner)
-            .collect()
-    }
-
-    fn __repr__(&self) -> String {
-        let (n_exp, n_ten) = self.inner.grid_shape();
-        format!(
-            "VolCube(id='{}', grid_shape=({}, {}))",
-            self.inner.id().as_str(),
-            n_exp,
-            n_ten
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyVolCube |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.id")]
+serde_repr!(PyVolCube, "VolCube", arc);
+
+py_getters!(PyVolCube("VolCube", module = "finstack_quant.core.market_data._curves.vol_cube") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.expiries")]
     expiries -> Vec<f64> = s.inner.expiries().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.tenors")]
     tenors -> Vec<f64> = s.inner.tenors().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.forwards")]
+    params -> Vec<PySabrParameterData> = s
+        .inner
+        .params()
+        .iter()
+        .copied()
+        .map(PySabrParameterData::from_inner)
+        .collect();
     forwards -> Vec<f64> = s.inner.forwards().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.grid_shape")]
     grid_shape -> (usize, usize) = s.inner.grid_shape();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube.interpolation_mode")]
     interpolation_mode -> PyResult<String> = crate::bindings::extract::label(&s.inner.interpolation_mode());
 });
 

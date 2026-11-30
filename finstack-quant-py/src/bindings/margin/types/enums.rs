@@ -25,18 +25,12 @@ wire_methods!(
     module = "finstack_quant.margin._types.enums"
 );
 
-py_getters!(PyImCollateralResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult.gross_initial_margin")]
+py_getters!(PyImCollateralResult("ImCollateralResult", module = "finstack_quant.margin._types.enums") |s| {
     gross_initial_margin -> f64 = s.inner.gross_initial_margin.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult.required_collateral")]
     required_collateral -> f64 = s.inner.required_collateral.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult.current_collateral")]
     current_collateral -> f64 = s.inner.current_collateral.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult.transfer")]
     transfer -> f64 = s.inner.transfer.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult.currency")]
     currency -> String = s.inner.gross_initial_margin.currency().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImCollateralResult.segregated")]
     segregated -> bool = s.inner.segregated;
 });
 
@@ -156,10 +150,8 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.margin._types.enums"
 );
 
-py_getters!(PyClearingStatus |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ClearingStatus.is_bilateral")]
+py_getters!(PyClearingStatus("ClearingStatus", module = "finstack_quant.margin._types.enums") |s| {
     is_bilateral -> bool = matches!(s.inner, fm::types::ClearingStatus::Bilateral);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ClearingStatus.is_cleared")]
     is_cleared -> bool = matches!(s.inner, fm::types::ClearingStatus::Cleared { .. });
 });
 
@@ -267,15 +259,10 @@ wire_methods!(
     "NettingSetId",
     module = "finstack_quant.margin._types.enums"
 );
-py_getters!(PyNettingSetId |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "NettingSetId.counterparty_id")]
+py_getters!(PyNettingSetId("NettingSetId", module = "finstack_quant.margin._types.enums") |s| {
     counterparty_id -> &str = s.inner.counterparty_id();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "NettingSetId.csa_id")]
     csa_id -> Option<&str> = s.inner.csa_id();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "NettingSetId.ccp_id")]
     ccp_id -> Option<&str> = s.inner.ccp_id();
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "NettingSetId.is_cleared")]
     is_cleared -> bool = s.inner.is_cleared();
 });
 

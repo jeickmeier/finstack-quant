@@ -8,7 +8,9 @@ use pyo3::types::{PyAny, PyDict};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::margin::im::PySimmSensitivities;
 use crate::bindings::margin::types::{PyImCollateralResult, PyImMethodology, PyNettingSetId};
 use crate::errors::portfolio_to_py;
@@ -16,7 +18,6 @@ use finstack_quant_portfolio::{margin::NettingSetMargin, margin::PortfolioMargin
 
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
-use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::margin::PyFrtbSensitivities;
 use crate::bindings::module_utils::{parse_currency, py_to_serde};
 use crate::bindings::portfolio::container::PyPortfolio;
@@ -43,94 +44,41 @@ wire_methods!(
     "NettingSetMargin",
     module = "finstack_quant.portfolio._margin"
 );
-
-#[pymethods]
-impl PyNettingSetMargin {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.netting_set_id")]
-    #[getter]
-    fn netting_set_id(&self) -> PyNettingSetId {
-        PyNettingSetId {
-            inner: self.inner.netting_set_id.clone(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.csa_id")]
-    #[getter]
-    fn csa_id(&self) -> Option<String> {
-        self.inner.csa_id.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.initial_margin")]
-    #[getter]
-    fn initial_margin(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.initial_margin)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.variation_margin")]
-    #[getter]
-    fn variation_margin(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.variation_margin)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.total_margin")]
-    #[getter]
-    fn total_margin(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_margin)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.position_count")]
-    #[getter]
-    fn position_count(&self) -> usize {
-        self.inner.position_count
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.im_methodology")]
-    #[getter]
-    fn im_methodology(&self) -> PyImMethodology {
-        PyImMethodology {
-            inner: self.inner.im_methodology,
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.is_approximate")]
-    #[getter]
-    fn is_approximate(&self) -> bool {
-        self.inner.is_approximate
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.sensitivities")]
-    #[getter]
-    fn sensitivities(&self) -> Option<PySimmSensitivities> {
-        self.inner
-            .sensitivities
-            .clone()
-            .map(|inner| PySimmSensitivities { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.im_breakdown")]
-    #[getter]
-    fn im_breakdown<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let mut entries: Vec<_> = self.inner.im_breakdown.iter().collect();
+py_getters!(PyNettingSetMargin("NettingSetMargin", module = "finstack_quant.portfolio._margin") |s| {
+    netting_set_id -> PyNettingSetId = PyNettingSetId {
+        inner: s.inner.netting_set_id.clone(),
+    };
+    csa_id -> Option<String> = s.inner.csa_id.clone();
+    initial_margin -> PyMoney = PyMoney::from_inner(s.inner.initial_margin);
+    variation_margin -> PyMoney = PyMoney::from_inner(s.inner.variation_margin);
+    total_margin -> PyMoney = PyMoney::from_inner(s.inner.total_margin);
+    position_count -> usize = s.inner.position_count;
+    im_methodology -> PyImMethodology = PyImMethodology {
+        inner: s.inner.im_methodology,
+    };
+    is_approximate -> bool = s.inner.is_approximate;
+    sensitivities -> Option<PySimmSensitivities> = s
+        .inner
+        .sensitivities
+        .clone()
+        .map(|inner| PySimmSensitivities { inner });
+    is_cleared -> bool = s.inner.is_cleared();
+});
+py_py_getters!(PyNettingSetMargin("NettingSetMargin", module = "finstack_quant.portfolio._margin") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+    im_breakdown -> PyResult<Bound<'py, PyDict>> = {
+        let mut entries: Vec<_> = s.inner.im_breakdown.iter().collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
         let out = PyDict::new(py);
         for (risk_class, amount) in entries {
             out.set_item(risk_class, PyMoney::from_inner(*amount))?;
         }
         Ok(out)
-    }
+    };
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "NettingSetMargin.is_cleared")]
-    #[getter]
-    fn is_cleared(&self) -> bool {
-        self.inner.is_cleared()
-    }
-
+#[pymethods]
+impl PyNettingSetMargin {
     fn __repr__(&self) -> String {
         format!(
             "NettingSetMargin(netting_set_id={:?}, initial_margin={} {ccy}, variation_margin={} {ccy}, positions={})",
@@ -174,43 +122,27 @@ wire_methods!(
     "PortfolioMarginResult",
     module = "finstack_quant.portfolio._margin"
 );
-
-#[pymethods]
-impl PyPortfolioMarginResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.base_currency")]
-    #[getter]
-    fn base_currency(&self) -> String {
-        self.inner.base_currency.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_initial_margin")]
-    #[getter]
-    fn total_initial_margin(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_initial_margin)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_variation_margin")]
-    #[getter]
-    fn total_variation_margin(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_variation_margin)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_margin")]
-    #[getter]
-    fn total_margin(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_margin)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.by_csa")]
-    #[getter]
-    fn by_csa<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let mut entries: Vec<_> = self.inner.by_csa.iter().collect();
+py_getters!(PyPortfolioMarginResult("PortfolioMarginResult", module = "finstack_quant.portfolio._margin") |s| {
+    base_currency -> String = s.inner.base_currency.to_string();
+    total_initial_margin -> PyMoney = PyMoney::from_inner(s.inner.total_initial_margin);
+    total_variation_margin -> PyMoney = PyMoney::from_inner(s.inner.total_variation_margin);
+    total_margin -> PyMoney = PyMoney::from_inner(s.inner.total_margin);
+    total_required_im_collateral -> PyMoney = PyMoney::from_inner(s.inner.total_required_im_collateral);
+    total_im_transfer -> PyMoney = PyMoney::from_inner(s.inner.total_im_transfer);
+    total_segregated_im -> PyMoney = PyMoney::from_inner(s.inner.total_segregated_im);
+    total_positions -> usize = s.inner.total_positions;
+    positions_without_margin -> usize = s.inner.positions_without_margin;
+    degraded_positions -> Vec<(String, String)> = s
+        .inner
+        .degraded_positions
+        .iter()
+        .map(|(id, message)| (id.as_str().to_owned(), message.clone()))
+        .collect();
+});
+py_py_getters!(PyPortfolioMarginResult("PortfolioMarginResult", module = "finstack_quant.portfolio._margin") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+    by_csa -> PyResult<Bound<'py, PyDict>> = {
+        let mut entries: Vec<_> = s.inner.by_csa.iter().collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
         let out = PyDict::new(py);
         for (csa_id, account) in entries {
@@ -222,31 +154,10 @@ impl PyPortfolioMarginResult {
             )?;
         }
         Ok(out)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_required_im_collateral")]
-    #[getter]
-    fn total_required_im_collateral(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_required_im_collateral)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_im_transfer")]
-    #[getter]
-    fn total_im_transfer(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_im_transfer)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_segregated_im")]
-    #[getter]
-    fn total_segregated_im(&self) -> PyMoney {
-        PyMoney::from_inner(self.inner.total_segregated_im)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.by_netting_set")]
-    #[getter]
-    fn by_netting_set<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+    };
+    by_netting_set -> PyResult<Bound<'py, PyDict>> = {
         let out = PyDict::new(py);
-        for margin in self.inner.netting_sets_sorted() {
+        for margin in s.inner.netting_sets_sorted() {
             out.set_item(
                 PyNettingSetId {
                     inner: margin.netting_set_id.clone(),
@@ -257,30 +168,11 @@ impl PyPortfolioMarginResult {
             )?;
         }
         Ok(out)
-    }
+    };
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.total_positions")]
-    #[getter]
-    fn total_positions(&self) -> usize {
-        self.inner.total_positions
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.positions_without_margin")]
-    #[getter]
-    fn positions_without_margin(&self) -> usize {
-        self.inner.positions_without_margin
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioMarginResult.degraded_positions")]
-    #[getter]
-    fn degraded_positions(&self) -> Vec<(String, String)> {
-        self.inner
-            .degraded_positions
-            .iter()
-            .map(|(id, message)| (id.as_str().to_owned(), message.clone()))
-            .collect()
-    }
-
+#[pymethods]
+impl PyPortfolioMarginResult {
     fn __repr__(&self) -> String {
         format!(
             "PortfolioMarginResult(as_of={}, total_initial_margin={} {ccy}, total_variation_margin={} {ccy}, netting_sets={}, degraded={})",
@@ -327,19 +219,50 @@ fn portfolio_margin(
             .into_iter()
             .map(|(csa_id, money)| (csa_id, money.inner))
             .collect();
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let inner = py
         .detach(|| {
             finstack_quant_portfolio::margin::portfolio_margin(
-                portfolio_ref,
-                market_ref,
+                portfolio,
+                market,
                 as_of,
                 &collateral,
             )
         })
         .map_err(portfolio_to_py)?;
     Ok(PyPortfolioMarginResult { inner })
+}
+
+macro_rules! quote_delta_wrapper {
+    ($py_type:ident, $rust_type:ty, $name:literal) => {
+        #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", $name)]
+        #[pyclass(
+            name = $name,
+            module = "finstack_quant.portfolio",
+            frozen,
+            skip_from_py_object
+        )]
+        struct $py_type {
+            inner: $rust_type,
+        }
+
+        serde_repr!($py_type, $name);
+
+        wire_methods!(
+            $py_type,
+            $rust_type,
+            $name,
+            module = "finstack_quant.portfolio._margin",
+            to_dict
+        );
+
+        py_getters!($py_type($name, module = "finstack_quant.portfolio._margin") |s| {
+            sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
+        });
+
+        py_py_getters!($py_type($name, module = "finstack_quant.portfolio._margin") |s, py, 'py| {
+            as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+        });
+    };
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteTarget")]
@@ -353,7 +276,7 @@ struct PyGirrQuoteTarget {
     inner: GirrQuoteTarget,
 }
 
-crate::bindings::macros::serde_repr!(PyGirrQuoteTarget, "GirrQuoteTarget");
+serde_repr!(PyGirrQuoteTarget, "GirrQuoteTarget");
 
 wire_methods!(
     PyGirrQuoteTarget,
@@ -388,40 +311,7 @@ impl PyGirrQuoteTarget {
     }
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta")]
-#[pyclass(
-    name = "GirrQuoteDelta",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
-struct PyGirrQuoteDelta {
-    inner: GirrQuoteDelta,
-}
-
-crate::bindings::macros::serde_repr!(PyGirrQuoteDelta, "GirrQuoteDelta");
-
-wire_methods!(
-    PyGirrQuoteDelta,
-    GirrQuoteDelta,
-    "GirrQuoteDelta",
-    module = "finstack_quant.portfolio._margin",
-    to_dict
-);
-
-py_getters!(PyGirrQuoteDelta |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta.sensitivities")]
-    sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
-});
-
-#[pymethods]
-impl PyGirrQuoteDelta {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "GirrQuoteDelta.as_of")]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-}
+quote_delta_wrapper!(PyGirrQuoteDelta, GirrQuoteDelta, "GirrQuoteDelta");
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "girr_quote_delta")]
@@ -438,10 +328,8 @@ fn girr_quote_delta(
         .into_iter()
         .map(|target| target.borrow(py).inner.clone())
         .collect::<Vec<_>>();
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let inner = py
-        .detach(|| girr_quote_delta_rs(portfolio_ref, market_ref, &pricing.inner, &targets))
+        .detach(|| girr_quote_delta_rs(portfolio, market, &pricing.inner, &targets))
         .map_err(portfolio_to_py)?;
     Ok(PyGirrQuoteDelta { inner })
 }
@@ -457,7 +345,7 @@ struct PyCsrQuoteClassification {
     inner: CsrQuoteClassification,
 }
 
-crate::bindings::macros::serde_repr!(PyCsrQuoteClassification, "CsrQuoteClassification");
+serde_repr!(PyCsrQuoteClassification, "CsrQuoteClassification");
 
 wire_methods!(
     PyCsrQuoteClassification,
@@ -486,7 +374,7 @@ impl PyCsrQuoteClassification {
                 seniority: seniority.parse().map_err(crate::errors::core_to_py)?,
                 bucket,
                 source_id,
-                as_of: crate::bindings::date_utils::py_to_date(as_of)?,
+                as_of: py_to_date(as_of)?,
             },
         })
     }
@@ -503,7 +391,7 @@ struct PyCsrQuoteSource {
     inner: CsrQuoteSource,
 }
 
-crate::bindings::macros::serde_repr!(PyCsrQuoteSource, "CsrQuoteSource");
+serde_repr!(PyCsrQuoteSource, "CsrQuoteSource");
 
 wire_methods!(
     PyCsrQuoteSource,
@@ -534,40 +422,7 @@ impl PyCsrQuoteSource {
     }
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta")]
-#[pyclass(
-    name = "CsrQuoteDelta",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
-struct PyCsrQuoteDelta {
-    inner: CsrQuoteDelta,
-}
-
-crate::bindings::macros::serde_repr!(PyCsrQuoteDelta, "CsrQuoteDelta");
-
-wire_methods!(
-    PyCsrQuoteDelta,
-    CsrQuoteDelta,
-    "CsrQuoteDelta",
-    module = "finstack_quant.portfolio._margin",
-    to_dict
-);
-
-py_getters!(PyCsrQuoteDelta |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta.sensitivities")]
-    sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
-});
-
-#[pymethods]
-impl PyCsrQuoteDelta {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "CsrQuoteDelta.as_of")]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-}
+quote_delta_wrapper!(PyCsrQuoteDelta, CsrQuoteDelta, "CsrQuoteDelta");
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "csr_quote_delta")]
@@ -584,10 +439,8 @@ fn csr_quote_delta(
         .into_iter()
         .map(|source| source.borrow(py).inner.clone())
         .collect::<Vec<_>>();
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let inner = py
-        .detach(|| csr_quote_delta_rs(portfolio_ref, market_ref, &pricing.inner, &sources))
+        .detach(|| csr_quote_delta_rs(portfolio, market, &pricing.inner, &sources))
         .map_err(portfolio_to_py)?;
     Ok(PyCsrQuoteDelta { inner })
 }
@@ -603,7 +456,7 @@ struct PyPortfolioFrtbConfig {
     inner: finstack_quant_portfolio::margin::PortfolioFrtbConfig,
 }
 
-crate::bindings::macros::serde_repr!(PyPortfolioFrtbConfig, "PortfolioFrtbConfig");
+serde_repr!(PyPortfolioFrtbConfig, "PortfolioFrtbConfig");
 
 wire_methods!(
     PyPortfolioFrtbConfig,
@@ -648,7 +501,7 @@ struct PyPortfolioFrtbSensitivitiesResult {
     inner: finstack_quant_portfolio::margin::PortfolioFrtbSensitivitiesResult,
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     PyPortfolioFrtbSensitivitiesResult,
     "PortfolioFrtbSensitivitiesResult"
 );
@@ -660,37 +513,21 @@ wire_methods!(
     module = "finstack_quant.portfolio._margin"
 );
 
-py_getters!(PyPortfolioFrtbSensitivitiesResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.sensitivities")]
+py_getters!(PyPortfolioFrtbSensitivitiesResult("PortfolioFrtbSensitivitiesResult", module = "finstack_quant.portfolio._margin") |s| {
     sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.positions_mapped")]
     positions_mapped -> usize = s.inner.positions_mapped;
+    girr -> PyGirrQuoteDelta = PyGirrQuoteDelta { inner: s.inner.girr.clone() };
+    csr -> PyCsrQuoteDelta = PyCsrQuoteDelta { inner: s.inner.csr.clone() };
 });
-
-#[pymethods]
-impl PyPortfolioFrtbSensitivitiesResult {
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.girr")]
-    fn girr(&self) -> PyGirrQuoteDelta {
-        PyGirrQuoteDelta {
-            inner: self.inner.girr.clone(),
+serde_getters!(
+    PyPortfolioFrtbSensitivitiesResult(
+        "PortfolioFrtbSensitivitiesResult",
+        module = "finstack_quant.portfolio._margin"
+    ) | s
+        | {
+            positions_unmapped = &s.inner.positions_unmapped;
         }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.csr")]
-    fn csr(&self) -> PyCsrQuoteDelta {
-        PyCsrQuoteDelta {
-            inner: self.inner.csr.clone(),
-        }
-    }
-
-    #[getter]
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "PortfolioFrtbSensitivitiesResult.positions_unmapped")]
-    fn positions_unmapped<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.positions_unmapped)
-    }
-}
+);
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "portfolio_frtb_sensitivities")]
@@ -703,13 +540,11 @@ fn portfolio_frtb_sensitivities(
 ) -> PyResult<PyPortfolioFrtbSensitivitiesResult> {
     let portfolio = &portfolio.inner;
     let market = &market.inner;
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let inner = py
         .detach(|| {
             finstack_quant_portfolio::margin::portfolio_frtb_sensitivities(
-                portfolio_ref,
-                market_ref,
+                portfolio,
+                market,
                 &pricing.inner,
                 &config.inner,
             )

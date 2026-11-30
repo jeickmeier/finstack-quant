@@ -1,7 +1,7 @@
 //! Python bindings for `finstack_quant_models::credit::pd` (calibration subset).
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_models::credit::pd::{
     BASEL_IRB_PD_FLOOR, MasterScale, MasterScaleGrade, MasterScaleResult, PdCycleParams,
@@ -64,12 +64,9 @@ pub struct PyMasterScaleGrade {
     inner: MasterScaleGrade,
 }
 
-py_getters!(PyMasterScaleGrade |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.label")]
+py_getters!(PyMasterScaleGrade("MasterScaleGrade", module = "finstack_quant.models.credit.pd") |s| {
     label -> &str = &s.inner.label;
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.upper_pd")]
     upper_pd -> f64 = s.inner.upper_pd;
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleGrade.central_pd")]
     central_pd -> f64 = s.inner.central_pd;
 });
 
@@ -121,14 +118,10 @@ impl PyMasterScaleResult {
     }
 }
 
-py_getters!(PyMasterScaleResult |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.grade")]
+py_getters!(PyMasterScaleResult("MasterScaleResult", module = "finstack_quant.models.credit.pd") |s| {
     grade -> &str = &s.inner.grade;
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.central_pd")]
     central_pd -> f64 = s.inner.central_pd;
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.input_pd")]
     input_pd -> f64 = s.inner.input_pd;
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScaleResult.grade_index")]
     grade_index -> usize = s.inner.grade_index;
 });
 
@@ -225,27 +218,16 @@ impl PyMasterScale {
     fn __len__(&self) -> usize {
         self.inner.n_grades()
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.__repr__")]
-    fn __repr__(&self) -> String {
-        let labels: Vec<String> = self
-            .inner
-            .grades()
-            .iter()
-            .map(|g| format!("{:?}", g.label))
-            .collect();
-        format!(
-            "MasterScale(n_grades={}, labels=[{}])",
-            self.inner.n_grades(),
-            labels.join(", ")
-        )
-    }
 }
 
-py_getters!(PyMasterScale |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.n_grades")]
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.__repr__")]
+    PyMasterScale,
+    "MasterScale"
+);
+
+py_getters!(PyMasterScale("MasterScale", module = "finstack_quant.models.credit.pd") |s| {
     n_grades -> usize = s.inner.n_grades();
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.grades")]
     grades -> Vec<PyMasterScaleGrade> = s
         .inner
         .grades()

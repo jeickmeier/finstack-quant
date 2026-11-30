@@ -3,7 +3,9 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{LabeledSquareMatrix, extract_labeled_square_dataframe};
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, value_error};
@@ -95,27 +97,18 @@ impl PyFactorCovarianceMatrix {
         }
         Ok(flat)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FactorCovarianceMatrix(factor_ids={:?}, n_factors={})",
-            self.factor_ids(),
-            self.inner.n_factors()
-        )
-    }
 }
 
-py_getters!(PyFactorCovarianceMatrix |s| {
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.n_factors")]
+serde_repr!(PyFactorCovarianceMatrix, "FactorCovarianceMatrix");
+
+py_getters!(PyFactorCovarianceMatrix("FactorCovarianceMatrix", module = "finstack_quant.models.factor._config") |s| {
     n_factors -> usize = s.inner.n_factors();
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.factor_ids")]
     factor_ids -> Vec<String> = s
         .inner
         .factor_ids()
         .iter()
         .map(ToString::to_string)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.data")]
     data -> Vec<f64> = s.inner.as_slice().to_vec();
 });
 
@@ -166,60 +159,47 @@ impl PyFactorModelConfig {
 
 #[pymethods]
 impl PyFactorModelConfig {
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.factors")]
-    #[getter]
-    fn factors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.factors)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.matching")]
-    #[getter]
-    fn matching<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.matching)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.risk_measure")]
-    #[getter]
-    fn risk_measure<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.risk_measure)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.bump_config")]
-    #[getter]
-    fn bump_config<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .bump_config
-            .as_ref()
-            .map(|value| serde_to_py(py, value))
-            .transpose()
-    }
-
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!("FactorModelConfig(n_factors={})", self.inner.factors.len())
-    }
 }
 
-py_getters!(PyFactorModelConfig |s| {
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.n_factors")]
+serde_repr!(PyFactorModelConfig, "FactorModelConfig");
+
+py_getters!(PyFactorModelConfig("FactorModelConfig", module = "finstack_quant.models.factor._config") |s| {
     n_factors -> usize = s.inner.factors.len();
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.factor_ids")]
     factor_ids -> Vec<String> = s
         .inner
         .factors
         .iter()
         .map(|factor| factor.id.to_string())
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.covariance")]
     covariance -> PyFactorCovarianceMatrix =
         PyFactorCovarianceMatrix::from_inner(s.inner.covariance.clone());
-    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.unmatched_policy")]
     unmatched_policy -> Option<String> =
         s.inner.unmatched_policy.map(|policy| policy.to_string());
+});
+
+serde_getters!(
+    PyFactorModelConfig(
+        "FactorModelConfig",
+        module = "finstack_quant.models.factor._config"
+    ) | s
+        | {
+            factors = &s.inner.factors;
+            matching = &s.inner.matching;
+            risk_measure = &s.inner.risk_measure;
+        }
+);
+
+py_py_getters!(PyFactorModelConfig("FactorModelConfig", module = "finstack_quant.models.factor._config") |s, py, 'py| {
+    bump_config -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .bump_config
+        .as_ref()
+        .map(|value| serde_to_py(py, value))
+        .transpose();
 });
 
 wire_methods!(

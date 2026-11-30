@@ -12,7 +12,9 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, value_error};
@@ -21,14 +23,9 @@ use finstack_quant_core::math::linalg::rows_of;
 use finstack_quant_models::rates::dtsm::{
     self, DieboldLi, FactorTimeSeries, YieldForecast, YieldPanel, YieldPca, YieldPcaView,
 };
-use nalgebra::DVector;
 use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2, ndarray::Array2};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule, PyType};
-
-fn vector_values(vector: &DVector<f64>) -> Vec<f64> {
-    vector.iter().copied().collect()
-}
 
 fn extract_dates(
     dates: Option<&Bound<'_, PyAny>>,
@@ -200,12 +197,6 @@ impl PyYieldPanel {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.dates")]
-    #[getter]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Option<Vec<Bound<'py, PyAny>>>> {
-        dates_to_py(py, self.inner.dates.as_deref())
-    }
-
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.yield_changes")]
     fn yield_changes(&self) -> Vec<Vec<f64>> {
         rows_of(&self.inner.yield_changes())
@@ -239,30 +230,19 @@ impl PyYieldPanel {
         }
         pd.getattr("DataFrame")?.call((data,), Some(&kwargs))
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "YieldPanel(num_dates={}, num_tenors={}, tenors={:?}, dated={})",
-            self.inner.num_dates(),
-            self.inner.num_tenors(),
-            self.inner.tenors,
-            crate::bindings::repr_support::py_bool(self.inner.dates.is_some())
-        )
-    }
 }
 
-py_getters!(PyYieldPanel |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.tenors")]
+serde_repr!(PyYieldPanel, "YieldPanel");
+
+py_getters!(PyYieldPanel("YieldPanel", module = "finstack_quant.models.rates.dtsm") |s| {
     tenors -> Vec<f64> = s.inner.tenors.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.yields")]
     yields -> Vec<Vec<f64>> = rows_of(&s.inner.yields);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.num_dates")]
     num_dates -> usize = s.inner.num_dates();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.num_tenors")]
     num_tenors -> usize = s.inner.num_tenors();
+});
+
+py_py_getters!(PyYieldPanel("YieldPanel", module = "finstack_quant.models.rates.dtsm") |s, py, 'py| {
+    dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = dates_to_py(py, s.inner.dates.as_deref());
 });
 
 impl PyYieldPanel {
@@ -306,31 +286,22 @@ pub struct PyFactorTimeSeries {
     pub(crate) inner: FactorTimeSeries,
 }
 
-py_getters!(PyFactorTimeSeries |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.level")]
+py_getters!(PyFactorTimeSeries("FactorTimeSeries", module = "finstack_quant.models.rates.dtsm") |s| {
     level -> Vec<f64> = s.column(0);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.slope")]
     slope -> Vec<f64> = s.column(1);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.curvature")]
     curvature -> Vec<f64> = s.column(2);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.factors")]
     factors -> Vec<Vec<f64>> = rows_of(&s.inner.factors);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.residuals")]
     residuals -> Vec<Vec<f64>> = rows_of(&s.inner.residuals);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.r_squared")]
     r_squared -> Vec<f64> = s.inner.r_squared.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.r_squared_avg")]
     r_squared_avg -> f64 = s.inner.r_squared_avg;
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.num_dates")]
     num_dates -> usize = s.inner.num_dates();
 });
+
+py_py_getters!(PyFactorTimeSeries("FactorTimeSeries", module = "finstack_quant.models.rates.dtsm") |s, py, 'py| {
+    dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = dates_to_py(py, s.inner.dates.as_deref());
+});
+
+serde_repr!(PyFactorTimeSeries, "FactorTimeSeries");
 
 impl PyFactorTimeSeries {
     pub(crate) fn from_inner(inner: FactorTimeSeries) -> Self {
@@ -346,12 +317,6 @@ impl PyFactorTimeSeries {
 
 #[pymethods]
 impl PyFactorTimeSeries {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.dates")]
-    #[getter]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Option<Vec<Bound<'py, PyAny>>>> {
-        dates_to_py(py, self.inner.dates.as_deref())
-    }
-
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "FactorTimeSeries.to_pandas")]
     #[pyo3(text_signature = "($self)")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -366,15 +331,6 @@ impl PyFactorTimeSeries {
             frame.setattr("index", index)?;
         }
         Ok(frame)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FactorTimeSeries(num_dates={}, num_tenors={}, r_squared_avg={:?})",
-            self.inner.num_dates(),
-            self.inner.r_squared.len(),
-            self.inner.r_squared_avg
-        )
     }
 }
 
@@ -472,38 +428,20 @@ impl PyDieboldLi {
             .map(PyYieldForecast::from_inner)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "DieboldLi(lambda_={:?}, factors_extracted={}, var_fitted={})",
-            self.inner.lambda(),
-            crate::bindings::repr_support::py_bool(self.inner.factors().is_some()),
-            crate::bindings::repr_support::py_bool(self.inner.phi().is_some())
-        )
-    }
 }
 
-py_getters!(PyDieboldLi |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.lambda_")]
+serde_repr!(PyDieboldLi, "DieboldLi");
+
+py_getters!(PyDieboldLi("DieboldLi", module = "finstack_quant.models.rates.dtsm") |s| {
     lambda_ -> f64 = s.inner.lambda();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.tenors")]
     tenors -> Vec<f64> = s.inner.tenors().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.factors")]
     factors -> Option<PyFactorTimeSeries> = s
         .inner
         .factors()
         .cloned()
         .map(PyFactorTimeSeries::from_inner);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.phi")]
     phi -> Option<Vec<Vec<f64>>> = s.inner.phi().map(rows_of);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.mu")]
-    mu -> Option<Vec<f64>> = s.inner.mu().map(vector_values);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.q_cov")]
+    mu -> Option<Vec<f64>> = s.inner.mu().map(|v| v.as_slice().to_vec());
     q_cov -> Option<Vec<Vec<f64>>> = s.inner.q_cov().map(rows_of);
 });
 
@@ -532,25 +470,14 @@ impl PyYieldForecast {
     }
 }
 
-crate::bindings::macros::serde_repr!(PyYieldForecast, "YieldForecast");
+serde_repr!(PyYieldForecast, "YieldForecast");
 
-py_getters!(PyYieldForecast |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.horizon")]
+py_getters!(PyYieldForecast("YieldForecast", module = "finstack_quant.models.rates.dtsm") |s| {
     horizon -> usize = s.inner.horizon;
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.yields")]
     yields -> Vec<f64> = s.inner.yields.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.tenors")]
     tenors -> Vec<f64> = s.inner.tenors.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.factors")]
     factors -> (f64, f64, f64) = (s.inner.factors[0], s.inner.factors[1], s.inner.factors[2]);
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.lower_95")]
     lower_95 -> Vec<f64> = s.inner.lower_95.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldForecast.upper_95")]
     upper_95 -> Vec<f64> = s.inner.upper_95.clone();
 });
 
@@ -624,7 +551,7 @@ impl PyYieldPca {
     fn loading(&self, k: usize) -> PyResult<Vec<f64>> {
         self.inner
             .loading(k)
-            .map(|v| vector_values(&v))
+            .map(|v| v.as_slice().to_vec())
             .map_err(core_to_py)
     }
 
@@ -665,41 +592,19 @@ impl PyYieldPca {
             .map(PyYieldPcaView::from_inner)
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "YieldPca(num_components={}, num_tenors={}, cumulative_variance={:?})",
-            self.inner.num_components(),
-            self.inner.tenors().len(),
-            self.inner.cumulative_variance()
-        )
-    }
 }
 
-py_getters!(PyYieldPca |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.num_components")]
+serde_repr!(PyYieldPca, "YieldPca");
+
+py_getters!(PyYieldPca("YieldPca", module = "finstack_quant.models.rates.dtsm") |s| {
     num_components -> usize = s.inner.num_components();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.eigenvalues")]
     eigenvalues -> Vec<f64> = s.inner.eigenvalues().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.loadings")]
     loadings -> Vec<Vec<f64>> = rows_of(s.inner.loadings());
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.scores")]
     scores -> Vec<Vec<f64>> = rows_of(s.inner.scores());
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.tenors")]
     tenors -> Vec<f64> = s.inner.tenors().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.variance_explained")]
     variance_explained -> Vec<f64> = s.inner.variance_explained().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.cumulative_variance")]
     cumulative_variance -> Vec<f64> = s.inner.cumulative_variance().to_vec();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.mean_change")]
-    mean_change -> Vec<f64> = vector_values(s.inner.mean_change());
+    mean_change -> Vec<f64> = s.inner.mean_change().as_slice().to_vec();
 });
 
 impl PyYieldPca {
@@ -763,40 +668,18 @@ impl PyYieldPcaView {
         }
         builder.build()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "YieldPcaView(num_components={}, num_tenors={}, explained_variance_ratio={:?})",
-            self.inner.eigenvalues.len(),
-            self.inner.tenors.len(),
-            self.inner.explained_variance_ratio
-        )
-    }
 }
 
-py_getters!(PyYieldPcaView |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.loadings")]
+serde_repr!(PyYieldPcaView, "YieldPcaView");
+
+py_getters!(PyYieldPcaView("YieldPcaView", module = "finstack_quant.models.rates.dtsm") |s| {
     loadings -> Vec<Vec<f64>> = s.inner.loadings.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.scores")]
     scores -> Vec<Vec<f64>> = s.inner.scores.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.eigenvalues")]
     eigenvalues -> Vec<f64> = s.inner.eigenvalues.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.explained_variance_ratio")]
     explained_variance_ratio -> Vec<f64> = s.inner.explained_variance_ratio.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.cumulative_variance")]
     cumulative_variance -> Vec<f64> = s.inner.cumulative_variance.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.mean_change")]
     mean_change -> Vec<f64> = s.inner.mean_change.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.tenors")]
     tenors -> Vec<f64> = s.inner.tenors.clone();
-
-    #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPcaView.num_components")]
     num_components -> usize = s.inner.eigenvalues.len();
 });
 

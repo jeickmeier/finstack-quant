@@ -1,5 +1,6 @@
 //! `HierarchyTarget` wrapper for hierarchy-targeted scenario operations.
 
+use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::opt_py_to_serde;
 use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
 use pyo3::prelude::*;
@@ -31,35 +32,22 @@ impl PyHierarchyTarget {
             inner: HierarchyTarget::new(path, tag_filter).map_err(crate::errors::core_to_py)?,
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.hierarchy", "HierarchyTarget.tag_filter")]
-    #[getter]
-    fn tag_filter<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .tag_filter
-            .as_ref()
-            .map(|filter| crate::bindings::json_bridge::serde_to_py(py, filter))
-            .transpose()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "HierarchyTarget(path={:?}, tag_filter={})",
-            self.inner.path,
-            match &self.inner.tag_filter {
-                None => "None".to_string(),
-                Some(filter) => format!("<{} predicates>", filter.predicates.len()),
-            }
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyHierarchyTarget |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.hierarchy", "HierarchyTarget.path")]
+py_getters!(PyHierarchyTarget("HierarchyTarget", module = "finstack_quant.scenarios._operation_spec.hierarchy") |s| {
     path -> Vec<String> = s.inner.path.clone();
 });
-
-crate::bindings::macros::wire_methods!(
+serde_getters!(
+    PyHierarchyTarget(
+        "HierarchyTarget",
+        module = "finstack_quant.scenarios._operation_spec.hierarchy"
+    ) | s
+        | {
+            tag_filter = &s.inner.tag_filter;
+        }
+);
+serde_repr!(PyHierarchyTarget, "HierarchyTarget");
+wire_methods!(
     PyHierarchyTarget,
     HierarchyTarget,
     "HierarchyTarget",

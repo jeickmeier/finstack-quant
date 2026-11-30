@@ -3,8 +3,9 @@
 use super::types::{PyCsaSpec, PyImMethodology};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::currency::Currency;
@@ -23,66 +24,32 @@ pub struct PyVmResult {
     pub(super) inner: fm::calculators::VmResult,
 }
 
+serde_repr!(PyVmResult, "VmResult");
 wire_methods!(
     PyVmResult,
     fm::calculators::VmResult,
     "VmResult",
     module = "finstack_quant.margin._calculators"
 );
-py_getters!(PyVmResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.gross_exposure")]
+py_getters!(PyVmResult("VmResult", module = "finstack_quant.margin._calculators") |s| {
     gross_exposure -> f64 = s.inner.gross_exposure.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.net_exposure")]
     net_exposure -> f64 = s.inner.net_exposure.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.post_amount")]
     post_amount -> f64 = s.inner.post_amount.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.collect_amount")]
     collect_amount -> f64 = s.inner.collect_amount.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.net_margin")]
     net_margin -> f64 = s.inner.net_margin().amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.threshold")]
     threshold -> f64 = s.inner.threshold.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.independent_amount")]
     independent_amount -> f64 = s.inner.independent_amount.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.collateral_balance")]
     collateral_balance -> f64 = s.inner.collateral_balance.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.unrounded_call")]
     unrounded_call -> f64 = s.inner.unrounded_call.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.mta")]
     mta -> f64 = s.inner.mta.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.rounding_increment")]
     rounding_increment -> f64 = s.inner.rounding_increment.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.currency")]
     currency -> String = s.inner.gross_exposure.currency().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.requires_call")]
     requires_call -> bool = s.inner.requires_call();
 });
-
-#[pymethods]
-impl PyVmResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.date")]
-    #[getter]
-    fn date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult.settlement_date")]
-    #[getter]
-    fn settlement_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.settlement_date)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "VmResult(date={}, post={:.2}, collect={:.2}, requires_call={}, settlement_date={})",
-            self.inner.date,
-            self.inner.post_amount.amount(),
-            self.inner.collect_amount.amount(),
-            crate::bindings::repr_support::py_bool(self.inner.requires_call()),
-            self.inner.settlement_date,
-        )
-    }
-}
+py_py_getters!(PyVmResult("VmResult", module = "finstack_quant.margin._calculators") |s, py, 'py| {
+    date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.date);
+    settlement_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.settlement_date);
+});
 
 impl PyVmResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -150,8 +117,7 @@ fn extract_dated_exposures(
         .collect()
 }
 
-py_getters!(PyVmCalculator |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator.csa")]
+py_getters!(PyVmCalculator("VmCalculator", module = "finstack_quant.margin._calculators") |s| {
     csa -> PyCsaSpec = PyCsaSpec { inner: s.inner.get_csa().clone() };
 });
 
@@ -247,39 +213,31 @@ impl PyImResult {
     }
 }
 
+serde_repr!(PyImResult, "ImResult");
 wire_methods!(
     PyImResult,
     fm::calculators::ImResult,
     "ImResult",
     module = "finstack_quant.margin._calculators"
 );
-py_getters!(PyImResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.amount")]
+py_getters!(PyImResult("ImResult", module = "finstack_quant.margin._calculators") |s| {
     amount -> f64 = s.inner.amount.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.currency")]
     currency -> String = s.inner.amount.currency().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.methodology")]
     methodology -> PyImMethodology = PyImMethodology { inner: s.inner.methodology };
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.mpor_days")]
     mpor_days -> u32 = s.inner.mpor_days;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.approximation")]
     approximation -> bool = s.inner.approximation;
 });
+py_py_getters!(PyImResult("ImResult", module = "finstack_quant.margin._calculators") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+});
+serde_getters!(
+    PyImResult("ImResult", module = "finstack_quant.margin._calculators") | s | {
+        simm_detail = &s.inner.simm_detail;
+    }
+);
 
 #[pymethods]
 impl PyImResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.as_of")]
-    #[getter]
-    fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.as_of)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.simm_detail")]
-    #[getter]
-    fn simm_detail<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.simm_detail)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult.breakdown_keys")]
     fn breakdown_keys(&self) -> Vec<String> {
         self.inner.breakdown_keys().map(str::to_owned).collect()
@@ -311,18 +269,6 @@ impl PyImResult {
             .f64("amount", amounts)?
             .utf8("currency", currencies)?
             .build()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ImResult(amount={:.2}, currency={}, methodology={}, mpor_days={}, as_of={}, approximation={})",
-            self.inner.amount.amount(),
-            self.inner.amount.currency(),
-            self.inner.methodology,
-            self.inner.mpor_days,
-            self.inner.as_of,
-            crate::bindings::repr_support::py_bool(self.inner.approximation)
-        )
     }
 }
 

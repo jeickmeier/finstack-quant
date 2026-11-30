@@ -2,8 +2,10 @@
 
 use crate::bindings::core::dates::calendar::extract_business_day_convention;
 use crate::bindings::core::dates::tenor::extract_tenor;
-use crate::bindings::date_utils::py_to_date;
-use crate::bindings::macros::{label_enum, tabular_methods, typed_or_label, wire_methods};
+use crate::bindings::date_utils::{dates_to_pylist, py_to_date};
+use crate::bindings::macros::{
+    label_enum, py_py_getters, tabular_methods, typed_or_label, wire_methods,
+};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{GridMode, Schedule, ScheduleBuilder, ScheduleSpec, StubKind};
@@ -137,24 +139,6 @@ impl PySchedule {
             .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.dates")]
-    #[getter]
-    fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::dates_to_pylist(py, self.inner.get_dates())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.payment_dates")]
-    #[getter]
-    fn payment_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::dates_to_pylist(py, self.inner.get_payment_dates())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._schedule", "Schedule.fixing_dates")]
-    #[getter]
-    fn fixing_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        crate::bindings::date_utils::dates_to_pylist(py, self.inner.get_fixing_dates())
-    }
-
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         PyList::new(py, self.dates(py)?)?.into_any().try_iter()
     }
@@ -176,6 +160,12 @@ impl PySchedule {
         }
     }
 }
+
+py_py_getters!(PySchedule("Schedule", module = "finstack_quant.core.dates._schedule") |s, py, 'py| {
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_dates());
+    payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_payment_dates());
+    fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_fixing_dates());
+});
 
 impl PySchedule {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {

@@ -1,6 +1,7 @@
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
@@ -104,18 +105,14 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyFactorContribution |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.factor_id")]
+py_getters!(PyFactorContribution("FactorContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     factor_id -> String = s.inner.factor_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.absolute_risk")]
     absolute_risk -> f64 = s.inner.absolute_risk;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.relative_risk")]
     relative_risk -> f64 = s.inner.relative_risk;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.marginal_risk")]
     marginal_risk -> f64 = s.inner.marginal_risk;
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "FactorContribution.__repr__")]
     PyFactorContribution,
     "FactorContribution"
@@ -158,16 +155,13 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyPositionFactorContribution |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution.position_id")]
+py_getters!(PyPositionFactorContribution("PositionFactorContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution.factor_id")]
     factor_id -> String = s.inner.factor_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution.risk_contribution")]
     risk_contribution -> f64 = s.inner.risk_contribution;
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution.__repr__")]
     PyPositionFactorContribution,
     "PositionFactorContribution"
@@ -210,18 +204,14 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyPositionResidualContribution |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.position_id")]
+py_getters!(PyPositionResidualContribution("PositionResidualContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.residual_variance")]
     residual_variance -> f64 = s.inner.residual_variance;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.source_kind")]
     source_kind -> &'static str = residual_source_parts(&s.inner.source).0;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.source_issuer_id")]
     source_issuer_id -> Option<String> = residual_source_parts(&s.inner.source).1.map(str::to_owned);
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution.__repr__")]
     PyPositionResidualContribution,
     "PositionResidualContribution"
@@ -264,12 +254,9 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyRiskDecomposition |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.total_risk")]
+py_getters!(PyRiskDecomposition("RiskDecomposition", module = "finstack_quant.models.factor.risk._contributions") |s| {
     total_risk -> f64 = s.inner.total_risk;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.residual_risk")]
     residual_risk -> f64 = s.inner.residual_risk;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.factor_contributions")]
     factor_contributions -> Vec<PyFactorContribution> = s
         .inner
         .factor_contributions
@@ -277,7 +264,6 @@ py_getters!(PyRiskDecomposition |s| {
         .cloned()
         .map(PyFactorContribution::from_inner)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.position_factor_contributions")]
     position_factor_contributions -> Vec<PyPositionFactorContribution> = s
         .inner
         .position_factor_contributions
@@ -285,7 +271,6 @@ py_getters!(PyRiskDecomposition |s| {
         .cloned()
         .map(PyPositionFactorContribution::from_inner)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.position_residual_contributions")]
     position_residual_contributions -> Vec<PyPositionResidualContribution> = s
         .inner
         .position_residual_contributions
@@ -295,14 +280,24 @@ py_getters!(PyRiskDecomposition |s| {
         .collect();
 });
 
+serde_getters!(
+    PyRiskDecomposition(
+        "RiskDecomposition",
+        module = "finstack_quant.models.factor.risk._contributions"
+    ) | s
+        | {
+            measure = &s.inner.measure;
+        }
+);
+
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.__repr__")]
+    PyRiskDecomposition,
+    "RiskDecomposition"
+);
+
 #[pymethods]
 impl PyRiskDecomposition {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.measure")]
-    #[getter]
-    fn measure<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.measure)
-    }
-
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.to_factor_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_factor_table(&self) -> PyResult<PyArrowTable> {
@@ -319,18 +314,6 @@ impl PyRiskDecomposition {
     #[pyo3(text_signature = "($self)")]
     fn to_position_residual_table(&self) -> PyResult<PyArrowTable> {
         position_residual_contributions_table(&self.inner.position_residual_contributions)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "RiskDecomposition(total_risk={}, residual_risk={}, factors={}, position_factors={}, position_residuals={})",
-            self.inner.total_risk,
-            self.inner.residual_risk,
-            self.inner.factor_contributions.len(),
-            self.inner.position_factor_contributions.len(),
-            self.inner.position_residual_contributions.len(),
-        )
     }
 }
 
@@ -371,20 +354,15 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyPositionVarContribution |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.position_id")]
+py_getters!(PyPositionVarContribution("PositionVarContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.component_var")]
     component_var -> f64 = s.inner.component_var;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.relative_var")]
     relative_var -> f64 = s.inner.relative_var;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.marginal_var")]
     marginal_var -> Option<f64> = s.inner.marginal_var;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.incremental_var")]
     incremental_var -> Option<f64> = s.inner.incremental_var;
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionVarContribution.__repr__")]
     PyPositionVarContribution,
     "PositionVarContribution"
@@ -436,18 +414,14 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyPositionEsContribution |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.position_id")]
+py_getters!(PyPositionEsContribution("PositionEsContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.component_es")]
     component_es -> f64 = s.inner.component_es;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.relative_es")]
     relative_es -> f64 = s.inner.relative_es;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.marginal_es")]
     marginal_es -> Option<f64> = s.inner.marginal_es;
 });
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution.__repr__")]
     PyPositionEsContribution,
     "PositionEsContribution"
@@ -498,21 +472,13 @@ wire_methods!(
     module = "finstack_quant.models.factor.risk._contributions"
 );
 
-py_getters!(PyPositionRiskDecomposition |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.method")]
+py_getters!(PyPositionRiskDecomposition("PositionRiskDecomposition", module = "finstack_quant.models.factor.risk._contributions") |s| {
     method -> PyResult<String> = crate::bindings::extract::label(&s.inner.method);
-
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.portfolio_var")]
     portfolio_var -> f64 = s.inner.portfolio_var;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.portfolio_es")]
     portfolio_es -> f64 = s.inner.portfolio_es;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.confidence")]
     confidence -> f64 = s.inner.confidence;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.n_positions")]
     n_positions -> usize = s.inner.n_positions;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.euler_residual")]
     euler_residual -> Option<f64> = s.inner.euler_residual;
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.var_contributions")]
     var_contributions -> Vec<PyPositionVarContribution> = s
         .inner
         .var_contributions
@@ -520,7 +486,6 @@ py_getters!(PyPositionRiskDecomposition |s| {
         .cloned()
         .map(PyPositionVarContribution::from_inner)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.es_contributions")]
     es_contributions -> Vec<PyPositionEsContribution> = s
         .inner
         .es_contributions
@@ -530,23 +495,11 @@ py_getters!(PyPositionRiskDecomposition |s| {
         .collect();
 });
 
-#[pymethods]
-impl PyPositionRiskDecomposition {
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "PositionRiskDecomposition(portfolio_var={}, portfolio_es={}, confidence={}, n_positions={}, method={:?}, euler_residual={})",
-            self.inner.portfolio_var,
-            self.inner.portfolio_es,
-            self.inner.confidence,
-            self.inner.n_positions,
-            crate::bindings::extract::label(&self.inner.method).unwrap_or_else(|_| "?".to_owned()),
-            self.inner
-                .euler_residual
-                .map_or_else(|| "None".to_owned(), |v| v.to_string()),
-        )
-    }
-}
+    PyPositionRiskDecomposition,
+    "PositionRiskDecomposition"
+);
 
 impl PyPositionRiskDecomposition {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

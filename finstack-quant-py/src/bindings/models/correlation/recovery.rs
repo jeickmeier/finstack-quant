@@ -130,22 +130,11 @@ impl PyRecoveryModel {
     }
 }
 
-py_getters!(PyRecoveryModel |s| {
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.expected_recovery")]
+py_getters!(PyRecoveryModel("RecoveryModel", module = "finstack_quant.models.correlation._recovery") |s| {
     expected_recovery -> f64 = s.inner.expected_recovery();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.lgd")]
     lgd -> f64 = s.inner.lgd();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.has_idiosyncratic_dispersion")]
     has_idiosyncratic_dispersion -> bool = s.inner.has_idiosyncratic_dispersion();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.recovery_volatility")]
     recovery_volatility -> f64 = s.inner.recovery_volatility();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.is_stochastic")]
     is_stochastic -> bool = s.inner.is_stochastic();
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.model_name")]
     model_name -> &'static str = s.inner.model_name();
 });

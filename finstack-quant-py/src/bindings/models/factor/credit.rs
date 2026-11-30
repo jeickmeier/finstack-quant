@@ -12,8 +12,10 @@ use crate::bindings::dataframe_utils::{
     table_to_py_records,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, typed_or_label, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, typed_or_label,
+    wire_methods,
+};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, kinded_to_py, value_error};
@@ -69,53 +71,41 @@ wire_methods!(
     rust_json
 );
 
-py_getters!(PyCreditFactorModel |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.panel_frequency")]
+py_getters!(PyCreditFactorModel("CreditFactorModel", module = "finstack_quant.models.factor.credit") |s| {
     panel_frequency -> PyResult<String> = crate::bindings::extract::label(&s.inner.panel_frequency);
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.bucket_weighting")]
     bucket_weighting -> PyResult<String> = crate::bindings::extract::label(&s.inner.bucket_weighting);
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.schema")]
     schema -> &'static str = s.inner.schema.as_str();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.as_of")]
     as_of -> String = s.inner.as_of.to_string();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.policy")]
     policy -> &'static str = s.inner.policy.kind();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.config")]
     config -> PyFactorModelConfig = PyFactorModelConfig::from_inner(s.inner.config.clone());
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.covariance")]
     covariance -> PyFactorCovarianceMatrix =
         PyFactorCovarianceMatrix::from_inner(s.inner.config.covariance.clone());
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.n_levels")]
     n_levels -> usize = s.inner.hierarchy.levels.len();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.n_issuers")]
     n_issuers -> usize = s.inner.issuer_betas.len();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.n_factors")]
     n_factors -> usize = s.inner.config.factors.len();
 });
 
+py_py_getters!(PyCreditFactorModel("CreditFactorModel", module = "finstack_quant.models.factor.credit") |s, py, 'py| {
+    calibration_window -> PyResult<Bound<'py, PyTuple>> = {
+        let start = date_to_py(py, s.inner.calibration_window.start)?;
+        let end = date_to_py(py, s.inner.calibration_window.end)?;
+        PyTuple::new(py, [start, end])
+    };
+});
+
+serde_getters!(
+    PyCreditFactorModel(
+        "CreditFactorModel",
+        module = "finstack_quant.models.factor.credit"
+    ) | s
+        | {
+            diagnostics = &s.inner.diagnostics;
+            static_correlation = &s.inner.static_correlation;
+        }
+);
+
 #[pymethods]
 impl PyCreditFactorModel {
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.calibration_window")]
-    #[getter]
-    fn calibration_window<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        let start = date_to_py(py, self.inner.calibration_window.start)?;
-        let end = date_to_py(py, self.inner.calibration_window.end)?;
-        PyTuple::new(py, [start, end])
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.diagnostics")]
-    #[getter]
-    fn diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.diagnostics)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.static_correlation")]
-    #[getter]
-    fn static_correlation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.static_correlation)
-    }
-
     #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditFactorModel.level_names")]
     fn level_names(&self) -> Vec<String> {
         self.inner.level_names()
@@ -383,12 +373,6 @@ impl PyCreditCalibrator {
         Ok(PyCreditFactorModel::from_inner(model))
     }
 
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditCalibrator.config")]
-    #[getter]
-    fn config<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, self.inner.config())
-    }
-
     fn __repr__(&self) -> String {
         let config = self.inner.config();
         let vol_model = match config.vol_model {
@@ -419,6 +403,16 @@ impl PyCreditCalibrator {
     }
 }
 
+serde_getters!(
+    PyCreditCalibrator(
+        "CreditCalibrator",
+        module = "finstack_quant.models.factor.credit"
+    ) | s
+        | {
+            config = s.inner.config();
+        }
+);
+
 #[doc = pydoc!("finstack_quant.models.factor.credit", "LevelsAtDate")]
 #[pyclass(
     name = "LevelsAtDate",
@@ -445,14 +439,13 @@ wire_methods!(
     rust_json
 );
 
-py_getters!(PyLevelsAtDate |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "LevelsAtDate.date")]
+py_getters!(PyLevelsAtDate("LevelsAtDate", module = "finstack_quant.models.factor.credit") |s| {
     date -> String = s.inner.date.to_string();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "LevelsAtDate.generic")]
     generic -> f64 = s.inner.generic;
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "LevelsAtDate.n_levels")]
     n_levels -> usize = s.inner.by_level.len();
 });
+
+serde_repr!(PyLevelsAtDate, "LevelsAtDate");
 
 #[pymethods]
 impl PyLevelsAtDate {
@@ -490,16 +483,6 @@ impl PyLevelsAtDate {
             .collect();
         let values: Vec<f64> = self.inner.adder.values().copied().collect();
         Ok(PyLabeledSeries::from_f64("adder", labels, values)?.with_index_name("issuer_id"))
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "LevelsAtDate(date={:?}, generic={:.4}, n_levels={}, n_issuers={})",
-            self.inner.date.to_string(),
-            self.inner.generic,
-            self.inner.by_level.len(),
-            self.inner.adder.len(),
-        )
     }
 }
 
@@ -544,14 +527,13 @@ wire_methods!(
     rust_json
 );
 
-py_getters!(PyPeriodDecomposition |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "PeriodDecomposition.to_date")]
+py_getters!(PyPeriodDecomposition("PeriodDecomposition", module = "finstack_quant.models.factor.credit") |s| {
     to_date -> String = s.inner.to.to_string();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "PeriodDecomposition.d_generic")]
     d_generic -> f64 = s.inner.d_generic;
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "PeriodDecomposition.n_levels")]
     n_levels -> usize = s.inner.by_level.len();
 });
+
+serde_repr!(PyPeriodDecomposition, "PeriodDecomposition");
 
 #[pymethods]
 impl PyPeriodDecomposition {
@@ -596,16 +578,6 @@ impl PyPeriodDecomposition {
     fn to_adder_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_adder_table().map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PeriodDecomposition(from_date={:?}, to_date={:?}, d_generic={:.4}, n_levels={})",
-            self.inner.from.to_string(),
-            self.inner.to.to_string(),
-            self.inner.d_generic,
-            self.inner.by_level.len(),
-        )
     }
 }
 
@@ -700,15 +672,12 @@ impl PyVolHorizon {
     }
 }
 
-py_getters!(PyVolHorizon |s| {
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.kind")]
+py_getters!(PyVolHorizon("VolHorizon", module = "finstack_quant.models.factor.credit") |s| {
     kind -> &'static str = s.inner.kind();
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.n")]
     n -> Option<usize> = match s.inner {
         VolHorizon::NSteps(n) => Some(n),
         _ => None,
     };
-    #[doc = pydoc!("finstack_quant.models.factor.credit", "VolHorizon.years_value")]
     years_value -> Option<f64> = match s.inner {
         VolHorizon::Years(years) => Some(years),
         _ => None,

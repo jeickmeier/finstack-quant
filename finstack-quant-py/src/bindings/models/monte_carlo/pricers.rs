@@ -65,14 +65,9 @@ impl PyEuropeanPricer {
     }
 }
 
-py_getters!(PyEuropeanPricer |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.num_paths")]
+py_getters!(PyEuropeanPricer("EuropeanPricer", module = "finstack_quant.models.monte_carlo._pricers") |s| {
     num_paths -> usize = s.inner.num_paths();
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.seed")]
     seed -> u64 = s.inner.seed();
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.use_parallel")]
     use_parallel -> bool = s.inner.use_parallel();
 });
 
@@ -162,23 +157,12 @@ impl PyPathDependentPricer {
     }
 }
 
-py_getters!(PyPathDependentPricer |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.num_paths")]
+py_getters!(PyPathDependentPricer("PathDependentPricer", module = "finstack_quant.models.monte_carlo._pricers") |s| {
     num_paths -> usize = s.inner.config().num_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.seed")]
     seed -> u64 = s.inner.config().seed;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.use_parallel")]
     use_parallel -> bool = s.inner.config().use_parallel;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.antithetic")]
     antithetic -> bool = s.inner.config().antithetic;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.use_sobol")]
     use_sobol -> bool = s.inner.config().use_sobol;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.use_brownian_bridge")]
     use_brownian_bridge -> bool = s.inner.config().use_brownian_bridge;
 });
 
@@ -293,23 +277,12 @@ impl PyLsmcPricer {
     }
 }
 
-py_getters!(PyLsmcPricer |s| {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.num_paths")]
+py_getters!(PyLsmcPricer("LsmcPricer", module = "finstack_quant.models.monte_carlo._pricers") |s| {
     num_paths -> usize = s.inner.pricer().config().num_paths;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.seed")]
     seed -> u64 = s.inner.pricer().config().seed;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.use_parallel")]
     use_parallel -> bool = s.inner.pricer().config().use_parallel;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.antithetic")]
     antithetic -> bool = s.inner.pricer().config().antithetic;
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.basis")]
     basis -> &'static str = s.inner.basis().as_str();
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "LsmcPricer.basis_degree")]
     basis_degree -> usize = s.inner.basis_degree();
 });
 

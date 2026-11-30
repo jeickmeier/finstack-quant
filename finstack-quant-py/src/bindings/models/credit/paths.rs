@@ -63,16 +63,11 @@ impl PySimulatedPaths {
 
 crate::bindings::macros::serde_repr!(PySimulatedPaths, "SimulatedPaths");
 
-py_getters!(PySimulatedPaths |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.times")]
+py_getters!(PySimulatedPaths("SimulatedPaths", module = "finstack_quant.models.credit._paths") |s| {
     times -> Vec<f64> = s.inner.times.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.asset_values")]
     asset_values -> Vec<f64> = s.inner.asset_values.clone();
-    #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.num_paths")]
     num_paths -> usize = s.inner.num_paths;
-    #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.num_steps")]
     num_steps -> usize = s.inner.num_steps;
-    #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.values_per_path")]
     values_per_path -> usize = s.inner.values_per_path();
 });
 

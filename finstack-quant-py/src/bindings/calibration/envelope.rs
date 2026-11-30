@@ -7,8 +7,7 @@
 use super::config::extract_config;
 use super::quotes::extract_market_datum;
 use super::step_params;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::py_to_json_value;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, serde_json_to_py};
@@ -76,31 +75,25 @@ impl PyCalibrationStep {
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.calibration._envelope", "CalibrationStep.params")]
-    #[getter]
-    fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.params)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CalibrationStep(id={:?}, kind={:?}, quote_set={:?})",
-            self.inner.id,
-            self.inner.params.kind_str(),
-            self.inner.quote_set,
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCalibrationStep |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationStep.id")]
+py_getters!(PyCalibrationStep("CalibrationStep", module = "finstack_quant.calibration._envelope") |s| {
     id -> String = s.inner.id.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationStep.quote_set")]
     quote_set -> String = s.inner.quote_set.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationStep.kind")]
     kind -> String = s.inner.params.kind_str().to_string();
 });
+
+serde_getters!(
+    PyCalibrationStep(
+        "CalibrationStep",
+        module = "finstack_quant.calibration._envelope"
+    ) | s
+        | {
+            params = &s.inner.params;
+        }
+);
+
+serde_repr!(PyCalibrationStep, "CalibrationStep");
 
 wire_methods!(
     PyCalibrationStep,
@@ -165,49 +158,35 @@ impl PyCalibrationPlan {
             steps,
         }))
     }
+}
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationPlan.steps")]
-    #[getter]
-    fn steps(&self) -> Vec<PyCalibrationStep> {
-        self.inner
-            .steps
-            .iter()
-            .cloned()
-            .map(PyCalibrationStep::from_inner)
-            .collect()
-    }
+py_getters!(PyCalibrationPlan("CalibrationPlan", module = "finstack_quant.calibration._envelope") |wrapper| {
+    id -> String = wrapper.inner.id.clone();
+    description -> Option<String> = wrapper.inner.description.clone();
+    step_ids -> Vec<String> = wrapper.inner.step_ids();
+    settings -> super::config::PyCalibrationConfig =
+        super::config::PyCalibrationConfig::from_inner(wrapper.inner.settings.clone());
+    steps -> Vec<PyCalibrationStep> = wrapper
+        .inner
+        .steps
+        .iter()
+        .cloned()
+        .map(PyCalibrationStep::from_inner)
+        .collect();
+});
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationPlan.quote_sets")]
-    #[getter]
-    fn quote_sets<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+py_py_getters!(PyCalibrationPlan("CalibrationPlan", module = "finstack_quant.calibration._envelope") |s, py, 'py| {
+    quote_sets -> PyResult<Bound<'py, PyDict>> = {
         let dict = PyDict::new(py);
-        for (name, ids) in &self.inner.quote_sets {
+        for (name, ids) in &s.inner.quote_sets {
             let list: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
             dict.set_item(name, PyList::new(py, list)?)?;
         }
         Ok(dict)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CalibrationPlan(id={:?}, steps={:?}, quote_sets={})",
-            self.inner.id,
-            self.step_ids(),
-            self.inner.quote_sets.len(),
-        )
-    }
-}
-
-crate::bindings::macros::py_getters!(PyCalibrationPlan |wrapper| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationPlan.id")]
-    id -> String = wrapper.inner.id.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationPlan.description")]
-    description -> Option<String> = wrapper.inner.description.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationPlan.step_ids")]
-    step_ids -> Vec<String> = wrapper.inner.step_ids();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationPlan.settings")]
-    settings -> super::config::PyCalibrationConfig = super::config::PyCalibrationConfig::from_inner(wrapper.inner.settings.clone());
+    };
 });
+
+serde_repr!(PyCalibrationPlan, "CalibrationPlan");
 
 wire_methods!(
     PyCalibrationPlan,
@@ -275,34 +254,23 @@ impl PyCalibrationEnvelope {
         )))
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.schema")]
+    #[doc = pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.schema")]
     #[getter]
     fn schema(&self) -> String {
         finstack_quant_calibration::api::schema::CALIBRATION_SCHEMA.to_string()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.content_hash")]
+    #[doc = pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.content_hash")]
     fn content_hash(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| self.inner.content_hash()).map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CalibrationEnvelope(plan={:?}, steps={}, market_data={}, prior_market={})",
-            self.inner.plan.id,
-            self.inner.plan.steps.len(),
-            self.inner.market_data.len(),
-            self.inner.prior_market.len()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCalibrationEnvelope |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationEnvelope.plan")]
+py_getters!(PyCalibrationEnvelope("CalibrationEnvelope", module = "finstack_quant.calibration._envelope") |s| {
     plan -> PyCalibrationPlan = PyCalibrationPlan::from_inner(s.inner.plan.clone());
 });
 
-crate::bindings::macros::serde_getters!(
+serde_getters!(
     PyCalibrationEnvelope(
         "CalibrationEnvelope",
         module = "finstack_quant.calibration._envelope"
@@ -312,6 +280,8 @@ crate::bindings::macros::serde_getters!(
             prior_market = &s.inner.prior_market;
         }
 );
+
+serde_repr!(PyCalibrationEnvelope, "CalibrationEnvelope");
 
 wire_methods!(
     PyCalibrationEnvelope,

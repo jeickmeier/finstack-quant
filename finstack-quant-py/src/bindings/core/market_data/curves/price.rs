@@ -13,7 +13,9 @@ use super::helpers::{
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
@@ -112,41 +114,23 @@ impl PyPriceCurve {
             TimePoint::Date(d) => self.inner.price_on_date(d).map_err(core_to_py),
         }
     }
-
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.base_date")]
-    #[getter]
-    fn base_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.base_date())
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PriceCurve(id='{}', kind='{}', base_date='{}', knots={})",
-            self.inner.id().as_str(),
-            self.inner.kind(),
-            self.inner.base_date(),
-            self.inner.knots().len()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyPriceCurve |s| {
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.id")]
+serde_repr!(PyPriceCurve, "PriceCurve", arc);
+
+py_getters!(PyPriceCurve("PriceCurve", module = "finstack_quant.core.market_data._curves.price") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.kind")]
     kind -> &'static str = s.inner.kind().as_str();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.calendar_id")]
     calendar_id -> Option<String> = s.inner.calendar_id().map(str::to_owned);
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.knots")]
     knots -> Vec<f64> = s.inner.knots().to_vec();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.prices")]
     prices -> Vec<f64> = s.inner.prices().to_vec();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.day_count")]
     day_count -> String = s.inner.day_count().to_string();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.interp_style")]
     interp_style -> String = s.inner.interp_style().to_string();
-    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.extrapolation")]
     extrapolation -> String = s.inner.extrapolation().to_string();
+});
+
+py_py_getters!(PyPriceCurve("PriceCurve", module = "finstack_quant.core.market_data._curves.price") |s, py, 'py| {
+    base_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.base_date());
 });
 
 impl PyPriceCurve {

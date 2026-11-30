@@ -11,8 +11,7 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{extract_instrument, parse_label};
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{serde_repr, wire_methods};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
 use crate::bindings::module_utils::{extract_typed_or_serde, opt_py_to_serde, py_to_serde};
 use crate::bindings::pydoc::pydoc;
@@ -147,76 +146,40 @@ impl PyAttributionInputs {
             },
         })
     }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.market_t0")]
-    fn market_t0(&self) -> PyResult<PyMarketContext> {
-        MarketContext::try_from(self.inner.market_t0.clone())
-            .map(PyMarketContext::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.market_t1")]
-    fn market_t1(&self) -> PyResult<PyMarketContext> {
-        MarketContext::try_from(self.inner.market_t1.clone())
-            .map(PyMarketContext::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.as_of_t0")]
-    fn as_of_t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.options.as_of_t0)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.as_of_t1")]
-    fn as_of_t1<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.options.as_of_t1)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.method")]
-    fn method<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.options.method)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.config")]
-    fn config<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.options.config)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.model_params_t0")]
-    fn model_params_t0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.options.model_params_t0)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.credit_factor_model")]
-    fn credit_factor_model(&self) -> Option<PyCreditFactorModel> {
-        self.inner
-            .options
-            .credit_factor_model
-            .as_deref()
-            .cloned()
-            .map(PyCreditFactorModel::from_inner)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.credit_factor_detail_options")]
-    fn credit_factor_detail_options<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.options.credit_factor_detail_options)
-    }
-
-    #[getter]
-    #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionInputs.full_cross_attribution")]
-    fn full_cross_attribution(&self) -> bool {
-        self.inner.options.full_cross_attribution
-    }
 }
+
+py_getters!(PyAttributionInputs("AttributionInputs", module = "finstack_quant.attribution._entry") |s| {
+    market_t0 -> PyResult<PyMarketContext> = MarketContext::try_from(s.inner.market_t0.clone())
+        .map(PyMarketContext::from_inner)
+        .map_err(core_to_py);
+    market_t1 -> PyResult<PyMarketContext> = MarketContext::try_from(s.inner.market_t1.clone())
+        .map(PyMarketContext::from_inner)
+        .map_err(core_to_py);
+    credit_factor_model -> Option<PyCreditFactorModel> = s
+        .inner
+        .options
+        .credit_factor_model
+        .as_deref()
+        .cloned()
+        .map(PyCreditFactorModel::from_inner);
+    full_cross_attribution -> bool = s.inner.options.full_cross_attribution;
+});
+py_py_getters!(PyAttributionInputs("AttributionInputs", module = "finstack_quant.attribution._entry") |s, py, 'py| {
+    as_of_t0 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.options.as_of_t0);
+    as_of_t1 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.options.as_of_t1);
+});
+serde_getters!(
+    PyAttributionInputs(
+        "AttributionInputs",
+        module = "finstack_quant.attribution._entry"
+    ) | s
+        | {
+            method = &s.inner.options.method;
+            config = &s.inner.options.config;
+            model_params_t0 = &s.inner.options.model_params_t0;
+            credit_factor_detail_options = &s.inner.options.credit_factor_detail_options;
+        }
+);
 
 #[doc = pydoc!("finstack_quant.attribution._entry", "AttributionEnvelope")]
 #[pyclass(
@@ -314,14 +277,12 @@ pub(crate) fn pnl_bridge(
     let as_of_t0 = py_to_date(as_of_t0)?;
     let as_of_t1 = py_to_date(as_of_t1)?;
     let currency = extract_currency(target_currency)?;
-    let m0: &finstack_quant_core::market_data::context::MarketContext = market_t0;
-    let m1: &finstack_quant_core::market_data::context::MarketContext = market_t1;
     let pnl = py
         .detach(|| {
             finstack_quant_attribution::pnl_bridge(
                 &instrument,
-                m0,
-                m1,
+                market_t0,
+                market_t1,
                 as_of_t0,
                 as_of_t1,
                 currency,

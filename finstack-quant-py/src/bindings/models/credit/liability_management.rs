@@ -1,9 +1,8 @@
 //! Python bindings for `finstack_quant_models::credit::liability_management`.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::repr_support::py_bool;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::liability_management::{
@@ -26,38 +25,17 @@ pub struct PyExchangeOfferAnalysis {
     inner: ExchangeOfferAnalysis,
 }
 
-#[pymethods]
-impl PyExchangeOfferAnalysis {
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "ExchangeOfferAnalysis(exchange_type='{}', tender_total={}, delta_npv={}, \
-             tender_recommended={})",
-            self.exchange_type()?,
-            self.inner.tender_total,
-            self.inner.delta_npv,
-            py_bool(self.inner.tender_recommended)
-        ))
-    }
-}
+serde_repr!(PyExchangeOfferAnalysis, "ExchangeOfferAnalysis");
 
-py_getters!(PyExchangeOfferAnalysis |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.exchange_type")]
+py_getters!(PyExchangeOfferAnalysis("ExchangeOfferAnalysis", module = "finstack_quant.models.credit.liability_management") |s| {
     exchange_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.exchange_type);
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.old_npv")]
     old_npv -> f64 = s.inner.old_npv;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.new_npv")]
     new_npv -> f64 = s.inner.new_npv;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.consent_fee")]
     consent_fee -> f64 = s.inner.consent_fee;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.equity_sweetener_value")]
     equity_sweetener_value -> f64 = s.inner.equity_sweetener_value;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.tender_total")]
     tender_total -> f64 = s.inner.tender_total;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.delta_npv")]
     delta_npv -> f64 = s.inner.delta_npv;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.breakeven_recovery")]
     breakeven_recovery -> f64 = s.inner.breakeven_recovery;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis.tender_recommended")]
     tender_recommended -> bool = s.inner.tender_recommended;
 });
 
@@ -105,26 +83,13 @@ pub struct PyLeverageImpact {
     inner: LeverageImpact,
 }
 
-#[pymethods]
-impl PyLeverageImpact {
-    fn __repr__(&self) -> String {
-        format!(
-            "LeverageImpact(pre_leverage={}, post_leverage={}, leverage_reduction={})",
-            self.inner.pre_leverage, self.inner.post_leverage, self.inner.leverage_reduction
-        )
-    }
-}
+serde_repr!(PyLeverageImpact, "LeverageImpact");
 
-py_getters!(PyLeverageImpact |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LeverageImpact.pre_total_debt")]
+py_getters!(PyLeverageImpact("LeverageImpact", module = "finstack_quant.models.credit.liability_management") |s| {
     pre_total_debt -> f64 = s.inner.pre_total_debt;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LeverageImpact.post_total_debt")]
     post_total_debt -> f64 = s.inner.post_total_debt;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LeverageImpact.pre_leverage")]
     pre_leverage -> f64 = s.inner.pre_leverage;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LeverageImpact.post_leverage")]
     post_leverage -> f64 = s.inner.post_leverage;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LeverageImpact.leverage_reduction")]
     leverage_reduction -> f64 = s.inner.leverage_reduction;
 });
 
@@ -165,33 +130,15 @@ pub struct PyLmeAnalysis {
     inner: LmeAnalysis,
 }
 
-#[pymethods]
-impl PyLmeAnalysis {
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "LmeAnalysis(lme_type='{}', cost={}, notional_reduction={}, discount_capture={})",
-            self.lme_type()?,
-            self.inner.cost,
-            self.inner.notional_reduction,
-            self.inner.discount_capture
-        ))
-    }
-}
+serde_repr!(PyLmeAnalysis, "LmeAnalysis");
 
-py_getters!(PyLmeAnalysis |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.lme_type")]
+py_getters!(PyLmeAnalysis("LmeAnalysis", module = "finstack_quant.models.credit.liability_management") |s| {
     lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type);
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.cost")]
     cost -> f64 = s.inner.cost;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.notional_reduction")]
     notional_reduction -> f64 = s.inner.notional_reduction;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.discount_capture")]
     discount_capture -> f64 = s.inner.discount_capture;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.discount_capture_pct")]
     discount_capture_pct -> f64 = s.inner.discount_capture_pct;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.remaining_holder_impact_pct")]
     remaining_holder_impact_pct -> f64 = s.inner.remaining_holder_impact_pct;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeAnalysis.leverage_impact")]
     leverage_impact -> Option<PyLeverageImpact> = s
         .inner
         .leverage_impact
@@ -279,22 +226,17 @@ impl PyExchangeOffer {
     }
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.__repr__")]
     PyExchangeOffer,
     "ExchangeOffer"
 );
 
-py_getters!(PyExchangeOffer |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.old_pv")]
+py_getters!(PyExchangeOffer("ExchangeOffer", module = "finstack_quant.models.credit.liability_management") |s| {
     old_pv -> f64 = s.inner.old_pv;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.new_pv")]
     new_pv -> f64 = s.inner.new_pv;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.consent_fee")]
     consent_fee -> f64 = s.inner.consent_fee;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.equity_sweetener_value")]
     equity_sweetener_value -> f64 = s.inner.equity_sweetener_value;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOffer.exchange_type")]
     exchange_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.exchange_type);
 });
 
@@ -342,22 +284,17 @@ impl PyLmeTerms {
     }
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.__repr__")]
     PyLmeTerms,
     "LmeTerms"
 );
 
-py_getters!(PyLmeTerms |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.lme_type")]
+py_getters!(PyLmeTerms("LmeTerms", module = "finstack_quant.models.credit.liability_management") |s| {
     lme_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.lme_type);
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.notional")]
     notional -> f64 = s.inner.notional;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.repurchase_price_pct")]
     repurchase_price_pct -> f64 = s.inner.repurchase_price_pct;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.opt_acceptance_pct")]
     opt_acceptance_pct -> f64 = s.inner.opt_acceptance_pct;
-    #[doc = pydoc!("finstack_quant.models.credit.liability_management", "LmeTerms.ebitda")]
     ebitda -> Option<f64> = s.inner.ebitda;
 });
 

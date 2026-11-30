@@ -1,6 +1,6 @@
 //! Python bindings for `finstack_quant_core::types`.
 
-use crate::bindings::macros::{label_enum, typed_or_label, wire_methods};
+use crate::bindings::macros::{label_enum, py_getters, serde_repr, typed_or_label, wire_methods};
 use crate::errors::{core_to_py, type_error};
 use finstack_quant_core::types::{Attributes, Bps, CreditRating, Rate};
 use pyo3::IntoPyObjectExt;
@@ -175,12 +175,9 @@ impl PyRate {
     }
 }
 
-crate::bindings::macros::py_getters!(PyRate |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Rate.as_decimal")]
+py_getters!(PyRate("Rate", module = "finstack_quant.core.types") |s| {
     as_decimal -> f64 = s.inner.as_decimal();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Rate.as_percent")]
     as_percent -> PyResult<f64> = s.inner.as_percent().map_err(core_to_py);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Rate.as_bp")]
     as_bp -> PyResult<f64> = s.inner.as_bp().map_err(core_to_py);
 });
 
@@ -324,14 +321,10 @@ impl PyBps {
     }
 }
 
-crate::bindings::macros::py_getters!(PyBps |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Bps.as_decimal")]
+py_getters!(PyBps("Bps", module = "finstack_quant.core.types") |s| {
     as_decimal -> f64 = s.inner.as_decimal();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Bps.as_bp")]
     as_bp -> i32 = s.inner.as_bp();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Bps.as_percent")]
     as_percent -> f64 = s.inner.as_percent();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Bps.as_rate")]
     as_rate -> PyRate = PyRate::from_inner(s.inner.as_rate());
 });
 
@@ -561,21 +554,14 @@ impl PyAttributes {
         self.inner.contains_meta_key(key)
     }
 
-    fn __repr__(&self) -> String {
-        format!(
-            "Attributes(tags={:?}, meta={:?})",
-            self.tags(),
-            self.items()
-        )
-    }
-
     fn __len__(&self) -> usize {
         self.inner.meta.len()
     }
 }
 
-crate::bindings::macros::py_getters!(PyAttributes |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Attributes.tags")]
+serde_repr!(PyAttributes, "Attributes");
+
+py_getters!(PyAttributes("Attributes", module = "finstack_quant.core.types") |s| {
     tags -> Vec<String> = s.inner.tags.iter().cloned().collect();
 });
 

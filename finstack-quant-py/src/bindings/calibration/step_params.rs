@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 macro_rules! define_step_params {
-    ($($name:ident => $native:ident, $variant:ident, $py_name:literal, $constructor_doc:literal;)*) => {
+    ($($name:ident => $native:ident, $variant:ident, $py_name:literal;)*) => {
         $(
             #[doc = pydoc!("finstack_quant.calibration._step_params", $py_name)]
             #[pyclass(name = $py_name, module = "finstack_quant.calibration", frozen, skip_from_py_object)]
@@ -21,7 +21,7 @@ macro_rules! define_step_params {
 
             #[pymethods]
             impl $name {
-                #[doc = pydoc!("finstack_quant.calibration._step_params", $constructor_doc)]
+                #[doc = pydoc!("finstack_quant.calibration._step_params", concat!($py_name, ".__init__"))]
                 #[new]
                 #[pyo3(signature = (**fields))]
                 fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
@@ -57,17 +57,17 @@ macro_rules! define_step_params {
 }
 
 define_step_params! {
-    PyDiscountCurveParams => DiscountCurveParams, Discount, "DiscountCurveParams", "DiscountCurveParams.__init__";
-    PyForwardCurveParams => ForwardCurveParams, Forward, "ForwardCurveParams", "ForwardCurveParams.__init__";
-    PyHazardCurveParams => HazardCurveParams, Hazard, "HazardCurveParams", "HazardCurveParams.__init__";
-    PyInflationCurveParams => InflationCurveParams, Inflation, "InflationCurveParams", "InflationCurveParams.__init__";
-    PyVolSurfaceParams => VolSurfaceParams, VolSurface, "VolSurfaceParams", "VolSurfaceParams.__init__";
-    PySwaptionVolParams => SwaptionVolParams, SwaptionVol, "SwaptionVolParams", "SwaptionVolParams.__init__";
-    PyBaseCorrelationParams => BaseCorrelationParams, BaseCorrelation, "BaseCorrelationParams", "BaseCorrelationParams.__init__";
-    PyStudentTParams => StudentTParams, StudentT, "StudentTParams", "StudentTParams.__init__";
-    PyHullWhiteStepParams => HullWhiteStepParams, HullWhite, "HullWhiteStepParams", "HullWhiteStepParams.__init__";
-    PyCapFloorHullWhiteStepParams => CapFloorHullWhiteStepParams, CapFloorHullWhite, "CapFloorHullWhiteStepParams", "CapFloorHullWhiteStepParams.__init__";
-    PySviSurfaceParams => SviSurfaceParams, SviSurface, "SviSurfaceParams", "SviSurfaceParams.__init__";
-    PyXccyBasisParams => XccyBasisParams, XccyBasis, "XccyBasisParams", "XccyBasisParams.__init__";
-    PyParametricCurveParams => ParametricCurveParams, Parametric, "ParametricCurveParams", "ParametricCurveParams.__init__";
+    PyDiscountCurveParams => DiscountCurveParams, Discount, "DiscountCurveParams";
+    PyForwardCurveParams => ForwardCurveParams, Forward, "ForwardCurveParams";
+    PyHazardCurveParams => HazardCurveParams, Hazard, "HazardCurveParams";
+    PyInflationCurveParams => InflationCurveParams, Inflation, "InflationCurveParams";
+    PyVolSurfaceParams => VolSurfaceParams, VolSurface, "VolSurfaceParams";
+    PySwaptionVolParams => SwaptionVolParams, SwaptionVol, "SwaptionVolParams";
+    PyBaseCorrelationParams => BaseCorrelationParams, BaseCorrelation, "BaseCorrelationParams";
+    PyStudentTParams => StudentTParams, StudentT, "StudentTParams";
+    PyHullWhiteStepParams => HullWhiteStepParams, HullWhite, "HullWhiteStepParams";
+    PyCapFloorHullWhiteStepParams => CapFloorHullWhiteStepParams, CapFloorHullWhite, "CapFloorHullWhiteStepParams";
+    PySviSurfaceParams => SviSurfaceParams, SviSurface, "SviSurfaceParams";
+    PyXccyBasisParams => XccyBasisParams, XccyBasis, "XccyBasisParams";
+    PyParametricCurveParams => ParametricCurveParams, Parametric, "ParametricCurveParams";
 }

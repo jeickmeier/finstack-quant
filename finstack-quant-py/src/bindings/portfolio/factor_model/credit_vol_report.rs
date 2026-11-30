@@ -6,7 +6,9 @@ use finstack_quant_portfolio::factor_model::{
 };
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::models::factor::credit::PyCreditFactorModel;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::portfolio_to_py;
@@ -31,27 +33,26 @@ impl PyLevelVolContribution {
     }
 }
 
-#[pymethods]
-impl PyLevelVolContribution {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution.by_bucket")]
-    #[getter]
-    fn by_bucket<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+wire_methods!(
+    PyLevelVolContribution,
+    LevelVolContribution,
+    "LevelVolContribution",
+    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+);
+py_getters!(PyLevelVolContribution("LevelVolContribution", module = "finstack_quant.portfolio._factor_model.credit_vol_report") |s| {
+    level_name -> String = s.inner.level_name.clone();
+    total -> f64 = s.inner.total;
+});
+py_py_getters!(PyLevelVolContribution("LevelVolContribution", module = "finstack_quant.portfolio._factor_model.credit_vol_report") |s, py, 'py| {
+    by_bucket -> PyResult<Bound<'py, PyDict>> = {
         let d = PyDict::new(py);
-        for (k, v) in &self.inner.by_bucket {
+        for (k, v) in &s.inner.by_bucket {
             d.set_item(k, v)?;
         }
         Ok(d)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "LevelVolContribution(level_name={:?}, total={}, buckets={})",
-            self.inner.level_name,
-            self.inner.total,
-            self.inner.by_bucket.len(),
-        )
-    }
-}
+    };
+});
+serde_repr!(PyLevelVolContribution, "LevelVolContribution");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution")]
 #[pyclass(
@@ -71,18 +72,19 @@ impl PyPositionVolContribution {
     }
 }
 
-#[pymethods]
-impl PyPositionVolContribution {
-    fn __repr__(&self) -> String {
-        format!(
-            "PositionVolContribution(position_id={:?}, factor_total={}, idiosyncratic={}, total={})",
-            self.inner.position_id.as_str(),
-            self.inner.factor_total,
-            self.inner.idiosyncratic,
-            self.inner.total,
-        )
-    }
-}
+wire_methods!(
+    PyPositionVolContribution,
+    PositionVolContribution,
+    "PositionVolContribution",
+    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+);
+py_getters!(PyPositionVolContribution("PositionVolContribution", module = "finstack_quant.portfolio._factor_model.credit_vol_report") |s| {
+    position_id -> String = s.inner.position_id.as_str().to_owned();
+    factor_total -> f64 = s.inner.factor_total;
+    idiosyncratic -> f64 = s.inner.idiosyncratic;
+    total -> f64 = s.inner.total;
+});
+serde_repr!(PyPositionVolContribution, "PositionVolContribution");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport")]
 #[pyclass(
@@ -96,12 +98,40 @@ pub(super) struct PyCreditVolReport {
     pub(crate) inner: CreditVolReport,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyCreditVolReport,
     CreditVolReport,
     "CreditVolReport",
     module = "finstack_quant.portfolio._factor_model.credit_vol_report"
 );
+py_getters!(PyCreditVolReport("CreditVolReport", module = "finstack_quant.portfolio._factor_model.credit_vol_report") |s| {
+    total -> f64 = s.inner.total;
+    generic -> f64 = s.inner.generic;
+    idiosyncratic_total -> f64 = s.inner.idiosyncratic_total;
+    by_level -> Vec<PyLevelVolContribution> = s
+        .inner
+        .by_level
+        .iter()
+        .cloned()
+        .map(PyLevelVolContribution::from_inner)
+        .collect();
+    by_position -> Option<Vec<PyPositionVolContribution>> = s.inner.by_position.as_ref().map(|rows| {
+        rows.iter()
+            .cloned()
+            .map(PyPositionVolContribution::from_inner)
+            .collect()
+    });
+});
+serde_getters!(
+    PyCreditVolReport(
+        "CreditVolReport",
+        module = "finstack_quant.portfolio._factor_model.credit_vol_report"
+    ) | s
+        | {
+            measure = &s.inner.measure;
+        }
+);
+serde_repr!(PyCreditVolReport, "CreditVolReport");
 
 impl PyCreditVolReport {
     fn from_inner(inner: CreditVolReport) -> Self {
@@ -111,34 +141,6 @@ impl PyCreditVolReport {
 
 #[pymethods]
 impl PyCreditVolReport {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.measure")]
-    #[getter]
-    fn measure<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        crate::bindings::json_bridge::serde_to_py(py, &self.inner.measure)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.by_level")]
-    #[getter]
-    fn by_level(&self) -> Vec<PyLevelVolContribution> {
-        self.inner
-            .by_level
-            .iter()
-            .cloned()
-            .map(PyLevelVolContribution::from_inner)
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.by_position")]
-    #[getter]
-    fn by_position(&self) -> Option<Vec<PyPositionVolContribution>> {
-        self.inner.by_position.as_ref().map(|rows| {
-            rows.iter()
-                .cloned()
-                .map(PyPositionVolContribution::from_inner)
-                .collect()
-        })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.to_level_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_level_table(&self) -> PyResult<PyArrowTable> {
@@ -170,16 +172,6 @@ impl PyCreditVolReport {
             .f64("total", totals)?
             .build()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CreditVolReport(total={}, generic={}, idiosyncratic_total={}, by_level={})",
-            self.inner.total,
-            self.inner.generic,
-            self.inner.idiosyncratic_total,
-            self.inner.by_level.len(),
-        )
-    }
 }
 
 impl PyCreditVolReport {
@@ -209,44 +201,3 @@ pub(super) fn build_credit_vol_report(
         .map(PyCreditVolReport::from_inner)
         .map_err(portfolio_to_py)
 }
-
-crate::bindings::macros::wire_methods!(
-    PyLevelVolContribution,
-    LevelVolContribution,
-    "LevelVolContribution",
-    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyPositionVolContribution,
-    PositionVolContribution,
-    "PositionVolContribution",
-    module = "finstack_quant.portfolio._factor_model.credit_vol_report"
-);
-
-crate::bindings::macros::py_getters!(PyLevelVolContribution |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution.level_name")]
-    level_name -> String = item.inner.level_name.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "LevelVolContribution.total")]
-    total -> f64 = item.inner.total;
-});
-
-crate::bindings::macros::py_getters!(PyPositionVolContribution |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.position_id")]
-    position_id -> String = item.inner.position_id.as_str().to_owned();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.factor_total")]
-    factor_total -> f64 = item.inner.factor_total;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.idiosyncratic")]
-    idiosyncratic -> f64 = item.inner.idiosyncratic;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "PositionVolContribution.total")]
-    total -> f64 = item.inner.total;
-});
-
-crate::bindings::macros::py_getters!(PyCreditVolReport |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.total")]
-    total -> f64 = item.inner.total;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.generic")]
-    generic -> f64 = item.inner.generic;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.credit_vol_report", "CreditVolReport.idiosyncratic_total")]
-    idiosyncratic_total -> f64 = item.inner.idiosyncratic_total;
-});

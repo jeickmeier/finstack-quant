@@ -8,8 +8,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::portfolio::attribution::PyReconciliationReport;
 use crate::errors::{core_to_py, portfolio_to_py};
 
@@ -31,46 +32,31 @@ wire_methods!(
     "FiAttributionResult",
     module = "finstack_quant.portfolio._fi_attribution"
 );
-
-py_getters!(PyFiAttributionResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.portfolio_return")]
+py_getters!(PyFiAttributionResult("FiAttributionResult", module = "finstack_quant.portfolio._fi_attribution") |s| {
     portfolio_return -> f64 = s.inner.portfolio_return;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.benchmark_return")]
     benchmark_return -> f64 = s.inner.benchmark_return;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.active_return")]
     active_return -> f64 = s.inner.active_return;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.total_allocation")]
     total_allocation -> f64 = s.inner.total_allocation;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.total_active_carry")]
     total_active_carry -> f64 = s.inner.total_active_carry;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.total_active_treasury")]
     total_active_treasury -> f64 = s.inner.total_active_treasury;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.total_active_spread")]
     total_active_spread -> f64 = s.inner.total_active_spread;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.total_residual")]
     total_residual -> f64 = s.inner.total_residual;
 });
+serde_getters!(
+    PyFiAttributionResult(
+        "FiAttributionResult",
+        module = "finstack_quant.portfolio._fi_attribution"
+    ) | s
+        | {
+            sectors = &s.inner.sectors;
+            portfolio_components = &s.inner.portfolio_components;
+            benchmark_components = &s.inner.benchmark_components;
+        }
+);
+serde_repr!(PyFiAttributionResult, "FiAttributionResult");
 
 #[pymethods]
 impl PyFiAttributionResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.sectors")]
-    #[getter]
-    fn sectors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.sectors)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.portfolio_components")]
-    #[getter]
-    fn portfolio_components<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.portfolio_components)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.benchmark_components")]
-    #[getter]
-    fn benchmark_components<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.benchmark_components)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionResult.reconciliation_check")]
     #[pyo3(text_signature = "($self, tolerance)")]
     fn reconciliation_check(&self, tolerance: f64) -> PyResult<PyReconciliationReport> {
@@ -78,14 +64,6 @@ impl PyFiAttributionResult {
             .reconciliation_check(tolerance)
             .map(|inner| PyReconciliationReport { inner })
             .map_err(portfolio_to_py)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FiAttributionResult(sectors={}, active_return={})",
-            self.inner.sectors.len(),
-            self.inner.active_return,
-        )
     }
 }
 
@@ -119,48 +97,27 @@ wire_methods!(
     "FiCarinoLinkedResult",
     module = "finstack_quant.portfolio._fi_attribution"
 );
-
-py_getters!(PyFiCarinoLinkedResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.portfolio_return_compounded")]
+py_getters!(PyFiCarinoLinkedResult("FiCarinoLinkedResult", module = "finstack_quant.portfolio._fi_attribution") |s| {
     portfolio_return_compounded -> f64 = s.inner.portfolio_return_compounded;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.benchmark_return_compounded")]
     benchmark_return_compounded -> f64 = s.inner.benchmark_return_compounded;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.active_return_compounded")]
     active_return_compounded -> f64 = s.inner.active_return_compounded;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.linked_allocation")]
     linked_allocation -> f64 = s.inner.linked_allocation;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.linked_active_carry")]
     linked_active_carry -> f64 = s.inner.linked_active_carry;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.linked_active_treasury")]
     linked_active_treasury -> f64 = s.inner.linked_active_treasury;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.linked_active_spread")]
     linked_active_spread -> f64 = s.inner.linked_active_spread;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.linked_residual")]
     linked_residual -> f64 = s.inner.linked_residual;
 });
-
-#[pymethods]
-impl PyFiCarinoLinkedResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.periods")]
-    #[getter]
-    fn periods<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.periods)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiCarinoLinkedResult.linked_sectors")]
-    #[getter]
-    fn linked_sectors<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.linked_sectors)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FiCarinoLinkedResult(periods={}, sectors={})",
-            self.inner.periods.len(),
-            self.inner.linked_sectors.len(),
-        )
-    }
-}
+serde_getters!(
+    PyFiCarinoLinkedResult(
+        "FiCarinoLinkedResult",
+        module = "finstack_quant.portfolio._fi_attribution"
+    ) | s
+        | {
+            periods = &s.inner.periods;
+            linked_sectors = &s.inner.linked_sectors;
+        }
+);
+serde_repr!(PyFiCarinoLinkedResult, "FiCarinoLinkedResult");
 
 impl PyFiCarinoLinkedResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

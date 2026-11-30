@@ -10,8 +10,9 @@ use pyo3::types::{PyAny, PyModule};
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult")]
@@ -26,57 +27,33 @@ pub struct PyFactorBrinsonResult {
     pub(crate) inner: finstack_quant_portfolio::factor_brinson::FactorBrinsonResult,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyFactorBrinsonResult,
     finstack_quant_portfolio::factor_brinson::FactorBrinsonResult,
     "FactorBrinsonResult",
     module = "finstack_quant.portfolio._factor_brinson"
 );
+py_getters!(PyFactorBrinsonResult("FactorBrinsonResult", module = "finstack_quant.portfolio._factor_brinson") |s| {
+    portfolio_return -> f64 = s.inner.portfolio_return;
+    benchmark_return -> f64 = s.inner.benchmark_return;
+    active_return -> f64 = s.inner.active_return;
+    allocation -> f64 = s.inner.allocation;
+    selection -> f64 = s.inner.selection;
+});
+serde_getters!(
+    PyFactorBrinsonResult(
+        "FactorBrinsonResult",
+        module = "finstack_quant.portfolio._factor_brinson"
+    ) | s
+        | {
+            factor_contributions = &s.inner.factor_contributions;
+            asset_contributions = &s.inner.asset_contributions;
+        }
+);
+serde_repr!(PyFactorBrinsonResult, "FactorBrinsonResult");
 
 #[pymethods]
 impl PyFactorBrinsonResult {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.portfolio_return")]
-    #[getter]
-    fn portfolio_return(&self) -> f64 {
-        self.inner.portfolio_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.benchmark_return")]
-    #[getter]
-    fn benchmark_return(&self) -> f64 {
-        self.inner.benchmark_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.active_return")]
-    #[getter]
-    fn active_return(&self) -> f64 {
-        self.inner.active_return
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.allocation")]
-    #[getter]
-    fn allocation(&self) -> f64 {
-        self.inner.allocation
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.selection")]
-    #[getter]
-    fn selection(&self) -> f64 {
-        self.inner.selection
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.factor_contributions")]
-    #[getter]
-    fn factor_contributions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.factor_contributions)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.asset_contributions")]
-    #[getter]
-    fn asset_contributions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.asset_contributions)
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_brinson", "FactorBrinsonResult.to_asset_contributions_table")]
     fn to_asset_contributions_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(
@@ -84,15 +61,6 @@ impl PyFactorBrinsonResult {
                 .inner
                 .to_asset_contributions_table()
                 .map_err(core_to_py)?,
-        )
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FactorBrinsonResult(factors={}, assets={}, active_return={})",
-            self.inner.factor_contributions.len(),
-            self.inner.asset_contributions.len(),
-            self.inner.active_return,
         )
     }
 }

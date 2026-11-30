@@ -52,18 +52,11 @@ impl PySimmCurvatureSensitivity {
     }
 }
 
-py_getters!(PySimmCurvatureSensitivity |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im_curvature", "SimmCurvatureSensitivity.bucket")]
+py_getters!(PySimmCurvatureSensitivity("SimmCurvatureSensitivity", module = "finstack_quant.margin._im_curvature") |s| {
     bucket -> &str = &s.inner.bucket;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im_curvature", "SimmCurvatureSensitivity.factor")]
     factor -> &str = &s.inner.factor;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im_curvature", "SimmCurvatureSensitivity.risk_tenor")]
     risk_tenor -> Option<&str> = s.inner.risk_tenor.as_deref();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im_curvature", "SimmCurvatureSensitivity.expiry_tenor")]
     expiry_tenor -> &str = &s.inner.expiry_tenor;
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im_curvature", "SimmCurvatureSensitivity.risk_class")]
     risk_class -> String = s.inner.risk_class.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im_curvature", "SimmCurvatureSensitivity.volatility_weighted_vega")]
     volatility_weighted_vega -> f64 = s.inner.volatility_weighted_vega;
 });

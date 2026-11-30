@@ -6,7 +6,7 @@
 //! compute-on-construct value objects).
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::core_to_py;
 use finstack_quant_core::currency::Currency;
@@ -29,18 +29,16 @@ pub struct PyMarginUtilization {
     inner: finstack_quant_margin::metrics::MarginUtilization,
 }
 
+serde_repr!(PyMarginUtilization, "MarginUtilization");
 wire_methods!(
     PyMarginUtilization,
     finstack_quant_margin::metrics::MarginUtilization,
     "MarginUtilization",
     module = "finstack_quant.margin._metrics"
 );
-py_getters!(PyMarginUtilization |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.posted")]
+py_getters!(PyMarginUtilization("MarginUtilization", module = "finstack_quant.margin._metrics") |s| {
     posted -> f64 = s.inner.posted.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.required")]
     required -> f64 = s.inner.required.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.ratio")]
     ratio -> f64 = s.inner.ratio;
 });
 
@@ -66,16 +64,6 @@ impl PyMarginUtilization {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization.shortfall")]
     fn shortfall(&self) -> PyResult<f64> {
         Ok(self.inner.shortfall().map_err(core_to_py)?.amount())
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "MarginUtilization(posted={:.2}, required={:.2}, ratio={:.4}, adequate={})",
-            self.inner.posted.amount(),
-            self.inner.required.amount(),
-            self.inner.ratio,
-            crate::bindings::repr_support::py_bool(self.inner.is_adequate())
-        )
     }
 }
 
@@ -112,18 +100,16 @@ pub struct PyExcessCollateral {
     inner: finstack_quant_margin::metrics::ExcessCollateral,
 }
 
+serde_repr!(PyExcessCollateral, "ExcessCollateral");
 wire_methods!(
     PyExcessCollateral,
     finstack_quant_margin::metrics::ExcessCollateral,
     "ExcessCollateral",
     module = "finstack_quant.margin._metrics"
 );
-py_getters!(PyExcessCollateral |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.collateral_value")]
+py_getters!(PyExcessCollateral("ExcessCollateral", module = "finstack_quant.margin._metrics") |s| {
     collateral_value -> f64 = s.inner.collateral_value.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.required_value")]
     required_value -> f64 = s.inner.required_value.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.excess")]
     excess -> f64 = s.inner.excess.amount();
 });
 
@@ -154,16 +140,6 @@ impl PyExcessCollateral {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral.excess_percentage")]
     fn excess_percentage(&self) -> f64 {
         self.inner.excess_percentage()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ExcessCollateral(collateral_value={:.2}, required_value={:.2}, excess={:.2}, excess_percentage={:.4})",
-            self.inner.collateral_value.amount(),
-            self.inner.required_value.amount(),
-            self.inner.excess.amount(),
-            self.inner.excess_percentage()
-        )
     }
 }
 
@@ -204,20 +180,17 @@ pub struct PyMarginFundingCost {
     inner: finstack_quant_margin::metrics::MarginFundingCost,
 }
 
+serde_repr!(PyMarginFundingCost, "MarginFundingCost");
 wire_methods!(
     PyMarginFundingCost,
     finstack_quant_margin::metrics::MarginFundingCost,
     "MarginFundingCost",
     module = "finstack_quant.margin._metrics"
 );
-py_getters!(PyMarginFundingCost |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.margin_posted")]
+py_getters!(PyMarginFundingCost("MarginFundingCost", module = "finstack_quant.margin._metrics") |s| {
     margin_posted -> f64 = s.inner.margin_posted.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.funding_rate")]
     funding_rate -> f64 = s.inner.funding_rate;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.collateral_rate")]
     collateral_rate -> f64 = s.inner.collateral_rate;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost.annual_cost")]
     annual_cost -> f64 = s.inner.annual_cost.amount();
 });
 
@@ -258,16 +231,6 @@ impl PyMarginFundingCost {
             .map(|cost| cost.amount())
             .map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "MarginFundingCost(margin_posted={:.2}, funding_rate={:.4}, collateral_rate={:.4}, annual_cost={:.2})",
-            self.inner.margin_posted.amount(),
-            self.inner.funding_rate,
-            self.inner.collateral_rate,
-            self.inner.annual_cost.amount()
-        )
-    }
 }
 
 impl PyMarginFundingCost {
@@ -303,18 +266,16 @@ pub struct PyHaircut01 {
     inner: finstack_quant_margin::metrics::Haircut01,
 }
 
+serde_repr!(PyHaircut01, "Haircut01");
 wire_methods!(
     PyHaircut01,
     finstack_quant_margin::metrics::Haircut01,
     "Haircut01",
     module = "finstack_quant.margin._metrics"
 );
-py_getters!(PyHaircut01 |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.collateral_value")]
+py_getters!(PyHaircut01("Haircut01", module = "finstack_quant.margin._metrics") |s| {
     collateral_value -> f64 = s.inner.collateral_value.amount();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.current_haircut")]
     current_haircut -> f64 = s.inner.current_haircut;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.pv_change")]
     pv_change -> f64 = s.inner.pv_change.amount();
 });
 
@@ -335,15 +296,6 @@ impl PyHaircut01 {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01.haircut_bp")]
     fn haircut_bp(&self) -> f64 {
         self.inner.haircut_bp()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "Haircut01(collateral_value={:.2}, current_haircut={:.4}, pv_change={:.2})",
-            self.inner.collateral_value.amount(),
-            self.inner.current_haircut,
-            self.inner.pv_change.amount()
-        )
     }
 }
 

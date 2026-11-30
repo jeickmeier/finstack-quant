@@ -46,22 +46,14 @@ impl PyOlsResult {
     }
 }
 
-crate::bindings::macros::py_getters!(PyOlsResult |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.coefficients")]
+crate::bindings::macros::py_getters!(PyOlsResult("OlsResult", module = "finstack_quant.core.math.stats") |s| {
     coefficients -> Vec<f64> = s.inner.coefficients.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.intercept")]
     intercept -> Option<f64> = s.inner.intercept;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.r_squared")]
     r_squared -> f64 = s.inner.r_squared;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.adj_r_squared")]
     adj_r_squared -> f64 = s.inner.adj_r_squared;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.residual_std_error")]
     residual_std_error -> f64 = s.inner.residual_std_error;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.residuals")]
     residuals -> Vec<f64> = s.inner.residuals.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.n_obs")]
     n_obs -> usize = s.inner.n_obs;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "OlsResult.n_features")]
     n_features -> usize = s.inner.n_features;
 });
 

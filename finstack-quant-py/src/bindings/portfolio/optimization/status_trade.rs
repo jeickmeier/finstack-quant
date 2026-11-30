@@ -4,7 +4,7 @@ use pyo3::types::PyType;
 use finstack_quant_portfolio::optimization::{OptimizationStatus, TradeSpec};
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
 use super::enums::{PyTradeDirection, PyTradeType};
@@ -55,26 +55,23 @@ impl PyOptimizationStatus {
     fn error(_cls: &Bound<'_, PyType>, message: String) -> Self {
         Self::from_inner(OptimizationStatus::Error { message })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.kind")]
-    #[getter]
-    fn kind(&self) -> PyResult<String> {
-        crate::bindings::extract::tag(&self.inner)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.message")]
-    #[getter]
-    fn message(&self) -> Option<String> {
-        match &self.inner {
-            OptimizationStatus::Error { message } => Some(message.clone()),
-            _ => None,
-        }
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!("OptimizationStatus.{}(...)", self.kind()?))
-    }
 }
+
+wire_methods!(
+    PyOptimizationStatus,
+    OptimizationStatus,
+    "OptimizationStatus",
+    module = "finstack_quant.portfolio._optimization.status_trade"
+);
+py_getters!(PyOptimizationStatus("OptimizationStatus", module = "finstack_quant.portfolio._optimization.status_trade") |s| {
+    kind -> PyResult<String> = crate::bindings::extract::tag(&s.inner);
+    message -> Option<String> = match &s.inner {
+        OptimizationStatus::Error { message } => Some(message.clone()),
+        _ => None,
+    };
+    is_feasible -> bool = s.inner.is_feasible();
+});
+serde_repr!(PyOptimizationStatus, "OptimizationStatus", variant);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec")]
 #[pyclass(
@@ -94,34 +91,28 @@ impl PyTradeSpec {
     }
 }
 
-#[pymethods]
-impl PyTradeSpec {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.trade_type")]
-    #[getter]
-    fn trade_type(&self) -> PyTradeType {
-        PyTradeType {
-            inner: self.inner.trade_type,
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.direction")]
-    #[getter]
-    fn direction(&self) -> PyTradeDirection {
-        PyTradeDirection {
-            inner: self.inner.direction,
-        }
-    }
-
-    fn __repr__(&self) -> PyResult<String> {
-        Ok(format!(
-            "TradeSpec(position_id={:?}, instrument_id={:?}, direction={:?}, delta_quantity={})",
-            self.inner.position_id.as_str(),
-            self.inner.instrument_id,
-            crate::bindings::extract::label(&self.inner.direction)?,
-            self.inner.delta_quantity,
-        ))
-    }
-}
+wire_methods!(
+    PyTradeSpec,
+    TradeSpec,
+    "TradeSpec",
+    module = "finstack_quant.portfolio._optimization.status_trade"
+);
+py_getters!(PyTradeSpec("TradeSpec", module = "finstack_quant.portfolio._optimization.status_trade") |s| {
+    trade_type -> PyTradeType = PyTradeType {
+        inner: s.inner.trade_type,
+    };
+    direction -> PyTradeDirection = PyTradeDirection {
+        inner: s.inner.direction,
+    };
+    position_id -> String = s.inner.position_id.as_str().to_owned();
+    instrument_id -> String = s.inner.instrument_id.clone();
+    current_quantity -> f64 = s.inner.current_quantity;
+    target_quantity -> f64 = s.inner.target_quantity;
+    delta_quantity -> f64 = s.inner.delta_quantity;
+    current_weight -> f64 = s.inner.current_weight;
+    target_weight -> f64 = s.inner.target_weight;
+});
+serde_repr!(PyTradeSpec, "TradeSpec");
 
 impl PyTradeSpec {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
@@ -134,39 +125,3 @@ tabular_methods!(
     "TradeSpec",
     module = "finstack_quant.portfolio._optimization.status_trade"
 );
-
-crate::bindings::macros::wire_methods!(
-    PyOptimizationStatus,
-    OptimizationStatus,
-    "OptimizationStatus",
-    module = "finstack_quant.portfolio._optimization.status_trade"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyTradeSpec,
-    TradeSpec,
-    "TradeSpec",
-    module = "finstack_quant.portfolio._optimization.status_trade"
-);
-
-crate::bindings::macros::py_getters!(PyOptimizationStatus |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "OptimizationStatus.is_feasible")]
-    is_feasible -> bool = item.inner.is_feasible();
-});
-
-crate::bindings::macros::py_getters!(PyTradeSpec |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.position_id")]
-    position_id -> String = item.inner.position_id.as_str().to_owned();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.instrument_id")]
-    instrument_id -> String = item.inner.instrument_id.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.current_quantity")]
-    current_quantity -> f64 = item.inner.current_quantity;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.target_quantity")]
-    target_quantity -> f64 = item.inner.target_quantity;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.delta_quantity")]
-    delta_quantity -> f64 = item.inner.delta_quantity;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.current_weight")]
-    current_weight -> f64 = item.inner.current_weight;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._optimization.status_trade", "TradeSpec.target_weight")]
-    target_weight -> f64 = item.inner.target_weight;
-});

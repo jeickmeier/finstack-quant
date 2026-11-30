@@ -53,12 +53,9 @@ crate::bindings::macros::serde_repr!(
     "RatingFactorTable"
 );
 
-py_getters!(PyRatingFactorTable |s| {
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.agency")]
+py_getters!(PyRatingFactorTable("RatingFactorTable", module = "finstack_quant.models.credit._rating") |s| {
     agency -> String = s.inner.agency().to_string();
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.methodology")]
     methodology -> String = s.inner.methodology().to_string();
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.default_factor")]
     default_factor -> f64 = s.inner.default_factor();
 });
 

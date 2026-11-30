@@ -6,7 +6,7 @@
 //! pricing). Quote preparation and fitting live in `finstack_quant.calibration`.
 
 use crate::bindings::core::market_data::curves::PyDiscountCurve;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::rates::hull_white::{self, HullWhiteCalibrationParams, HullWhiteParams};
@@ -91,19 +91,11 @@ impl PyHullWhiteParams {
     fn bond_vol(&self, t: f64, expiry: f64, maturity: f64) -> PyResult<f64> {
         self.inner.bond_vol(t, expiry, maturity).map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "HullWhiteParams(kappa={:?}, times={:?}, values={:?})",
-            self.inner.kappa,
-            self.inner.get_times(),
-            self.inner.get_values()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyHullWhiteParams |s| {
-    #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams.kappa")]
+serde_repr!(PyHullWhiteParams, "HullWhiteParams");
+
+py_getters!(PyHullWhiteParams("HullWhiteParams", module = "finstack_quant.models.rates.hull_white") |s| {
     kappa -> f64 = s.inner.kappa;
 });
 

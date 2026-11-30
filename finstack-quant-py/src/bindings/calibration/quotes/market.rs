@@ -6,9 +6,8 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::scalars::extract_market_scalar;
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::extract_basis_points;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::wire_methods;
+use crate::bindings::extract::{self, extract_basis_points};
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::module_utils::{py_to_json_value, py_to_serde};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -77,44 +76,30 @@ impl PyInflationQuote {
         .map_err(core_to_py)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.type")]
+    #[doc = pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.type")]
     #[getter]
     #[pyo3(name = "type")]
-    fn quote_type(&self) -> &'static str {
-        match self.inner {
-            InflationQuote::InflationSwap { .. } => "inflation_swap",
-            InflationQuote::YoYInflationSwap { .. } => "yoy_inflation_swap",
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.maturity")]
-    #[getter]
-    fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.maturity())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.frequency")]
-    #[getter]
-    fn frequency(&self) -> Option<String> {
-        match &self.inner {
-            InflationQuote::InflationSwap { .. } => None,
-            InflationQuote::YoYInflationSwap { frequency, .. } => Some(frequency.to_string()),
-        }
+    fn quote_type(&self) -> PyResult<String> {
+        extract::tag(&self.inner)
     }
 }
 
-crate::bindings::macros::py_getters!(PyInflationQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.id")]
+py_getters!(PyInflationQuote("InflationQuote", module = "finstack_quant.calibration._quotes.market") |s| {
     id -> String = s.inner.id().as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.rate")]
     rate -> f64 = s.inner.rate();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.index")]
     index -> String = s.inner.index().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "InflationQuote.convention")]
     convention -> String = s.inner.convention().to_string();
+    frequency -> Option<String> = match &s.inner {
+        InflationQuote::InflationSwap { .. } => None,
+        InflationQuote::YoYInflationSwap { frequency, .. } => Some(frequency.to_string()),
+    };
 });
 
-crate::bindings::macros::serde_repr!(PyInflationQuote, "InflationQuote");
+py_py_getters!(PyInflationQuote("InflationQuote", module = "finstack_quant.calibration._quotes.market") |s, py, 'py| {
+    maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity());
+});
+
+serde_repr!(PyInflationQuote, "InflationQuote");
 
 wire_methods!(
     PyInflationQuote,
@@ -160,26 +145,26 @@ impl PyXccyQuote {
         .map(|inner| Self { inner })
         .map_err(core_to_py)
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.far_pillar")]
-    #[getter]
-    fn far_pillar<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.far_pillar)
-    }
 }
 
-crate::bindings::macros::py_getters!(PyXccyQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.id")]
+py_getters!(PyXccyQuote("XccyQuote", module = "finstack_quant.calibration._quotes.market") |s| {
     id -> String = s.inner.id.as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.convention")]
     convention -> String = s.inner.convention.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.basis_spread_bp")]
     basis_spread_bp -> f64 = s.inner.basis_spread_bp;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "XccyQuote.spot_fx")]
     spot_fx -> Option<f64> = s.inner.spot_fx;
 });
 
-crate::bindings::macros::serde_repr!(PyXccyQuote, "XccyQuote");
+serde_getters!(
+    PyXccyQuote(
+        "XccyQuote",
+        module = "finstack_quant.calibration._quotes.market"
+    ) | s
+        | {
+            far_pillar = &s.inner.far_pillar;
+        }
+);
+
+serde_repr!(PyXccyQuote, "XccyQuote");
 
 wire_methods!(
     PyXccyQuote,
@@ -211,38 +196,33 @@ impl PyCdsTrancheQuote {
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.maturity")]
-    #[getter]
-    fn maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.maturity)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.convention")]
-    #[getter]
-    fn convention<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.convention)
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCdsTrancheQuote |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.id")]
+py_getters!(PyCdsTrancheQuote("CdsTrancheQuote", module = "finstack_quant.calibration._quotes.market") |s| {
     id -> String = s.inner.id.as_str().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.index")]
     index -> String = s.inner.index.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.series")]
     series -> u16 = s.inner.series;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.attachment")]
     attachment -> f64 = s.inner.attachment;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.detachment")]
     detachment -> f64 = s.inner.detachment;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.upfront_pct")]
     upfront_pct -> f64 = s.inner.upfront_pct;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "CdsTrancheQuote.coupon_bp")]
     coupon_bp -> f64 = s.inner.coupon_bp;
 });
 
-crate::bindings::macros::serde_repr!(PyCdsTrancheQuote, "CdsTrancheQuote");
+py_py_getters!(PyCdsTrancheQuote("CdsTrancheQuote", module = "finstack_quant.calibration._quotes.market") |s, py, 'py| {
+    maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
+});
+
+serde_getters!(
+    PyCdsTrancheQuote(
+        "CdsTrancheQuote",
+        module = "finstack_quant.calibration._quotes.market"
+    ) | s
+        | {
+            convention = &s.inner.convention;
+        }
+);
+
+serde_repr!(PyCdsTrancheQuote, "CdsTrancheQuote");
 
 wire_methods!(
     PyCdsTrancheQuote,
@@ -284,18 +264,14 @@ impl PyFxSpotDatum {
     }
 }
 
-crate::bindings::macros::py_getters!(PyFxSpotDatum |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.id")]
+py_getters!(PyFxSpotDatum("FxSpotDatum", module = "finstack_quant.calibration._quotes.market") |s| {
     id -> String = s.inner.id.clone();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.from_")]
     from_ -> String = s.inner.from.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.to")]
     to -> String = s.inner.to.to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "FxSpotDatum.rate")]
     rate -> f64 = s.inner.rate;
 });
 
-crate::bindings::macros::serde_repr!(PyFxSpotDatum, "FxSpotDatum");
+serde_repr!(PyFxSpotDatum, "FxSpotDatum");
 
 wire_methods!(
     PyFxSpotDatum,
@@ -335,35 +311,24 @@ impl PyPriceDatum {
             },
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.value")]
-    #[getter]
-    fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        use finstack_quant_core::market_data::scalars::MarketScalarKind;
-        match self.inner.scalar.get_kind() {
-            MarketScalarKind::Unitless(value) => value.into_py_any(py),
-            MarketScalarKind::Price(money) => {
-                Ok(decimal_to_py(py, money.amount_decimal())?.unbind())
-            }
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.currency")]
-    #[getter]
-    fn currency(&self) -> Option<String> {
-        self.inner
-            .scalar
-            .get_price()
-            .map(|money| money.currency().to_string())
-    }
 }
 
-crate::bindings::macros::py_getters!(PyPriceDatum |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.market", "PriceDatum.id")]
+py_getters!(PyPriceDatum("PriceDatum", module = "finstack_quant.calibration._quotes.market") |s| {
     id -> String = s.inner.id.clone();
+    currency -> Option<String> = s.inner.scalar.get_price().map(|money| money.currency().to_string());
 });
 
-crate::bindings::macros::serde_repr!(PyPriceDatum, "PriceDatum");
+py_py_getters!(PyPriceDatum("PriceDatum", module = "finstack_quant.calibration._quotes.market") |s, py, 'py| {
+    value -> PyResult<Py<PyAny>> = {
+        use finstack_quant_core::market_data::scalars::MarketScalarKind;
+        match s.inner.scalar.get_kind() {
+            MarketScalarKind::Unitless(value) => value.into_py_any(py),
+            MarketScalarKind::Price(money) => Ok(decimal_to_py(py, money.amount_decimal())?.unbind()),
+        }
+    };
+});
+
+serde_repr!(PyPriceDatum, "PriceDatum");
 
 wire_methods!(
     PyPriceDatum,

@@ -11,7 +11,7 @@ use super::helpers::{CurveOptions, columns_to_arrow_table, extract_expiry_clock,
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_f64_vec;
 use crate::bindings::extract::parse_label;
-use crate::bindings::macros::{tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
 
 use crate::bindings::dataframe_utils::NumericSequence as VolInput;
@@ -127,57 +127,28 @@ impl PyVolSurface {
             inner: Arc::new(surface),
         })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.vols")]
-    #[getter]
-    fn vols(&self) -> Vec<Vec<f64>> {
-        let n_secondary = self.inner.secondary_values().len().max(1);
-        self.inner
-            .vols()
-            .chunks(n_secondary)
-            .map(<[f64]>::to_vec)
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.expiry_clock")]
-    #[getter]
-    fn expiry_clock(&self) -> Option<crate::bindings::core::dates::daycount::PyVolatilityClock> {
-        self.inner
-            .expiry_clock()
-            .cloned()
-            .map(crate::bindings::core::dates::daycount::PyVolatilityClock::from_inner)
-    }
-
-    fn __repr__(&self) -> String {
-        let (n_exp, n_strk) = self.inner.grid_shape();
-        format!(
-            "VolSurface(id='{}', grid_shape=({}, {}), secondary_axis='{}', quote_type='{}')",
-            self.inner.id().as_str(),
-            n_exp,
-            n_strk,
-            self.inner.secondary_axis(),
-            self.inner.quote_type()
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyVolSurface |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.id")]
+serde_repr!(PyVolSurface, "VolSurface", arc);
+
+py_getters!(PyVolSurface("VolSurface", module = "finstack_quant.core.market_data._curves.vol_surface") |s| {
     id -> &str = s.inner.id().as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.expiries")]
     expiries -> Vec<f64> = s.inner.expiries().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.secondary_values")]
     secondary_values -> Vec<f64> = s.inner.secondary_values().to_vec();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.secondary_axis")]
+    vols -> Vec<Vec<f64>> = {
+        let n_secondary = s.inner.secondary_values().len().max(1);
+        s.inner.vols().chunks(n_secondary).map(<[f64]>::to_vec).collect()
+    };
     secondary_axis -> String = s.inner.secondary_axis().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.quote_type")]
     quote_type -> String = s.inner.quote_type().to_string();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.displacements")]
     displacements -> Option<Vec<f64>> = s.inner.displacements().map(<[f64]>::to_vec);
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.interpolation_mode")]
     interpolation_mode -> PyResult<String> = crate::bindings::extract::label(&s.inner.interpolation_mode());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_surface", "VolSurface.grid_shape")]
     grid_shape -> (usize, usize) = s.inner.grid_shape();
+    expiry_clock -> Option<crate::bindings::core::dates::daycount::PyVolatilityClock> = s
+        .inner
+        .expiry_clock()
+        .cloned()
+        .map(crate::bindings::core::dates::daycount::PyVolatilityClock::from_inner);
 });
 
 impl PyVolSurface {

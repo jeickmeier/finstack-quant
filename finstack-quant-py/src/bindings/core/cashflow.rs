@@ -6,8 +6,8 @@ use pyo3::types::{PyList, PyModule, PyType};
 
 use crate::bindings::core::dates::daycount::{PyDayCount, PyDayCountContext};
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
-use crate::bindings::macros::{label_enum, wire_methods};
+use crate::bindings::date_utils::{date_to_py, dates_from_py, dates_to_pylist, py_to_date};
+use crate::bindings::macros::{label_enum, py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CFKind")]
@@ -98,8 +98,7 @@ impl PyCFKind {
     }
 }
 
-crate::bindings::macros::py_getters!(PyCFKind |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CFKind.name")]
+py_getters!(PyCFKind("CFKind", module = "finstack_quant.core.cashflow") |s| {
     name -> String = s.inner.to_string();
 });
 
@@ -175,39 +174,20 @@ impl PyCashFlowAccrual {
         .map_err(core_to_py)?;
         Ok(Self { inner })
     }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.nominal_dates")]
-    #[getter]
-    fn nominal_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        self.inner
-            .get_nominal_dates()
-            .iter()
-            .map(|date| date_to_py(py, *date))
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.start")]
-    #[getter]
-    fn start<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.get_start())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.end")]
-    #[getter]
-    fn end<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.get_end())
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCashFlowAccrual |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.day_count")]
+py_getters!(PyCashFlowAccrual("CashFlowAccrual", module = "finstack_quant.core.cashflow") |s| {
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.get_day_count());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.projected_index_rate")]
     projected_index_rate -> Option<f64> = s.inner.get_projected_index_rate();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlowAccrual.context")]
     context -> PyDayCountContext = PyDayCountContext {
-            inner: s.inner.get_context().clone(),
-        };
+        inner: s.inner.get_context().clone(),
+    };
+});
+
+py_py_getters!(PyCashFlowAccrual("CashFlowAccrual", module = "finstack_quant.core.cashflow") |s, py, 'py| {
+    nominal_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_nominal_dates());
+    start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_start());
+    end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_end());
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow")]
@@ -263,29 +243,6 @@ impl PyCashFlow {
         Ok(Self::from_inner(params.build().map_err(core_to_py)?))
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.date")]
-    #[getter]
-    fn date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        date_to_py(py, self.inner.get_date())
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.reset_date")]
-    #[getter]
-    fn reset_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.inner
-            .get_reset_date()
-            .map(|d| date_to_py(py, d))
-            .transpose()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.accrual")]
-    #[getter]
-    fn accrual(&self) -> Option<PyCashFlowAccrual> {
-        self.inner
-            .get_accrual()
-            .clone()
-            .map(PyCashFlowAccrual::from_inner)
-    }
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.get_balance_date")]
     fn get_balance_date<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
         self.inner
@@ -303,6 +260,7 @@ impl PyCashFlow {
                 .map_err(core_to_py)?,
         ))
     }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.with_accrual")]
     fn with_accrual(&self, accrual: PyRef<'_, PyCashFlowAccrual>) -> PyResult<Self> {
         Ok(Self::from_inner(
@@ -317,38 +275,26 @@ impl PyCashFlow {
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)
     }
-
-    fn __repr__(&self) -> String {
-        let reset = self
-            .inner
-            .get_reset_date()
-            .map_or_else(|| "None".to_string(), |d| format!("'{d}'"));
-        let rate = self
-            .inner
-            .get_rate()
-            .map_or_else(|| "None".to_string(), |r| r.to_string());
-        format!(
-            "CashFlow(date='{}', amount={} {}, kind='{}', reset_date={reset}, accrual_factor={}, rate={rate})",
-            self.inner.get_date(),
-            self.inner.get_amount().amount(),
-            self.inner.get_amount().currency(),
-            self.inner.get_kind(),
-            self.inner.get_accrual_factor(),
-        )
-    }
 }
 
-crate::bindings::macros::py_getters!(PyCashFlow |s| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.amount")]
+serde_repr!(PyCashFlow, "CashFlow");
+
+py_getters!(PyCashFlow("CashFlow", module = "finstack_quant.core.cashflow") |s| {
     amount -> PyMoney = PyMoney::from_inner(s.inner.get_amount());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.kind")]
     kind -> PyCFKind = PyCFKind::from_inner(s.inner.get_kind());
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.accrual_factor")]
     accrual_factor -> f64 = s.inner.get_accrual_factor();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.rate")]
     rate -> Option<f64> = s.inner.get_rate();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.cashflow", "CashFlow.principal_delta")]
     principal_delta -> Option<PyMoney> = s.inner.get_principal_delta().map(PyMoney::from_inner);
+    accrual -> Option<PyCashFlowAccrual> = s.inner.get_accrual().clone().map(PyCashFlowAccrual::from_inner);
+});
+
+py_py_getters!(PyCashFlow("CashFlow", module = "finstack_quant.core.cashflow") |s, py, 'py| {
+    date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_date());
+    reset_date -> PyResult<Option<Bound<'py, PyAny>>> = s
+        .inner
+        .get_reset_date()
+        .map(|d| date_to_py(py, d))
+        .transpose();
 });
 
 wire_methods!(

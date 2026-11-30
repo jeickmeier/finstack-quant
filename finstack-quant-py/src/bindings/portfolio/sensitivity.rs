@@ -6,7 +6,7 @@
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{core_to_py, display_to_py};
@@ -37,42 +37,21 @@ impl PySensitivityMatrix {
     }
 }
 
+py_getters!(PySensitivityMatrix("SensitivityMatrix", module = "finstack_quant.portfolio._sensitivity") |s| {
+    base_currency -> String = s.base_currency.to_string();
+    position_ids -> Vec<String> = s.inner.position_ids().to_vec();
+    factor_ids -> Vec<String> = s
+        .inner
+        .factor_ids()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    n_positions -> usize = s.inner.n_positions();
+    n_factors -> usize = s.inner.n_factors();
+});
+
 #[pymethods]
 impl PySensitivityMatrix {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.base_currency")]
-    #[getter]
-    fn base_currency(&self) -> String {
-        self.base_currency.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.position_ids")]
-    #[getter]
-    fn position_ids(&self) -> Vec<String> {
-        self.inner.position_ids().to_vec()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.factor_ids")]
-    #[getter]
-    fn factor_ids(&self) -> Vec<String> {
-        self.inner
-            .factor_ids()
-            .iter()
-            .map(ToString::to_string)
-            .collect()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.n_positions")]
-    #[getter]
-    fn n_positions(&self) -> usize {
-        self.inner.n_positions()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.n_factors")]
-    #[getter]
-    fn n_factors(&self) -> usize {
-        self.inner.n_factors()
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "SensitivityMatrix.delta")]
     #[pyo3(text_signature = "($self, position_idx, factor_idx)")]
     fn delta(
@@ -163,58 +142,24 @@ struct PyFactorPnlProfile {
     inner: finstack_quant_portfolio::sensitivity::FactorPnlProfile,
 }
 
-crate::bindings::macros::wire_methods!(
+wire_methods!(
     PyFactorPnlProfile,
     finstack_quant_portfolio::sensitivity::FactorPnlProfile,
     "FactorPnlProfile",
     module = "finstack_quant.portfolio._sensitivity"
 );
+py_getters!(PyFactorPnlProfile("FactorPnlProfile", module = "finstack_quant.portfolio._sensitivity") |s| {
+    base_currency -> String = s.inner.base_currency.to_string();
+    factor_id -> String = s.inner.factor_id.to_string();
+    position_ids -> Vec<String> = s.inner.position_ids.clone();
+    shifts -> Vec<f64> = s.inner.shifts.clone();
+    position_pnls -> Vec<Vec<f64>> = s.inner.position_pnls.clone();
+});
+serde_repr!(PyFactorPnlProfile, "FactorPnlProfile");
 
 impl PyFactorPnlProfile {
     fn from_inner(inner: finstack_quant_portfolio::sensitivity::FactorPnlProfile) -> Self {
         Self { inner }
-    }
-}
-
-#[pymethods]
-impl PyFactorPnlProfile {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.base_currency")]
-    #[getter]
-    fn base_currency(&self) -> String {
-        self.inner.base_currency.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.factor_id")]
-    #[getter]
-    fn factor_id(&self) -> String {
-        self.inner.factor_id.to_string()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.position_ids")]
-    #[getter]
-    fn position_ids(&self) -> Vec<String> {
-        self.inner.position_ids.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.shifts")]
-    #[getter]
-    fn shifts(&self) -> Vec<f64> {
-        self.inner.shifts.clone()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile.position_pnls")]
-    #[getter]
-    fn position_pnls(&self) -> Vec<Vec<f64>> {
-        self.inner.position_pnls.clone()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "FactorPnlProfile(factor={:?}, shifts={}, positions={})",
-            self.inner.factor_id.as_str(),
-            self.inner.shifts.len(),
-            self.inner.position_ids.len(),
-        )
     }
 }
 

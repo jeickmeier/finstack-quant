@@ -1,7 +1,7 @@
 //! Python bindings for `finstack_quant_models::credit::migration`.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::{kinded_to_py, value_error};
@@ -145,8 +145,7 @@ impl PyRatingScale {
     }
 }
 
-py_getters!(PyRatingScale |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.n_states")]
+py_getters!(PyRatingScale("RatingScale", module = "finstack_quant.models.credit.migration") |s| {
     n_states -> usize = s.inner.n_states();
 });
 
@@ -292,24 +291,17 @@ impl PyTransitionMatrix {
     fn default_probabilities(&self) -> Option<Vec<f64>> {
         self.inner.default_probabilities()
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "TransitionMatrix(n_states={}, horizon={}, labels=[<{} items>])",
-            self.inner.n_states(),
-            self.inner.horizon(),
-            self.inner.n_states()
-        )
-    }
 }
 
-py_getters!(PyTransitionMatrix |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.horizon")]
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.__repr__")]
+    PyTransitionMatrix,
+    "TransitionMatrix"
+);
+
+py_getters!(PyTransitionMatrix("TransitionMatrix", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.n_states")]
     n_states -> usize = s.inner.n_states();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.scale")]
     scale -> PyRatingScale = PyRatingScale::from_inner(s.inner.scale().clone());
 });
 
@@ -398,26 +390,18 @@ impl PyGeneratorMatrix {
     fn to_rows(&self) -> Vec<Vec<f64>> {
         self.inner.to_rows()
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "GeneratorMatrix(n_states={}, regularization_l1={}, round_trip_error={})",
-            self.inner.n_states(),
-            self.inner.regularization_l1(),
-            self.inner.round_trip_error()
-        )
-    }
 }
 
-py_getters!(PyGeneratorMatrix |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.n_states")]
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.__repr__")]
+    PyGeneratorMatrix,
+    "GeneratorMatrix"
+);
+
+py_getters!(PyGeneratorMatrix("GeneratorMatrix", module = "finstack_quant.models.credit.migration") |s| {
     n_states -> usize = s.inner.n_states();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.scale")]
     scale -> PyRatingScale = PyRatingScale::from_inner(s.inner.scale().clone());
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.regularization_l1")]
     regularization_l1 -> f64 = s.inner.regularization_l1();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.round_trip_error")]
     round_trip_error -> f64 = s.inner.round_trip_error();
 });
 
@@ -495,26 +479,16 @@ impl PyRatingPath {
     fn transitions(&self) -> Vec<(f64, usize)> {
         self.inner.transitions().to_vec()
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.__repr__")]
-    fn __repr__(&self) -> String {
-        let default_time = match self.inner.default_time() {
-            Some(t) => t.to_string(),
-            None => "None".to_string(),
-        };
-        format!(
-            "RatingPath(initial={:?}, n_transitions={}, horizon={}, default_time={default_time})",
-            self.inner.label_at(0.0),
-            self.inner.n_transitions(),
-            self.inner.horizon()
-        )
-    }
 }
 
-py_getters!(PyRatingPath |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.horizon")]
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.__repr__")]
+    PyRatingPath,
+    "RatingPath"
+);
+
+py_getters!(PyRatingPath("RatingPath", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.scale")]
     scale -> PyRatingScale = PyRatingScale::from_inner(s.inner.scale().clone());
 });
 
@@ -573,15 +547,13 @@ impl PyRatingPaths {
     }
 }
 
-py_getters!(PyRatingPaths |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPaths.paths")]
+py_getters!(PyRatingPaths("RatingPaths", module = "finstack_quant.models.credit.migration") |s| {
     paths -> Vec<PyRatingPath> = s
         .inner
         .iter()
         .cloned()
         .map(PyRatingPath::from_inner)
         .collect();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPaths.default_rate")]
     default_rate -> f64 = migration::default_rate(&s.inner);
 });
 
@@ -681,21 +653,16 @@ impl PyMigrationSimulator {
             .map(PyTransitionMatrix::from_inner)
             .map_err(kinded_to_py)
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.__repr__")]
-    fn __repr__(&self) -> String {
-        format!(
-            "MigrationSimulator(n_states={}, horizon={})",
-            self.inner.generator().n_states(),
-            self.inner.horizon()
-        )
-    }
 }
 
-py_getters!(PyMigrationSimulator |s| {
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.horizon")]
+serde_repr!(
+    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.__repr__")]
+    PyMigrationSimulator,
+    "MigrationSimulator"
+);
+
+py_getters!(PyMigrationSimulator("MigrationSimulator", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.generator")]
     generator -> PyGeneratorMatrix = PyGeneratorMatrix::from_inner(s.inner.generator().clone());
 });
 

@@ -4,8 +4,9 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::tabular_methods;
+use crate::bindings::macros::{
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::table_builders::TableBuilder;
 use crate::errors::portfolio_to_py;
@@ -28,19 +29,23 @@ pub(crate) struct PyPortfolioCashflowPositionSummary {
     inner: finstack_quant_portfolio::cashflows::PortfolioCashflowPositionSummary,
 }
 
-crate::bindings::macros::serde_repr!(
+serde_repr!(
     PyPortfolioCashflowPositionSummary,
     "PortfolioCashflowPositionSummary"
 );
-
-#[pymethods]
-impl PyPortfolioCashflowPositionSummary {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.representation")]
-    #[getter]
-    fn representation(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.representation)
-    }
-}
+wire_methods!(
+    PyPortfolioCashflowPositionSummary,
+    finstack_quant_portfolio::cashflows::PortfolioCashflowPositionSummary,
+    "PortfolioCashflowPositionSummary",
+    module = "finstack_quant.portfolio._cashflows"
+);
+py_getters!(PyPortfolioCashflowPositionSummary("PortfolioCashflowPositionSummary", module = "finstack_quant.portfolio._cashflows") |s| {
+    position_id -> &str = s.inner.position_id.as_str();
+    instrument_id -> &str = &s.inner.instrument_id;
+    instrument_type -> &str = s.inner.instrument_type.as_str();
+    event_count -> usize = s.inner.event_count;
+    representation -> PyResult<String> = crate::bindings::extract::label(&s.inner.representation);
+});
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows")]
 #[pyclass(
@@ -78,44 +83,27 @@ impl PyPortfolioCashflows {
         let ccy = extract_currency(base_currency)?;
         let as_of_date = py_to_date(as_of)?;
         let curves = extract_discount_curve_map(discount_curves)?;
-        let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
         let cashflows = &self.inner;
         py.detach(|| {
-            cashflows.collapse_to_base_by_date_kind(market_ref, ccy, as_of_date, curves.as_ref())
+            cashflows.collapse_to_base_by_date_kind(market, ccy, as_of_date, curves.as_ref())
         })
         .map_err(portfolio_to_py)
     }
 }
 
-#[pymethods]
-impl PyPortfolioCashflows {
-    fn __len__(&self) -> usize {
-        self.inner.events.len()
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.events")]
-    #[getter]
-    fn events<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.events)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.by_position")]
-    #[getter]
-    fn by_position<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.by_position)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.by_date")]
-    #[getter]
-    fn by_date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.by_date)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.position_summaries")]
-    #[getter]
-    fn position_summaries<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+wire_methods!(
+    PyPortfolioCashflows,
+    finstack_quant_portfolio::cashflows::PortfolioCashflows,
+    "PortfolioCashflows",
+    module = "finstack_quant.portfolio._cashflows"
+);
+py_getters!(PyPortfolioCashflows("PortfolioCashflows", module = "finstack_quant.portfolio._cashflows") |s| {
+    fx_collapse_policy -> PyResult<String> = crate::bindings::extract::label(&s.inner.fx_collapse_policy);
+});
+py_py_getters!(PyPortfolioCashflows("PortfolioCashflows", module = "finstack_quant.portfolio._cashflows") |s, py, 'py| {
+    position_summaries -> PyResult<Bound<'py, PyDict>> = {
         let summaries = PyDict::new(py);
-        for (id, item) in &self.inner.position_summaries {
+        for (id, item) in &s.inner.position_summaries {
             let summary = Py::new(
                 py,
                 PyPortfolioCashflowPositionSummary {
@@ -125,18 +113,26 @@ impl PyPortfolioCashflows {
             summaries.set_item(id.as_str(), summary)?;
         }
         Ok(summaries)
-    }
+    };
+});
+serde_getters!(
+    PyPortfolioCashflows(
+        "PortfolioCashflows",
+        module = "finstack_quant.portfolio._cashflows"
+    ) | s
+        | {
+            events = &s.inner.events;
+            by_position = &s.inner.by_position;
+            by_date = &s.inner.by_date;
+            issues = &s.inner.issues;
+        }
+);
+serde_repr!(PyPortfolioCashflows, "PortfolioCashflows");
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.issues")]
-    #[getter]
-    fn issues<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.issues)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.fx_collapse_policy")]
-    #[getter]
-    fn fx_collapse_policy(&self) -> PyResult<String> {
-        crate::bindings::extract::label(&self.inner.fx_collapse_policy)
+#[pymethods]
+impl PyPortfolioCashflows {
+    fn __len__(&self) -> usize {
+        self.inner.events.len()
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.to_issues_table")]
@@ -207,15 +203,6 @@ impl PyPortfolioCashflows {
             .f64("amount", amounts)?
             .utf8("currency", currencies)?
             .build()
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "PortfolioCashflows(events={}, positions={}, issues={})",
-            self.inner.events.len(),
-            self.inner.by_position.len(),
-            self.inner.issues.len(),
-        )
     }
 }
 
@@ -295,8 +282,6 @@ fn aggregate_full_cashflows(
 ) -> PyResult<PyPortfolioCashflows> {
     let portfolio = &portfolio.inner;
     let market = &market.inner;
-    let portfolio_ref: &finstack_quant_portfolio::Portfolio = portfolio;
-    let market_ref: &finstack_quant_core::market_data::context::MarketContext = market;
     let mut options = finstack_quant_portfolio::cashflows::CashflowAggregationOptions::default();
     if let Some(allow_partial) = allow_partial {
         options.allow_partial = allow_partial;
@@ -304,9 +289,7 @@ fn aggregate_full_cashflows(
     let cashflows = py
         .detach(|| {
             finstack_quant_portfolio::cashflows::aggregate_full_cashflows(
-                portfolio_ref,
-                market_ref,
-                &options,
+                portfolio, market, &options,
             )
         })
         .map_err(portfolio_to_py)?;
@@ -320,28 +303,3 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(aggregate_full_cashflows, m)?)?;
     Ok(())
 }
-
-crate::bindings::macros::wire_methods!(
-    PyPortfolioCashflowPositionSummary,
-    finstack_quant_portfolio::cashflows::PortfolioCashflowPositionSummary,
-    "PortfolioCashflowPositionSummary",
-    module = "finstack_quant.portfolio._cashflows"
-);
-
-crate::bindings::macros::wire_methods!(
-    PyPortfolioCashflows,
-    finstack_quant_portfolio::cashflows::PortfolioCashflows,
-    "PortfolioCashflows",
-    module = "finstack_quant.portfolio._cashflows"
-);
-
-crate::bindings::macros::py_getters!(PyPortfolioCashflowPositionSummary |item| {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.position_id")]
-    position_id -> &str = item.inner.position_id.as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.instrument_id")]
-    instrument_id -> &str = &item.inner.instrument_id;
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.instrument_type")]
-    instrument_type -> &str = item.inner.instrument_type.as_str();
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflowPositionSummary.event_count")]
-    event_count -> usize = item.inner.event_count;
-});

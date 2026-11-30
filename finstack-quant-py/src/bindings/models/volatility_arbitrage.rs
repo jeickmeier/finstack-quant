@@ -10,7 +10,9 @@
 
 use crate::bindings::core::market_data::curves::PyVolSurface;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::module_utils::py_to_serde;
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
@@ -35,46 +37,25 @@ pub struct PyArbitrageReport {
     pub(crate) inner: ArbitrageReport,
 }
 
-#[pymethods]
-impl PyArbitrageReport {
-    #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport.violations")]
-    #[getter]
-    fn violations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.violations)
-    }
+serde_repr!(PyArbitrageReport, "ArbitrageReport");
 
-    #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport.by_severity")]
-    #[getter]
-    fn by_severity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.counts_by_severity)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport.by_type")]
-    #[getter]
-    fn by_type<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        serde_to_py(py, &self.inner.counts_by_type)
-    }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "ArbitrageReport(passed={}, total_violations={}, vol_surface_id='{}')",
-            crate::bindings::repr_support::py_bool(self.inner.passed),
-            self.inner.violations.len(),
-            self.inner.vol_surface_id
-        )
-    }
-}
-
-py_getters!(PyArbitrageReport |s| {
-    #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport.vol_surface_id")]
+py_getters!(PyArbitrageReport("ArbitrageReport", module = "finstack_quant.models.volatility._volatility_arbitrage") |s| {
     vol_surface_id -> &str = &s.inner.vol_surface_id;
-
-    #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport.passed")]
     passed -> bool = s.inner.passed;
-
-    #[doc = pydoc!("finstack_quant.models.volatility._volatility_arbitrage", "ArbitrageReport.total_violations")]
     total_violations -> usize = s.inner.violations.len();
 });
+
+serde_getters!(
+    PyArbitrageReport(
+        "ArbitrageReport",
+        module = "finstack_quant.models.volatility._volatility_arbitrage"
+    ) | s
+        | {
+            violations = &s.inner.violations;
+            by_severity = &s.inner.counts_by_severity;
+            by_type = &s.inner.counts_by_type;
+        }
+);
 
 impl PyArbitrageReport {
     fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
