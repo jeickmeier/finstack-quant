@@ -288,66 +288,15 @@ impl PyPeerSet {
         period_basis: &str,
         id_column: Option<&str>,
     ) -> PyResult<Self> {
-        use crate::bindings::dataframe_utils::{
-            has_arrow_c_stream, is_polars_dataframe, materialize_arrow_input, table_column_names,
-            table_to_py_records,
-        };
-        let py = df.py();
-        if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
-            let df = &if df.is_instance_of::<crate::bindings::core::table::PyArrowTable>() {
-                df.clone()
-            } else {
-                materialize_arrow_input(df)?
-            };
-            let cols = table_column_names(df)?;
-            if cols.is_empty() {
-                return Err(value_error("DataFrame has no columns"));
-            }
-            let id_col = match id_column {
-                Some(c) => {
-                    if !cols.iter().any(|name| name == c) {
-                        return Err(crate::errors::key_error(format!(
-                            "id_column {c:?} not found in DataFrame"
-                        )));
-                    }
-                    c.to_owned()
-                }
-                None => cols
-                    .iter()
-                    .find(|c| matches!(c.as_str(), "id" | "company_id"))
-                    .cloned()
-                    .unwrap_or_else(|| cols[0].clone()),
-            };
-            let rows_py = table_to_py_records(py, df)?
-                .ok_or_else(|| value_error("expected table records"))?;
-            let rows: Vec<Bound<'_, PyDict>> = rows_py.extract()?;
-            let companies = rows.into_iter().map(|row| {
-                let row = row.copy()?;
-                let id = row.call_method1("pop", (&id_col,))?.str()?.extract()?;
-                company_from_cells(id, row.iter().map(|(key, cell)| Ok((key.extract()?, cell))))
-            });
-            return Self::from_company_rows(companies, subject_id, period_basis);
-        }
-
-        let records = match id_column {
-            Some(column) => df.call_method1("set_index", (column,))?,
-            None => df.clone(),
-        };
-        let columns: Vec<String> = records.getattr("columns")?.extract()?;
-        let index: Vec<Bound<'_, PyAny>> = records
-            .getattr("index")?
-            .call_method0("tolist")?
-            .extract()?;
-        let rows: Vec<Vec<Bound<'_, PyAny>>> = records
-            .getattr("values")?
-            .call_method0("tolist")?
-            .extract()?;
-
-        let companies = index.into_iter().zip(rows).map(|(id, row)| {
-            company_from_cells(
-                id.str()?.extract()?,
-                columns.iter().cloned().zip(row).map(Ok),
-            )
+        let keyed = crate::bindings::dataframe_utils::extract_keyed_table_rows(
+            df,
+            id_column,
+            &["id", "company_id"],
+            false,
+            "PeerSet.from_dataframe",
+        )?;
+        let companies = keyed.rows.into_iter().map(|(id, row)| {
+            company_from_cells(id, keyed.columns.iter().cloned().zip(row).map(Ok))
         });
         Self::from_company_rows(companies, subject_id, period_basis)
     }

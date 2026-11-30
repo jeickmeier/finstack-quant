@@ -7,9 +7,9 @@
 use super::config::{PyFactorCovarianceMatrix, PyFactorModelConfig};
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
-    extract_f64_vec, extract_numeric_table_column, is_dataframe_like, is_missing_cell,
-    is_pandas_dataframe, materialize_arrow_input, table_column_names, table_column_to_pylist,
-    table_to_py_records,
+    extract_f64_vec, extract_indexed_table_rows, extract_keyed_table_rows,
+    extract_numeric_table_column, is_dataframe_like, is_missing_cell, is_pandas_series,
+    materialize_arrow_input, table_column_names, table_column_to_pylist,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::py_to_serde;
@@ -177,46 +177,14 @@ fn extract_issuer_tags_map(
         return py_to_serde(py, tags, label);
     }
 
-    let tags = if tags.is_instance_of::<PyArrowTable>() {
-        tags.clone()
-    } else {
-        materialize_arrow_input(tags)?
-    };
-    let cols = table_column_names(&tags)?;
-    let id_col = cols
-        .iter()
-        .find(|c| matches!(c.as_str(), "issuer" | "issuer_id"));
-    let from_index = id_col.is_none() && is_pandas_dataframe(&tags)?;
-    let id_col = if from_index {
-        None
-    } else {
-        id_col.or(cols.first())
-    };
-    let records = table_to_py_records(py, &tags)?
-        .ok_or_else(|| value_error("tags DataFrame has no records"))?;
-    let rows: Vec<Bound<'_, PyDict>> = records.extract()?;
-    let index: Option<Vec<Bound<'_, PyAny>>> = if from_index {
-        Some(tags.getattr("index")?.call_method0("tolist")?.extract()?)
-    } else {
-        None
-    };
+    let keyed =
+        extract_keyed_table_rows(tags, None, &["issuer", "issuer_id"], true, "tags DataFrame")?;
     let mut out = BTreeMap::new();
-    for (position, row) in rows.into_iter().enumerate() {
-        let issuer = if let Some(labels) = &index {
-            labels.get(position).cloned()
-        } else {
-            row.get_item(id_col.ok_or_else(|| value_error("tags DataFrame has no issuer column"))?)?
-        };
-        let issuer: String = issuer
-            .filter(|value| !value.is_none())
-            .ok_or_else(|| value_error("tags DataFrame row is missing an issuer label"))?
-            .str()?
-            .extract()?;
+    for (issuer, cells) in keyed.rows {
         let mut tags_map = BTreeMap::new();
-        for (key, value) in row.iter() {
-            let key: String = key.extract()?;
-            if id_col != Some(&key) && !is_missing_cell(&value)? {
-                tags_map.insert(key, value.str()?.extract::<String>()?);
+        for (key, value) in keyed.columns.iter().zip(cells) {
+            if !is_missing_cell(&value)? {
+                tags_map.insert(key.clone(), value.str()?.extract::<String>()?);
             }
         }
         if out
@@ -237,7 +205,11 @@ fn extract_issuer_f64_map(
     label: &str,
     col_hint: &str,
 ) -> PyResult<BTreeMap<IssuerId, f64>> {
-    if is_dataframe_like(obj)? {
+    let pairs: Option<Vec<(String, f64)>> = if is_pandas_series(obj)? {
+        Some(extract_indexed_table_rows(obj, label, |item| {
+            item.str()?.extract::<String>()
+        })?)
+    } else if is_dataframe_like(obj)? {
         let obj = &materialize_arrow_input(obj)?;
         let cols = table_column_names(obj)?;
         if cols.len() != 2 {
@@ -252,8 +224,13 @@ fn extract_issuer_f64_map(
             .map(|item| item.str()?.extract::<String>())
             .collect::<PyResult<_>>()?;
         let vals = extract_numeric_table_column(obj, &cols[1])?;
+        Some(ids.into_iter().zip(vals).collect())
+    } else {
+        None
+    };
+    if let Some(pairs) = pairs {
         let mut values_by_issuer = BTreeMap::new();
-        for (issuer, value) in ids.into_iter().zip(vals) {
+        for (issuer, value) in pairs {
             if values_by_issuer
                 .insert(IssuerId::new(issuer.as_str()), value)
                 .is_some()

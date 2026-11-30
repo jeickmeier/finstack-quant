@@ -1,18 +1,18 @@
 //! SA-CCR counterparty credit risk EAD Python bindings.
 
-use super::super::frame::{opt_date, opt_str, records, req_bool, req_date, req_f64, req_str};
+use super::super::frame::records;
 use super::super::types::{PyNettingSetId, extract_netting_set_id};
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::{label, parse_label};
+use crate::bindings::dataframe_utils::is_missing_cell;
+use crate::bindings::date_utils::{date_to_py, extract_date_iso, py_to_date};
+use crate::bindings::extract::{extract_records, label};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::repr_support::py_bool;
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::sa_ccr::{
-    EadResult, SaCcrAssetClass, SaCcrEngine, SaCcrNettingSetConfig, SaCcrOptionType,
-    SaCcrSupervisoryCategory, SaCcrTrade,
+    EadResult, SaCcrEngine, SaCcrNettingSetConfig, SaCcrTrade,
 };
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
@@ -74,35 +74,33 @@ impl PySaCcrTrade {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade.from_dataframe")]
     #[staticmethod]
-    fn from_dataframe(frame: &Bound<'_, PyAny>) -> PyResult<Vec<Self>> {
-        records(frame)?
-            .iter()
-            .map(|row| {
-                let inner = SaCcrTrade {
-                    supervisory_category: opt_str(row, "supervisory_category")?
-                        .map(|s| {
-                            parse_label::<SaCcrSupervisoryCategory>(&s, "supervisory_category")
-                        })
-                        .transpose()?,
-                    option_maturity_date: opt_date(row, "option_maturity_date")?,
-                    trade_id: req_str(row, "trade_id")?,
-                    asset_class: parse_label::<SaCcrAssetClass>(
-                        &req_str(row, "asset_class")?,
-                        "asset_class",
-                    )?,
-                    notional: req_f64(row, "notional")?,
-                    start_date: req_date(row, "start_date")?,
-                    end_date: req_date(row, "end_date")?,
-                    underlier: req_str(row, "underlier")?,
-                    hedging_set: req_str(row, "hedging_set")?,
-                    direction: req_f64(row, "direction")?,
-                    supervisory_delta: req_f64(row, "supervisory_delta")?,
-                    mtm: req_f64(row, "mtm")?,
-                    is_option: req_bool(row, "is_option")?,
-                    option_type: opt_str(row, "option_type")?
-                        .map(|label| parse_label::<SaCcrOptionType>(&label, "option_type"))
-                        .transpose()?,
-                };
+    fn from_dataframe(py: Python<'_>, frame: &Bound<'_, PyAny>) -> PyResult<Vec<Self>> {
+        let rows = records(frame)?;
+        let normalized = pyo3::types::PyList::empty(py);
+        for row in rows {
+            let clean = row.copy()?;
+            for key in ["start_date", "end_date", "option_maturity_date"] {
+                if let Some(value) = clean.get_item(key)? {
+                    if is_missing_cell(&value)? {
+                        clean.set_item(key, py.None())?;
+                    } else {
+                        clean.set_item(key, extract_date_iso(&value)?)?;
+                    }
+                }
+            }
+            for key in ["option_type", "supervisory_category"] {
+                if let Some(value) = clean.get_item(key)?
+                    && is_missing_cell(&value)?
+                {
+                    clean.set_item(key, py.None())?;
+                }
+            }
+            normalized.append(clean)?;
+        }
+        let trades: Vec<SaCcrTrade> = extract_records(py, normalized.as_any(), "SaCcrTrade")?;
+        trades
+            .into_iter()
+            .map(|inner| {
                 inner.validate().map_err(core_to_py)?;
                 Ok(Self { inner })
             })

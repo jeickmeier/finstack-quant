@@ -11,7 +11,7 @@
 //! callers holding plain nested lists.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -23,7 +23,7 @@ use finstack_quant_core::math::linalg::rows_of;
 use finstack_quant_models::rates::dtsm::{
     self, DieboldLi, FactorTimeSeries, YieldForecast, YieldPanel, YieldPca, YieldPcaView,
 };
-use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2, ndarray::Array2};
+use numpy::{IntoPyArray, PyArray2, ndarray::Array2};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule, PyType};
 
@@ -32,9 +32,8 @@ fn extract_dates(
 ) -> PyResult<Option<Vec<finstack_quant_core::dates::Date>>> {
     dates
         .map(|obj| {
-            obj.try_iter()?
-                .map(|item| py_to_date(&item?))
-                .collect::<PyResult<Vec<_>>>()
+            let items: Vec<Bound<'_, PyAny>> = obj.try_iter()?.collect::<PyResult<_>>()?;
+            crate::bindings::date_utils::dates_from_py(&items)
         })
         .transpose()
 }
@@ -118,8 +117,11 @@ fn panel_to_yield_panel(
         .map_err(core_to_py)
 }
 
-fn undated_frame_to_yield_panel(cols: &[String], df: &Bound<'_, PyAny>) -> PyResult<PyYieldPanel> {
-    let tenors = parse_tenor_strings(cols)?;
+fn frame_matrix_to_yield_panel(
+    tenors: Vec<f64>,
+    df: &Bound<'_, PyAny>,
+    dates: Option<Vec<finstack_quant_core::dates::Date>>,
+) -> PyResult<PyYieldPanel> {
     let (flat, _nrows, ncols) =
         crate::bindings::dataframe_utils::extract_2d_f64(df, "yields")?.unwrap_or_default();
     let yields = if ncols == 0 {
@@ -127,7 +129,7 @@ fn undated_frame_to_yield_panel(cols: &[String], df: &Bound<'_, PyAny>) -> PyRes
     } else {
         flat.chunks_exact(ncols).map(<[f64]>::to_vec).collect()
     };
-    YieldPanel::from_rows(tenors, yields, None)
+    YieldPanel::from_rows(tenors, yields, dates)
         .map(PyYieldPanel::from_inner)
         .map_err(core_to_py)
 }
@@ -154,24 +156,26 @@ impl PyYieldPanel {
     #[pyo3(text_signature = "(df, *, date_col=None)")]
     fn from_dataframe(df: &Bound<'_, PyAny>, date_col: Option<&str>) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
-            extract_optional_dated_panel, extract_pandas_panel, has_arrow_c_stream,
+            extract_dataframe_panel, extract_optional_dated_panel, has_arrow_c_stream,
             is_pandas_dataframe, is_polars_dataframe, materialize_arrow_input, table_column_names,
         };
+        const EXPECT_ERR: &str = "YieldPanel.from_dataframe expects a pandas DataFrame, Polars DataFrame, or Arrow table with tenor columns";
         let py = df.py();
         if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
             let table = materialize_arrow_input(df)?;
             return match extract_optional_dated_panel(&table, date_col)? {
                 Some(panel) => panel_to_yield_panel(panel),
-                None => undated_frame_to_yield_panel(&table_column_names(&table)?, &table),
+                None => {
+                    let tenors = parse_tenor_strings(&table_column_names(&table)?)?;
+                    frame_matrix_to_yield_panel(tenors, &table, None)
+                }
             };
         }
         if !is_pandas_dataframe(df)? {
-            return Err(crate::errors::type_error(
-                "YieldPanel.from_dataframe expects a pandas DataFrame, Polars DataFrame, or Arrow table with tenor columns",
-            ));
+            return Err(crate::errors::type_error(EXPECT_ERR));
         }
         if date_col.is_some() {
-            return panel_to_yield_panel(extract_pandas_panel(df, date_col)?);
+            return panel_to_yield_panel(extract_dataframe_panel(df, date_col, EXPECT_ERR)?);
         }
         let columns: Vec<Bound<'_, PyAny>> =
             df.getattr("columns")?.call_method0("tolist")?.extract()?;
@@ -182,19 +186,7 @@ impl PyYieldPanel {
         } else {
             extract_dates(Some(&index.call_method0("tolist")?))?
         };
-        let kwargs = PyDict::new(py);
-        kwargs.set_item("dtype", "float64")?;
-        let array = df.call_method("to_numpy", (), Some(&kwargs))?;
-        let numeric = array.extract::<PyReadonlyArray2<'_, f64>>()?;
-        let yields = numeric
-            .as_array()
-            .rows()
-            .into_iter()
-            .map(|row| row.iter().copied().collect::<Vec<f64>>())
-            .collect();
-        YieldPanel::from_rows(tenors, yields, dates)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
+        frame_matrix_to_yield_panel(tenors, df, dates)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.yield_changes")]

@@ -273,7 +273,7 @@ def test_sa_ccr_trade_from_dataframe_handles_nat_nan_polars_and_arrow() -> None:
     ])
     trades_pd = SaCcrTrade.from_dataframe(pd_tape)
     assert [t.trade_id for t in trades_pd] == ["IRS-1", "IRS-2"]
-    with pytest.raises(ValueError, match=r"notional.*must be numeric"):
+    with pytest.raises(ValueError, match=r"boolean|expected f64|must be numeric"):
         SaCcrTrade.from_dataframe(pd_tape.assign(notional=True))
 
     pl_tape = pl.DataFrame({

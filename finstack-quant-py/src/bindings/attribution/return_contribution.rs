@@ -3,12 +3,12 @@
 
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::extract_date_iso;
-use crate::bindings::extract::parse_label;
-use crate::bindings::json_bridge::{py_to_json_value, py_to_serde};
+use crate::bindings::extract::{extract_records, parse_label};
+use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::errors::{core_to_py, serde_json_to_py, type_error, value_error};
+use crate::errors::{core_to_py, type_error, value_error};
 use finstack_quant_attribution::{ReturnContributionPosition, ReturnContributionSpec};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
@@ -94,77 +94,56 @@ pub(crate) fn extract_return_contribution_spec(
     weighting: Option<&str>,
     factors: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<ReturnContributionSpec> {
-    let normalize_factors =
-        |value: &Bound<'_, PyAny>| match crate::bindings::dataframe_utils::table_to_py_records(
-            py, value,
-        )? {
-            Some(records) => py_to_json_value(py, &records, "factors"),
-            None => py_to_json_value(py, value, "factors"),
-        };
-    let mut fields: serde_json::Map<String, serde_json::Value> = match spec.cast::<PyDict>() {
-        Ok(dict) => {
-            let dict = dict.copy()?;
-            if let Some(value) = dict.get_item("as_of")?
-                && !value.is_instance_of::<pyo3::types::PyString>()
-            {
-                dict.set_item("as_of", extract_date_iso(&value)?)?;
-            }
-            py_to_serde(py, dict.as_any(), "spec")?
+    if let Ok(dict) = spec.cast::<PyDict>() {
+        let dict = dict.copy()?;
+        if let Some(value) = dict.get_item("as_of")?
+            && !value.is_instance_of::<pyo3::types::PyString>()
+        {
+            dict.set_item("as_of", extract_date_iso(&value)?)?;
         }
-        _ => {
-            if crate::bindings::dataframe_utils::is_dataframe_like(spec)? {
-                let as_of = as_of.ok_or_else(|| {
-                    value_error("as_of is required when spec is a DataFrame or Arrow table")
-                })?;
-                return Ok(ReturnContributionSpec {
-                    as_of: extract_date_iso(as_of)?,
-                    positions: positions_from_dataframe(py, spec)?,
-                    weighting: weighting
-                        .map(|label| parse_label(label, "weighting"))
-                        .transpose()?
-                        .unwrap_or_default(),
-                    factors: factors
-                        .map(|value| {
-                            serde_json::from_value(normalize_factors(value)?).map_err(|e| {
-                                serde_json_to_py(e, "invalid return contribution spec")
-                            })
-                        })
-                        .transpose()?
-                        .unwrap_or_default(),
-                });
-            } else {
-                return Err(type_error(
-                    "spec must be a dict, or a pandas DataFrame, Polars DataFrame, or Arrow table of positions",
-                ));
-            }
-        }
-    };
-    let factors_json = factors.map(normalize_factors).transpose()?;
-    let keywords = [
-        (
-            "as_of",
-            as_of
-                .map(|value| extract_date_iso(value).map(serde_json::Value::String))
-                .transpose()?,
-        ),
-        (
-            "weighting",
-            weighting.map(|label| serde_json::Value::String(label.to_owned())),
-        ),
-        ("factors", factors_json),
-    ];
-    for (key, keyword) in keywords {
-        if let Some(keyword) = keyword {
-            if fields.contains_key(key) {
+        let check_dup = |key: &str| -> PyResult<()> {
+            if dict.contains(key)? {
                 return Err(value_error(format!(
                     "{key} is given both in the spec and as a keyword argument; pass it once"
                 )));
             }
-            fields.insert(key.to_owned(), keyword);
+            Ok(())
+        };
+        if let Some(value) = as_of {
+            check_dup("as_of")?;
+            dict.set_item("as_of", extract_date_iso(value)?)?;
         }
+        if let Some(label) = weighting {
+            check_dup("weighting")?;
+            dict.set_item("weighting", label)?;
+        }
+        if let Some(value) = factors {
+            check_dup("factors")?;
+            let normalized = crate::bindings::dataframe_utils::table_to_py_records(py, value)?;
+            dict.set_item("factors", normalized.as_ref().unwrap_or(value))?;
+        }
+        return py_to_serde(py, dict.as_any(), "return contribution spec");
     }
-    serde_json::from_value(serde_json::Value::Object(fields))
-        .map_err(|e| serde_json_to_py(e, "invalid return contribution spec"))
+    if crate::bindings::dataframe_utils::is_dataframe_like(spec)? {
+        let as_of = as_of.ok_or_else(|| {
+            value_error("as_of is required when spec is a DataFrame or Arrow table")
+        })?;
+        return Ok(ReturnContributionSpec {
+            as_of: extract_date_iso(as_of)?,
+            positions: positions_from_dataframe(py, spec)?,
+            weighting: weighting
+                .map(|label| parse_label(label, "weighting"))
+                .transpose()?
+                .unwrap_or_default(),
+            factors: factors
+                .map(|value| extract_records(py, value, "return contribution spec"))
+                .transpose()?
+                .unwrap_or_default(),
+        });
+    }
+    Err(type_error(
+        "spec must be a dict, or a pandas DataFrame, Polars DataFrame, or Arrow table of positions",
+    ))
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._return_contribution", "ReturnContributionResult")]

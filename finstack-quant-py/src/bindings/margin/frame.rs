@@ -28,7 +28,7 @@ pub(super) fn records<'py>(frame: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py,
 /// Numeric cells (a bucket index that pandas inferred as ``int64``) are
 /// rendered with ``str()`` so a frame round-tripped through ``pd.to_numeric``
 /// still ingests.
-pub(super) fn opt_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<String>> {
+fn opt_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<String>> {
     match row.get_item(key)? {
         Some(value) if !is_missing_cell(&value)? => {
             if let Ok(text) = value.extract::<String>() {
@@ -50,14 +50,14 @@ pub(super) fn opt_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<Str
 }
 
 /// Read a required text cell.
-pub(super) fn req_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<String> {
+fn req_str(row: &Bound<'_, PyDict>, key: &str) -> PyResult<String> {
     opt_str(row, key)?.ok_or_else(|| {
         crate::errors::value_error(format!("from_dataframe: column '{key}' is missing or null"))
     })
 }
 
 /// Read a required float cell.
-pub(super) fn req_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
+fn req_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
     match row.get_item(key)? {
         Some(value) if !value.is_none() => extract_real_f64(&value, key).map_err(|_| {
             crate::errors::value_error(format!(
@@ -72,44 +72,6 @@ pub(super) fn req_f64(row: &Bound<'_, PyDict>, key: &str) -> PyResult<f64> {
         _ => Err(crate::errors::value_error(format!(
             "from_dataframe: column '{key}' is missing or null"
         ))),
-    }
-}
-
-/// Read a required boolean cell.
-pub(super) fn req_bool(row: &Bound<'_, PyDict>, key: &str) -> PyResult<bool> {
-    match row.get_item(key)? {
-        Some(value) if !is_missing_cell(&value)? => value.extract::<bool>().map_err(|_| {
-            crate::errors::value_error(format!("from_dataframe: column '{key}' must be boolean"))
-        }),
-        _ => Err(crate::errors::value_error(format!(
-            "from_dataframe: column '{key}' is missing or null"
-        ))),
-    }
-}
-
-/// Read a required date-like cell.
-pub(super) fn req_date(
-    row: &Bound<'_, PyDict>,
-    key: &str,
-) -> PyResult<finstack_quant_core::dates::Date> {
-    match row.get_item(key)? {
-        Some(value) if !is_missing_cell(&value)? => crate::bindings::date_utils::py_to_date(&value),
-        _ => Err(crate::errors::value_error(format!(
-            "from_dataframe: column '{key}' is missing or null"
-        ))),
-    }
-}
-
-/// Read an optional date-like cell; missing cells become ``None``.
-pub(super) fn opt_date(
-    row: &Bound<'_, PyDict>,
-    key: &str,
-) -> PyResult<Option<finstack_quant_core::dates::Date>> {
-    match row.get_item(key)? {
-        Some(value) if !is_missing_cell(&value)? => {
-            crate::bindings::date_utils::py_to_date(&value).map(Some)
-        }
-        _ => Ok(None),
     }
 }
 
@@ -171,11 +133,11 @@ pub(super) fn dated_pairs_from_series_or_list(
         ))
     };
     if is_pandas_series(observations)? {
-        return observations
-            .call_method0("items")?
-            .try_iter()?
-            .map(|item| item.and_then(read_pair))
-            .collect();
+        return crate::bindings::dataframe_utils::extract_indexed_table_rows(
+            observations,
+            "dated observation",
+            crate::bindings::date_utils::py_to_date,
+        );
     }
     if is_dataframe_like(observations)? {
         let observations = &materialize_arrow_input(observations)?;

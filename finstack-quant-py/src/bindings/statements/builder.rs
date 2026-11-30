@@ -215,105 +215,30 @@ impl PyModelBuilder {
         node_id_column: Option<&str>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         use crate::bindings::dataframe_utils::{
-            has_arrow_c_stream, is_missing_cell, is_polars_dataframe, materialize_arrow_input,
-            table_column_names, table_column_to_pylist,
+            extract_keyed_table_rows, extract_real_f64, is_missing_cell,
         };
-        if is_polars_dataframe(df)? || has_arrow_c_stream(df)? {
-            let df = &materialize_arrow_input(df)?;
-            let cols = table_column_names(df)?;
-            if cols.is_empty() {
-                return Err(value_error("from_dataframe: DataFrame has no columns"));
-            }
-            let id_col = match node_id_column {
-                Some(c) => {
-                    if !cols.iter().any(|name| name == c) {
-                        return Err(crate::errors::key_error(format!(
-                            "from_dataframe: node_id_column {c:?} not found"
-                        )));
-                    }
-                    c.to_owned()
-                }
-                None => cols
-                    .iter()
-                    .find(|c| c.as_str() == "node_id")
-                    .cloned()
-                    .unwrap_or_else(|| cols[0].clone()),
-            };
-            let id_items = table_column_to_pylist(df, &id_col)?.unwrap_or_default();
-            let node_ids: Vec<String> = id_items
-                .iter()
-                .map(|item| item.str()?.extract::<String>())
-                .collect::<PyResult<_>>()?;
-            let period_cols: Vec<String> = cols.into_iter().filter(|c| c != &id_col).collect();
-            let mut col_cells: Vec<Vec<Option<AmountOrScalar>>> =
-                Vec::with_capacity(period_cols.len());
-            for col in &period_cols {
-                let raw = table_column_to_pylist(df, col)?.unwrap_or_default();
-                let mut parsed = Vec::with_capacity(raw.len());
-                for (row_idx, cell) in raw.iter().enumerate() {
-                    if is_missing_cell(cell)? {
-                        parsed.push(None);
-                        continue;
-                    }
-                    let val = crate::bindings::dataframe_utils::extract_real_f64(cell, "cell")
-                        .map_err(|_| {
-                            value_error(format!(
-                                "from_dataframe cell ({:?}, {col}) is not numeric",
-                                node_ids.get(row_idx).map(String::as_str).unwrap_or("?")
-                            ))
-                        })?;
-                    parsed.push((!val.is_nan()).then(|| AmountOrScalar::scalar(val)));
-                }
-                col_cells.push(parsed);
-            }
-            let rows: Vec<(NodeId, Vec<Option<AmountOrScalar>>)> = node_ids
-                .into_iter()
-                .enumerate()
-                .map(|(r, node_id)| {
-                    let cells = col_cells.iter().map(|col| col[r]).collect();
-                    (NodeId::new(node_id), cells)
-                })
-                .collect();
-            let labels: Vec<&str> = period_cols.iter().map(String::as_str).collect();
-            slf.builder_mut()?
-                .import_observations(&labels, &rows)
-                .map_err(statements_to_py)?;
-            return Ok(slf);
-        }
-
-        let frame = match node_id_column {
-            Some(column) => df.call_method1("set_index", (column,))?,
-            None => df.clone(),
-        };
-        let columns: Vec<String> = frame
-            .getattr("columns")?
-            .try_iter()?
-            .map(|column| Ok(column?.str()?.to_string()))
-            .collect::<PyResult<Vec<_>>>()?;
-
-        let mut rows: Vec<(NodeId, Vec<Option<AmountOrScalar>>)> = Vec::new();
-        for row in frame.call_method0("iterrows")?.try_iter()? {
-            let (index, series): (Bound<'py, PyAny>, Bound<'py, PyAny>) = row?.extract()?;
-            let node_id = index.str()?.to_string();
-            let mut cells = Vec::with_capacity(columns.len());
-            for item in series.call_method0("items")?.try_iter()? {
-                let (column, cell): (Bound<'py, PyAny>, Bound<'py, PyAny>) = item?.extract()?;
+        let keyed =
+            extract_keyed_table_rows(df, node_id_column, &["node_id"], false, "from_dataframe")?;
+        let mut rows: Vec<(NodeId, Vec<Option<AmountOrScalar>>)> =
+            Vec::with_capacity(keyed.rows.len());
+        for (node_id, raw_cells) in keyed.rows {
+            let mut cells = Vec::with_capacity(keyed.columns.len());
+            for (col, cell) in keyed.columns.iter().zip(raw_cells) {
                 if is_missing_cell(&cell)? {
                     cells.push(None);
                     continue;
                 }
-                let value = crate::bindings::dataframe_utils::extract_real_f64(&cell, "cell")
-                    .map_err(|_| {
-                        value_error(format!(
-                            "from_dataframe cell ({node_id:?}, {column}) is not numeric"
-                        ))
-                    })?;
+                let value = extract_real_f64(&cell, "cell").map_err(|_| {
+                    value_error(format!(
+                        "from_dataframe cell ({node_id:?}, {col}) is not numeric"
+                    ))
+                })?;
                 cells.push((!value.is_nan()).then(|| AmountOrScalar::scalar(value)));
             }
             rows.push((NodeId::new(node_id), cells));
         }
 
-        let labels: Vec<&str> = columns.iter().map(String::as_str).collect();
+        let labels: Vec<&str> = keyed.columns.iter().map(String::as_str).collect();
         slf.builder_mut()?
             .import_observations(&labels, &rows)
             .map_err(statements_to_py)?;

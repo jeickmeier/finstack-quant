@@ -170,7 +170,7 @@ where
 
 pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Option<f64>>>> {
     use crate::bindings::dataframe_utils::{
-        arrow_to_pyarrow_table, has_arrow_c_stream, is_pandas_dataframe, is_polars_dataframe,
+        has_arrow_c_stream, is_pandas_dataframe, is_polars_dataframe, materialize_arrow_input,
         table_column_names,
     };
     if is_polars_dataframe(obj)? {
@@ -189,7 +189,7 @@ pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Opti
             .collect();
     }
     if has_arrow_c_stream(obj)? {
-        let tbl = arrow_to_pyarrow_table(obj.py(), obj)?;
+        let tbl = materialize_arrow_input(obj)?;
         let cols: Vec<String> = tbl.getattr("column_names")?.extract()?;
         let mut out = Vec::with_capacity(cols.len());
         for c in &cols {

@@ -6,14 +6,11 @@ use crate::bindings::core::dates::daycount::{PyDayCount, PyDayCountContext};
 use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
-    DataFramePanel, arrow_to_pyarrow_table, extract_arrow_float64_column, extract_dataframe_panel,
-    extract_f64_vec, extract_pandas_panel, extract_polars_float64_column, has_arrow_c_stream,
-    is_bool_scalar, is_dataframe_like, is_polars_dataframe, pandas_column_names,
-    require_polars_module, resolve_arrow_date_col, resolve_pandas_date_col_idx,
-    resolve_polars_date_col,
+    DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_selected_dated_panel,
+    is_bool_scalar, is_dataframe_like,
 };
 use crate::bindings::date_utils::dates_to_pylist;
-use crate::bindings::date_utils::{date_to_py, dates_from_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::wire_methods;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{analytics_to_py, type_error};
@@ -24,7 +21,7 @@ use finstack_quant_core::Error;
 use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
 use finstack_quant_core::table::TableEnvelope;
 use pyo3::prelude::*;
-use pyo3::types::{PyInt, PySlice};
+use pyo3::types::PyInt;
 
 type PyPeriodicReturnPanel<'py> = Vec<Vec<(Bound<'py, PyAny>, f64)>>;
 
@@ -50,19 +47,6 @@ fn extract_factor_sequences(factor_returns: &Bound<'_, PyAny>) -> PyResult<Vec<V
     crate::bindings::dataframe_utils::extract_numeric_rows(factor_returns, "factor_returns")
 }
 
-enum FactorPanelSource {
-    Polars {
-        col_names: Vec<String>,
-        date_name: String,
-    },
-    Arrow {
-        tbl: Py<PyAny>,
-        col_names: Vec<String>,
-        date_name: String,
-    },
-    Pandas,
-}
-
 fn extract_active_factor_panel(
     df: &Bound<'_, PyAny>,
     performance: &Performance,
@@ -70,107 +54,15 @@ fn extract_active_factor_panel(
     date_col: Option<&str>,
 ) -> PyResult<Vec<Vec<f64>>> {
     let py = df.py();
-    let (labels, source): (Vec<Bound<'_, PyAny>>, FactorPanelSource) = if is_polars_dataframe(df)? {
-        let pl = require_polars_module(py)?;
-        let col_names: Vec<String> = df.getattr("columns")?.extract()?;
-        let date_name = resolve_polars_date_col(&pl, df, &col_names, date_col)?;
-        let labels = df
-            .get_item(&date_name)?
-            .call_method0("to_list")?
-            .extract()?;
-        (
-            labels,
-            FactorPanelSource::Polars {
-                col_names,
-                date_name,
-            },
-        )
-    } else if has_arrow_c_stream(df)? {
-        let tbl = arrow_to_pyarrow_table(py, df)?;
-        let pa_types = py.import("pyarrow")?.getattr("types")?;
-        let col_names: Vec<String> = tbl.getattr("column_names")?.extract()?;
-        let date_name = resolve_arrow_date_col(&pa_types, &tbl, &col_names, date_col)?;
-        let labels = tbl
-            .call_method1("column", (&date_name,))?
-            .call_method0("to_pylist")?
-            .extract()?;
-        (
-            labels,
-            FactorPanelSource::Arrow {
-                tbl: tbl.unbind(),
-                col_names,
-                date_name,
-            },
-        )
-    } else if df.is_instance(&py.import("pandas")?.getattr("DataFrame")?)? {
-        let labels = if let Some(name) = date_col {
-            let col_names = pandas_column_names(df)?;
-            let date_idx = resolve_pandas_date_col_idx(&col_names, name)?;
-            df.getattr("iloc")?
-                .get_item((PySlice::full(py), date_idx))?
-                .call_method0("tolist")?
-                .extract()?
-        } else {
-            df.getattr("index")?.call_method0("tolist")?.extract()?
-        };
-        (labels, FactorPanelSource::Pandas)
-    } else {
-        return Err(type_error(
-            "factor_returns must be factor-major sequences, a pandas DataFrame, a Polars DataFrame, or an Arrow table",
-        ));
-    };
-
-    let dates = dates_from_py(&labels)?;
-    let positions = py
-        .detach(|| performance.factor_row_indices(ticker_idx, &dates))
-        .map_err(analytics_to_py)?;
-
-    let columns = match source {
-        FactorPanelSource::Polars {
-            col_names,
-            date_name,
-        } => {
-            let mut cols = Vec::with_capacity(col_names.len().saturating_sub(1));
-            for col in &col_names {
-                if col == &date_name {
-                    continue;
-                }
-                let gathered = df.get_item(col)?.call_method1("gather", (&positions,))?;
-                cols.push(extract_polars_float64_column(&gathered, col)?);
-            }
-            cols
-        }
-        FactorPanelSource::Arrow {
-            tbl,
-            col_names,
-            date_name,
-        } => {
-            let tbl = tbl.bind(py);
-            let taken = tbl.call_method1("take", (positions,))?;
-            let pa = py.import("pyarrow")?;
-            let pa_types = pa.getattr("types")?;
-            let float64_ty = pa.getattr("float64")?.call0()?;
-            let mut cols = Vec::with_capacity(col_names.len().saturating_sub(1));
-            for col in &col_names {
-                if col == &date_name {
-                    continue;
-                }
-                cols.push(extract_arrow_float64_column(
-                    &pa_types,
-                    &float64_ty,
-                    &taken.call_method1("column", (col,))?,
-                    col,
-                )?);
-            }
-            cols
-        }
-        FactorPanelSource::Pandas => {
-            let selected = df.getattr("iloc")?.get_item(positions)?;
-            extract_pandas_panel(&selected, date_col)?.columns
-        }
-    };
-
-    Ok(columns)
+    extract_selected_dated_panel(
+        df,
+        date_col,
+        "factor_returns must be factor-major sequences, a pandas DataFrame, a Polars DataFrame, or an Arrow table",
+        |dates| {
+            py.detach(|| performance.factor_row_indices(ticker_idx, &dates))
+                .map_err(analytics_to_py)
+        },
+    )
 }
 
 /// Build a `Performance` from an extracted price or return DataFrame panel.
