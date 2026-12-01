@@ -53,7 +53,7 @@ pub(crate) fn quoted_dirty_from_clean_px(
 ) -> finstack_quant_core::Result<Money> {
     let settlement = loan.settlement_date(as_of)?;
     let out_path = schedule.outstanding_by_date()?;
-    let outstanding = crate::term_loan::pricing::outstanding_on(
+    let outstanding = finstack_quant_cashflows::builder::outstanding_on(
         &out_path,
         settlement,
         schedule.get_notional().initial.amount(),

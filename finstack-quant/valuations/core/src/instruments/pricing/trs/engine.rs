@@ -1,6 +1,7 @@
 //! Shared Total Return Swap (TRS) pricing engine implementation.
 
 use crate::instruments::FinancingLegSpec;
+use crate::instruments::PayReceive;
 use crate::instruments::TrsScheduleSpec;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, DayCountContext, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -563,6 +564,58 @@ impl TrsEngine {
             },
         )?;
         Ok((flows, projected_fixings))
+    }
+
+    /// Project both legs with the same period calculations as present value,
+    /// netted per payment date and signed by `side` (receive total return,
+    /// pay financing for `Receive`), together with the projected financing
+    /// fixings.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Total-return leg schedule, notional, and discount curve id.
+    /// * `financing` - Financing leg forward/discount curves, spread, day count,
+    ///   and compounding convention.
+    /// * `side` - Trade side determining cashflow signs (`Receive` receives total
+    ///   return and pays financing; `Pay` reverses signs).
+    /// * `market` - Market context supplying discount/forward curves, underlying
+    ///   data, and any `FIXING:{forward_curve_id}` series.
+    /// * `as_of` - Valuation date; periods paid on or before `as_of` are excluded.
+    /// * `model` - Return model computing each period's total return fraction.
+    ///
+    /// # Errors
+    ///
+    /// Propagates total-return projection, financing projection, and
+    /// `Money::from_model_value` currency/finiteness errors.
+    pub fn net_cashflows_with_model(
+        params: TotalReturnLegParams<'_>,
+        financing: &FinancingLegSpec,
+        side: PayReceive,
+        market: &MarketContext,
+        as_of: Date,
+        model: &impl TrsReturnModel,
+    ) -> finstack_quant_core::Result<FinancingLegFlows> {
+        let schedule = params.schedule;
+        let notional = params.notional;
+        let sign = side.sign();
+        let mut flows = std::collections::BTreeMap::<Date, f64>::new();
+        for (date, amount) in
+            Self::cashflows_total_return_leg_with_model(params, market, as_of, model)?
+        {
+            *flows.entry(date).or_default() += sign * amount.amount();
+        }
+        let (financing_flows, fixings) = Self::cashflows_financing_leg_with_fixings(
+            financing, schedule, notional, market, as_of,
+        )?;
+        for (date, amount) in financing_flows {
+            *flows.entry(date).or_default() -= sign * amount.amount();
+        }
+        let currency = notional.currency();
+        let netted = flows
+            .into_iter()
+            .map(|(date, amount)| Ok((date, Money::from_model_value(amount, currency)?)))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        Ok((netted, fixings))
     }
 
     /// Calculates the financing annuity for par spread calculation.

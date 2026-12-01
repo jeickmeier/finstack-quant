@@ -305,8 +305,11 @@ impl TermLoanValuator {
         // Helper: outstanding BEFORE a target date (pre-exercise).
         // Initialise with the schedule's actually funded balance. The facility
         // limit includes undrawn DDTL commitment and is not current principal.
-        let initial_funded =
-            super::outstanding_on(&out_path, origin, schedule.get_notional().initial.amount());
+        let initial_funded = finstack_quant_cashflows::builder::outstanding_on(
+            &out_path,
+            origin,
+            schedule.get_notional().initial.amount(),
+        );
         let outstanding_before = |target: Date| -> f64 {
             let mut last = initial_funded;
             for (d, amt) in &out_path {
