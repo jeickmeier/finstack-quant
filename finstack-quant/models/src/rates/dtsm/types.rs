@@ -153,10 +153,24 @@ impl YieldPanel {
     /// `yield_rows[date_idx][tenor_idx]` is converted into a matrix
     /// and validated through [`Self::new`].
     ///
+    /// # Arguments
+    ///
+    /// * `tenors` - Positive, strictly ascending maturity coordinates in years; each value
+    ///   corresponds to one column in `yield_rows`.
+    /// * `yield_rows` - Row-major, continuously compounded zero rates as decimals, with one
+    ///   row per observation and one column per tenor.
+    /// * `dates` - Optional observation dates, with one date per yield row when provided.
+    ///
+    /// # Returns
+    ///
+    /// A validated yield panel containing the rates, tenor grid, and optional date labels.
+    ///
     /// # Errors
-    /// - Yield rows are empty or ragged
-    /// - Tenor grid and yield-row width do not match
-    /// - Any invariant enforced by [`Self::new`] fails
+    ///
+    /// Returns a validation error if the rows are empty or ragged, there are fewer than two
+    /// observations, a row width does not match the tenor count, a tenor is non-finite,
+    /// non-positive, or not strictly ascending, a yield is non-finite, or the supplied date
+    /// count does not match the number of rows.
     pub fn from_rows(
         tenors: Vec<f64>,
         yield_rows: Vec<Vec<f64>>,
