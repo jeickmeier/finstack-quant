@@ -80,15 +80,15 @@ impl CreditState {
         asset_value: Option<f64>,
     ) -> Result<Self> {
         for (label, value) in [
-            ("hazard_rate", Some(hazard_rate)),
-            ("distance_to_default", distance_to_default),
-            ("leverage", Some(leverage)),
-            ("accreted_notional", Some(accreted_notional)),
-            ("coupon_due", Some(coupon_due)),
-            ("asset_value", asset_value),
+            ("CreditState: hazard_rate", Some(hazard_rate)),
+            ("CreditState: distance_to_default", distance_to_default),
+            ("CreditState: leverage", Some(leverage)),
+            ("CreditState: accreted_notional", Some(accreted_notional)),
+            ("CreditState: coupon_due", Some(coupon_due)),
+            ("CreditState: asset_value", asset_value),
         ] {
             if let Some(value) = value {
-                ensure_finite("CreditState", label, value)?;
+                finstack_quant_core::validation::validate_f64_finite(value, label)?;
             }
         }
         Ok(Self {
@@ -137,17 +137,6 @@ impl CreditState {
             ],
             Default::default(),
         )
-    }
-}
-
-/// Reject a non-finite model parameter, naming its owner and field.
-fn ensure_finite(owner: &str, label: &str, value: f64) -> Result<()> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(Error::Validation(format!(
-            "{owner}: {label} must be finite, got {value}"
-        )))
     }
 }
 
@@ -429,7 +418,10 @@ impl ToggleExerciseModel {
         threshold: f64,
         direction: ThresholdDirection,
     ) -> Result<Self> {
-        ensure_finite("threshold toggle", "threshold", threshold)?;
+        finstack_quant_core::validation::validate_f64_finite(
+            threshold,
+            "threshold toggle: threshold",
+        )?;
         Ok(Self::Threshold(ThresholdToggle {
             state_variable: variable,
             threshold,
@@ -456,8 +448,14 @@ impl ToggleExerciseModel {
         intercept: f64,
         sensitivity: f64,
     ) -> Result<Self> {
-        ensure_finite("stochastic toggle", "intercept", intercept)?;
-        ensure_finite("stochastic toggle", "sensitivity", sensitivity)?;
+        finstack_quant_core::validation::validate_f64_finite(
+            intercept,
+            "stochastic toggle: intercept",
+        )?;
+        finstack_quant_core::validation::validate_f64_finite(
+            sensitivity,
+            "stochastic toggle: sensitivity",
+        )?;
         Ok(Self::Stochastic(StochasticToggle {
             state_variable: variable,
             intercept,
@@ -488,23 +486,20 @@ impl ToggleExerciseModel {
         risk_free_rate: f64,
         horizon: f64,
     ) -> Result<Self> {
-        const OWNER: &str = "optimal toggle";
         if nested_paths == 0 {
-            return Err(Error::Validation(format!(
-                "{OWNER}: nested_paths must be at least 1"
-            )));
+            return Err(Error::Validation(
+                "optimal toggle: nested_paths must be at least 1".to_string(),
+            ));
         }
-        ensure_finite(OWNER, "risk_free_rate", risk_free_rate)?;
-        if !(asset_vol.is_finite() && asset_vol >= 0.0) {
-            return Err(Error::Validation(format!(
-                "{OWNER}: asset_vol must be finite and non-negative, got {asset_vol}"
-            )));
-        }
-        if !(horizon.is_finite() && horizon > 0.0) {
-            return Err(Error::Validation(format!(
-                "{OWNER}: horizon must be finite and positive, got {horizon}"
-            )));
-        }
+        finstack_quant_core::validation::validate_f64_finite(
+            risk_free_rate,
+            "optimal toggle: risk_free_rate",
+        )?;
+        finstack_quant_core::validation::validate_f64_non_negative(
+            asset_vol,
+            "optimal toggle: asset_vol",
+        )?;
+        finstack_quant_core::validation::validate_f64_positive(horizon, "optimal toggle: horizon")?;
         Ok(Self::OptimalExercise(OptimalToggle {
             nested_paths,
             asset_vol,

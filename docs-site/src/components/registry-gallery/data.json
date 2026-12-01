@@ -69666,7 +69666,7 @@
           "ok": false,
           "error": {
             "name": "FinstackError",
-            "message": "Validation error: Invalid consent_fee: must be non-negative, got -1",
+            "message": "Validation error: Invalid consent_fee: must be finite and non-negative, got -1",
             "kind": "validation"
           }
         }

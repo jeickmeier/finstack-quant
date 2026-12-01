@@ -46,7 +46,9 @@
 use crate::closed_form::d1_d2;
 use crate::gaussian::{norm_cdf_or_nan, norm_pdf_or_nan};
 use crate::types::{OptionMarketParams, OptionType};
-use finstack_quant_core::validation::require_with;
+use finstack_quant_core::validation::{
+    validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
+};
 use finstack_quant_core::{Error, Result};
 use std::fmt;
 
@@ -210,29 +212,6 @@ pub fn checked_closed_form_value(value: f64, what: &str) -> Result<f64> {
     }
 }
 
-/// `{model} {name} must be finite, got {value}` unless `value` is finite.
-pub(crate) fn require_finite(model: &str, name: &str, value: f64) -> Result<()> {
-    require_with(value.is_finite(), || {
-        format!("{model} {name} must be finite, got {value}")
-    })
-}
-
-/// `{model} {name} must be finite and positive, got {value}` unless `value`
-/// is finite and strictly positive.
-pub(crate) fn require_finite_positive(model: &str, name: &str, value: f64) -> Result<()> {
-    require_with(value.is_finite() && value > 0.0, || {
-        format!("{model} {name} must be finite and positive, got {value}")
-    })
-}
-
-/// `{model} {name} must be finite and non-negative, got {value}` unless
-/// `value` is finite and non-negative.
-pub(crate) fn require_finite_non_negative(model: &str, name: &str, value: f64) -> Result<()> {
-    require_with(value.is_finite() && value >= 0.0, || {
-        format!("{model} {name} must be finite and non-negative, got {value}")
-    })
-}
-
 /// Domain checks shared by the Black-Scholes-family spot models, in order:
 /// positive spot, finite `rate` and `div_yield`, non-negative `expiry` and
 /// `vol`, then finite discounted spot and discount factor.
@@ -244,11 +223,12 @@ pub(crate) fn validate_spot_model_inputs(
     vol: f64,
     expiry: f64,
 ) -> Result<()> {
-    require_finite_positive(model, "spot", spot)?;
-    require_finite(model, "rate", rate)?;
-    require_finite(model, "div_yield", div_yield)?;
-    require_finite_non_negative(model, "expiry", expiry)?;
-    require_finite_non_negative(model, "volatility", vol)?;
+    let prefix = |err: Error| Error::Validation(format!("{model}: {err}"));
+    validate_f64_positive(spot, "spot").map_err(prefix)?;
+    validate_f64_finite(rate, "rate").map_err(prefix)?;
+    validate_f64_finite(div_yield, "div_yield").map_err(prefix)?;
+    validate_f64_non_negative(expiry, "expiry").map_err(prefix)?;
+    validate_f64_non_negative(vol, "volatility").map_err(prefix)?;
     checked_closed_form_value(spot * (-div_yield * expiry).exp(), "discounted spot")?;
     checked_closed_form_value((-rate * expiry).exp(), "discount factor")?;
     Ok(())

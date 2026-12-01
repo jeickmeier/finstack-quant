@@ -924,7 +924,7 @@
    },
    "error": {
     "exception": "ValueError",
-    "message": "Validation error: Identifier 'node_id' cannot be empty"
+    "message": "Validation error: Invalid node_id: must not be blank"
    }
   },
   {

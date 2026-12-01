@@ -2,6 +2,7 @@
 
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::validation::require_finite_f64;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -309,11 +310,7 @@ fn overflow_error(quantity: &str) -> Error {
 }
 
 fn finite(value: f64, quantity: &str) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(overflow_error(quantity))
-    }
+    require_finite_f64(value, quantity).map_err(|_| overflow_error(quantity))
 }
 
 fn add_finite(acc: &mut NeumaierAccumulator, value: f64, quantity: &str) -> Result<()> {

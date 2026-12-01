@@ -252,9 +252,9 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
         "rust.path_dependent_pricer.chunk_size",
         file.rust.path_dependent_pricer.chunk_size,
     )?;
-    validate_positive_f64(
-        "rust.path_dependent_pricer.steps_per_year",
+    finstack_quant_core::validation::validate_f64_positive(
         file.rust.path_dependent_pricer.steps_per_year,
+        "rust.path_dependent_pricer.steps_per_year",
     )?;
     validate_positive_usize(
         "rust.path_dependent_pricer.min_steps",
@@ -270,9 +270,9 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
         "convenience.european_pricer",
         &file.convenience.european_pricer,
     )?;
-    validate_nonblank(
-        "convenience.default_currency",
+    finstack_quant_core::validation::validate_non_blank(
         &file.convenience.default_currency,
+        "convenience.default_currency",
     )?;
     validate_convenience_pricer(
         "convenience.path_dependent_pricer",
@@ -317,7 +317,10 @@ fn validate_python_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> R
     validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
     validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
     validate_positive_usize(&format!("{label}.lrm_num_steps"), defaults.lrm_num_steps)?;
-    validate_positive_f64(&format!("{label}.bump_size"), defaults.bump_size)?;
+    finstack_quant_core::validation::validate_f64_positive(
+        defaults.bump_size,
+        &format!("{label}.bump_size"),
+    )?;
     validate_positive_usize(&format!("{label}.chunk_size"), defaults.chunk_size)?;
     let _seed = defaults.seed;
     let _parallel = defaults.use_parallel;
@@ -328,20 +331,6 @@ fn validate_python_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> R
 fn validate_positive_usize(label: &str, value: usize) -> Result<()> {
     if value == 0 {
         return Err(Error::Validation(format!("{label} must be positive")));
-    }
-    Ok(())
-}
-
-fn validate_positive_f64(label: &str, value: f64) -> Result<()> {
-    if !value.is_finite() || value <= 0.0 {
-        return Err(Error::Validation(format!("{label} must be positive")));
-    }
-    Ok(())
-}
-
-fn validate_nonblank(label: &str, value: &str) -> Result<()> {
-    if value.trim().is_empty() {
-        return Err(Error::Validation(format!("{label} must not be blank")));
     }
     Ok(())
 }

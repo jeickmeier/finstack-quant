@@ -6,6 +6,7 @@ use finstack_quant_core::math::stats::exact::{
     exact_pair, rational, rational_sqrt, rational_to_f64 as rational_output,
 };
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::validation::{require_with, validate_f64_slice_finite};
 use finstack_quant_core::wire::NonFiniteFields;
 use finstack_quant_core::{Error, Result};
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -17,16 +18,11 @@ pub(super) fn calculation(message: &str) -> Error {
 }
 
 pub(super) fn validate_pairs(portfolio: &[f64], benchmark: &[f64]) -> Result<()> {
-    if portfolio.len() != benchmark.len() {
-        return Err(Error::Validation(
-            "benchmark inputs must have equal lengths".into(),
-        ));
-    }
-    if portfolio.iter().chain(benchmark).any(|x| !x.is_finite()) {
-        return Err(Error::Validation(
-            "benchmark observations must be finite".into(),
-        ));
-    }
+    require_with(portfolio.len() == benchmark.len(), || {
+        "benchmark inputs must have equal lengths".into()
+    })?;
+    validate_f64_slice_finite(portfolio, "benchmark observations")?;
+    validate_f64_slice_finite(benchmark, "benchmark observations")?;
     Ok(())
 }
 
@@ -322,7 +318,7 @@ pub(super) fn exact_active(
 /// Rejects invalid pairing/frequency and unrepresentable calculations.
 pub(crate) fn tracking_error(returns: &[f64], benchmark: &[f64], ann_factor: f64) -> Result<f64> {
     validate_pairs(returns, benchmark)?;
-    crate::returns::validate_frequency(ann_factor)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
@@ -354,7 +350,7 @@ pub(crate) fn information_ratio(
     ann_factor: f64,
 ) -> Result<f64> {
     validate_pairs(returns, benchmark)?;
-    crate::returns::validate_frequency(ann_factor)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }

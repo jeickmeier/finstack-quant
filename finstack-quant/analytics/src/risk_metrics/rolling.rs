@@ -267,7 +267,7 @@ pub(crate) fn rolling_volatility(
     ann_factor: f64,
 ) -> Result<DatedSeries> {
     validate_request(returns, dates, window)?;
-    crate::returns::validate_frequency(ann_factor)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
     moment_series(
         returns,
         dates,
@@ -434,7 +434,7 @@ pub(crate) fn rolling_sortino(
     mar: f64,
 ) -> Result<DatedSeries> {
     validate_request(returns, dates, window)?;
-    crate::returns::validate_frequency(ann_factor)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
     if !mar.is_finite() {
         return Err(Error::Validation(
             "Rolling Sortino MAR must be finite".into(),

@@ -185,7 +185,10 @@ impl PortfolioLossResult {
     ///   ES averages the worst `1 - confidence` probability mass, with fractional
     ///   weight on the boundary observation when necessary.
     pub fn from_losses(losses: Vec<f64>, confidence: f64) -> Result<Self> {
-        validate_confidence(confidence)?;
+        finstack_quant_core::validation::validate_f64_open_unit_interval(
+            confidence,
+            "portfolio loss confidence",
+        )?;
         if losses.is_empty() {
             return Err(invalid_input(
                 "portfolio loss distribution must not be empty",
@@ -461,7 +464,10 @@ impl ValidatedSimulation {
                 config.num_paths
             )));
         }
-        validate_confidence(config.confidence)?;
+        finstack_quant_core::validation::validate_f64_open_unit_interval(
+            config.confidence,
+            "portfolio loss confidence",
+        )?;
         let loading_norms = validate_exposures(exposures)?;
 
         let factor_count = exposures
@@ -676,16 +682,6 @@ fn validate_exposures(exposures: &[CreditExposure]) -> Result<Vec<f64>> {
         loading_norms.push(squared_norm.clamp(0.0, 1.0));
     }
     Ok(loading_norms)
-}
-
-fn validate_confidence(confidence: f64) -> Result<()> {
-    if confidence.is_finite() && confidence > 0.0 && confidence < 1.0 {
-        Ok(())
-    } else {
-        Err(invalid_input(format!(
-            "portfolio loss confidence must be finite and strictly between 0 and 1, got {confidence}"
-        )))
-    }
 }
 
 fn scaled_mean(values: &[f64], statistic: &str) -> Result<f64> {

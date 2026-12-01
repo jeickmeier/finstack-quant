@@ -354,24 +354,19 @@ pub(super) fn check_rate_curve_kind(kind: CurveKind) -> crate::error::Result<()>
     Ok(())
 }
 
-pub(super) fn check_finite(val: f64, name: &str) -> crate::error::Result<()> {
-    if !val.is_finite() {
-        Err(crate::error::Error::Validation(format!(
-            "Value '{name}' must be finite"
-        )))
-    } else {
-        Ok(())
+fn map_core_validation(err: finstack_quant_core::Error) -> crate::error::Error {
+    match err {
+        finstack_quant_core::Error::Validation(msg) => crate::error::Error::Validation(msg),
+        other => crate::error::Error::Core(other),
     }
 }
 
+pub(super) fn check_finite(val: f64, name: &str) -> crate::error::Result<()> {
+    finstack_quant_core::validation::validate_f64_finite(val, name).map_err(map_core_validation)
+}
+
 pub(super) fn check_id(id: &str, name: &str) -> crate::error::Result<()> {
-    if id.trim().is_empty() {
-        Err(crate::error::Error::Validation(format!(
-            "Identifier '{name}' cannot be empty"
-        )))
-    } else {
-        Ok(())
-    }
+    finstack_quant_core::validation::validate_non_blank(id, name).map_err(map_core_validation)
 }
 
 pub(super) fn check_pct_floor(val: f64, name: &str) -> crate::error::Result<()> {

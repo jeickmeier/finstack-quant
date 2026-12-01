@@ -129,21 +129,9 @@ impl RiskMeasure {
         match self {
             Self::Variance | Self::Volatility => Ok(()),
             Self::VaR { confidence } | Self::ExpectedShortfall { confidence } => {
-                validate_confidence(*confidence)
+                finstack_quant_core::validation::validate_tail_confidence(*confidence, "confidence")
             }
         }
-    }
-}
-
-/// Tail confidence check shared by [`RiskMeasure`] and the risk decomposers:
-/// finite and in the open interval `(0.5, 1)`.
-pub(crate) fn validate_confidence(confidence: f64) -> finstack_quant_core::Result<()> {
-    if confidence.is_finite() && confidence > 0.5 && confidence < 1.0 {
-        Ok(())
-    } else {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "confidence must be finite and in the open interval (0.5, 1), got {confidence}"
-        )))
     }
 }
 

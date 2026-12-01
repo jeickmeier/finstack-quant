@@ -62,8 +62,85 @@ pub fn require_with(condition: bool, message: impl FnOnce() -> String) -> crate:
 #[inline]
 pub fn validate_f64_finite(value: f64, context: &str) -> crate::Result<()> {
     require_with(value.is_finite(), || {
-        format!("Invalid {context}: must be finite.")
+        format!("Invalid {context}: must be finite, got {value}")
     })
+}
+
+/// Return a floating-point value when finite, otherwise fail with a validation error.
+///
+/// # Arguments
+///
+/// * `value` - Floating-point value that must not be NaN or infinite.
+/// * `context` - Field or calculation label included in validation diagnostics.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] when `value` is not finite.
+#[inline]
+pub fn require_finite_f64(value: f64, context: &str) -> crate::Result<f64> {
+    validate_f64_finite(value, context)?;
+    Ok(value)
+}
+
+/// Return a floating-point value when finite, otherwise fail with [`crate::InputError::NonFiniteValue`].
+///
+/// Use this at input boundaries that classify non-finite inputs via
+/// [`crate::NonFiniteKind`] rather than [`crate::Error::Validation`].
+///
+/// # Arguments
+///
+/// * `value` - Floating-point input that must not be NaN or infinite.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Input`] wrapping [`crate::InputError::NonFiniteValue`]
+/// with the classified [`crate::NonFiniteKind`] when `value` is not finite.
+#[inline]
+pub fn require_finite_input(value: f64) -> crate::Result<f64> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(crate::InputError::NonFiniteValue {
+            kind: crate::NonFiniteKind::classify(value),
+        }
+        .into())
+    }
+}
+
+/// Validate that every floating-point element in a slice is finite.
+///
+/// # Arguments
+///
+/// * `values` - Floating-point observations required to be finite.
+/// * `context` - Field or calculation label included in validation diagnostics.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] when any element of `values` is NaN or infinite.
+#[inline]
+pub fn validate_f64_slice_finite(values: &[f64], context: &str) -> crate::Result<()> {
+    require_with(values.iter().all(|v| v.is_finite()), || {
+        format!("Invalid {context}: all values must be finite")
+    })
+}
+
+/// Validate that every floating-point element in a slice is finite, returning
+/// [`crate::InputError::NonFiniteValue`] on the first non-finite element.
+///
+/// # Arguments
+///
+/// * `values` - Floating-point observations required to be finite.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Input`] wrapping [`crate::InputError::NonFiniteValue`]
+/// for the first NaN or infinite element encountered.
+#[inline]
+pub fn validate_f64_slice_finite_input(values: &[f64]) -> crate::Result<()> {
+    for &value in values {
+        require_finite_input(value)?;
+    }
+    Ok(())
 }
 
 /// Validate that a floating-point value is finite and strictly positive.
@@ -80,7 +157,7 @@ pub fn validate_f64_finite(value: f64, context: &str) -> crate::Result<()> {
 #[inline]
 pub fn validate_f64_positive(value: f64, context: &str) -> crate::Result<()> {
     require_with(value.is_finite() && value > 0.0, || {
-        format!("Invalid {context}: must be positive, got {value}")
+        format!("Invalid {context}: must be finite and positive, got {value}")
     })
 }
 
@@ -97,11 +174,16 @@ pub fn validate_f64_positive(value: f64, context: &str) -> crate::Result<()> {
 #[inline]
 pub fn validate_f64_non_negative(value: f64, context: &str) -> crate::Result<()> {
     require_with(value.is_finite() && value >= 0.0, || {
-        format!("Invalid {context}: must be non-negative, got {value}")
+        format!("Invalid {context}: must be finite and non-negative, got {value}")
     })
 }
 
-/// Validate that a floating-point value is finite and lies in `[0, 1]`.
+/// Validate that a floating-point value is finite and lies in the closed unit interval `[0, 1]`.
+///
+/// Use this for probabilities, proportions, or recovery rates in models that
+/// permit `R = 1.0` (for example CVA or Merton Monte Carlo). For ISDA/CDS
+/// protection-leg recovery rates where `R = 1.0` is degenerate, use
+/// [`validate_recovery_rate`].
 ///
 /// # Arguments
 ///
@@ -111,12 +193,61 @@ pub fn validate_f64_non_negative(value: f64, context: &str) -> crate::Result<()>
 /// # Errors
 ///
 /// Returns [`crate::Error::Validation`] when `value` is non-finite or outside
-/// the closed unit interval.
+/// the closed unit interval `[0, 1]`.
 #[inline]
 pub fn validate_f64_unit_interval(value: f64, context: &str) -> crate::Result<()> {
     require_with(value.is_finite() && (0.0..=1.0).contains(&value), || {
         format!("Invalid {context}: must be finite and in [0, 1], got {value}")
     })
+}
+
+/// Validate that a floating-point value is finite and lies in the open unit interval `(0, 1)`.
+///
+/// Use this for EWMA decay factors, open-interval quantile probabilities, or
+/// confidence levels that allow any probability strictly between `0` and `1`.
+/// For one-sided loss-tail confidence levels restricted to `(0.5, 1)`, use
+/// [`validate_tail_confidence`].
+///
+/// # Arguments
+///
+/// * `value` - Floating-point value required to satisfy `0.0 < value < 1.0`.
+/// * `context` - Field or calculation label included in validation diagnostics.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] when `value` is non-finite or outside `(0, 1)`.
+#[inline]
+pub fn validate_f64_open_unit_interval(value: f64, context: &str) -> crate::Result<()> {
+    require_with(value.is_finite() && value > 0.0 && value < 1.0, || {
+        format!("Invalid {context}: must be finite and in (0, 1), got {value}")
+    })
+}
+
+/// Validate that a one-sided tail confidence level is finite and lies in `(0.5, 1)`.
+///
+/// Use this for one-sided VaR and expected-shortfall confidence levels (such
+/// as `0.95` or `0.99`) where values at or below `0.5` do not describe a loss
+/// tail. For general probabilities in `(0, 1)`, use
+/// [`validate_f64_open_unit_interval`].
+///
+/// # Arguments
+///
+/// * `confidence` - One-sided tail confidence level as a decimal fraction in `(0.5, 1)`.
+/// * `context` - Field or calculation label included in validation diagnostics.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] when `confidence` is non-finite or outside `(0.5, 1)`.
+#[inline]
+pub fn validate_tail_confidence(confidence: f64, context: &str) -> crate::Result<()> {
+    require_with(
+        confidence.is_finite() && confidence > 0.5 && confidence < 1.0,
+        || {
+            format!(
+                "Invalid {context}: must be finite and in the open interval (0.5, 1), got {confidence}"
+            )
+        },
+    )
 }
 
 /// Validate that a text field contains at least one non-whitespace character.
@@ -308,7 +439,8 @@ pub fn validate_distinct_currencies(
 /// `R = 1.0` is rejected because LGD `1 - R = 0` makes a protection-leg
 /// integrand vanish identically, which breaks hazard-curve bootstrapping and
 /// produces meaningless tranche pricing; the ISDA standard convention also
-/// reserves `R < 1`.
+/// reserves `R < 1`. For models that allow `R = 1.0` (such as CVA or Merton
+/// Monte Carlo), use [`validate_f64_unit_interval`] instead.
 ///
 /// # Arguments
 ///
@@ -445,6 +577,52 @@ mod tests {
         assert!(validate_recovery_rate(0.4).is_ok());
         assert!(validate_recovery_rate(1.0).is_err());
         assert!(validate_recovery_rate(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn validate_open_unit_and_tail_confidence_enforce_distinct_bounds() {
+        assert!(validate_f64_open_unit_interval(0.25, "p").is_ok());
+        assert!(validate_f64_open_unit_interval(0.5, "p").is_ok());
+        assert!(validate_f64_open_unit_interval(0.0, "p").is_err());
+        assert!(validate_f64_open_unit_interval(1.0, "p").is_err());
+        assert!(validate_f64_open_unit_interval(f64::NAN, "p").is_err());
+
+        assert!(validate_tail_confidence(0.95, "confidence").is_ok());
+        assert!(validate_tail_confidence(0.5, "confidence").is_err());
+        assert!(validate_tail_confidence(0.25, "confidence").is_err());
+        assert!(validate_tail_confidence(1.0, "confidence").is_err());
+        assert!(validate_tail_confidence(f64::INFINITY, "confidence").is_err());
+    }
+
+    #[test]
+    fn require_finite_helpers_preserve_error_categories() {
+        assert_eq!(require_finite_f64(2.5, "x").expect("finite"), 2.5);
+        assert!(matches!(
+            require_finite_f64(f64::NAN, "x"),
+            Err(Error::Validation(_))
+        ));
+
+        assert_eq!(require_finite_input(-1.0).expect("finite"), -1.0);
+        assert!(matches!(
+            require_finite_input(f64::NEG_INFINITY),
+            Err(Error::Input(InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::NegInfinity
+            }))
+        ));
+
+        assert!(validate_f64_slice_finite(&[1.0, -2.0], "series").is_ok());
+        assert!(matches!(
+            validate_f64_slice_finite(&[1.0, f64::INFINITY], "series"),
+            Err(Error::Validation(_))
+        ));
+
+        assert!(validate_f64_slice_finite_input(&[1.0, -2.0]).is_ok());
+        assert!(matches!(
+            validate_f64_slice_finite_input(&[1.0, f64::NAN]),
+            Err(Error::Input(InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::NaN
+            }))
+        ));
     }
 
     #[test]

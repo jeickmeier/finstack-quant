@@ -1,4 +1,7 @@
 use finstack_quant_core::types::IssuerId;
+use finstack_quant_core::validation::{
+    validate_f64_non_negative, validate_f64_open_unit_interval, validate_f64_unit_interval,
+};
 use finstack_quant_core::{Error, Result};
 
 use super::config::{
@@ -7,44 +10,23 @@ use super::config::{
 use super::inputs::CreditCalibrationInputs;
 use crate::credit::hierarchy::dimension_key;
 use crate::credit::peel::dts_spread_duration;
-use crate::credit::units::{ensure_finite, validate_decimal_spread};
+use crate::credit::units::validate_decimal_spread;
 
 pub(super) fn validation_err(msg: impl Into<String>) -> Error {
     Error::Validation(msg.into())
 }
 
-fn validate_non_negative_finite(label: impl std::fmt::Display, value: f64) -> Result<()> {
-    ensure_finite(&label, value)?;
-    if value >= 0.0 {
-        Ok(())
-    } else {
-        Err(validation_err(format!(
-            "{label} must be non-negative, got {value}"
-        )))
-    }
-}
-
 pub(super) fn validate_calibration_config(config: &CreditCalibrationConfig) -> Result<()> {
     if let BetaShrinkage::TowardOne { alpha } = config.beta_shrinkage {
-        ensure_finite("CreditCalibrator: beta_shrinkage alpha", alpha)?;
-        if !(0.0..=1.0).contains(&alpha) {
-            return Err(validation_err(format!(
-                "CreditCalibrator: beta_shrinkage alpha must be in [0, 1], got {alpha}"
-            )));
-        }
+        validate_f64_unit_interval(alpha, "CreditCalibrator: beta_shrinkage alpha")?;
     }
 
     if let CovarianceStrategy::Ridge { alpha } = config.covariance_strategy {
-        validate_non_negative_finite("CreditCalibrator: ridge alpha", alpha)?;
+        validate_f64_non_negative(alpha, "CreditCalibrator: ridge alpha")?;
     }
 
     if let VolModelChoice::Ewma { lambda } = config.vol_model {
-        ensure_finite("CreditCalibrator: ewma lambda", lambda)?;
-        if !(lambda > 0.0 && lambda < 1.0) {
-            return Err(validation_err(format!(
-                "CreditCalibrator: ewma lambda must be in the open interval (0, 1), got {lambda}"
-            )));
-        }
+        validate_f64_open_unit_interval(lambda, "CreditCalibrator: ewma lambda")?;
     }
 
     // Custom dimension keys join into dotted dimension paths inside factor
@@ -198,12 +180,12 @@ pub(super) fn validate_calibration_inputs(
     }
 
     for (issuer, vol) in &inputs.idiosyncratic_overrides {
-        validate_non_negative_finite(
-            format!(
+        validate_f64_non_negative(
+            *vol,
+            &format!(
                 "CreditCalibrator: idiosyncratic override for issuer {:?}",
                 issuer.as_str()
             ),
-            *vol,
         )?;
     }
 

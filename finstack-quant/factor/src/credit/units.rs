@@ -16,26 +16,6 @@ const DECIMAL_SPREAD_EXCLUSIVE_MIN: f64 = -0.5;
 /// Exclusive upper bound of the accepted decimal-spread band.
 const DECIMAL_SPREAD_EXCLUSIVE_MAX: f64 = 2.0;
 
-/// Reject non-finite floating-point inputs with a validation error naming `label`.
-///
-/// # Arguments
-///
-/// * `label` - Field path or identifier included in the error message.
-/// * `value` - Numeric input to check for finiteness.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] when `value` is `NaN` or infinite.
-pub(super) fn ensure_finite(label: impl std::fmt::Display, value: f64) -> Result<()> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(Error::Validation(format!(
-            "{label} must be finite, got {value}"
-        )))
-    }
-}
-
 /// Convert a validated decimal spread or generic level to basis points.
 ///
 /// # Arguments

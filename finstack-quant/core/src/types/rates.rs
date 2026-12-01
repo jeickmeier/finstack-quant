@@ -34,19 +34,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 use crate::math::units::BASIS_POINTS_PER_UNIT;
+use crate::validation::require_finite_input;
 use crate::{Error, InputError, NonFiniteKind};
-
-/// Reject a non-finite value with the shared input error.
-fn ensure_finite(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(InputError::NonFiniteValue {
-            kind: NonFiniteKind::classify(value),
-        }
-        .into())
-    }
-}
 
 /// Map `-0.0` to `+0.0`; every other value is unchanged.
 #[inline]
@@ -67,7 +56,7 @@ fn underflow(context: &str) -> Error {
 /// nonzero, so a zero binary64 result is an underflow rather than a genuine
 /// zero.
 fn admit(result: f64, nonzero_source: bool, context: &str) -> Result<f64> {
-    let result = ensure_finite(result)?;
+    let result = require_finite_input(result)?;
     if result == 0.0 && nonzero_source {
         return Err(underflow(context));
     }
@@ -113,7 +102,7 @@ impl Rate {
     ///
     /// * `decimal` - Rate represented as a decimal, where one percent is `0.01`.
     pub fn from_decimal(decimal: f64) -> Result<Self> {
-        ensure_finite(decimal).map(|value| Self(normalize_zero(value)))
+        require_finite_input(decimal).map(|value| Self(normalize_zero(value)))
     }
 
     /// Create a rate from a percentage value with one binary64 `percent / 100`.
@@ -142,7 +131,7 @@ impl Rate {
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     pub fn from_percent(percent: f64) -> Result<Self> {
-        let percent = ensure_finite(percent)?;
+        let percent = require_finite_input(percent)?;
         admit(percent / 100.0, percent != 0.0, "percent to rate").map(Self)
     }
 
@@ -171,7 +160,7 @@ impl Rate {
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     pub fn from_bp(bp: f64) -> Result<Self> {
-        let bp = ensure_finite(bp)?;
+        let bp = require_finite_input(bp)?;
         admit(
             bp / BASIS_POINTS_PER_UNIT,
             bp != 0.0,
@@ -318,7 +307,7 @@ impl Rate {
     ///
     /// * `rhs` - Finite dimensionless multiplier.
     pub fn checked_mul(self, rhs: f64) -> Result<Self> {
-        let rhs = ensure_finite(rhs)?;
+        let rhs = require_finite_input(rhs)?;
         admit(
             self.0 * rhs,
             self.0 != 0.0 && rhs != 0.0,
@@ -340,7 +329,7 @@ impl Rate {
     ///
     /// * `rhs` - Finite nonzero dimensionless divisor.
     pub fn checked_div(self, rhs: f64) -> Result<Self> {
-        let rhs = ensure_finite(rhs)?;
+        let rhs = require_finite_input(rhs)?;
         if rhs == 0.0 {
             return Err(Error::Validation(
                 "cannot divide a rate by zero".to_string(),
@@ -523,7 +512,7 @@ impl Bps {
     /// * `bp` - Finite whole number of basis points (for example `25.0` for
     ///   25 bp). Fractional values are rejected because `Bps` is integer-backed.
     pub fn try_new(bp: f64) -> Result<Self> {
-        ensure_finite(bp)?;
+        require_finite_input(bp)?;
         if bp.fract() != 0.0 {
             return Err(InputError::FractionalBasisPoints { value: bp }.into());
         }

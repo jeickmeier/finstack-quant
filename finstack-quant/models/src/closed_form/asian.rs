@@ -154,11 +154,13 @@
 //!
 //! - Monte Carlo pricing for exact arithmetic average pricing
 
-use super::vanilla::{require_finite, require_finite_non_negative, require_finite_positive};
 use super::{black_call, black_put};
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::validation::{
+    validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
+};
 
 /// Validate a discount factor supplied to a DF-first Asian pricer.
 ///
@@ -402,12 +404,11 @@ fn validate_asian_times_inputs(
     div_yield: f64,
     vol: f64,
 ) -> Result<()> {
-    const MODEL: &str = "Asian";
-    require_finite_positive(MODEL, "spot", spot)?;
-    require_finite_positive(MODEL, "strike", strike)?;
-    require_finite_non_negative(MODEL, "t_expiry", t_expiry)?;
-    require_finite(MODEL, "div_yield", div_yield)?;
-    require_finite_non_negative(MODEL, "vol", vol)
+    validate_f64_positive(spot, "Asian spot")?;
+    validate_f64_positive(strike, "Asian strike")?;
+    validate_f64_non_negative(t_expiry, "Asian t_expiry")?;
+    validate_f64_finite(div_yield, "Asian div_yield")?;
+    validate_f64_non_negative(vol, "Asian vol")
 }
 
 /// Validate a general fixing-time schedule: non-empty, finite, strictly

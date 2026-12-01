@@ -293,7 +293,7 @@ pub fn multi_factor_greeks(
     return_kind: ReturnKind,
 ) -> finstack_quant_core::Result<MultiFactorResult> {
     use finstack_quant_core::{Error, InputError};
-    crate::returns::validate_frequency(ann_factor)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
     if let ReturnKind::Total { risk_free_rate } = return_kind {
         crate::returns::validate_cash(risk_free_rate)?;
     }
@@ -303,9 +303,9 @@ pub fn multi_factor_greeks(
     if factors.iter().any(|factor| factor.len() != n) {
         return Err(InputError::DimensionMismatch.into());
     }
-    crate::regression::ensure_finite(returns)?;
+    finstack_quant_core::validation::validate_f64_slice_finite_input(returns)?;
     for factor in factors {
-        crate::regression::ensure_finite(factor)?;
+        finstack_quant_core::validation::validate_f64_slice_finite_input(factor)?;
     }
     if matches!(return_kind, ReturnKind::Total { .. }) {
         crate::returns::validate_history(returns)?;

@@ -807,7 +807,11 @@ fn surface_evaluation_failure_is_an_error() {
         true,
     )
     .expect_err("nonfinite total variance must fail");
-    assert!(error.to_string().contains("evaluate finite"), "{error}");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(_))
+            && error.to_string().contains("finite"),
+        "{error}"
+    );
 }
 
 #[test]

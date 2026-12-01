@@ -1,6 +1,7 @@
 //! Validated total-investment returns, annual-effective cash and log wealth.
 
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_core::{Error, Result};
 
 /// Check chronological nonnegative-wealth investment returns, including a final wipeout.
@@ -15,16 +16,6 @@ pub(crate) fn validate_history(returns: &[f64]) -> Result<()> {
     Ok(())
 }
 
-/// Check an explicitly supplied observations-per-year convention.
-pub(crate) fn validate_frequency(frequency: f64) -> Result<()> {
-    if !frequency.is_finite() || frequency <= 0.0 {
-        return Err(Error::Validation(
-            "observation frequency must be positive and finite".into(),
-        ));
-    }
-    Ok(())
-}
-
 /// Check an explicitly supplied annual-effective decimal cash rate.
 pub(crate) fn validate_cash(cash: f64) -> Result<()> {
     if !cash.is_finite() || cash <= -1.0 {
@@ -33,17 +24,6 @@ pub(crate) fn validate_cash(cash: f64) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-/// Reject a tail confidence outside the open interval `(0.5, 1)`.
-pub(crate) fn validate_confidence(confidence: f64) -> Result<()> {
-    if confidence.is_finite() && confidence > 0.5 && confidence < 1.0 {
-        Ok(())
-    } else {
-        Err(Error::Validation(format!(
-            "confidence must lie in the open interval (0.5, 1); got {confidence}"
-        )))
-    }
 }
 
 /// Reject an unrepresentable required statistic rather than manufacture a sentinel.
@@ -88,7 +68,7 @@ pub(crate) fn pairwise_returns(prices: &[f64]) -> Result<Vec<f64>> {
 /// Convert annual-effective decimal cash to one declared observation period.
 pub(crate) fn periodic_risk_free_rate(risk_free_rate: f64, ann_factor: f64) -> Result<f64> {
     validate_cash(risk_free_rate)?;
-    validate_frequency(ann_factor)?;
+    validate_f64_positive(ann_factor, "observation frequency")?;
     if ann_factor.total_cmp(&1.0).is_eq() {
         return Ok(risk_free_rate);
     }
@@ -107,7 +87,7 @@ pub(crate) fn periodic_risk_free_rate(risk_free_rate: f64, ann_factor: f64) -> R
 /// Arithmetic investment-minus-cash observations on an exactly aligned grid.
 pub(crate) fn excess_returns(returns: &[f64], rf: &[f64], nperiods: f64) -> Result<Vec<f64>> {
     validate_history(returns)?;
-    validate_frequency(nperiods)?;
+    validate_f64_positive(nperiods, "observation frequency")?;
     if returns.len() != rf.len() {
         return Err(Error::Validation(
             "cash and investment histories must have identical lengths".into(),

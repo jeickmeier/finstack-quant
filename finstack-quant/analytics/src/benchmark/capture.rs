@@ -73,7 +73,7 @@ pub(super) fn capture_logs(
     up: bool,
 ) -> Result<Option<(GrowthLog, GrowthLog)>> {
     validate_pairs(returns, benchmark)?;
-    crate::returns::validate_frequency(ann_factor)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
     crate::returns::validate_history(returns)?;
     crate::returns::validate_history(benchmark)?;
     let selected: Vec<(f64, f64)> = returns
