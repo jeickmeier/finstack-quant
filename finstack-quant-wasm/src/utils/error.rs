@@ -294,4 +294,25 @@ pub fn contract_to_js_err(error: finstack_quant_core::contract::ContractError) -
 
 // Native unit tests for `to_js_err` are limited because `js_sys::Error` only
 // behaves normally under wasm32. The function is exercised indirectly by
-// error-path wasm-bindgen tests.
+// error-path wasm-bindgen tests, while `IntoJsError::js_kind` is pure Rust.
+#[cfg(test)]
+mod tests {
+    use super::IntoJsError;
+    use finstack_quant_core::math::linalg::CholeskyError;
+    use finstack_quant_models::correlation::Error as CorrelationModelError;
+
+    #[test]
+    fn correlation_cholesky_error_preserves_js_kind() {
+        let comp = CorrelationModelError::Cholesky(CholeskyError::NotPositiveDefinite {
+            diag: -0.1,
+            row: 1,
+        });
+        assert_eq!(comp.js_kind(), "computation");
+
+        let val = CorrelationModelError::Cholesky(CholeskyError::DimensionMismatch {
+            expected: 3,
+            actual: 4,
+        });
+        assert_eq!(val.js_kind(), "validation");
+    }
+}

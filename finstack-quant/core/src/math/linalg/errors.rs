@@ -285,4 +285,20 @@ impl CholeskyError {
     }
 }
 
+impl From<CholeskyError> for crate::Error {
+    /// Fold a Cholesky failure into the canonical core error taxonomy,
+    /// preserving [`crate::ErrorKind::Computation`] for numerical failures
+    /// and [`crate::ErrorKind::Validation`] for input-contract violations.
+    fn from(error: CholeskyError) -> Self {
+        match error {
+            CholeskyError::DimensionMismatch { .. }
+            | CholeskyError::NonFiniteInput { .. }
+            | CholeskyError::NotSymmetric { .. } => crate::Error::Validation(error.to_string()),
+            CholeskyError::NotPositiveDefinite { .. }
+            | CholeskyError::Singular { .. }
+            | CholeskyError::NonFiniteOutput { .. } => crate::Error::Internal(error.to_string()),
+        }
+    }
+}
+
 // ─── Pivoted correlation Cholesky ─────────────────────────────────────────────
