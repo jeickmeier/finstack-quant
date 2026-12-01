@@ -25,7 +25,7 @@ impl MetricCalculator for Delta {
 /// Register price and projected-curve delta for listed commodity futures.
 pub(crate) fn register_commodity_future_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: finstack_quant_valuations_core::pricer::InstrumentType::CommodityFuture,

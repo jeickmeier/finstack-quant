@@ -1,8 +1,8 @@
 //! Risk configuration and scenario wire types.
 //!
-//! Full Historical VaR calculation (`calculate_var`, `GenericHVar`,
-//! `GenericExpectedShortfall`, scenario application, and tabular export) lives
-//! in the umbrella crate `finstack_quant_valuations::metrics::risk`.
+//! Full Historical VaR calculation (`calculate_var`, scenario application, and
+//! tabular export) lives in the umbrella crate
+//! `finstack_quant_valuations::metrics::risk`.
 
 pub(crate) mod market_history;
 pub(crate) mod risk_factors;

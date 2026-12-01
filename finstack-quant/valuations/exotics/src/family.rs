@@ -1,7 +1,7 @@
 //! The exotics family: path-dependent and structured options, plus the
 //! commodity instruments.
 
-use finstack_quant_valuations_core::metrics::{MetricRegistry, MetricRegistryError};
+use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, ModelKey, PricerRegistry, PricingError,
 };
@@ -108,7 +108,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::exotics::lookback_option::metrics::register_lookback_option_metrics(registry)?;
     crate::exotics::asian_option::metrics::register_asian_option_metrics(registry)?;
     crate::exotics::barrier_option::metrics::register_barrier_option_metrics(registry)?;

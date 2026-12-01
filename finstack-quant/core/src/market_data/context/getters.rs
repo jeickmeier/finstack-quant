@@ -218,7 +218,7 @@ impl MarketContext {
     /// #     .knots([(0.0, 75.0), (0.5, 77.0)])
     /// #     .build()
     /// #     .expect("PriceCurve builder should succeed");
-    /// # let ctx = MarketContext::new().try_insert(curve).expect("insert market curve");
+    /// # let ctx = MarketContext::new().insert(curve).expect("insert market curve");
     /// let price_curve = ctx.get_price_curve("WTI-FORWARD").expect("Price curve should exist");
     /// assert!(price_curve.price(0.25).expect("valid pillar") > 0.0);
     /// ```
@@ -393,7 +393,7 @@ impl MarketContext {
     /// #     FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,
     /// # };
     /// # use finstack_quant_core::money::fx::CurrencyPair;
-    /// # let pair = CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("valid pair");
+    /// # let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
     /// # let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
     /// #     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
     /// #     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -445,7 +445,7 @@ impl MarketContext {
     /// #     .base_correlation_curve(Arc::clone(&base_corr))
     /// #     .build()
     /// #     .expect("... builder should succeed");
-    /// # let ctx = MarketContext::new().try_insert(hazard).expect("insert market curve").try_insert(base_corr).expect("insert market curve")
+    /// # let ctx = MarketContext::new().insert(hazard).expect("insert market curve").insert(base_corr).expect("insert market curve")
     /// #     .insert_credit_index("CDX-IG", data).expect("index dependencies are present");
     /// let idx = ctx.get_credit_index("CDX-IG").expect("Credit index should exist");
     /// assert_eq!(idx.num_constituents(), 125);

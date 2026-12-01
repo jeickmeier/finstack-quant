@@ -43,9 +43,9 @@ fn tag_filter_matching_parent_and_child_shocks_each_curve_once() {
             .expect("curve should build")
     };
     let mut market = MarketContext::new()
-        .try_insert(curve("BANK-5Y"))
+        .insert(curve("BANK-5Y"))
         .expect("insert market curve")
-        .try_insert(curve("OXY-5Y"))
+        .insert(curve("OXY-5Y"))
         .expect("insert market curve");
     market.set_hierarchy(hierarchy);
 
@@ -179,15 +179,15 @@ fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(tsy)
+        .insert(tsy)
         .expect("insert market curve");
     market.set_hierarchy(h);
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -279,15 +279,15 @@ fn cumulative_mode_stacks_shocks_down_tree() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(jpm)
+        .insert(jpm)
         .expect("insert market curve")
-        .try_insert(oxy)
+        .insert(oxy)
         .expect("insert market curve");
     market.set_hierarchy(h);
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -412,15 +412,15 @@ fn most_specific_wins_keeps_only_deepest_shock() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(jpm)
+        .insert(jpm)
         .expect("insert market curve")
-        .try_insert(oxy)
+        .insert(oxy)
         .expect("insert market curve");
     market.set_hierarchy(h);
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -522,15 +522,15 @@ fn engine_works_with_resolution_mode_field() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(tsy)
+        .insert(tsy)
         .expect("insert market curve");
     market.set_hierarchy(h);
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -770,11 +770,11 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         .unwrap();
 
     let mut hierarchy_market = MarketContext::new()
-        .try_insert(curve.clone())
+        .insert(curve.clone())
         .expect("insert market curve");
     hierarchy_market.set_hierarchy(hierarchy);
     let mut direct_market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let hierarchy_scenario = ScenarioSpec {
@@ -827,7 +827,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
     let engine = ScenarioEngine::new();
     let mut hierarchy_model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -835,7 +835,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
     );
     let mut direct_model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -974,7 +974,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
     let base = date!(2025 - 01 - 01);
     let mut hierarchy_model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -982,7 +982,7 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
     );
     let mut direct_model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -1072,9 +1072,9 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
     let orig_sofr = sofr.df(2.0).unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(sofr)
+        .insert(sofr)
         .expect("insert market curve");
     market.set_hierarchy(hierarchy);
 
@@ -1160,7 +1160,7 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
     let orig_df = ois.df(5.0).unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
         .insert_price(
             "SPX",

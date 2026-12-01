@@ -927,7 +927,7 @@ mod fx_policy_tests {
         };
         let mut model = FinancialModelSpec::new(
             "fx-default",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![period.clone()],
             )

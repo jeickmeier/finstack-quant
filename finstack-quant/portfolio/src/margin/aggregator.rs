@@ -92,7 +92,7 @@ pub fn portfolio_margin(
         match sens_result {
             Ok(sensitivities) => {
                 if let Some(agg) = aggregated.get_mut(&ns_id) {
-                    agg.merge_unchecked(&sensitivities);
+                    agg.merge(&sensitivities)?;
                 } else {
                     aggregated.insert(ns_id, sensitivities);
                 }

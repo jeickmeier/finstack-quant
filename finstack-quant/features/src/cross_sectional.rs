@@ -1,10 +1,11 @@
 //! Cross-sectional panel transforms partitioned by timestamp.
 
 use crate::types::{
-    f64_param, finite, impl_op_enum, mean, population_std, quantile_cont, reject_unknown_params,
-    scaled_centered, usize_param, validate_lengths, validate_output,
+    f64_param, finite, impl_op_enum, reject_unknown_params, usize_param, validate_lengths,
+    validate_output,
 };
 use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
+use finstack_quant_core::math::stats::{mean, population_std, quantile_sorted};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -232,11 +233,11 @@ impl ResolvedCrossSectionalOp {
             Self::PercentileRank => ranked(values, indices, output, RankMode::OpenPercentile),
             Self::QuantileBucket { buckets } => quantile_bucket(values, indices, buckets, output),
             Self::Demean => demean(values, indices, output)?,
-            Self::RobustZscore => robust_zscore(values, indices, output),
+            Self::RobustZscore => robust_zscore(values, indices, output)?,
             Self::MinmaxScale => minmax_scale(values, indices, output),
             Self::Clip { lower, upper } => clip(values, indices, lower, upper, output),
             Self::ClipBySigma { sigma } => clip_by_sigma(values, indices, sigma, output)?,
-            Self::Winsorize { lower, upper } => winsorize(values, indices, lower, upper, output),
+            Self::Winsorize { lower, upper } => winsorize(values, indices, lower, upper, output)?,
             Self::NormalScoreTransform => normal_score_transform(values, indices, output)?,
             Self::LongShortWeights => long_short_weights(values, indices, output)?,
             Self::CapWeights { max_abs } => cap_weights(values, indices, max_abs, output)?,
@@ -268,21 +269,45 @@ fn finite_partition(values: &[Option<f64>], indices: &[usize]) -> Vec<(usize, f6
         .collect()
 }
 
+fn centered_deviations(values: &[f64]) -> Result<Vec<f64>> {
+    let Some(&first) = values.first() else {
+        return Ok(Vec::new());
+    };
+    let overflow = values.iter().any(|&v| !(v - first).is_finite());
+    if overflow {
+        let scale = values.iter().copied().map(f64::abs).fold(0.0, f64::max);
+        let scaled: Vec<f64> = values.iter().map(|&v| v / scale).collect();
+        let center = mean(&scaled)?.unwrap_or(0.0);
+        Ok(scaled.into_iter().map(|v| v - center).collect())
+    } else {
+        let shifted: Vec<f64> = values.iter().map(|&v| v - first).collect();
+        let center = mean(&shifted)?.unwrap_or(0.0);
+        Ok(shifted.into_iter().map(|v| v - center).collect())
+    }
+}
+
 fn zscore(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>]) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let sample = finite_values
         .iter()
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
-    let (_, centered) = scaled_centered(&sample)?;
-    let Some(std) = population_std(&centered)? else {
+    let Some(center) = mean(&sample)? else {
         return Ok(());
     };
-    for ((idx, _), value) in finite_values.iter().zip(centered) {
-        output[*idx] = if std <= 0.0 {
+    let Some(std) = population_std(&sample)? else {
+        return Ok(());
+    };
+    for (idx, value) in finite_values {
+        output[idx] = if std <= 0.0 {
             Some(0.0)
         } else {
-            Some(value / std)
+            let diff = value - center;
+            Some(if diff.is_finite() {
+                diff / std
+            } else {
+                value / std - center / std
+            })
         };
     }
     Ok(())
@@ -368,7 +393,11 @@ fn quantile_bucket(
     }
 }
 
-fn robust_zscore(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>]) {
+fn robust_zscore(
+    values: &[Option<f64>],
+    indices: &[usize],
+    output: &mut [Option<f64>],
+) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let mut sample = finite_values
         .iter()
@@ -384,16 +413,16 @@ fn robust_zscore(values: &[Option<f64>], indices: &[usize], output: &mut [Option
         *value /= scale;
     }
     sample.sort_by(f64::total_cmp);
-    let Some(center) = quantile_cont(&sample, 0.5) else {
-        return;
+    let Some(center) = quantile_sorted(&sample, 0.5)? else {
+        return Ok(());
     };
     let mut deviations = sample
         .iter()
         .map(|value| (*value - center).abs())
         .collect::<Vec<_>>();
     deviations.sort_by(f64::total_cmp);
-    let Some(mad) = quantile_cont(&deviations, 0.5) else {
-        return;
+    let Some(mad) = quantile_sorted(&deviations, 0.5)? else {
+        return Ok(());
     };
     for (idx, value) in finite_values {
         output[idx] = if mad <= 0.0 {
@@ -402,6 +431,7 @@ fn robust_zscore(values: &[Option<f64>], indices: &[usize], output: &mut [Option
             Some(crate::types::PHI_INV_075 * (value / scale - center) / mad)
         };
     }
+    Ok(())
 }
 
 fn minmax_scale(values: &[Option<f64>], indices: &[usize], output: &mut [Option<f64>]) {
@@ -488,7 +518,7 @@ fn long_short_weights(
 ) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let sample: Vec<_> = finite_values.iter().map(|(_, value)| *value).collect();
-    let (_, centered) = scaled_centered(&sample)?;
+    let centered = centered_deviations(&sample)?;
     let gross = centered.iter().map(|value| value.abs()).sum::<f64>();
     for ((idx, _), weight) in finite_values.iter().zip(centered) {
         output[*idx] = Some(if gross > 0.0 { weight / gross } else { 0.0 });
@@ -504,7 +534,7 @@ fn cap_weights(
 ) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let sample: Vec<_> = finite_values.iter().map(|(_, value)| *value).collect();
-    let (_, centered) = scaled_centered(&sample)?;
+    let centered = centered_deviations(&sample)?;
     let mut long = Vec::new();
     let mut short = Vec::new();
     for ((idx, _), value) in finite_values.iter().zip(centered) {
@@ -569,20 +599,21 @@ fn winsorize(
     lower: f64,
     upper: f64,
     output: &mut [Option<f64>],
-) {
+) -> Result<()> {
     let finite_values = finite_partition(values, indices);
     let mut sorted = finite_values
         .iter()
         .map(|(_, value)| *value)
         .collect::<Vec<_>>();
     sorted.sort_by(f64::total_cmp);
-    let Some(lower_bound) = quantile_cont(&sorted, lower) else {
-        return;
+    let Some(lower_bound) = quantile_sorted(&sorted, lower)? else {
+        return Ok(());
     };
-    let Some(upper_bound) = quantile_cont(&sorted, upper) else {
-        return;
+    let Some(upper_bound) = quantile_sorted(&sorted, upper)? else {
+        return Ok(());
     };
     for (idx, value) in finite_values {
         output[idx] = Some(value.clamp(lower_bound, upper_bound));
     }
+    Ok(())
 }

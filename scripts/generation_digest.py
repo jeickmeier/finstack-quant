@@ -8,6 +8,9 @@ from pathlib import Path
 
 DEFAULT_PATHS = (
     Path("finstack-quant/core/src/generated"),
+    Path("finstack-quant/margin/src/registry/generated_defaults.rs"),
+    Path("finstack-quant/models/src/monte_carlo/generated_defaults.rs"),
+    Path("finstack-quant/statements-analytics/src/analysis/ecl/generated_defaults.rs"),
     Path("finstack-quant/core/schemas"),
     Path("finstack-quant/attribution/schemas"),
     Path("finstack-quant/cashflows/schemas"),

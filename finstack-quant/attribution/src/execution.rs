@@ -132,7 +132,14 @@ impl AttributionInputs {
         })
     }
 
-    fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
+    /// Validate the attribution date range and reconstruct the opening and
+    /// closing [`MarketContext`] snapshots from their serialized state.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `as_of_t1 < as_of_t0`, or a market-data
+    /// error if either snapshot cannot be materialized.
+    pub fn evaluation_markets(&self) -> Result<(MarketContext, MarketContext)> {
         self.options.validate_period()?;
         Ok((
             MarketContext::try_from(self.market_t0.clone())?,
@@ -141,38 +148,11 @@ impl AttributionInputs {
     }
 }
 
-/// Attribute many instruments using shared market snapshots, dates and options.
+/// Attribute an ordered instrument batch using shared native markets.
 ///
-/// Market contexts are reconstructed once. Results retain input order, and the
-/// first instrument failure aborts the batch. Empty batches return an empty list.
-/// Rust panics are converted to internal errors as on the single-run host path.
-///
-/// # Arguments
-///
-/// * `inputs` - Shared market snapshots and attribution options. Rounding
-///   currency and optional reporting-currency translation are resolved per instrument.
-/// * `instruments` - Validated instruments in the requested output order.
-///
-/// # Errors
-///
-/// Returns market reconstruction, pricing, currency, configuration or method
-/// validation errors, or an internal error for a contained panic.
-pub fn attribute_pnl_many(
-    inputs: &AttributionInputs,
-    instruments: Vec<ParsedInstrument>,
-) -> Result<Vec<PnlAttribution>> {
-    if instruments.is_empty() {
-        return Ok(Vec::new());
-    }
-    contain_panic("execute", || {
-        let (market_t0, market_t1) = inputs.evaluation_markets()?;
-        inputs
-            .options
-            .execute_many(instruments, &market_t0, &market_t1)
-    })
-}
-
-/// Attribute an ordered instrument batch with existing native markets.
+/// Results retain input order, and the first instrument failure aborts the
+/// batch. Empty batches return an empty list. Rust panics are converted to
+/// internal errors as on the single-run host path.
 ///
 /// # Arguments
 ///
@@ -187,7 +167,7 @@ pub fn attribute_pnl_many(
 ///
 /// Returns the first period, pricing, currency, configuration or method error
 /// encountered, or an internal error for a contained panic.
-pub fn attribute_pnl_many_with_markets(
+pub fn attribute_pnl_many(
     options: &AttributionOptions,
     market_t0: &MarketContext,
     market_t1: &MarketContext,
@@ -229,35 +209,24 @@ impl AttributionOptions {
         market_t1: &MarketContext,
     ) -> Result<AttributionResult> {
         let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.into_boxed());
-        let rounding_scale = self
-            .config
-            .as_ref()
-            .and_then(|config| config.rounding_scale);
         let rounding_probe = probe_rounding_currency(
             instrument_arc.as_ref(),
             market_t0,
             self.as_of_t0,
-            rounding_scale,
+            self.rounding_scale,
         )?;
         let config = self.build_finstack_config(rounding_probe.currency)?;
 
         let strict_validation = self
-            .config
-            .as_ref()
-            .and_then(|c| c.strict_validation)
+            .strict_validation
             .unwrap_or(super::spec::DEFAULT_STRICT_VALIDATION);
-        let execution_policy = self
-            .config
-            .as_ref()
-            .and_then(|c| c.execution_policy)
-            .unwrap_or_default();
+        let execution_policy = self.execution_policy.unwrap_or_default();
 
         // A metric the caller named stays unnarrowed and still errors if it is
         // inapplicable, because that is a genuine request.
         let metrics = self
-            .config
-            .as_ref()
-            .and_then(|config| config.metrics.as_deref())
+            .metrics
+            .as_deref()
             .map(parse_metric_names)
             .transpose()?;
         let request = crate::AttributionRequest {
@@ -267,12 +236,9 @@ impl AttributionOptions {
             model_params_t0: self.model_params_t0.as_ref(),
             credit_factor_model: self.credit_factor_model.as_deref(),
             credit_factor_detail_options: &self.credit_factor_detail_options,
-            target_currency: self
-                .config
-                .as_ref()
-                .and_then(|config| config.target_currency),
-            tolerance_abs: self.config.as_ref().and_then(|config| config.tolerance_abs),
-            tolerance_pct: self.config.as_ref().and_then(|config| config.tolerance_pct),
+            target_currency: self.target_currency,
+            tolerance_abs: self.tolerance_abs,
+            tolerance_pct: self.tolerance_pct,
             metrics: metrics.as_deref(),
             ..crate::AttributionRequest::new(
                 &instrument_arc,
@@ -299,7 +265,6 @@ impl AttributionOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AttributionConfig;
     use crate::AttributionMethod;
     use finstack_quant_cashflows::builder::{
         CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
@@ -426,7 +391,7 @@ mod tests {
         }
     }
 
-    fn spec_with_config(config: AttributionConfig) -> AttributionSpec {
+    fn spec_with_rounding(rounding_scale: Option<u32>) -> AttributionSpec {
         let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
             .expect("test bond should build");
         let market = finstack_quant_core::market_data::context::MarketContextState::try_from(
@@ -439,29 +404,14 @@ mod tests {
                 market_t0: market.clone(),
                 market_t1: market,
                 options: crate::AttributionOptions {
-                    as_of_t0: date!(2025 - 01 - 01),
-                    as_of_t1: date!(2025 - 01 - 02),
-                    method: AttributionMethod::Parallel,
-                    model_params_t0: None,
-                    config: Some(config),
-                    credit_factor_model: None,
-                    credit_factor_detail_options: Default::default(),
-                    full_cross_attribution: false,
+                    rounding_scale,
+                    ..crate::AttributionOptions::new(
+                        date!(2025 - 01 - 01),
+                        date!(2025 - 01 - 02),
+                        AttributionMethod::Parallel,
+                    )
                 },
             },
-        }
-    }
-
-    fn config(rounding_scale: Option<u32>, target_currency: Option<Currency>) -> AttributionConfig {
-        AttributionConfig {
-            tolerance_abs: None,
-            tolerance_pct: None,
-            metrics: None,
-            strict_validation: None,
-            rounding_scale,
-            rate_bump_bp: None,
-            target_currency,
-            execution_policy: None,
         }
     }
 
@@ -472,7 +422,7 @@ mod tests {
 
         let probe = probe_rounding_currency(&instrument, &market, date!(2025 - 01 - 01), Some(6))
             .expect("valid probe_rounding_currency fixture");
-        let finstack_config = spec_with_config(config(Some(6), None))
+        let finstack_config = spec_with_rounding(Some(6))
             .inputs
             .options
             .build_finstack_config(probe.currency)

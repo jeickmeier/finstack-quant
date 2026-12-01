@@ -139,7 +139,7 @@ fn parallel_cs01(
                 deal_quote_override: None,
                 action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bp)),
             })?;
-            bumped_market.try_insert_mut(bumped)?;
+            bumped_market.insert_mut(bumped)?;
         }
         revalue(&bumped_market)
     };

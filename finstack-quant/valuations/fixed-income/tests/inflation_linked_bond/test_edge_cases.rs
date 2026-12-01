@@ -168,7 +168,7 @@ fn test_missing_inflation_data() {
         .unwrap();
 
     let ctx = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Act & Assert
@@ -220,7 +220,7 @@ fn test_extreme_deflation() {
     let index = simple_index("US-CPI-U", d(2025, 1, 2), 100.0, Currency::USD);
     ctx = ctx
         .insert_inflation_index(index)
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
                 .base_date(d(2025, 1, 2))
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -256,7 +256,7 @@ fn test_extreme_inflation() {
     let index = simple_index("US-CPI-U", d(2025, 1, 2), 1000.0, Currency::USD);
     ctx = ctx
         .insert_inflation_index(index)
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
                 .base_date(d(2025, 1, 2))
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)

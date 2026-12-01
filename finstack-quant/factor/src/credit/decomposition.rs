@@ -31,9 +31,10 @@ use std::collections::BTreeMap;
 use crate::credit::hierarchy::{
     CreditFactorModel, HierarchyDimension, IssuerBetaRow, IssuerBetas, IssuerTags,
 };
-use crate::credit::units::{decimal_to_bp, ensure_finite, validate_decimal_spread};
+use crate::credit::units::{decimal_to_bp, validate_decimal_spread};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
+use finstack_quant_core::validation::{require_with, validate_f64_finite};
 
 /// Per-level bucket values produced by a single decomposition.
 ///
@@ -122,9 +123,7 @@ fn parse_json<T: serde::de::DeserializeOwned>(
     json: &str,
     type_name: &str,
 ) -> finstack_quant_core::Result<T> {
-    serde_json::from_str(json).map_err(|error| {
-        finstack_quant_core::Error::Validation(format!("invalid {type_name} JSON: {error}"))
-    })
+    finstack_quant_core::wire::parse_json(json, &format!("invalid {type_name} JSON"))
 }
 
 /// Serialize `value` to compact JSON, naming `type_name` in the error.
@@ -201,17 +200,24 @@ impl LevelsAtDate {
     /// Returns [`finstack_quant_core::Error::Validation`] naming the first
     /// non-finite field.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        ensure_finite("generic", self.generic)?;
+        validate_f64_finite(self.generic, "generic")?;
         for level in &self.by_level {
             for (bucket, value) in &level.values {
-                ensure_finite(
-                    format!("by_level[{}].values[{bucket}]", level.level_index),
-                    *value,
-                )?;
+                require_with(value.is_finite(), || {
+                    format!(
+                        "Invalid by_level[{}].values[{bucket}]: must be finite, got {value}",
+                        level.level_index
+                    )
+                })?;
             }
         }
         for (issuer, value) in &self.adder {
-            ensure_finite(format!("adder[{}]", issuer.as_str()), *value)?;
+            require_with(value.is_finite(), || {
+                format!(
+                    "Invalid adder[{}]: must be finite, got {value}",
+                    issuer.as_str()
+                )
+            })?;
         }
         Ok(())
     }
@@ -274,17 +280,24 @@ impl PeriodDecomposition {
     /// Returns [`finstack_quant_core::Error::Validation`] naming the first
     /// non-finite field.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        ensure_finite("d_generic", self.d_generic)?;
+        validate_f64_finite(self.d_generic, "d_generic")?;
         for level in &self.by_level {
             for (bucket, value) in &level.deltas {
-                ensure_finite(
-                    format!("by_level[{}].deltas[{bucket}]", level.level_index),
-                    *value,
-                )?;
+                require_with(value.is_finite(), || {
+                    format!(
+                        "Invalid by_level[{}].deltas[{bucket}]: must be finite, got {value}",
+                        level.level_index
+                    )
+                })?;
             }
         }
         for (issuer, value) in &self.d_adder {
-            ensure_finite(format!("d_adder[{}]", issuer.as_str()), *value)?;
+            require_with(value.is_finite(), || {
+                format!(
+                    "Invalid d_adder[{}]: must be finite, got {value}",
+                    issuer.as_str()
+                )
+            })?;
         }
         Ok(())
     }

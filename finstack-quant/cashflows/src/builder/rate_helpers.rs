@@ -547,7 +547,7 @@ mod tests {
         )
         .expect("ForwardCurve builder should succeed with valid test data");
         MarketContext::new()
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve")
     }
 
@@ -573,7 +573,7 @@ mod tests {
         let fwd_curve = ForwardCurve::flat("USD-LIBOR-3M", reset, 0.001, DayCount::Act360)
             .expect("ForwardCurve flat should succeed with valid test data");
         let market = MarketContext::new()
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve");
 
         let params = FloatingRateParams {
@@ -599,7 +599,7 @@ mod tests {
         let fwd_curve = ForwardCurve::flat("USD-LIBOR-3M", reset, 0.08, DayCount::Act360)
             .expect("ForwardCurve flat should succeed with valid test data");
         let market = MarketContext::new()
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve");
 
         let params = FloatingRateParams {
@@ -625,7 +625,7 @@ mod tests {
         let fwd_curve = ForwardCurve::flat("TEST-INDEX", reset, 0.0001, DayCount::Act360)
             .expect("ForwardCurve flat should succeed with valid test data");
         let market = MarketContext::new()
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve");
 
         let params = FloatingRateParams {
@@ -651,7 +651,7 @@ mod tests {
         let fwd_curve = ForwardCurve::flat("TEST-INDEX", reset, 0.03, DayCount::Act360)
             .expect("ForwardCurve flat should succeed with valid test data");
         let market = MarketContext::new()
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve");
 
         let params = FloatingRateParams {
@@ -678,7 +678,7 @@ mod tests {
         let fwd_curve = ForwardCurve::flat("TEST-INDEX", reset, 0.02, DayCount::Act360)
             .expect("ForwardCurve flat should succeed with valid test data");
         let market = MarketContext::new()
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve");
 
         let params = FloatingRateParams {

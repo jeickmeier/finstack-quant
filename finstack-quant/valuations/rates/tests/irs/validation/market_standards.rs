@@ -64,9 +64,9 @@ fn test_irs_par_rate_market_standard() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -120,9 +120,9 @@ fn test_irs_annuity_calculation() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = test_utils::usd_irs_swap(
@@ -173,9 +173,9 @@ fn test_irs_dv01_market_standard() {
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let notional = 1_000_000.0;
@@ -247,9 +247,9 @@ fn test_irs_receive_vs_pay_fixed() {
     let fwd_curve = build_flat_forward_curve(0.06, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let fixed_leg = FixedLegSpec {
@@ -407,9 +407,9 @@ fn test_irs_rate_sensitivity() {
         let fwd_curve = build_flat_forward_curve(fwd_cont, as_of, "USD-SOFR-3M");
 
         let market = MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve")
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve");
 
         let npv = swap.value(&market, as_of).unwrap();
@@ -451,9 +451,9 @@ fn test_irs_leg_pvs_consistency() {
     let fwd_curve = build_flat_forward_curve(0.06, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = InterestRateSwap {
@@ -534,9 +534,9 @@ fn test_daycount_convention_impact_on_annuity() {
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD-OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD-SOFR-3M");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     // Swap with ACT/360 fixed leg
@@ -763,9 +763,9 @@ fn test_irs_t_minus_2_fixing_calendar_isda_standard() {
     .expect("fixings series");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(fixings);
 
@@ -987,15 +987,15 @@ fn test_irs_forward_curve_daycount_used_for_projection() {
         .unwrap();
 
     let market_365 = MarketContext::new()
-        .try_insert(disc_curve.clone())
+        .insert(disc_curve.clone())
         .expect("insert market curve")
-        .try_insert(fwd_curve_365)
+        .insert(fwd_curve_365)
         .expect("insert market curve");
 
     let market_360 = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve_360)
+        .insert(fwd_curve_360)
         .expect("insert market curve");
 
     // Create identical swap specs but with different forward curve references
@@ -1176,7 +1176,7 @@ fn test_sofr_ois_par_rate_matches_quantlib_identity() {
     let curve_id = "USD-SOFR-OIS";
     let disc = build_flat_discount_curve(0.05, as_of, curve_id);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let swap = InterestRateSwap::builder()
@@ -1322,9 +1322,9 @@ fn test_eom_pricer_cashflow_consistency() {
     let fwd_curve = build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     // Build swap with end_of_month = true (ISDA 2006 §4.18 convention)
@@ -1494,7 +1494,7 @@ fn test_ois_identity_with_eom() {
         .expect("discount curve");
 
     let market = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve");
 
     // Create OIS swap with EOM convention, no lookback, no spread, no payment delay

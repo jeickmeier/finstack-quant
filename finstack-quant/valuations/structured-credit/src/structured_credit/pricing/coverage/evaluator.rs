@@ -410,7 +410,7 @@ fn rate_and_accrual(tranche: &Tranche, context: &TestContext<'_>) -> Result<(f64
         finstack_quant_core::dates::DayCountContext::default(),
     )?;
     let rate = if let Some(market) = context.market {
-        tranche.coupon.try_rate_for_period(
+        tranche.coupon.rate_for_period(
             period_start,
             period_end,
             projection_accrual,

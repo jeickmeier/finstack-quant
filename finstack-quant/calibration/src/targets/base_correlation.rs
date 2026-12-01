@@ -548,7 +548,7 @@ mod tests {
         assert_eq!(index.num_constituents(), original.num_constituents());
 
         let missing_index = MarketContext::new()
-            .try_insert(
+            .insert(
                 market
                     .get_discount(&params.discount_curve_id)
                     .expect("discount")
@@ -556,7 +556,7 @@ mod tests {
                     .clone(),
             )
             .expect("insert market curve")
-            .try_insert(original.index_credit_curve().as_ref().clone())
+            .insert(original.index_credit_curve().as_ref().clone())
             .expect("insert market curve");
         let error =
             BaseCorrelationTarget::solve(&params, &quotes, &missing_index, &envelope.plan.settings)

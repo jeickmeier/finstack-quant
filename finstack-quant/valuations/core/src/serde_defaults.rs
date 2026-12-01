@@ -1,17 +1,12 @@
 //! Shared serde default helpers for instrument structs.
 
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind};
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
 
 use crate::instruments::SettlementType;
 
 /// Default business day convention (`ModifiedFollowing`).
 pub fn bdc_modified_following() -> BusinessDayConvention {
     BusinessDayConvention::ModifiedFollowing
-}
-
-/// Default stub convention (`ShortFront`).
-pub fn stub_short_front() -> StubKind {
-    StubKind::ShortFront
 }
 
 /// Default day count convention for option instruments (ACT/365F).

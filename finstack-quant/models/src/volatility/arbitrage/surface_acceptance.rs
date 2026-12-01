@@ -1,10 +1,10 @@
 //! Sampled call-price and volatility-bound checks.
 
-use super::checks::ensure_finite;
 use super::{ArbitrageSeverity, ArbitrageType, ArbitrageViolation, ViolationLocation};
 use crate::closed_form::black_call;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::surfaces::VolSurface;
+use finstack_quant_core::validation::validate_f64_slice_finite;
 
 pub(super) fn call_price_violations(
     surface: &VolSurface,
@@ -34,8 +34,8 @@ pub(super) fn call_price_violations(
             })
             .collect::<Result<_>>()?;
 
-        ensure_finite(&calls, "Black call prices")?;
-        ensure_finite(&[price_tol], "call-price tolerance")?;
+        validate_f64_slice_finite(&calls, "Black call prices")?;
+        validate_f64_slice_finite(&[price_tol], "call-price tolerance")?;
 
         for (strike_pair, call_pair) in strikes.windows(2).zip(calls.windows(2)) {
             let strike_width = strike_pair[1] - strike_pair[0];
@@ -95,7 +95,7 @@ pub(super) fn bounds_violations(
     for &expiry in surface.expiries() {
         for &secondary in surface.secondary_values() {
             let vol = crate::volatility::get_surface_vol(surface, expiry, secondary)?;
-            ensure_finite(&[vol], "surface volatility")?;
+            validate_f64_slice_finite(&[vol], "surface volatility")?;
 
             if vol <= 0.0 {
                 violations.push(violation(

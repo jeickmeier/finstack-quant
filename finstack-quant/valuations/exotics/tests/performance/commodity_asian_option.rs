@@ -114,7 +114,7 @@ fn market(case: &Case) -> MarketContext {
         .build()
         .expect("benchmark discount curve");
     let mut market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     for (id, spot, carry) in [
         ("WTI-FWD", 75.0, 0.05),
@@ -123,7 +123,7 @@ fn market(case: &Case) -> MarketContext {
         ("RBOB-FORWARD", 90.0, 0.04),
     ] {
         market = market
-            .try_insert(if id == "CL-FORWARD" && case.flat_forward {
+            .insert(if id == "CL-FORWARD" && case.flat_forward {
                 flat_price_curve(id, base, spot, 5.0)
             } else {
                 contango_price_curve(id, base, spot, carry, 5.0)
@@ -813,9 +813,9 @@ fn adjacent_forward_option_market(volatility: f64) -> (CommodityAsianOption, Mar
         .build()
         .expect("unit discount curve");
     let market = MarketContext::new()
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
         .insert_surface(flat_vol_surface(
             "CL-VOL",
@@ -1142,7 +1142,7 @@ fn fully_observed_before_payment() {
     // No forward curve or volatility surface: a fully observed average must
     // reach only the realized-payoff and payment-discounting path.
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     for method in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
         let average = match method {

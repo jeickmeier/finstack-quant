@@ -14,8 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use finstack_quant_core::math::special_functions::{norm_cdf, standard_normal_inv_cdf};
-
-use super::error::PdCalibrationError;
+use finstack_quant_core::{Error, Result};
 
 /// Basel IRB minimum one-year PD floor: 3 basis points.
 pub const BASEL_IRB_PD_FLOOR: f64 = 0.0003;
@@ -82,9 +81,10 @@ pub struct PdCycleParams {
 ///
 /// # Errors
 ///
-/// - [`PdCalibrationError::PdOutOfRange`] if `pd_ttc` is not in (0, 1).
-/// - [`PdCalibrationError::InvalidCorrelation`] if `rho` is not in (0, 1).
-pub fn ttc_to_pit(pd_ttc: f64, params: &PdCycleParams) -> Result<f64, PdCalibrationError> {
+/// Returns [`Error::Validation`] if `pd_ttc` or `params.asset_correlation` is
+/// outside `(0, 1)`, or if `params.cycle_index` (or the transformed variate)
+/// is non-finite.
+pub fn ttc_to_pit(pd_ttc: f64, params: &PdCycleParams) -> Result<f64> {
     validate_pd(pd_ttc)?;
     validate_correlation(params.asset_correlation)?;
     validate_cycle_index(params.cycle_index)?;
@@ -93,12 +93,13 @@ pub fn ttc_to_pit(pd_ttc: f64, params: &PdCycleParams) -> Result<f64, PdCalibrat
     let z = params.cycle_index;
 
     let inv_ttc = standard_normal_inv_cdf(pd_ttc)
-        .map_err(|_| PdCalibrationError::PdOutOfRange { value: pd_ttc })?;
+        .map_err(|_| Error::Validation(format!("PD value {pd_ttc} is outside (0, 1)")))?;
     let sqrt_rho = rho.sqrt();
     let sqrt_one_minus_rho = (1.0 - rho).sqrt();
 
     let variate = (inv_ttc - sqrt_rho * z) / sqrt_one_minus_rho;
-    norm_cdf(variate).map_err(|_| PdCalibrationError::NonFiniteValue { value: variate })
+    norm_cdf(variate)
+        .map_err(|_| Error::Validation(format!("non-finite value encountered: {variate}")))
 }
 
 /// Convert a Point-in-Time PD to a Through-the-Cycle PD.
@@ -114,9 +115,10 @@ pub fn ttc_to_pit(pd_ttc: f64, params: &PdCycleParams) -> Result<f64, PdCalibrat
 ///
 /// # Errors
 ///
-/// - [`PdCalibrationError::PdOutOfRange`] if `pd_pit` is not in (0, 1).
-/// - [`PdCalibrationError::InvalidCorrelation`] if `rho` is not in (0, 1).
-pub fn pit_to_ttc(pd_pit: f64, params: &PdCycleParams) -> Result<f64, PdCalibrationError> {
+/// Returns [`Error::Validation`] if `pd_pit` or `params.asset_correlation` is
+/// outside `(0, 1)`, or if `params.cycle_index` (or the transformed variate)
+/// is non-finite.
+pub fn pit_to_ttc(pd_pit: f64, params: &PdCycleParams) -> Result<f64> {
     validate_pd(pd_pit)?;
     validate_correlation(params.asset_correlation)?;
     validate_cycle_index(params.cycle_index)?;
@@ -125,17 +127,20 @@ pub fn pit_to_ttc(pd_pit: f64, params: &PdCycleParams) -> Result<f64, PdCalibrat
     let z = params.cycle_index;
 
     let inv_pit = standard_normal_inv_cdf(pd_pit)
-        .map_err(|_| PdCalibrationError::PdOutOfRange { value: pd_pit })?;
+        .map_err(|_| Error::Validation(format!("PD value {pd_pit} is outside (0, 1)")))?;
     let sqrt_rho = rho.sqrt();
     let sqrt_one_minus_rho = (1.0 - rho).sqrt();
 
     let variate = inv_pit * sqrt_one_minus_rho + sqrt_rho * z;
-    norm_cdf(variate).map_err(|_| PdCalibrationError::NonFiniteValue { value: variate })
+    norm_cdf(variate)
+        .map_err(|_| Error::Validation(format!("non-finite value encountered: {variate}")))
 }
 
-fn validate_cycle_index(cycle_index: f64) -> Result<(), PdCalibrationError> {
+fn validate_cycle_index(cycle_index: f64) -> Result<()> {
     if !cycle_index.is_finite() {
-        return Err(PdCalibrationError::NonFiniteValue { value: cycle_index });
+        return Err(Error::Validation(format!(
+            "non-finite value encountered: {cycle_index}"
+        )));
     }
     Ok(())
 }
@@ -156,20 +161,18 @@ fn validate_cycle_index(cycle_index: f64) -> Result<(), PdCalibrationError> {
 ///
 /// # Errors
 ///
-/// - [`PdCalibrationError::EmptyInput`] if `annual_default_rates` is empty.
-/// - [`PdCalibrationError::ValueOutOfRange`] if any rate is outside [0, 1].
-pub fn central_tendency(annual_default_rates: &[f64]) -> Result<f64, PdCalibrationError> {
+/// Returns [`Error::Validation`] if `annual_default_rates` is empty or any
+/// rate is outside `[0, 1]`.
+pub fn central_tendency(annual_default_rates: &[f64]) -> Result<f64> {
     if annual_default_rates.is_empty() {
-        return Err(PdCalibrationError::EmptyInput);
+        return Err(Error::Validation(
+            "empty input: at least one value is required".into(),
+        ));
     }
 
     for &rate in annual_default_rates {
         if !(0.0..=1.0).contains(&rate) {
-            return Err(PdCalibrationError::ValueOutOfRange {
-                value: rate,
-                min: 0.0,
-                max: 1.0,
-            });
+            return Err(Error::Validation(format!("value {rate} is outside [0, 1]")));
         }
     }
 
@@ -179,17 +182,21 @@ pub fn central_tendency(annual_default_rates: &[f64]) -> Result<f64, PdCalibrati
     Ok(sum / n)
 }
 
-fn validate_pd(pd: f64) -> Result<(), PdCalibrationError> {
+fn validate_pd(pd: f64) -> Result<()> {
     if pd <= 0.0 || pd >= 1.0 || !pd.is_finite() {
-        Err(PdCalibrationError::PdOutOfRange { value: pd })
+        Err(Error::Validation(format!(
+            "PD value {pd} is outside (0, 1)"
+        )))
     } else {
         Ok(())
     }
 }
 
-fn validate_correlation(rho: f64) -> Result<(), PdCalibrationError> {
+fn validate_correlation(rho: f64) -> Result<()> {
     if rho <= 0.0 || rho >= 1.0 || !rho.is_finite() {
-        Err(PdCalibrationError::InvalidCorrelation { value: rho })
+        Err(Error::Validation(format!(
+            "asset correlation {rho} is outside (0, 1)"
+        )))
     } else {
         Ok(())
     }

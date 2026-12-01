@@ -13,10 +13,18 @@ fn corpus() -> (
     std::collections::BTreeMap<String, Value>,
     Vec<&'static finstack_quant_core::schema::SchemaArtifact>,
 ) {
-    (
-        finstack_quant::schema::documents_by_id().expect("corpus renders"),
-        finstack_quant::schema::artifacts(),
-    )
+    let artifacts = finstack_quant::schema::artifacts();
+    let documents = artifacts
+        .iter()
+        .map(|artifact| {
+            (
+                artifact.id.to_string(),
+                finstack_quant::schema::render_profile(artifact, "canonical")
+                    .expect("artifact renders"),
+            )
+        })
+        .collect();
+    (documents, artifacts)
 }
 
 fn count_absolute_refs(node: &Value) -> usize {

@@ -29,7 +29,13 @@ afterEach(cleanup);
 
 it("preserves actual native covenant reports without computing verdicts", () => {
   const r = fixture.covenantRequest;
-  const reports = native.evaluateEngine(r.engineJson, r.metricsJson, r.asOf);
+  const engine = native.CovenantEngine.fromJson(r.engineJson);
+  let reports;
+  try {
+    reports = engine.evaluate(r.metricsJson, r.asOf);
+  } finally {
+    engine.free();
+  }
   expect(serializeHost(reports)).toBe(fixture.covenantReportsJson);
   render(<CovenantReport reports={reports} />);
   showOriginal();

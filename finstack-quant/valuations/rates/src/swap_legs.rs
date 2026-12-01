@@ -213,7 +213,7 @@ pub struct FixedLegSpec {
     /// Optional calendar for business day adjustments.
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Stub period handling rule.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Start date of the fixed leg.
     #[cfg_attr(
@@ -313,7 +313,7 @@ pub struct FloatLegSpec {
     /// Optional calendar for business day adjustments.
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Stub period handling rule.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Reset lag in business days for floating rate fixing (default: 0).
     #[serde(default)]

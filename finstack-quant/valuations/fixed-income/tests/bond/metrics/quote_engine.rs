@@ -47,7 +47,7 @@ fn test_quote_engine_roundtrip_ytm_and_zspread_fixed_bond() {
 
     let disc = build_simple_discount_curve(as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // YTM → price → YTM
@@ -161,9 +161,9 @@ fn test_quote_engine_roundtrip_dm_for_frn() {
     let fwd =
         ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 30), 0.03, DayCount::Act360).unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let target_dm = 0.01; // 100bp
@@ -233,7 +233,7 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
         .build()
         .expect("discount curve builder should succeed");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // OAS → price → OAS
@@ -323,7 +323,7 @@ fn test_quote_engine_roundtrip_i_spread_fixed_bond() {
 
     let disc = build_simple_discount_curve(as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let target_ispr = 0.0075; // 75bp
@@ -378,7 +378,7 @@ fn test_quote_engine_asw_market_rejects_matured_schedule() {
 
     let disc = build_simple_discount_curve(issue);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let err = compute_quotes(
@@ -413,7 +413,7 @@ fn test_quote_engine_spread_and_yield_paths_reprice_to_same_clean_price() {
 
     let disc = build_simple_discount_curve(as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Start from a market clean-price quote and infer all spread/yield views.
@@ -499,7 +499,7 @@ fn test_quote_engine_i_spread_rejects_matured_schedule() {
 
     let disc = build_simple_discount_curve(issue);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let err = compute_quotes(

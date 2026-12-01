@@ -13,7 +13,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 
 use super::scoring::PyScoringResult;
-use crate::errors::{core_to_py, kinded_to_py};
+use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "pit_to_ttc")]
 #[pyfunction]
@@ -23,7 +23,7 @@ fn pit_to_ttc(pd_pit: f64, asset_correlation: f64, cycle_index: f64) -> PyResult
         asset_correlation,
         cycle_index,
     };
-    core_pit_to_ttc(pd_pit, &params).map_err(kinded_to_py)
+    core_pit_to_ttc(pd_pit, &params).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "ttc_to_pit")]
@@ -34,14 +34,14 @@ fn ttc_to_pit(pd_ttc: f64, asset_correlation: f64, cycle_index: f64) -> PyResult
         asset_correlation,
         cycle_index,
     };
-    core_ttc_to_pit(pd_ttc, &params).map_err(kinded_to_py)
+    core_ttc_to_pit(pd_ttc, &params).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "central_tendency")]
 #[pyfunction]
 #[pyo3(text_signature = "(annual_default_rates)")]
 fn central_tendency(annual_default_rates: Vec<f64>) -> PyResult<f64> {
-    core_central_tendency(&annual_default_rates).map_err(kinded_to_py)
+    core_central_tendency(&annual_default_rates).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "apply_basel_irb_pd_floor")]
@@ -170,7 +170,7 @@ impl PyMasterScale {
         let grades = grades.into_iter().map(|g| g.inner).collect();
         MasterScale::new(grades)
             .map(|inner| Self { inner })
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.default_calibration")]
@@ -194,14 +194,14 @@ impl PyMasterScale {
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.map_pd")]
     #[pyo3(text_signature = "($self, pd)")]
     fn map_pd(&self, pd: f64) -> PyResult<PyMasterScaleResult> {
-        let result = self.inner.map_pd(pd).map_err(kinded_to_py)?;
+        let result = self.inner.map_pd(pd).map_err(core_to_py)?;
         Ok(PyMasterScaleResult { inner: result })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.map_pds")]
     #[pyo3(text_signature = "($self, pds)")]
     fn map_pds(&self, pds: Vec<f64>) -> PyResult<PyArrowTable> {
-        let rows = self.inner.map_pds(&pds).map_err(kinded_to_py)?;
+        let rows = self.inner.map_pds(&pds).map_err(core_to_py)?;
         PyArrowTable::from_envelope(&MasterScaleResult::table_from_rows(&rows).map_err(core_to_py)?)
     }
 
@@ -211,7 +211,7 @@ impl PyMasterScale {
         self.inner
             .map_score(&result.inner)
             .map(|inner| PyMasterScaleResult { inner })
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.__len__")]

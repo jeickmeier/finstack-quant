@@ -16,7 +16,7 @@ use time::Month;
 #[test]
 fn test_vol_bucket_filtering_by_tenor() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let clock = VolatilityClock::try_new(
+    let clock = VolatilityClock::new(
         base_date,
         DayCount::Act365F,
         DayCountContextState::default(),
@@ -52,7 +52,7 @@ fn test_vol_bucket_filtering_by_tenor() {
     let mut market = MarketContext::new().insert_surface(surface);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -131,7 +131,7 @@ fn test_vol_bucket_filtering_by_strike() {
     let mut market = MarketContext::new().insert_surface(surface);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -205,7 +205,7 @@ fn test_vol_bucket_unfiltered_is_multiplicative() {
     let mut market = MarketContext::new().insert_surface(surface);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -270,11 +270,11 @@ fn test_basecorr_bucket_filtering() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(basecorr)
+        .insert(basecorr)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -348,11 +348,11 @@ fn test_basecorr_bucket_filtering_uses_tight_detachment_match() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(basecorr)
+        .insert(basecorr)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -414,11 +414,11 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(basecorr)
+        .insert(basecorr)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )

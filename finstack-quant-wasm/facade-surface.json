@@ -136,7 +136,6 @@
       "attributePnlMany",
       "attributePnlManyWithReport",
       "attributeReturnContribution",
-      "attributeReturnContributionJson",
       "defaultAttributionMetrics",
       "defaultWaterfallOrder",
       "pnlAttributionExplainText",
@@ -146,9 +145,7 @@
       "pnlAttributionResidualWithinTolerance",
       "pnlAttributionValidateCurrencies",
       "pnlBridge",
-      "schema",
-      "validateAttributionJson",
-      "validateReturnContributionJson"
+      "schema"
     ]
   },
   "attribution.attributePnl": {
@@ -161,9 +158,6 @@
     "kind": "function"
   },
   "attribution.attributePnlEnvelopeJson": {
-    "kind": "function"
-  },
-  "attribution.validateAttributionJson": {
     "kind": "function"
   },
   "attribution.defaultWaterfallOrder": {
@@ -182,12 +176,6 @@
     "kind": "function"
   },
   "attribution.attributeReturnContribution": {
-    "kind": "function"
-  },
-  "attribution.attributeReturnContributionJson": {
-    "kind": "function"
-  },
-  "attribution.validateReturnContributionJson": {
     "kind": "function"
   },
   "attribution.pnlAttributionExplainText": {
@@ -396,11 +384,9 @@
       "aggregateCashflowsChecked",
       "annualToMonthly",
       "buildCashflowSchedule",
-      "buildCashflowScheduleJson",
       "calendarYearLadder",
       "couponTypeGetCashFraction",
       "couponTypeGetPikFraction",
-      "datedFlowsJson",
       "defaultModelSpecCumulativeDefaultFraction",
       "defaultModelSpecMdr",
       "defaultModelSpecMdrWithSurvival",
@@ -438,8 +424,7 @@
       "scheduleParamsUsdSofrSwap",
       "scheduleParamsUsdTreasury",
       "scheduleParamsValidate",
-      "schema",
-      "validateCashflowScheduleJson"
+      "schema"
     ]
   },
   "cashflows.AccrualIndex": {
@@ -517,9 +502,6 @@
   "cashflows.buildCashflowSchedule": {
     "kind": "function"
   },
-  "cashflows.buildCashflowScheduleJson": {
-    "kind": "function"
-  },
   "cashflows.calendarYearLadder": {
     "kind": "function"
   },
@@ -527,9 +509,6 @@
     "kind": "function"
   },
   "cashflows.couponTypeGetPikFraction": {
-    "kind": "function"
-  },
-  "cashflows.datedFlowsJson": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecCumulativeDefaultFraction": {
@@ -641,9 +620,6 @@
     "kind": "function"
   },
   "cashflows.scheduleParamsValidate": {
-    "kind": "function"
-  },
-  "cashflows.validateCashflowScheduleJson": {
     "kind": "function"
   },
   "cashflows.schema": {
@@ -1801,13 +1777,9 @@
       "covenantTypeDescriptionText",
       "covenantTypeGetThreshold",
       "covenantTypeId",
-      "evaluateEngine",
       "forecastBreaches",
       "forecastCovenant",
-      "thresholdScheduleThresholdFor",
-      "validateCovenantEngineJson",
-      "validateCovenantReportJson",
-      "validateCovenantSpecJson"
+      "thresholdScheduleThresholdFor"
     ]
   },
   "covenants.CovenantEngine": {
@@ -1850,9 +1822,6 @@
   "covenants.covenantTypeGetThreshold": {
     "kind": "function"
   },
-  "covenants.evaluateEngine": {
-    "kind": "function"
-  },
   "covenants.forecastBreaches": {
     "kind": "function"
   },
@@ -1860,15 +1829,6 @@
     "kind": "function"
   },
   "covenants.thresholdScheduleThresholdFor": {
-    "kind": "function"
-  },
-  "covenants.validateCovenantEngineJson": {
-    "kind": "function"
-  },
-  "covenants.validateCovenantReportJson": {
-    "kind": "function"
-  },
-  "covenants.validateCovenantSpecJson": {
     "kind": "function"
   },
   "features": {
@@ -1969,7 +1929,6 @@
       "csaSpecBuilder",
       "csaSpecEurRegulatory",
       "csaSpecRegulatory",
-      "csaSpecRegulatoryFromConfig",
       "csaSpecRequiresIm",
       "csaSpecToBuilder",
       "csaSpecUsdRegulatory",
@@ -2185,9 +2144,6 @@
     "kind": "function"
   },
   "margin.csaSpecRegulatory": {
-    "kind": "function"
-  },
-  "margin.csaSpecRegulatoryFromConfig": {
     "kind": "function"
   },
   "margin.csaSpecRequiresIm": {

@@ -371,7 +371,7 @@ fn test_fi_index_trs_sensitivity_to_interest_rates() {
             .build()
             .unwrap();
     market_shifted = market_shifted
-        .try_insert(disc_shifted)
+        .insert(disc_shifted)
         .expect("insert market curve");
 
     let fwd_shifted =
@@ -394,7 +394,7 @@ fn test_fi_index_trs_sensitivity_to_interest_rates() {
             .build()
             .unwrap();
     market_shifted = market_shifted
-        .try_insert(fwd_shifted)
+        .insert(fwd_shifted)
         .expect("insert market curve");
     market_shifted = market_shifted.insert_price(
         "HY-INDEX-YIELD",
@@ -605,9 +605,9 @@ fn test_fi_index_trs_analytical_flat_rate_flat_yield() {
     let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, flat_rate, DayCount::Act360).unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_price(
             "HY-INDEX-YIELD",
@@ -695,7 +695,7 @@ fn test_fi_index_trs_errors_on_missing_configured_yield() {
 
     // Market context has curves but deliberately omits the yield scalar
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots(vec![(0.0, 1.0), (1.0, 0.98)])
@@ -706,7 +706,7 @@ fn test_fi_index_trs_errors_on_missing_configured_yield() {
                 .unwrap(),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
                 "USD-SOFR-3M",
                 as_of,
@@ -926,7 +926,7 @@ fn seasoned_fi_trs(
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
         .insert_price(
             "HY-INDEX-YIELD",

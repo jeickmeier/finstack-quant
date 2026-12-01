@@ -7,11 +7,11 @@
 
 use super::adi::{AdiWorkBuffers, McsStepper, fill_boundaries};
 use super::boundary::BoundaryCondition;
-use super::error::PdeError;
 use super::grid::find_nearest;
 use super::grid2d::Grid2D;
 use super::operator2d::SolvedRows;
 use super::problem2d::PdeProblem2D;
+use finstack_quant_core::{Error, Result};
 
 /// Reject a [`BoundaryCondition::Degenerate`] edge the ADI scheme cannot
 /// impose.
@@ -20,13 +20,17 @@ use super::problem2d::PdeProblem2D;
 /// where the y-diffusion and the mixed coefficient vanish and the y-convection
 /// does not point out of the domain. The coefficients are checked at both
 /// ends of the time interval.
-fn validate_degenerate_edges(
-    problem: &dyn PdeProblem2D,
+fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
+    problem: &P,
     grid: &Grid2D,
     maturity: f64,
-) -> Result<(), PdeError> {
+) -> Result<()> {
     let degenerate = |bc| matches!(bc, BoundaryCondition::Degenerate);
-    let reject = |edge, reason| Err(PdeError::UnsupportedBoundary { edge, reason });
+    let reject = |edge, reason| {
+        Err(Error::Validation(format!(
+            "degenerate boundary condition rejected on the {edge} edge: {reason}"
+        )))
+    };
     let x_interior = &grid.x().points()[1..grid.nx() - 1];
     let y_lower = grid.y().x_min();
     let solved_edge = SolvedRows::of(problem, grid).first == 0;
@@ -78,8 +82,8 @@ fn validate_degenerate_edges(
 /// Interior x-nodes start from the cell average of the terminal condition
 /// (see [`PdeProblem2D::terminal_cell_average`]); the x-edges are sampled and
 /// then overwritten by the boundary conditions.
-pub(super) fn terminal_state(
-    problem: &dyn PdeProblem2D,
+pub(super) fn terminal_state<P: PdeProblem2D + ?Sized>(
+    problem: &P,
     grid: &Grid2D,
     maturity: f64,
 ) -> (Vec<f64>, Vec<f64>) {
@@ -150,30 +154,30 @@ impl Solver2D {
     ///
     /// # Errors
     ///
-    /// - [`PdeError::NonPositiveMaturity`] if `maturity <= 0`.
-    /// - [`PdeError::ZeroTimeSteps`] if the stepper has no time steps
-    ///   (the backward march would never run).
-    /// - [`PdeError::UnsupportedBoundary`] if a
-    ///   [`BoundaryCondition::Degenerate`] edge is anywhere but the lower
-    ///   y-edge, or sits where the y-diffusion or mixed coefficient is
-    ///   non-zero or the y-convection points out of the domain.
-    /// - [`PdeError::NonPositiveStep`] / [`PdeError::DegeneratePivot`] if a
-    ///   Modified Craig-Sneyd ADI step fails.
-    pub fn solve(
+    /// - [`Error::Validation`] if `maturity <= 0`, the stepper has zero time
+    ///   steps, a [`BoundaryCondition::Degenerate`] edge cannot be imposed, or
+    ///   a step width is non-positive.
+    /// - [`Error::Internal`] if a Modified Craig-Sneyd ADI tridiagonal solve
+    ///   hits a degenerate pivot.
+    pub fn solve<P: PdeProblem2D + ?Sized>(
         &self,
-        problem: &dyn PdeProblem2D,
+        problem: &P,
         maturity: f64,
-    ) -> Result<PdeSolution2D, PdeError> {
+    ) -> Result<PdeSolution2D> {
         // Validate maturity / step count up front — a non-positive or
         // non-finite maturity, or zero steps, would otherwise yield a
         // degenerate "solution" (NaN time grid, or the bare terminal payoff
         // with no time evolution). The `is_finite` check also rejects NaN.
         if !maturity.is_finite() || maturity <= 0.0 {
-            return Err(PdeError::NonPositiveMaturity { maturity });
+            return Err(Error::Validation(format!(
+                "PDE solve requires a strictly positive maturity, got {maturity:e}"
+            )));
         }
         let n_steps = self.stepper.n_steps();
         if n_steps == 0 {
-            return Err(PdeError::ZeroTimeSteps);
+            return Err(Error::Validation(
+                "PDE solve requires at least one time step, got n_steps = 0".into(),
+            ));
         }
 
         validate_degenerate_edges(problem, &self.grid, maturity)?;
@@ -487,8 +491,9 @@ mod tests {
                 .map(|_| ())
         };
         let rejected = |result, expected_edge| {
+            let expected_phrase = format!("rejected on the {expected_edge} edge:");
             assert!(
-                matches!(result, Err(PdeError::UnsupportedBoundary { edge, .. }) if edge == expected_edge),
+                matches!(result, Err(Error::Validation(ref msg)) if msg.contains(&expected_phrase)),
                 "expected a rejection on the {expected_edge} edge, got {result:?}"
             );
         };
@@ -688,14 +693,14 @@ mod tests {
         assert!(
             matches!(
                 solver.solve(&Heat2D, 0.0),
-                Err(PdeError::NonPositiveMaturity { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("strictly positive maturity")
             ),
             "maturity = 0 must be rejected"
         );
         assert!(
             matches!(
                 solver.solve(&Heat2D, -1.0),
-                Err(PdeError::NonPositiveMaturity { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("strictly positive maturity")
             ),
             "negative maturity must be rejected"
         );
@@ -704,7 +709,7 @@ mod tests {
         assert!(
             matches!(
                 zero_step_solver.solve(&Heat2D, 1.0),
-                Err(PdeError::ZeroTimeSteps)
+                Err(Error::Validation(ref msg)) if msg.contains("n_steps = 0")
             ),
             "a zero-step stepper must be rejected"
         );

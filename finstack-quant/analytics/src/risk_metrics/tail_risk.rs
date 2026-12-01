@@ -4,9 +4,10 @@
 //! and classical plug-in Cornish–Fisher quantiles approximate additive sums;
 //! their finite outputs may lie below the investment-return lower bound -1.
 
-use crate::exact::{rational, rational_output};
-use crate::returns::{validate_confidence, validate_history};
+use crate::returns::validate_history;
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64 as rational_output};
 use finstack_quant_core::math::stats::{empirical_tail_mean, quantile_ratio, quantile_sorted};
+use finstack_quant_core::validation::validate_tail_confidence;
 use finstack_quant_core::{Error, Result};
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
@@ -28,7 +29,7 @@ fn validate_horizon(horizon_periods: Option<u64>) -> Result<f64> {
 }
 
 fn historical_sample(returns: &[f64], confidence: f64) -> Result<Vec<f64>> {
-    validate_confidence(confidence)?;
+    validate_tail_confidence(confidence, "confidence")?;
     validate_history(returns)?;
     let mut data = returns.to_vec();
     data.sort_unstable_by(f64::total_cmp);
@@ -210,13 +211,7 @@ fn moments(returns: &[f64], shape_order: u8) -> Result<Moments> {
 /// Invalid inputs and numerical failures return an error.
 pub(crate) fn skewness(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
-    if returns.len() < 3 {
-        return Ok(f64::NAN);
-    }
-    moments(returns, 3)?
-        .skew
-        .as_ref()
-        .map_or(Ok(f64::NAN), rational_output)
+    Ok(finstack_quant_core::math::stats::exact::skewness(returns)?.unwrap_or(f64::NAN))
 }
 
 /// Fisher-adjusted Type 2 excess kurtosis, with zero as the normal reference.
@@ -229,13 +224,7 @@ pub(crate) fn skewness(returns: &[f64]) -> Result<f64> {
 /// Invalid inputs and numerical failures return an error.
 pub(crate) fn kurtosis(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
-    if returns.len() < 4 {
-        return Ok(f64::NAN);
-    }
-    moments(returns, 4)?
-        .kurt
-        .as_ref()
-        .map_or(Ok(f64::NAN), rational_output)
+    Ok(finstack_quant_core::math::stats::exact::excess_kurtosis(returns)?.unwrap_or(f64::NAN))
 }
 
 fn horizon_quantile(moment: &Moments, z: &BigRational, horizon: f64) -> Result<f64> {
@@ -260,7 +249,7 @@ pub(crate) fn parametric_var(
     confidence: f64,
     horizon_periods: Option<u64>,
 ) -> Result<f64> {
-    validate_confidence(confidence)?;
+    validate_tail_confidence(confidence, "confidence")?;
     let horizon = validate_horizon(horizon_periods)?;
     validate_history(returns)?;
     if returns.len() < 2 {
@@ -323,7 +312,7 @@ pub(crate) fn cornish_fisher_var(
     confidence: f64,
     horizon_periods: Option<u64>,
 ) -> Result<f64> {
-    validate_confidence(confidence)?;
+    validate_tail_confidence(confidence, "confidence")?;
     let horizon = validate_horizon(horizon_periods)?;
     validate_history(returns)?;
     if returns.len() < 4 {

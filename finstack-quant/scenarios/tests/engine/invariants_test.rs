@@ -39,7 +39,7 @@ fn test_discount_curve_df_monotonic_after_parallel_shock() {
         .build()
         .unwrap();
 
-    market = market.try_insert(curve).expect("insert market curve");
+    market = market.insert(curve).expect("insert market curve");
 
     // Apply parallel shock
     let scenario = ScenarioSpec {
@@ -58,7 +58,7 @@ fn test_discount_curve_df_monotonic_after_parallel_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -115,7 +115,7 @@ fn test_discount_curve_df_monotonic_after_node_shock() {
         .build()
         .unwrap();
 
-    market = market.try_insert(curve).expect("insert market curve");
+    market = market.insert(curve).expect("insert market curve");
 
     // Apply node shock (2Y key-rate bump)
     let scenario = ScenarioSpec {
@@ -135,7 +135,7 @@ fn test_discount_curve_df_monotonic_after_node_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -216,7 +216,7 @@ fn test_forward_curve_rates_finite_after_parallel_shock() {
 
     let curve = sample_forward_curve(as_of);
 
-    market = market.try_insert(curve).expect("insert market curve");
+    market = market.insert(curve).expect("insert market curve");
 
     // Apply parallel shock
     let scenario = ScenarioSpec {
@@ -235,7 +235,7 @@ fn test_forward_curve_rates_finite_after_parallel_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -264,7 +264,7 @@ fn test_forward_curve_rates_finite_after_node_shock() {
 
     let curve = sample_forward_curve(as_of);
 
-    market = market.try_insert(curve).expect("insert market curve");
+    market = market.insert(curve).expect("insert market curve");
 
     // Apply node shock
     let scenario = ScenarioSpec {
@@ -284,7 +284,7 @@ fn test_forward_curve_rates_finite_after_node_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -322,7 +322,7 @@ fn test_base_correlation_bounds_after_parallel_shock() {
         .build()
         .unwrap();
 
-    market = market.try_insert(curve).expect("insert market curve");
+    market = market.insert(curve).expect("insert market curve");
 
     // Apply parallel shock (additive)
     let scenario = ScenarioSpec {
@@ -339,7 +339,7 @@ fn test_base_correlation_bounds_after_parallel_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -379,7 +379,7 @@ fn parallel_base_correlation_shock_rejects_invalid_replacement() {
         .build()
         .unwrap();
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let scenario = ScenarioSpec {
         id: "parallel_clamp".into(),
@@ -427,7 +427,7 @@ fn test_base_correlation_bounds_after_bucket_shock() {
         .build()
         .unwrap();
 
-    market = market.try_insert(curve).expect("insert market curve");
+    market = market.insert(curve).expect("insert market curve");
 
     // Apply bucket shock to 7% and 15% detachment points
     let scenario = ScenarioSpec {
@@ -445,7 +445,7 @@ fn test_base_correlation_bounds_after_bucket_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -513,7 +513,7 @@ fn test_vol_surface_non_negative_after_parallel_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -555,7 +555,7 @@ fn test_vol_surface_non_negative_after_parallel_shock() {
 #[test]
 fn test_vol_surface_non_negative_after_bucket_shock() {
     let as_of = date!(2025 - 01 - 01);
-    let clock = finstack_quant_core::dates::VolatilityClock::try_new(
+    let clock = finstack_quant_core::dates::VolatilityClock::new(
         as_of,
         finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::dates::DayCountContextState::default(),
@@ -612,7 +612,7 @@ fn test_vol_surface_non_negative_after_bucket_shock() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )

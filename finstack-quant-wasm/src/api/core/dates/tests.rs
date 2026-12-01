@@ -141,7 +141,7 @@ fn day_count_context_getters_read_the_rust_state() {
         finstack_quant_core::dates::create_date(2025, time::Month::January, 15).expect("start");
     let end = finstack_quant_core::dates::create_date(2025, time::Month::July, 15).expect("end");
     let ctx = JsDayCountContext {
-        inner: DayCountContextState::try_new(
+        inner: DayCountContextState::new(
             Some("nyse".into()),
             Some(RustTenor::semi_annual()),
             Some(252),

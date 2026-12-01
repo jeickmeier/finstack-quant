@@ -1,11 +1,11 @@
 //! Closed-form barrier option and rebate formulas.
 
-use super::super::vanilla::require_finite_positive;
 use crate::gaussian::{log_norm_cdf_or_nan, norm_cdf_or_nan};
 use crate::types::OptionType;
 use finstack_quant_core::math::integration::adaptive_simpson;
 use finstack_quant_core::math::special_functions::{log_norm_cdf, norm_cdf};
 use finstack_quant_core::types::{BarrierType, PayoutTiming};
+use finstack_quant_core::validation::validate_f64_positive;
 
 /// Hard limit on integrand evaluations for the negative-rate rebate integral.
 ///
@@ -176,9 +176,9 @@ pub(super) fn validate_barrier_inputs(
     strike: f64,
     barrier: f64,
 ) -> finstack_quant_core::Result<()> {
-    require_finite_positive("barrier pricing", "spot", spot)?;
-    require_finite_positive("barrier pricing", "strike", strike)?;
-    require_finite_positive("barrier pricing", "barrier", barrier)
+    validate_f64_positive(spot, "barrier pricing spot")?;
+    validate_f64_positive(strike, "barrier pricing strike")?;
+    validate_f64_positive(barrier, "barrier pricing barrier")
 }
 
 /// Helper function for barrier pricing.

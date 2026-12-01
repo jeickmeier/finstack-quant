@@ -15,7 +15,7 @@ use super::types::{
     ScheduleImSchedule, SimmParams, VmDefaults,
 };
 use super::validation::{to_validation, validate_haircut, validate_non_negative};
-use super::{embedded, merge, wire};
+use super::{embedded, wire};
 use crate::SimmVersion;
 use crate::calculators::im::schedule::MaturityBucket;
 use crate::types::{
@@ -23,11 +23,12 @@ use crate::types::{
     SimmRiskClass, ordered_pair, ordered_tenor_pair,
 };
 
-static EMBEDDED_REGISTRY: OnceLock<MarginRegistry> = OnceLock::new();
+static EMBEDDED_REGISTRY: OnceLock<Result<MarginRegistry>> = OnceLock::new();
 
 /// Access the embedded registry without any overlays.
 ///
-/// The result is cached for the lifetime of the process.
+/// The result is cached for the lifetime of the process via [`OnceLock::get_or_init`]
+/// so concurrent first-time callers initialize the registry exactly once.
 ///
 /// # Returns
 ///
@@ -38,22 +39,10 @@ static EMBEDDED_REGISTRY: OnceLock<MarginRegistry> = OnceLock::new();
 /// Returns an error if the embedded JSON assets cannot be parsed into a valid
 /// [`MarginRegistry`].
 pub(crate) fn embedded_registry() -> Result<&'static MarginRegistry> {
-    if EMBEDDED_REGISTRY.get().is_none() {
-        let registry = build_registry(None)?;
-        let _ = EMBEDDED_REGISTRY.set(registry);
-    }
     EMBEDDED_REGISTRY
-        .get()
-        .ok_or_else(|| Error::Validation("Failed to load embedded margin registry".to_string()))
-}
-
-/// Panic-on-failure access to the embedded registry for infallible constructors.
-///
-/// Use [`embedded_registry`] when the caller can surface a runtime error.
-#[must_use]
-#[allow(clippy::expect_used)]
-pub(crate) fn embedded_registry_or_panic() -> &'static MarginRegistry {
-    embedded_registry().expect("embedded margin registry is a compile-time asset")
+        .get_or_init(|| build_registry(None))
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// Build a registry applying an optional JSON overlay.
@@ -74,7 +63,7 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
     let mut root = embedded::load_embedded_root()?;
     if let Some(ov) = overlay {
         debug!("Applying margin registry overlay");
-        merge::merge_json(&mut root, ov);
+        finstack_quant_core::wire::merge_json(&mut root, ov);
     }
 
     let schedule_im = parse_schedule_im(root.get("schedule_im"))?;
@@ -98,7 +87,9 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
         schedule_im,
         collateral_asset_class_defaults: collateral_defaults,
         collateral_schedules,
+        #[cfg(test)]
         ccp: parsed_ccp.ccp,
+        #[cfg(test)]
         ccp_default_params: parsed_ccp.ccp_default_params,
         simm,
     })
@@ -335,12 +326,13 @@ pub(super) fn parse_ccp(value: Option<&Value>) -> Result<ParsedCcpRegistry> {
             }
         }
     }
-    let Some(default_params) = default_params else {
+    let Some(_default_params) = default_params else {
         return Err(Error::Validation("ccp default entry missing".to_string()));
     };
     Ok(ParsedCcpRegistry {
         ccp: map,
-        ccp_default_params: default_params,
+        #[cfg(test)]
+        ccp_default_params: _default_params,
     })
 }
 

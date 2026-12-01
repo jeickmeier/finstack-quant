@@ -2,7 +2,6 @@
 
 use super::generation::BuilderInternal;
 use super::*;
-use crate::InputError;
 use crate::dates::{BusinessDayConvention, Date, Tenor};
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -124,13 +123,17 @@ impl ScheduleSpec {
             .chain(self.fixing_lag_business_days)
         {
             if lag < 0 {
-                return Err(InputError::NegativeScheduleLag { lag }.into());
+                return Err(crate::Error::Validation(format!(
+                    "schedule lag must be a non-negative business-day count, got {lag}"
+                )));
             }
         }
         if self.calendar_id.is_none() {
             if self.payment_lag_days > 0 || self.fixing_lag_business_days.is_some_and(|lag| lag > 0)
             {
-                return Err(InputError::ScheduleLagRequiresCalendar.into());
+                return Err(crate::Error::Validation(
+                    "schedule payment or fixing lag requires a holiday calendar".to_string(),
+                ));
             }
             if self.business_day_convention != BusinessDayConvention::Unadjusted {
                 return Err(crate::Error::Validation(format!(

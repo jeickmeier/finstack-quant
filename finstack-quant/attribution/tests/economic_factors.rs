@@ -82,7 +82,7 @@ fn published_cpi_move_must_be_inflation_pnl() {
     let as_of = date!(2025 - 07 - 14);
     let market = |cpi| {
         MarketContext::new()
-            .try_insert(discount(as_of))
+            .insert(discount(as_of))
             .expect("insert market curve")
             .insert_inflation_index(cpi_index(cpi))
     };
@@ -126,7 +126,7 @@ fn carry_horizon_scaling_must_not_scale_ex_coupon_price_drop() {
     bond.metric_pricing_overrides.theta_period = Some(Tenor::new(2, TenorUnit::Days).unwrap());
     let instrument: Arc<dyn Instrument> = Arc::new(bond.clone());
     let market = MarketContext::new()
-        .try_insert(discount(t0))
+        .insert(discount(t0))
         .expect("insert market curve");
     let metrics = [
         MetricId::CarryTotal,
@@ -171,7 +171,7 @@ fn scalar_convertible_vol_must_be_volatility_pnl() {
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
     let market = |spot, vol| {
         MarketContext::new()
-            .try_insert(discount(as_of))
+            .insert(discount(as_of))
             .expect("insert market curve")
             .insert_price("TECH", MarketScalar::unitless(spot).unwrap())
             .insert_price("TECH-VOL", MarketScalar::unitless(vol).unwrap())

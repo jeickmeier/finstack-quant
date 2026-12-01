@@ -21,12 +21,11 @@
 //! - Higham, N. J. (2008). *Functions of Matrices: Theory and Computation*. SIAM.
 //!   Chapter 11 (Matrix Logarithm). `docs/REFERENCES.md#higham-accuracy-and-stability`
 
+use finstack_quant_core::{Error, Result};
 use nalgebra::{DMatrix, linalg::Schur};
 use serde::{Deserialize, Serialize};
 
-use super::{
-    error::MigrationError, matrix::TransitionMatrix, projection::pade_expm, scale::RatingScale,
-};
+use super::{matrix::TransitionMatrix, projection::pade_expm, scale::RatingScale};
 
 /// Continuous-time generator (intensity) matrix for a CTMC.
 ///
@@ -83,18 +82,17 @@ struct GeneratorMatrixWire {
 }
 
 impl TryFrom<GeneratorMatrixWire> for GeneratorMatrix {
-    type Error = MigrationError;
+    type Error = Error;
 
-    fn try_from(wire: GeneratorMatrixWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: GeneratorMatrixWire) -> Result<Self> {
         for (name, value) in [
             ("regularization_l1", wire.regularization_l1),
             ("round_trip_error", wire.round_trip_error),
         ] {
             if !value.is_finite() || value < 0.0 {
-                return Err(MigrationError::InvalidDiagnostic {
-                    name: name.to_string(),
-                    value,
-                });
+                return Err(Error::Validation(format!(
+                    "diagnostic '{name}' must be finite and non-negative, got {value}"
+                )));
             }
         }
         let mut data = Vec::with_capacity(wire.data.len());
@@ -124,17 +122,17 @@ impl GeneratorMatrix {
     ///
     /// # Errors
     ///
-    /// - [`MigrationError::DimensionMismatch`] if `data.len() != n²`.
-    /// - [`MigrationError::EntryOutOfRange`] if any off-diagonal entry is negative.
-    /// - [`MigrationError::RowSumViolation`] if any row does not sum to 0.
-    /// - [`MigrationError::NonAbsorbingDefault`] if the default state is not absorbing.
-    pub fn new(scale: RatingScale, data: &[f64]) -> Result<Self, MigrationError> {
+    /// Returns a validation error if `data.len() != n²`, any off-diagonal entry
+    /// is negative, any row does not sum to 0, or the default state is not
+    /// absorbing.
+    pub fn new(scale: RatingScale, data: &[f64]) -> Result<Self> {
         let n = scale.n_states();
         if data.len() != n * n {
-            return Err(MigrationError::DimensionMismatch {
-                expected: n * n,
-                actual: data.len(),
-            });
+            return Err(Error::Validation(format!(
+                "matrix dimension {} does not match rating scale size {}",
+                data.len(),
+                n * n
+            )));
         }
         let mut matrix = DMatrix::from_row_slice(n, n, data);
         validate_generator(&matrix, &scale)?;
@@ -168,11 +166,10 @@ impl GeneratorMatrix {
     ///
     /// # Errors
     ///
-    /// - [`MigrationError::ComplexEigenvalues`] if P has complex eigenvalues.
-    /// - [`MigrationError::NoValidGenerator`] if any eigenvalue is ≤ 0.
-    /// - [`MigrationError::RoundTripError`] if ‖exp(Q) − P‖∞ exceeds the
-    ///   round-trip tolerance.
-    /// - [`MigrationError::InvalidTolerance`] if `round_trip_tol` is negative or non-finite.
+    /// - Validation error if `round_trip_tol` is negative or non-finite.
+    /// - Computation error if `p` has complex or non-positive eigenvalues, the
+    ///   matrix logarithm fails to converge, or `‖exp(Q·h) − P(h)‖∞` exceeds
+    ///   `round_trip_tol`.
     ///
     /// # Arguments
     ///
@@ -184,10 +181,12 @@ impl GeneratorMatrix {
     pub fn from_transition_matrix(
         p: &TransitionMatrix,
         round_trip_tol: Option<f64>,
-    ) -> Result<Self, MigrationError> {
+    ) -> Result<Self> {
         let round_trip_tol = round_trip_tol.unwrap_or(DEFAULT_ROUND_TRIP_TOL);
         if !round_trip_tol.is_finite() || round_trip_tol < 0.0 {
-            return Err(MigrationError::InvalidTolerance(round_trip_tol));
+            return Err(Error::Validation(format!(
+                "round-trip tolerance must be finite and non-negative, got {round_trip_tol}"
+            )));
         }
         // `matrix_log(P)` is the generator over the transition matrix's own
         // horizon. GeneratorMatrix is annualized, so recover Q from
@@ -212,10 +211,9 @@ impl GeneratorMatrix {
         let p_reconstructed = pade_expm(&r#gen.data.scale(p.horizon()))?;
         let inf_err = inf_norm_diff(&p_reconstructed, &p.data);
         if inf_err > round_trip_tol {
-            return Err(MigrationError::RoundTripError {
-                error: inf_err,
-                tolerance: round_trip_tol,
-            });
+            return Err(Error::Internal(format!(
+                "round-trip error ||exp(Q)-P||_inf = {inf_err} exceeds tolerance {round_trip_tol}"
+            )));
         }
         r#gen.round_trip_error = inf_err;
 
@@ -226,8 +224,8 @@ impl GeneratorMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::UnknownState`] if either label is not in the scale.
-    pub fn intensity(&self, from: &str, to: &str) -> Result<f64, MigrationError> {
+    /// Returns a not-found error if either label is not in the scale.
+    pub fn intensity(&self, from: &str, to: &str) -> Result<f64> {
         let i = self.scale.index_of_required(from)?;
         let j = self.scale.index_of_required(to)?;
         Ok(self.data[(i, j)])
@@ -237,8 +235,8 @@ impl GeneratorMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::UnknownState`] if `state` is not in the scale.
-    pub fn exit_rate(&self, state: &str) -> Result<f64, MigrationError> {
+    /// Returns a not-found error if `state` is not in the scale.
+    pub fn exit_rate(&self, state: &str) -> Result<f64> {
         let i = self.scale.index_of_required(state)?;
         Ok(-self.data[(i, i)])
     }
@@ -301,20 +299,22 @@ impl GeneratorMatrix {
 /// Returns `Err` if:
 /// - The Schur form has complex eigenvalues (2×2 blocks remain after decomposition).
 /// - Any eigenvalue is ≤ 0 (logarithm undefined).
-pub(crate) fn matrix_log(m: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationError> {
+pub(crate) fn matrix_log(m: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let schur = Schur::new(m.clone());
 
     // `eigenvalues()` returns Some only when all eigenvalues are real.
-    let eigenvalues = schur
-        .eigenvalues()
-        .ok_or(MigrationError::ComplexEigenvalues)?;
+    let eigenvalues = schur.eigenvalues().ok_or_else(|| {
+        Error::Internal(
+            "generator extraction failed: matrix has complex eigenvalues (no real Schur form)"
+                .to_string(),
+        )
+    })?;
 
     for (idx, &ev) in eigenvalues.iter().enumerate() {
         if ev <= 0.0 {
-            return Err(MigrationError::NoValidGenerator {
-                index: idx,
-                value: ev,
-            });
+            return Err(Error::Internal(format!(
+                "generator extraction failed: eigenvalue {idx} = {ev} is non-positive"
+            )));
         }
     }
 
@@ -334,7 +334,7 @@ pub(crate) fn matrix_log(m: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationErro
 /// no divided difference of nearly equal eigenvalues is needed.
 ///
 /// Reference: Higham (2008), Chapter 11, inverse scaling and squaring.
-fn upper_triangular_log(t: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationError> {
+fn upper_triangular_log(t: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let n = t.nrows();
     let identity = DMatrix::identity(n, n);
     let mut reduced = t.clone();
@@ -351,7 +351,9 @@ fn upper_triangular_log(t: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationError
         delta_norm = infinity_norm(&delta);
     }
     if !delta_norm.is_finite() || delta_norm > 0.25 {
-        return Err(MigrationError::MatrixLogConvergence);
+        return Err(Error::Internal(
+            "matrix logarithm failed to converge within numerical limits".to_string(),
+        ));
     }
 
     let mut logarithm = DMatrix::zeros(n, n);
@@ -372,7 +374,9 @@ fn upper_triangular_log(t: &DMatrix<f64>) -> Result<DMatrix<f64>, MigrationError
             return Ok(logarithm);
         }
     }
-    Err(MigrationError::MatrixLogConvergence)
+    Err(Error::Internal(
+        "matrix logarithm failed to converge within numerical limits".to_string(),
+    ))
 }
 
 /// Principal triangular square root, solving `R² = T` by superdiagonals.
@@ -443,16 +447,13 @@ fn kreinin_sidenius(mut q: DMatrix<f64>, scale: &RatingScale) -> (DMatrix<f64>, 
     (q, clamped_l1)
 }
 
-pub(crate) fn validate_generator(
-    m: &DMatrix<f64>,
-    scale: &RatingScale,
-) -> Result<(), MigrationError> {
+pub(crate) fn validate_generator(m: &DMatrix<f64>, scale: &RatingScale) -> Result<()> {
     let n = scale.n_states();
     if m.nrows() != n || m.ncols() != n {
-        return Err(MigrationError::DimensionMismatch {
-            expected: n,
-            actual: m.nrows(),
-        });
+        return Err(Error::Validation(format!(
+            "matrix dimension {} does not match rating scale size {n}",
+            m.nrows()
+        )));
     }
 
     const ROW_SUM_TOL: f64 = 1e-8;
@@ -462,41 +463,31 @@ pub(crate) fn validate_generator(
         for j in 0..n {
             let v = m[(i, j)];
             if !v.is_finite() {
-                return Err(MigrationError::EntryOutOfRange {
-                    row: i,
-                    col: j,
-                    value: v,
-                    min: if i == j { f64::NEG_INFINITY } else { 0.0 },
-                    max: if i == j { 0.0 } else { f64::INFINITY },
-                });
+                let (min, max) = if i == j {
+                    (f64::NEG_INFINITY, 0.0)
+                } else {
+                    (0.0, f64::INFINITY)
+                };
+                return Err(Error::Validation(format!(
+                    "entry ({i},{j}) = {v} is outside [{min},{max}]"
+                )));
             }
             if j != i && v < -1e-12 {
-                return Err(MigrationError::EntryOutOfRange {
-                    row: i,
-                    col: j,
-                    value: v,
-                    min: 0.0,
-                    max: f64::INFINITY,
-                });
+                return Err(Error::Validation(format!(
+                    "entry ({i},{j}) = {v} is outside [0,inf]"
+                )));
             }
             if j == i && v > 1e-12 {
-                return Err(MigrationError::EntryOutOfRange {
-                    row: i,
-                    col: j,
-                    value: v,
-                    min: f64::NEG_INFINITY,
-                    max: 0.0,
-                });
+                return Err(Error::Validation(format!(
+                    "entry ({i},{j}) = {v} is outside [-inf,0]"
+                )));
             }
             row_sum += v;
         }
         if row_sum.abs() > ROW_SUM_TOL {
-            return Err(MigrationError::RowSumViolation {
-                row: i,
-                sum: row_sum,
-                expected: 0.0,
-                tol: ROW_SUM_TOL,
-            });
+            return Err(Error::Validation(format!(
+                "row {i} sums to {row_sum}, expected 0 (tolerance {ROW_SUM_TOL})"
+            )));
         }
     }
 
@@ -504,7 +495,9 @@ pub(crate) fn validate_generator(
     if let Some(d) = scale.default_state() {
         for j in 0..n {
             if j != d && m[(d, j)] > 1e-8 {
-                return Err(MigrationError::NonAbsorbingDefault { state: d });
+                return Err(Error::Validation(format!(
+                    "absorbing state {d} has non-zero off-diagonal entries"
+                )));
             }
         }
     }

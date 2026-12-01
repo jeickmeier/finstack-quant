@@ -44,7 +44,7 @@ fn create_benchmark_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
 }
 

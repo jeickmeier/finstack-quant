@@ -20,29 +20,8 @@
 //! - Qi, M. & Yang, X. (2009). "Loss Given Default of High Loan-to-Value
 //!   Residential Mortgages." Journal of Banking & Finance. `docs/REFERENCES.md#basel-ii-2006`
 
-use finstack_quant_core::Result;
-use finstack_quant_core::{InputError, NonFiniteKind};
-
-fn non_finite_kind(value: f64) -> NonFiniteKind {
-    if value.is_nan() {
-        NonFiniteKind::NaN
-    } else if value.is_sign_positive() {
-        NonFiniteKind::PosInfinity
-    } else {
-        NonFiniteKind::NegInfinity
-    }
-}
-
-fn validate_finite(value: f64) -> Result<()> {
-    if value.is_finite() {
-        Ok(())
-    } else {
-        Err(InputError::NonFiniteValue {
-            kind: non_finite_kind(value),
-        }
-        .into())
-    }
-}
+use finstack_quant_core::validation::require_finite_input;
+use finstack_quant_core::{InputError, Result};
 
 /// Collateral asset class with associated liquidation haircut.
 ///
@@ -118,8 +97,8 @@ impl CollateralPiece {
         book_value: f64,
         haircut: f64,
     ) -> Result<Self> {
-        validate_finite(book_value)?;
-        validate_finite(haircut)?;
+        require_finite_input(book_value)?;
+        require_finite_input(haircut)?;
         if book_value < 0.0 {
             return Err(InputError::NegativeValue.into());
         }
@@ -181,8 +160,8 @@ impl WorkoutCosts {
     ///
     /// Returns an error if either rate is non-finite or negative.
     pub fn new(direct_cost_rate: f64, indirect_cost_rate: f64) -> Result<Self> {
-        validate_finite(direct_cost_rate)?;
-        validate_finite(indirect_cost_rate)?;
+        require_finite_input(direct_cost_rate)?;
+        require_finite_input(indirect_cost_rate)?;
         if direct_cost_rate < 0.0 || indirect_cost_rate < 0.0 {
             return Err(InputError::NegativeValue.into());
         }
@@ -298,8 +277,8 @@ impl WorkoutLgd {
         discount_rate: f64,
         costs: WorkoutCosts,
     ) -> Result<Self> {
-        validate_finite(workout_years)?;
-        validate_finite(discount_rate)?;
+        require_finite_input(workout_years)?;
+        require_finite_input(discount_rate)?;
         if workout_years < 0.0 || discount_rate < 0.0 {
             return Err(InputError::NegativeValue.into());
         }
@@ -347,7 +326,7 @@ impl WorkoutLgd {
     ///
     /// Returns an error if `ead` is non-finite or `ead <= 0`.
     fn net_recovery(&self, ead: f64) -> Result<f64> {
-        validate_finite(ead)?;
+        require_finite_input(ead)?;
         if ead <= 0.0 {
             return Err(InputError::NonPositiveValue.into());
         }

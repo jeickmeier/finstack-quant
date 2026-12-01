@@ -63,7 +63,7 @@ mod tests {
             .expect("valid curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -99,7 +99,7 @@ mod tests {
             .build()
             .expect("zero-rate curve");
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("discount curve");
         assert!(!roll.includes_valuation_date_cashflows());
         for (leg, delivered_sign) in cases {

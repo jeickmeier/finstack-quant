@@ -87,7 +87,7 @@ fn create_market() -> MarketContext {
         .unwrap();
 
     let source_market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve");
     let index_curve = HazardCurve::builder("CDX.NA.IG.42")
         .base_date(base)
@@ -125,9 +125,9 @@ fn create_market() -> MarketContext {
         .unwrap();
 
     source_market
-        .try_insert(index_curve)
+        .insert(index_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered")
@@ -153,7 +153,7 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
         .unwrap();
 
     let source_market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve");
     let index_curve = HazardCurve::builder("CDX.NA.IG.42")
         .base_date(base)
@@ -211,9 +211,9 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
         .unwrap();
 
     let mut market = source_market
-        .try_insert(index_curve)
+        .insert(index_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve");
     for curve in index_data
         .issuer_credit_curves()
@@ -221,7 +221,7 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
         .values()
     {
         market
-            .try_insert_mut(Arc::clone(curve))
+            .insert_mut(Arc::clone(curve))
             .expect("insert market curve");
     }
     market
@@ -376,10 +376,10 @@ fn replace_issuer_pool(
         .build()
         .expect("control issuer pool");
     for (_, curve) in curves {
-        market.try_insert_mut(curve).expect("insert market curve");
+        market.insert_mut(curve).expect("insert market curve");
     }
     market
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", replacement)
         .expect("registered control pool")
@@ -524,9 +524,9 @@ fn create_high_hazard_homogeneous_market() -> MarketContext {
         .build()
         .expect("high-hazard homogeneous index");
     market
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", replacement)
         .expect("registered high-hazard homogeneous index")

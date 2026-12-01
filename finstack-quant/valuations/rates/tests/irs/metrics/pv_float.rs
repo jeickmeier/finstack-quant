@@ -46,11 +46,11 @@ fn build_curves(disc_rate: f64, fwd_rate: f64, base_date: Date) -> MarketContext
         ForwardCurve::flat("USD_LIBOR_3M", base_date, fwd_rate, DayCount::Act360).unwrap();
 
     MarketContext::new()
-        .try_insert(disc_curve_ois)
+        .insert(disc_curve_ois)
         .expect("insert market curve")
-        .try_insert(disc_curve_libor)
+        .insert(disc_curve_libor)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
 }
 

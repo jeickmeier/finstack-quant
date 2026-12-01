@@ -683,7 +683,7 @@ mod variance_strip_tests {
             .build()
             .expect("discount");
         let market = market
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_price(
                 "EQUITY-SPOT",
@@ -772,7 +772,7 @@ mod variance_strip_tests {
         let discount =
             DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("discount curve");
         let market = market
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert discount curve")
             .insert_price(
                 "EQUITY-SPOT",

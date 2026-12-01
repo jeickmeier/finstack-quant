@@ -2,7 +2,7 @@
 
 use super::{CoverageRules, CoverageTestSpec};
 #[cfg(doc)]
-use crate::structured_credit::{CoverageTestAction, WaterfallBuilder};
+use crate::structured_credit::{CoverageTestAction, Waterfall};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -486,7 +486,7 @@ impl WaterfallTier {
     ///
     /// * `id` - Unique tier identifier.
     /// * `priority` - Position in the waterfall (lower runs first); `0` lets
-    ///   [`WaterfallBuilder::add_tier`] assign the next priority.
+    ///   [`Waterfall::add_tier`] assign the next priority.
     /// * `tests` - Coverage tests evaluated at this position; they must share
     ///   one [`CoverageTestAction`].
     #[must_use]

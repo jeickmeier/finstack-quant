@@ -55,9 +55,9 @@ fn create_negative_rate_market(disc_rate: f64, fwd_rate: f64, base_date: Date) -
     let fwd = build_negative_rate_forward_curve(fwd_rate, base_date, "USD-SOFR-3M");
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 

@@ -4,7 +4,7 @@
 //! `STRUCTURED_CREDIT` family in the structured-credit crate.
 
 use finstack_quant_valuations_core::metrics::{
-    MetricRegistry, MetricRegistryError, PricerPublishedMetric,
+    DuplicateMetricRegistration, MetricRegistry, PricerPublishedMetric,
 };
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, ModelKey, PricerRegistry, PricingError,
@@ -65,7 +65,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::bond::metrics::register_bond_metrics(registry)?;
     crate::bond_future::metrics::register_bond_future_metrics(registry)?;
     crate::convertible::metrics::register_convertible_metrics(registry)?;

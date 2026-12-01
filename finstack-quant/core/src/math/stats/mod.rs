@@ -53,6 +53,7 @@
 //!   endlicher Summen." *Zeitschrift für Angewandte Mathematik und Mechanik*,
 //!   54(1), 39-51.
 
+pub mod exact;
 mod moments;
 mod numerics;
 mod ols;
@@ -64,13 +65,14 @@ mod realized;
 mod tests;
 
 pub use moments::{
-    correlation, covariance, finite_count, finite_max, finite_min, mean, mean_var,
-    population_variance, std_dev, variance,
+    correlation, covariance, excess_kurtosis, finite_count, finite_max, finite_min, mean, mean_var,
+    population_std, population_variance, skewness, std_dev, variance,
 };
 pub(crate) use numerics::{MAX_EXACT_COUNT, frexp, frexp_exp, ldexp};
 use numerics::{check_constant_slice, normalize_zero, validate_finite_slice};
 pub use online::{OnlineCovariance, OnlineStats};
 pub use quantile::{
-    empirical_tail_mean, expected_shortfall, median, quantile, quantile_ratio, quantile_sorted,
+    empirical_tail_mean, empirical_upper_tail_mean, expected_shortfall, median, quantile,
+    quantile_ratio, quantile_sorted,
 };
 pub use realized::{RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc};

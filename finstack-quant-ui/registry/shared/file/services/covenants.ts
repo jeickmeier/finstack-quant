@@ -13,10 +13,7 @@ import type { ServiceContext } from "./context";
 /** Native classes and verified routes used by the covenant worker. */
 export type CovenantsNative = {
   core: Pick<typeof core, "MarketContext">;
-  covenants: Pick<
-    typeof covenants,
-    "covenantTemplate" | "validateCovenantEngineJson" | "CovenantEngine"
-  >;
+  covenants: Pick<typeof covenants, "covenantTemplate" | "CovenantEngine">;
   statements: Pick<typeof statements, "Evaluator">;
   statements_analytics: Pick<
     typeof statements_analytics,
@@ -59,9 +56,15 @@ export function createCovenantsService(
       return context.result(() => native.covenants.covenantTemplate(request));
     },
     validateCovenantEngine(json) {
-      return context.result(() =>
-        native.covenants.validateCovenantEngineJson(json),
-      );
+      return context.result(() => {
+        const engine = native.covenants.CovenantEngine.fromJson(json);
+        try {
+          engine.validate();
+          return engine.toJson();
+        } finally {
+          engine.free();
+        }
+      });
     },
     assessStatementCovenants(request) {
       return context.result(() => {

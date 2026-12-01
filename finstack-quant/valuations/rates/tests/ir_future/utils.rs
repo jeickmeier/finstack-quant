@@ -38,9 +38,9 @@ pub fn build_standard_market(as_of: Date, rate: f64) -> MarketContext {
     let fwd_curve = build_flat_forward_curve(rate, as_of, "USD_LIBOR_3M");
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
 }
 

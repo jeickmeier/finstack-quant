@@ -39,7 +39,7 @@ fn stored_cpi_is_not_known_before_publication() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_inflation_index(index);
     assert_eq!(
@@ -88,7 +88,7 @@ fn protected_unknown_cpi_includes_option_time_value() {
     let as_of = date!(2025 - 01 - 01);
     let payment = date!(2026 - 01 - 01);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -469,9 +469,9 @@ fn market_with_deflation(as_of: Date) -> MarketContext {
         .build()
         .expect("inflation curve should build");
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(inflation)
+        .insert(inflation)
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI", as_of, 100.0, Currency::USD))
         .insert_surface(
@@ -595,7 +595,7 @@ fn hybrid_ref_cpi_resolves_published_and_projected_anchors_independently() {
         .build()
         .expect("projected CPI");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_inflation_index(index);
 
@@ -625,7 +625,7 @@ fn principal_paid_on_adjusted_maturity_in_pv_and_real_schedules() {
         .build()
         .expect("inflation curve");
     let market = MarketContext::new()
-        .try_insert(inflation)
+        .insert(inflation)
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI", as_of, 100.0, Currency::USD));
 
@@ -788,7 +788,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
     }])
     .unwrap();
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_inflation_index(index);
     let hybrid = bond
@@ -879,7 +879,7 @@ fn protected_cpi_ratio_matches_independent_stochastic_density_grid() {
     for forward in [0.8_f64, 1.0, 1.2] {
         for sigma in [0.05_f64, 0.2, 0.5] {
             let market = MarketContext::new()
-                .try_insert(
+                .insert(
                     InflationCurve::builder("US-CPI")
                         .base_date(as_of)
                         .day_count(DayCount::Act365F)
@@ -989,7 +989,7 @@ fn reference_cpi_uses_contractual_unadjusted_dates_when_bdc_shifts_payment() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("market")
         .insert_inflation_index(simple_index("US-CPI", issue, 300.0, Currency::USD));
 

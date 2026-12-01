@@ -58,7 +58,7 @@ fn price_and_surface_shocks_preserve_their_collection_with_colliding_ids() {
         .build()
         .expect("surface");
     let mut market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price(
@@ -351,7 +351,7 @@ fn vol_index_interpolated_shocks_deliver_all_overlapping_tenors_on_native_interp
             .build()
             .expect("vol index");
         let mut market = MarketContext::new()
-            .try_insert(base)
+            .insert(base)
             .expect("insert market curve");
         let mut ctx = ExecutionContext {
             market: &mut market,

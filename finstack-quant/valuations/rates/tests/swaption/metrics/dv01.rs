@@ -205,7 +205,7 @@ fn test_single_curve_swaption_dv01_uses_discount_curve_only() {
     );
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
+        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
         .expect("insert discount curve")
         .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_SWAPTION_VOL"));
 

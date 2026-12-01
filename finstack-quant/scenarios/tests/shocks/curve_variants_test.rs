@@ -123,11 +123,11 @@ fn test_forecast_curve_parallel_shock() {
     let curve = sample_forward_curve(base_date);
 
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -194,13 +194,13 @@ fn test_par_cds_parallel_shock() {
     );
 
     let mut market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -268,13 +268,13 @@ fn test_inflation_curve_parallel_shock() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -321,11 +321,11 @@ fn test_forecast_curve_node_shock() {
     let curve = sample_forward_curve(base_date);
 
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -385,13 +385,13 @@ fn test_par_cds_node_shock() {
     let orig_5y = curve.hazard_rate(5.0).unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -459,13 +459,13 @@ fn test_inflation_curve_node_shock() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -515,11 +515,11 @@ fn test_discount_curve_id_preservation() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -600,20 +600,20 @@ fn test_all_curve_types_in_one_scenario() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve") // Added for inflation bump dependency
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(inflation)
+        .insert(inflation)
         .expect("insert market curve");
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )

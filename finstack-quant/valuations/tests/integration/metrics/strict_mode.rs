@@ -39,7 +39,7 @@ fn create_bond_market(as_of: Date) -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
 }
 

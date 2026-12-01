@@ -226,7 +226,7 @@ pub(crate) fn solve(
         },
         None,
     )?
-    .with_expiry_clock(VolatilityClock::try_new(
+    .with_expiry_clock(VolatilityClock::new(
         params.base_date,
         DayCount::Act365F,
         DayCountContextState::default(),
@@ -556,7 +556,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let params = VolSurfaceParams {

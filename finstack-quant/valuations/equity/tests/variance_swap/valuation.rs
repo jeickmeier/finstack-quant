@@ -270,7 +270,7 @@ fn test_npv_at_maturity_without_prices_errors() {
     // bug where an empty price series collapsed realised variance to zero.
     let swap = sample_swap(PayReceive::Receive);
     let ctx = MarketContext::new()
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::DiscountCurve::builder(DISC_ID)
                 .base_date(swap.start_date)
                 .knots([(0.0, 1.0), (1.0, 0.95)])

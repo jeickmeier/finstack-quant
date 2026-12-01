@@ -29,11 +29,11 @@ fn test_curve_parallel_shock() {
             .build()
             .unwrap();
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -96,7 +96,7 @@ fn test_equity_price_shock() {
     // Setup empty model
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -197,7 +197,7 @@ fn test_vol_surface_parallel_shock() {
     let mut market = MarketContext::new().insert_surface(surface);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -248,11 +248,11 @@ fn test_base_correlation_parallel_shock() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(basecorr)
+        .insert(basecorr)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )

@@ -48,9 +48,7 @@ use super::lookback::{
     floating_strike_lookback_put,
 };
 use super::quanto::quanto_price;
-use super::vanilla::{
-    checked_closed_form_value, require_finite_positive, validate_spot_model_inputs,
-};
+use super::vanilla::{checked_closed_form_value, validate_spot_model_inputs};
 use crate::monte_carlo::payoff::asian::AveragingMethod;
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::types::BarrierType;
@@ -114,8 +112,8 @@ pub fn barrier_option_price(
     } = market;
     let barrier_type = parse_barrier_type(direction, knock)?;
     validate_spot_model_inputs("barrier", spot, rate, div_yield, vol, expiry)?;
-    require_finite_positive("barrier", "strike", strike)?;
-    require_finite_positive("barrier", "barrier", barrier)?;
+    finstack_quant_core::validation::validate_f64_positive(strike, "barrier strike")?;
+    finstack_quant_core::validation::validate_f64_positive(barrier, "barrier barrier")?;
     let params = BarrierParams::new(spot, strike, barrier, expiry, rate, div_yield, vol);
     let value = barrier_price(&params, barrier_type, option_type);
     checked_closed_form_value(value, "barrier price")
@@ -161,7 +159,7 @@ pub fn asian_option_price(
         ));
     }
     validate_spot_model_inputs("asian option", spot, rate, div_yield, vol, expiry)?;
-    require_finite_positive("asian option", "strike", strike)?;
+    finstack_quant_core::validation::validate_f64_positive(strike, "asian option strike")?;
     let value = match averaging {
         AveragingMethod::Arithmetic => arithmetic_asian_tw_price(market, num_fixings),
         AveragingMethod::Geometric => geometric_asian_price(market, num_fixings),
@@ -210,13 +208,11 @@ pub fn lookback_option_price(
         )));
     }
     validate_spot_model_inputs("lookback option", spot, rate, div_yield, vol, expiry)?;
-    require_finite_positive("lookback option", "extremum", extremum)?;
+    finstack_quant_core::validation::validate_f64_positive(extremum, "lookback option extremum")?;
     if strike_type == "fixed" {
-        require_finite_positive("lookback option", "strike", strike)?;
-    } else if !strike.is_finite() {
-        return Err(Error::Validation(format!(
-            "lookback option strike must be finite, got {strike}"
-        )));
+        finstack_quant_core::validation::validate_f64_positive(strike, "lookback option strike")?;
+    } else {
+        finstack_quant_core::validation::validate_f64_finite(strike, "lookback option strike")?;
     }
     let value = match (strike_type, option_type) {
         ("fixed", OptionType::Call) => {
@@ -283,7 +279,7 @@ pub fn quanto_option_price(
         vol_asset,
         expiry,
     )?;
-    require_finite_positive("quanto option", "strike", strike)?;
+    finstack_quant_core::validation::validate_f64_positive(strike, "quanto option strike")?;
     if !rate_foreign.is_finite() {
         return Err(Error::Validation(format!(
             "quanto option rate_foreign must be finite, got {rate_foreign}"

@@ -25,7 +25,4 @@ pub use registry::{
     SerdeSchema, example, example_from_json, find_schema_artifact,
 };
 #[cfg(feature = "jsonschema-validate")]
-pub use validator::{
-    ValidatorCache, build_trimmed_validator, collect_external_refs, format_validation_result,
-    reachable_resource_ids,
-};
+pub use validator::{ValidatorCache, reachable_resource_ids};

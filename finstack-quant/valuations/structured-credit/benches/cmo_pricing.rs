@@ -40,7 +40,7 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
     group.bench_function("5t", |b| {
         let as_of = as_of();
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount(
+            .insert(discount_forward_curve_support::flat_discount(
                 "USD-OIS", as_of, 0.05,
             ))
             .expect("insert market curve");
@@ -101,7 +101,7 @@ fn bench_cmo_structure_type(c: &mut Criterion) {
         group.bench_function(label, |b| {
             let as_of = as_of();
             let market = MarketContext::new()
-                .try_insert(discount_forward_curve_support::flat_discount(
+                .insert(discount_forward_curve_support::flat_discount(
                     "USD-OIS", as_of, 0.05,
                 ))
                 .expect("insert market curve");

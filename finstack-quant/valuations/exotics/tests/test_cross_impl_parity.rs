@@ -150,7 +150,7 @@ mod gbm_barrier {
         // spot/variance correlation (and hence the QE variance-correction term).
         let variance = VOL * VOL;
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(
@@ -605,7 +605,7 @@ mod asian_geometric {
             .build()
             .expect("vol surface");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(

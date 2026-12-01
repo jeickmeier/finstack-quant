@@ -16,7 +16,6 @@ use finstack_quant_models::credit::pool::{
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
 };
-use std::sync::Arc;
 
 use super::collector::{PathScenarioOutput, ScenarioCollector};
 
@@ -83,7 +82,7 @@ pub(crate) struct PreparedRun {
     /// Selects the monthly MDR calculation and sources copula marginal PDs.
     pub(super) default_model: PreparedDefault,
     /// Canonical recovery distribution shared across path engines.
-    pub(super) recovery_model: Arc<dyn RecoveryModel>,
+    pub(super) recovery_model: RecoveryModel,
     /// Checked deterministic specification or built stochastic prepayment model.
     /// Selects the SMM calculation and whether latent path state is advanced.
     pub(super) prepay_model: PreparedPrepayment,
@@ -161,7 +160,7 @@ impl StochasticPricer {
         };
         Ok(PreparedRun {
             default_model,
-            recovery_model: Arc::from(self.config.tree_config.recovery_spec.build()?),
+            recovery_model: self.config.tree_config.recovery_spec.build()?,
             prepay_model,
             copula_rho,
             factor_kappa,

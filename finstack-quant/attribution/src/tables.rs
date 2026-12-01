@@ -16,15 +16,11 @@ fn optional_text<'a, R>(
     name: &str,
     value: impl Fn(&'a R) -> Option<&'a str>,
 ) -> TableColumn {
-    let values = rows
-        .iter()
-        .map(|row| value(row).map(str::to_owned))
-        .collect();
-    TableColumn::new(name, TableColumnData::NullableString(values))
+    TableColumn::nullable_string(name, rows.iter().map(value))
 }
 
 fn text<'a, R>(rows: &'a [R], name: &str, value: impl Fn(&'a R) -> &'a str) -> TableColumn {
-    optional_text(rows, name, |row| Some(value(row)))
+    TableColumn::nullable_string_values(name, rows.iter().map(value))
 }
 
 fn amount<R, T: Into<Option<f64>>>(rows: &[R], name: &str, value: impl Fn(&R) -> T) -> TableColumn {

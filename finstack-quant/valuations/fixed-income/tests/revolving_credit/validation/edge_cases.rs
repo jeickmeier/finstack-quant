@@ -37,7 +37,7 @@ fn test_very_short_commitment_period() {
 
     let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -71,7 +71,7 @@ fn test_very_long_commitment_period() {
 
     let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act

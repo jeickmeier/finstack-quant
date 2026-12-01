@@ -93,7 +93,7 @@ fn revolving_credit_credit_risk_export_fails_instead_of_returning_false_reconcil
         .build()
         .expect("facility");
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -104,7 +104,7 @@ fn revolving_credit_credit_risk_export_fails_instead_of_returning_false_reconcil
                 .expect("discount curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             HazardCurve::builder("USD-HZ")
                 .base_date(as_of)
                 .recovery_rate(0.4)
@@ -155,7 +155,7 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .expect("fx quote");
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.95)])
@@ -166,7 +166,7 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
                 .expect("usd curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97)])
@@ -240,7 +240,7 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
         .build()
         .expect("discount curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let json = serialize_bond(&bond);
@@ -326,7 +326,7 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
     bond.metric_pricing_overrides.bump_config.rate_bump_bp = Some(5.0);
     let as_of = Date::from_calendar_date(2025, Month::July, 1).expect("date");
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(issue)
                 .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.80)])
@@ -443,7 +443,7 @@ fn scenario_price_shock_scales_cashflow_rows_and_total_once() {
     .expect("bond");
     let as_of = Date::from_calendar_date(2025, Month::July, 1).expect("date");
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(issue)
                 .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.80)])
@@ -513,7 +513,7 @@ fn seasoned_instrument_discount_factors_use_correct_time_origin() {
         .build()
         .expect("discount curve");
     let market = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve");
 
     // base_value: the canonical price from Instrument::value, which the
@@ -652,7 +652,7 @@ fn assert_balances_roll(envelope: &InstrumentCashflowEnvelope, opening: f64, clo
 
 fn balance_market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97), (10.0, 0.70)])

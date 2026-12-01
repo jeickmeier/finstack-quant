@@ -46,7 +46,9 @@ fn validate_fields(
     coupon_period: Option<(Date, Date)>,
 ) -> crate::Result<()> {
     if bus_basis == Some(0) {
-        return Err(crate::InputError::InvalidBusBasis { basis: 0 }.into());
+        return Err(crate::Error::Validation(
+            "Invalid Bus/252 basis: expected positive, got 0".to_string(),
+        ));
     }
     if let Some((start, end)) = coupon_period
         && start >= end
@@ -115,7 +117,7 @@ pub struct DayCountContextState {
 }
 
 /// Wire fields of [`DayCountContextState`]; deserialization validates them
-/// through [`DayCountContextState::try_new`].
+/// through [`DayCountContextState::new`].
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DayCountContextStateFields {
@@ -132,7 +134,7 @@ impl TryFrom<DayCountContextStateFields> for DayCountContextState {
     type Error = crate::Error;
 
     fn try_from(fields: DayCountContextStateFields) -> crate::Result<Self> {
-        Self::try_new(
+        Self::new(
             fields.calendar_id,
             fields.frequency,
             fields.bus_basis,
@@ -168,8 +170,8 @@ impl DayCountContextState {
     /// # Errors
     ///
     /// Returns `Error::Validation` when `coupon_period` is not strictly
-    /// increasing, and `InputError::InvalidBusBasis` when `bus_basis` is zero.
-    pub fn try_new(
+    /// increasing, and a validation error when `bus_basis` is zero.
+    pub fn new(
         calendar_id: Option<String>,
         frequency: Option<Tenor>,
         bus_basis: Option<u16>,
@@ -223,7 +225,7 @@ impl DayCountContextState {
     ///
     /// # Errors
     ///
-    /// Returns the [`Self::try_new`] errors for invalid fields, and an error
+    /// Returns the [`Self::new`] errors for invalid fields, and an error
     /// when `calendar_id` names an unknown calendar.
     pub fn to_ctx(&self) -> crate::Result<DayCountContext<'static>> {
         validate_fields(self.bus_basis, self.coupon_period)?;
@@ -322,7 +324,7 @@ mod tests {
 
     #[test]
     fn try_new_rejects_inverted_coupon_period() {
-        let err = DayCountContextState::try_new(
+        let err = DayCountContextState::new(
             None,
             None,
             None,
@@ -336,7 +338,7 @@ mod tests {
         );
         assert!(err.to_string().contains("2025-07-01"));
         assert!(
-            DayCountContextState::try_new(
+            DayCountContextState::new(
                 None,
                 None,
                 None,
@@ -349,15 +351,15 @@ mod tests {
 
     #[test]
     fn try_new_rejects_a_zero_bus_basis() {
-        let err = DayCountContextState::try_new(None, None, Some(0), None, None)
+        let err = DayCountContextState::new(None, None, Some(0), None, None)
             .expect_err("a zero Bus/252 divisor must be rejected at construction");
         assert!(err.to_string().contains("Invalid Bus/252 basis"), "{err}");
-        assert!(DayCountContextState::try_new(None, None, Some(252), None, None).is_ok());
+        assert!(DayCountContextState::new(None, None, Some(252), None, None).is_ok());
     }
 
     #[test]
     fn deserialization_validates_through_try_new() {
-        let valid = DayCountContextState::try_new(
+        let valid = DayCountContextState::new(
             None,
             None,
             None,

@@ -38,9 +38,9 @@ pub(crate) fn market() -> MarketContext {
         .map(|days| (AS_OF - time::Duration::days(days), 0.04))
         .collect();
     MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, AS_OF, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, AS_OF, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(flat_forward_curve(0.04, AS_OF, "USD-SOFR-3M"))
+        .insert(flat_forward_curve(0.04, AS_OF, "USD-SOFR-3M"))
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(

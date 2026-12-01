@@ -565,9 +565,9 @@ mod tests {
         (
             bond,
             MarketContext::new()
-                .try_insert(discount)
+                .insert(discount)
                 .expect("insert market curve")
-                .try_insert(hazard)
+                .insert(hazard)
                 .expect("insert market curve"),
             as_of,
         )

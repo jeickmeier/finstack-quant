@@ -6,7 +6,7 @@ valuations split. It implements the framework in
 the umbrella crate [`finstack-quant-valuations`](../README.md) as
 `finstack_quant_valuations::instruments::fixed_income`, so every public path
 there is unchanged. Depends on `finstack-quant-core`, `finstack-quant-cashflows`,
-`finstack-quant-covenants`, `finstack-quant-models`, `finstack-quant-margin`
+`finstack-quant-models`, `finstack-quant-margin`
 (the `Marginable` impl of `FiIndexTotalReturnSwap`) and valuations-core only;
 no other instrument family. Three leaves described below are **not** in this
 crate: `structured_credit/`, `cmo/` and `asset_backed_facility/` are the

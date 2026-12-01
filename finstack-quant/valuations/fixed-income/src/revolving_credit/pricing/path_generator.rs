@@ -712,7 +712,7 @@ mod tests {
         let mut facility = RevolvingCredit::example().expect("facility");
         facility.recovery_rate = 0.4;
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 HazardCurve::builder("RC-HZ")
                     .base_date(date!(2024 - 01 - 01))
                     .knots([(0.5, 0.01), (5.0, 0.05)])
@@ -768,7 +768,7 @@ mod tests {
             .build()
             .expect("hazard curve");
         let market = MarketContext::new()
-            .try_insert(hazard.clone())
+            .insert(hazard.clone())
             .expect("insert market curve");
         let (kappa, implied_vol) = (0.5_f64, 0.2_f64);
         let config = McConfig {
@@ -838,7 +838,7 @@ mod tests {
         let facility = RevolvingCredit::example().expect("facility");
         let as_of = date!(2024 - 01 - 01);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(date!(2024 - 01 - 01))
                     .day_count(DayCount::Act365F)

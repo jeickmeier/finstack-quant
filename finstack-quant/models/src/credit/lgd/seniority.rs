@@ -204,10 +204,7 @@ impl BetaRecovery {
     /// # Arguments
     ///
     /// * `rng` - Random-number generator supplying uniform or Gaussian draws for simulation
-    pub fn sample(
-        &self,
-        rng: &mut dyn finstack_quant_core::math::random::RandomNumberGenerator,
-    ) -> Result<f64> {
+    pub fn sample(&self, rng: &mut Pcg64Rng) -> Result<f64> {
         finstack_quant_core::math::distributions::sample_beta(rng, self.alpha, self.beta_param)
     }
 
@@ -372,7 +369,6 @@ pub fn seniority_calibration_ids() -> finstack_quant_core::Result<Vec<String>> {
 mod tests {
     use super::*;
     use finstack_quant_core::math::random::Pcg64Rng;
-    use finstack_quant_core::math::random::RandomNumberGenerator;
     use finstack_quant_core::wire::serde_parse;
 
     #[test]
@@ -459,9 +455,7 @@ mod tests {
         let mut rng = Pcg64Rng::new(42, 0);
 
         for _ in 0..1000 {
-            let s = br
-                .sample(&mut rng as &mut dyn RandomNumberGenerator)
-                .expect("sampling should succeed");
+            let s = br.sample(&mut rng).expect("sampling should succeed");
             assert!((0.0..=1.0).contains(&s), "sample {} out of [0,1]", s);
         }
     }

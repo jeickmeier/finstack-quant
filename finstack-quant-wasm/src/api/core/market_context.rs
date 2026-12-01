@@ -134,7 +134,7 @@ impl JsMarketContext {
     #[wasm_bindgen(skip_typescript, js_name = insertDiscountCurve)]
     pub fn insert_discount_curve(&mut self, curve: &JsDiscountCurve) -> Result<(), JsValue> {
         self.context_mut()
-            .try_insert_mut(Arc::clone(&curve.inner))
+            .insert_mut(Arc::clone(&curve.inner))
             .map(|_| ())
             .map_err(to_js_err)
     }
@@ -147,7 +147,7 @@ impl JsMarketContext {
     #[wasm_bindgen(skip_typescript, js_name = insertForwardCurve)]
     pub fn insert_forward_curve(&mut self, curve: &JsForwardCurve) -> Result<(), JsValue> {
         self.context_mut()
-            .try_insert_mut(Arc::clone(&curve.inner))
+            .insert_mut(Arc::clone(&curve.inner))
             .map(|_| ())
             .map_err(to_js_err)
     }
@@ -160,7 +160,7 @@ impl JsMarketContext {
     #[wasm_bindgen(skip_typescript, js_name = insertHazardCurve)]
     pub fn insert_hazard_curve(&mut self, curve: &JsHazardCurve) -> Result<(), JsValue> {
         self.context_mut()
-            .try_insert_mut(Arc::clone(&curve.inner))
+            .insert_mut(Arc::clone(&curve.inner))
             .map(|_| ())
             .map_err(to_js_err)
     }
@@ -173,7 +173,7 @@ impl JsMarketContext {
     #[wasm_bindgen(skip_typescript, js_name = insertInflationCurve)]
     pub fn insert_inflation_curve(&mut self, curve: &JsInflationCurve) -> Result<(), JsValue> {
         self.context_mut()
-            .try_insert_mut(Arc::clone(&curve.inner))
+            .insert_mut(Arc::clone(&curve.inner))
             .map(|_| ())
             .map_err(to_js_err)
     }
@@ -186,7 +186,7 @@ impl JsMarketContext {
     #[wasm_bindgen(skip_typescript, js_name = insertPriceCurve)]
     pub fn insert_price_curve(&mut self, curve: &JsPriceCurve) -> Result<(), JsValue> {
         self.context_mut()
-            .try_insert_mut(Arc::clone(&curve.inner))
+            .insert_mut(Arc::clone(&curve.inner))
             .map(|_| ())
             .map_err(to_js_err)
     }
@@ -202,7 +202,7 @@ impl JsMarketContext {
         curve: &JsBaseCorrelationCurve,
     ) -> Result<(), JsValue> {
         self.context_mut()
-            .try_insert_mut(Arc::clone(&curve.inner))
+            .insert_mut(Arc::clone(&curve.inner))
             .map(|_| ())
             .map_err(to_js_err)
     }

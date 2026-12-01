@@ -707,7 +707,7 @@ impl CashFlowAccrual {
             [lo, hi] => Some((*lo, *hi)),
             _ => self.context.get_coupon_period(),
         };
-        let context = DayCountContextState::try_new(
+        let context = DayCountContextState::new(
             self.context.get_calendar_id().map(str::to_owned),
             self.context.get_frequency(),
             self.context.get_bus_basis(),

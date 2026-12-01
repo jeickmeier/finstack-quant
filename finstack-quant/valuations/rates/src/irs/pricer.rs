@@ -388,9 +388,9 @@ mod tests {
         .expect("fixings series");
 
         let ctx = MarketContext::new()
-            .try_insert(disc.clone())
+            .insert(disc.clone())
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve")
             .insert_series(fixings);
 
@@ -484,7 +484,7 @@ mod tests {
             .expect("discount curve");
 
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let swap_no_lookback = InterestRateSwap::builder()
@@ -572,7 +572,7 @@ mod tests {
             .expect("discount curve");
 
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         // Create swap with an explicitly specified but non-existent fixing calendar
@@ -656,7 +656,7 @@ mod tests {
             .expect("discount curve");
 
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         // Create swap with NO fixing_calendar_id (defaults should be applied)
@@ -746,7 +746,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let ctx = MarketContext::new()
-            .try_insert(disc.clone())
+            .insert(disc.clone())
             .expect("insert market curve");
 
         let swap = InterestRateSwap::builder()
@@ -820,7 +820,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let swap = InterestRateSwap::builder()
@@ -922,9 +922,9 @@ mod tests {
         .expect("fixings series");
 
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve")
             .insert_series(fixings);
 
@@ -1013,7 +1013,7 @@ mod tests {
             .expect("discount curve");
 
         let ctx = MarketContext::new()
-            .try_insert(disc.clone())
+            .insert(disc.clone())
             .expect("insert market curve");
 
         // Create an OIS swap with NO lookback, NO observation shift, NO spread.

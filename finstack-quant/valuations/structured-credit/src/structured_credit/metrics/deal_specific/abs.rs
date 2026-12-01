@@ -66,7 +66,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsExcessSpre
                 end,
                 finstack_quant_core::dates::DayCountContext::default(),
             )?;
-            let rate = tranche.coupon.try_rate_for_period(
+            let rate = tranche.coupon.rate_for_period(
                 context.as_of,
                 end,
                 accrual,

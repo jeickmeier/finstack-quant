@@ -13,16 +13,16 @@
 //!
 //! ```
 //! use finstack_quant_statements_analytics::analysis::{
-//!     classify_stage_from_curves, compute_ecl_weighted_from_curves, EclConfigBuilder, Exposure,
+//!     classify_stage_from_curves, compute_ecl_weighted_from_curves, EclConfig, Exposure,
 //!     MacroScenario, PdTermStructure, QualitativeFlags, RawPdCurve, Stage,
 //! };
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let pd_curve = RawPdCurve::new("BBB", vec![
+//! let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![
 //!     (0.0, 0.0),
 //!     (1.0, 0.02),
 //!     (5.0, 0.10),
-//! ])?;
+//! ])?);
 //!
 //! let exposure = Exposure {
 //!     id: "loan-1".to_string(),
@@ -42,11 +42,15 @@
 //!     ccf: 0.75,
 //! };
 //!
-//! let config = EclConfigBuilder::new().bucket_width(0.25).build()?;
+//! let config = EclConfig {
+//!     bucket_width_years: 0.25,
+//!     ..Default::default()
+//! };
+//! config.validate()?;
 //! let scenario = MacroScenario { id: "base".into(), weight: finstack_quant_core::wire::DecimalWire("1.0".parse()?), lgd_override: None };
-//! let origination_pd = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10)])?;
+//! let origination_pd = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10)])?);
 //! let staging = classify_stage_from_curves(&exposure, &pd_curve, &origination_pd, 0.0, &config.staging)?;
-//! let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, &pd_curve)];
+//! let pd_sources = vec![(&scenario, &pd_curve)];
 //! let ecl = compute_ecl_weighted_from_curves(&exposure, staging.stage, &pd_sources, &config)?;
 //!
 //! assert_eq!(staging.stage, Stage::Stage1);
@@ -65,6 +69,7 @@
 
 pub(crate) mod cecl;
 pub(crate) mod engine;
+mod generated_defaults;
 pub(crate) mod policy;
 pub(crate) mod recovery;
 pub(crate) mod request;

@@ -200,7 +200,7 @@ pub(crate) fn apply_time_roll_forward(
             deal_quote_override: None,
             action: HazardRecalibrationAction::TimeRollReplay,
         })?;
-        rolled_market.try_insert_mut(rebuilt.as_ref().clone())?;
+        rolled_market.insert_mut(rebuilt.as_ref().clone())?;
     }
 
     // Carry uses PV(t0) and cashflows on the pre-roll market, and PV(t1) on
@@ -506,7 +506,7 @@ mod tests {
             .build()
             .unwrap();
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_series(
                 ScalarTimeSeries::new(
@@ -608,11 +608,11 @@ mod tests {
             .expect("valid discount curve");
 
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -717,11 +717,11 @@ mod tests {
             .expect("valid discount curve");
 
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -950,11 +950,11 @@ mod tests {
         let old_curve = curve.clone();
 
         let mut market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )

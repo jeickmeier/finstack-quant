@@ -197,11 +197,11 @@ fn create_equity_market() -> MarketContext {
     .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
-        .try_insert(vix_curve)
+        .insert(vix_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_surface(vix_volvol)

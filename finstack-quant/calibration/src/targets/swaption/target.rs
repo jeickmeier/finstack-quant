@@ -436,7 +436,7 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
         &cube_params,
         &cube_forwards,
     )?
-    .with_expiry_clock(finstack_quant_core::dates::VolatilityClock::try_new(
+    .with_expiry_clock(finstack_quant_core::dates::VolatilityClock::new(
         params.base_date,
         day_count,
         Default::default(),

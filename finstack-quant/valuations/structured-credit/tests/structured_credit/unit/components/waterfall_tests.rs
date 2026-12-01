@@ -20,7 +20,7 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
 #[test]
 fn test_waterfall_builder_creates_proper_priority_order() {
     // Arrange & Act
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("fees", 1, PaymentType::Fee).add_recipient(Recipient::new(
                 "trustee",
@@ -40,7 +40,7 @@ fn test_waterfall_builder_creates_proper_priority_order() {
                 Recipient::tranche_principal("class_a_prin", "CLASS_A", None),
             ),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     // Assert
@@ -55,7 +55,7 @@ fn test_waterfall_builder_creates_proper_priority_order() {
 #[test]
 fn test_waterfall_builder_tier_types() {
     // Arrange & Act
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("fees", 1, PaymentType::Fee).add_recipient(Recipient::new(
                 "mgmt",
@@ -72,7 +72,7 @@ fn test_waterfall_builder_tier_types() {
             WaterfallTier::new("interest", 2, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("int", "A")),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     // Assert
@@ -84,7 +84,7 @@ fn test_waterfall_builder_tier_types() {
 #[test]
 fn test_waterfall_coverage_test_tier() {
     // Arrange & Act: a coverage-test position between interest and principal.
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("interest", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("a_int", "A")),
@@ -101,7 +101,7 @@ fn test_waterfall_coverage_test_tier() {
             WaterfallTier::new("principal", 3, PaymentType::Principal)
                 .add_recipient(Recipient::tranche_principal("a_prin", "A", None)),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     // Assert
@@ -116,7 +116,7 @@ fn test_waterfall_coverage_test_tier() {
 #[test]
 fn test_payment_priority_ordering() {
     // Arrange
-    let mut builder = Waterfall::builder(Currency::USD);
+    let mut builder = Waterfall::new(Currency::USD);
 
     builder = builder.add_tier(
         WaterfallTier::new("third", 3, PaymentType::Residual).add_recipient(Recipient::new(
@@ -141,7 +141,7 @@ fn test_payment_priority_ordering() {
         WaterfallTier::new("second", 2, PaymentType::Interest)
             .add_recipient(Recipient::tranche_interest("int", "A")),
     );
-    let waterfall = builder.build().expect("valid waterfall");
+    let waterfall = builder.validated().expect("valid waterfall");
 
     // Assert - tiers should be auto-sorted by priority
     assert_eq!(waterfall.tiers[0].id, "first");
@@ -269,8 +269,8 @@ fn test_tier_multiple_recipients() {
 
 #[test]
 fn test_waterfall_engine_creation() {
-    let engine = Waterfall::builder(Currency::USD)
-        .build()
+    let engine = Waterfall::new(Currency::USD)
+        .validated()
         .expect("valid waterfall");
 
     assert_eq!(engine.currency, Currency::USD);
@@ -289,9 +289,9 @@ fn test_waterfall_engine_add_tier() {
         },
     ));
 
-    let engine = Waterfall::builder(Currency::USD)
+    let engine = Waterfall::new(Currency::USD)
         .add_tier(tier)
-        .build()
+        .validated()
         .expect("valid waterfall");
 
     assert_eq!(engine.tiers.len(), 1);
@@ -402,22 +402,22 @@ fn builder_rejects_invalid_waterfalls() {
             Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
         ))
     };
-    let duplicate = Waterfall::builder(Currency::USD)
+    let duplicate = Waterfall::new(Currency::USD)
         .add_tier(fee("a", 1))
         .add_tier(fee("b", 1))
-        .build();
+        .validated();
     assert!(duplicate.is_err(), "duplicate priorities must be rejected");
 
-    let empty = Waterfall::builder(Currency::USD)
+    let empty = Waterfall::new(Currency::USD)
         .add_tier(WaterfallTier::new("fees", 1, PaymentType::Fee))
-        .build();
+        .validated();
     assert!(empty.is_err(), "an empty fee tier must be rejected");
 
     assert!(
-        Waterfall::builder(Currency::USD)
+        Waterfall::new(Currency::USD)
             .add_tier(fee("a", 1))
             .add_tier(fee("b", 2))
-            .build()
+            .validated()
             .is_ok()
     );
 }

@@ -43,9 +43,9 @@ fn curves(as_of: Date) -> MarketContext {
         .build()
         .expect("cny curve");
     MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(cny_curve)
+        .insert(cny_curve)
         .expect("insert market curve")
 }
 

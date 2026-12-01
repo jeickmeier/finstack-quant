@@ -168,7 +168,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(discount_curve)
+            .insert(discount_curve)
             .expect("insert market curve");
         let start = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
         let end = Date::from_calendar_date(2031, Month::January, 1).expect("valid date");
@@ -211,7 +211,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let disc = market.get_discount("USD-OIS").expect("curve");
         let calendar_id = finstack_quant_core::dates::WEEKENDS_ONLY_ID;

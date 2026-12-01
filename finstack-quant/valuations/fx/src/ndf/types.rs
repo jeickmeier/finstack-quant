@@ -995,7 +995,7 @@ mod tests {
             .build()
             .expect("should build");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
 
         // Create an NDF that's past fixing date but without observed_fixing
@@ -1186,7 +1186,7 @@ mod tests {
             .build()
             .expect("curve should build");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
 
         let ndf = Ndf::builder()
@@ -1249,7 +1249,7 @@ mod tests {
         let fx_matrix = FxMatrix::new(fx_provider, None);
 
         MarketContext::new()
-            .try_insert(usd_curve)
+            .insert(usd_curve)
             .expect("insert market curve")
             .insert_fx(fx_matrix)
     }
@@ -1305,7 +1305,7 @@ mod tests {
                 .build()
                 .expect("curve should build");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let schedule = Ndf::example()
             .expect("example")

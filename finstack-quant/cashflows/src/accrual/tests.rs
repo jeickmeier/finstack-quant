@@ -30,7 +30,7 @@ fn zero_accrual_factor_is_a_literal_zero_length_accrual() {
             end,
             DayCount::Act360,
             None,
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 None,
                 None,
                 None,
@@ -123,7 +123,7 @@ fn accrual_window_bounds_preserve_full_scan_order_and_values() {
                 end,
                 DayCount::Act365F,
                 None,
-                finstack_quant_core::dates::DayCountContextState::try_new(
+                finstack_quant_core::dates::DayCountContextState::new(
                     None,
                     None,
                     None,
@@ -352,7 +352,7 @@ fn same_date_distinct_accrual_identities_sum_independently() {
                 end,
                 DayCount::Thirty360,
                 None,
-                finstack_quant_core::dates::DayCountContextState::try_new(
+                finstack_quant_core::dates::DayCountContextState::new(
                     None,
                     None,
                     None,
@@ -379,7 +379,7 @@ fn same_date_distinct_accrual_identities_sum_independently() {
                 end,
                 DayCount::Act365F,
                 None,
-                finstack_quant_core::dates::DayCountContextState::try_new(
+                finstack_quant_core::dates::DayCountContextState::new(
                     None,
                     None,
                     None,
@@ -432,10 +432,8 @@ fn an_unannotated_coupon_starts_after_the_latest_slice_of_the_prior_coupon() {
                 end,
                 DayCount::Act360,
                 None,
-                finstack_quant_core::dates::DayCountContextState::try_new(
-                    None, None, None, None, None,
-                )
-                .expect("valid context"),
+                finstack_quant_core::dates::DayCountContextState::new(None, None, None, None, None)
+                    .expect("valid context"),
             )
             .expect("valid accrual"),
         )
@@ -491,7 +489,7 @@ fn coincident_payments_keep_distinct_coupon_record_window_validation() {
                     payment,
                     DayCount::Act360,
                     None,
-                    finstack_quant_core::dates::DayCountContextState::try_new(
+                    finstack_quant_core::dates::DayCountContextState::new(
                         None,
                         None,
                         None,
@@ -656,7 +654,7 @@ fn gilt_ex_date_counts_business_days_and_trades_ex_inclusive() {
                     payment,
                     DayCount::ActActIsma,
                     None,
-                    finstack_quant_core::dates::DayCountContextState::try_new(
+                    finstack_quant_core::dates::DayCountContextState::new(
                         None,
                         Some(Tenor::semi_annual()),
                         None,

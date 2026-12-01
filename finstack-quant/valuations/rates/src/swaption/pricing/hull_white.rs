@@ -274,7 +274,7 @@ mod tests {
                     .build()
                     .expect("curve");
                 let market = MarketContext::new()
-                    .try_insert(curve)
+                    .insert(curve)
                     .expect("insert market curve");
                 prices.push(
                     SwaptionHullWhitePricer::default()
@@ -328,7 +328,7 @@ mod tests {
             .model_config
             .hw1f_sigma = Some(1e-7);
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor(
+            .insert(flat_discount_with_tenor(
                 swaption.get_discount_curve_id().as_str(),
                 as_of,
                 0.04,
@@ -373,7 +373,7 @@ mod tests {
             .model_config
             .hw1f_sigma = Some(0.01);
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor(
+            .insert(flat_discount_with_tenor(
                 swaption.get_discount_curve_id().as_str(),
                 as_of,
                 0.03,
@@ -402,7 +402,7 @@ mod tests {
             swaption.underlying_fixed_leg.discount_curve_id.clone();
         let (kappa_key, sigma_key) = hw1f_scalar_keys(swaption.get_discount_curve_id().as_str());
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor(
+            .insert(flat_discount_with_tenor(
                 swaption.get_discount_curve_id().as_str(),
                 as_of,
                 0.03,

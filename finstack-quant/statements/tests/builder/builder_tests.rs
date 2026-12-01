@@ -64,7 +64,7 @@ fn test_periods_explicit() {
         let mut model_builder = ModelBuilder::new("test");
         model_builder
             .periods_explicit(
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     periods,
                 )
@@ -83,7 +83,7 @@ fn test_empty_periods_error() {
     let result = {
         let mut model_builder = ModelBuilder::new("test");
         match model_builder.periods_explicit(
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -769,7 +769,7 @@ fn from_spec_roundtrip_preserves_complete_model_state() {
 fn from_spec_rejects_empty_period_plan() {
     let spec = FinancialModelSpec::new(
         "empty",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             Vec::new(),
         )

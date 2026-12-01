@@ -109,7 +109,7 @@ impl JsRecoverySpec {
 /// ```
 #[wasm_bindgen(js_name = RecoveryModel)]
 pub struct JsRecoveryModel {
-    inner: Box<dyn RecoveryModel + Send + Sync>,
+    inner: RecoveryModel,
 }
 
 #[wasm_bindgen(js_class = RecoveryModel)]

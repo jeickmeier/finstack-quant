@@ -5,7 +5,8 @@
 
 #[cfg(test)]
 mod scale_tests {
-    use crate::credit::migration::{MigrationError, RatingScale};
+    use crate::credit::migration::RatingScale;
+    use finstack_quant_core::ErrorKind;
 
     #[test]
     fn standard_scale_dimensions() {
@@ -60,20 +61,25 @@ mod scale_tests {
 
     #[test]
     fn insufficient_states_error() {
-        let err = RatingScale::custom(vec!["A".to_string()], None);
-        assert!(matches!(err, Err(MigrationError::InsufficientStates)));
+        let err = RatingScale::custom(vec!["A".to_string()], None).expect_err("too few states");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("at least 2 states"));
     }
 
     #[test]
     fn duplicate_label_error() {
-        let err = RatingScale::custom(vec!["A".to_string(), "A".to_string()], None);
-        assert!(matches!(err, Err(MigrationError::DuplicateLabel { .. })));
+        let err = RatingScale::custom(vec!["A".to_string(), "A".to_string()], None)
+            .expect_err("duplicate label");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("duplicate state label"));
     }
 
     #[test]
     fn unknown_default_error() {
-        let err = RatingScale::custom(vec!["A".to_string(), "B".to_string()], Some("DEFAULT"));
-        assert!(matches!(err, Err(MigrationError::UnknownState { .. })));
+        let err = RatingScale::custom(vec!["A".to_string(), "B".to_string()], Some("DEFAULT"))
+            .expect_err("unknown default");
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+        assert!(err.to_string().contains("DEFAULT"));
     }
 
     #[test]
@@ -97,10 +103,9 @@ mod scale_tests {
     #[test]
     fn warf_unknown_label() {
         let scale = RatingScale::standard();
-        assert!(matches!(
-            scale.warf("XYZ"),
-            Err(MigrationError::UnknownState { .. })
-        ));
+        let err = scale.warf("XYZ").expect_err("unknown label");
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+        assert!(err.to_string().contains("XYZ"));
     }
 
     #[test]
@@ -110,10 +115,9 @@ mod scale_tests {
             None,
         )
         .unwrap();
-        assert!(matches!(
-            scale.warf("IG"),
-            Err(MigrationError::NoWarfFactor { .. })
-        ));
+        let err = scale.warf("IG").expect_err("no WARF factor");
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+        assert!(err.to_string().contains("WARF"));
         assert_eq!(scale.warf("D").unwrap(), 10000.0);
     }
 
@@ -144,10 +148,11 @@ mod scale_tests {
     #[test]
     fn rating_from_warf_no_valid_labels() {
         let scale = RatingScale::custom(vec!["IG".to_string(), "HY".to_string()], None).unwrap();
-        assert!(matches!(
-            scale.rating_from_warf(100.0),
-            Err(MigrationError::NoWarfMapping)
-        ));
+        let err = scale
+            .rating_from_warf(100.0)
+            .expect_err("no known WARF factors");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("WARF"));
     }
 
     #[test]
@@ -161,7 +166,8 @@ mod scale_tests {
 
 #[cfg(test)]
 mod matrix_tests {
-    use crate::credit::migration::{MigrationError, RatingScale, TransitionMatrix};
+    use crate::credit::migration::{RatingScale, TransitionMatrix};
+    use finstack_quant_core::ErrorKind;
 
     fn two_state_scale() -> RatingScale {
         RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap()
@@ -178,43 +184,48 @@ mod matrix_tests {
     #[test]
     fn rejects_negative_entry() {
         let scale = two_state_scale();
-        let err = TransitionMatrix::new(scale, &[1.1, -0.1, 0.0, 1.0], 1.0);
-        assert!(matches!(err, Err(MigrationError::EntryOutOfRange { .. })));
+        let err =
+            TransitionMatrix::new(scale, &[1.1, -0.1, 0.0, 1.0], 1.0).expect_err("negative entry");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("outside"));
     }
 
     #[test]
     fn rejects_bad_row_sum() {
         let scale = two_state_scale();
-        let err = TransitionMatrix::new(scale, &[0.9, 0.0, 0.0, 1.0], 1.0);
-        assert!(matches!(err, Err(MigrationError::RowSumViolation { .. })));
+        let err =
+            TransitionMatrix::new(scale, &[0.9, 0.0, 0.0, 1.0], 1.0).expect_err("bad row sum");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("sums to"));
     }
 
     #[test]
     fn rejects_non_absorbing_default() {
         let scale = two_state_scale();
         // Default state (D, index 1) row is [0.1, 0.9] — not absorbing.
-        let err = TransitionMatrix::new(scale, &[0.9, 0.1, 0.1, 0.9], 1.0);
-        assert!(matches!(
-            err,
-            Err(MigrationError::NonAbsorbingDefault { .. })
-        ));
+        let err = TransitionMatrix::new(scale, &[0.9, 0.1, 0.1, 0.9], 1.0)
+            .expect_err("non-absorbing default");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("absorbing"));
     }
 
     #[test]
     fn rejects_invalid_horizon() {
         let scale = two_state_scale();
-        let err = TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 0.0);
-        assert!(matches!(err, Err(MigrationError::InvalidHorizon(_))));
+        let err =
+            TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 0.0).expect_err("zero horizon");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("horizon"));
         for horizon in [f64::NAN, f64::INFINITY] {
-            assert!(matches!(
-                TransitionMatrix::new(two_state_scale(), &[1.0, 0.0, 0.0, 1.0], horizon),
-                Err(MigrationError::InvalidHorizon(_))
-            ));
+            let err = TransitionMatrix::new(two_state_scale(), &[1.0, 0.0, 0.0, 1.0], horizon)
+                .expect_err("non-finite horizon");
+            assert_eq!(err.kind(), ErrorKind::Validation);
+            assert!(err.to_string().contains("horizon"));
         }
-        assert!(matches!(
-            TransitionMatrix::new(two_state_scale(), &[f64::NAN, 0.0, 0.0, 1.0], 1.0),
-            Err(MigrationError::EntryOutOfRange { .. })
-        ));
+        let err = TransitionMatrix::new(two_state_scale(), &[f64::NAN, 0.0, 0.0, 1.0], 1.0)
+            .expect_err("NaN entry");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("outside"));
     }
 
     #[test]
@@ -238,10 +249,9 @@ mod matrix_tests {
         let scale_b = RatingScale::custom(vec!["B".to_string(), "D".to_string()], None).unwrap();
         let p1 = TransitionMatrix::new(scale_a, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         let p2 = TransitionMatrix::new(scale_b, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
-        assert!(matches!(
-            p1.compose(&p2),
-            Err(MigrationError::ScaleMismatch)
-        ));
+        let err = p1.compose(&p2).expect_err("scale mismatch");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("scale mismatch"));
     }
 
     #[test]
@@ -264,9 +274,7 @@ mod matrix_tests {
 
 #[cfg(test)]
 mod generator_tests {
-    use crate::credit::migration::{
-        GeneratorMatrix, MigrationError, RatingScale, TransitionMatrix, project,
-    };
+    use crate::credit::migration::{GeneratorMatrix, RatingScale, TransitionMatrix, project};
 
     fn two_state_scale() -> RatingScale {
         RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap()
@@ -448,20 +456,20 @@ mod generator_tests {
     fn extraction_rejects_invalid_tolerances() {
         let matrix = TransitionMatrix::new(two_state_scale(), &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         for tolerance in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
-            assert!(matches!(
-                GeneratorMatrix::from_transition_matrix(&matrix, Some(tolerance)),
-                Err(MigrationError::InvalidTolerance(_))
-            ));
+            let err = GeneratorMatrix::from_transition_matrix(&matrix, Some(tolerance))
+                .expect_err("invalid tolerance");
+            assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Validation);
+            assert!(err.to_string().contains("tolerance"));
         }
     }
 
     #[test]
     fn direct_construction_rejects_non_finite_entries() {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(matches!(
-                GeneratorMatrix::new(two_state_scale(), &[value, 0.1, 0.0, 0.0]),
-                Err(MigrationError::EntryOutOfRange { .. })
-            ));
+            let err = GeneratorMatrix::new(two_state_scale(), &[value, 0.1, 0.0, 0.0])
+                .expect_err("non-finite entry");
+            assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Validation);
+            assert!(err.to_string().contains("outside"));
         }
     }
 
@@ -469,15 +477,18 @@ mod generator_tests {
     fn rejects_positive_off_diagonal() {
         // Diagonal must be ≤ 0
         let scale = two_state_scale();
-        let err = GeneratorMatrix::new(scale, &[0.05, 0.0, 0.0, -0.05]);
-        assert!(matches!(err, Err(MigrationError::EntryOutOfRange { .. })));
+        let err =
+            GeneratorMatrix::new(scale, &[0.05, 0.0, 0.0, -0.05]).expect_err("positive diagonal");
+        assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Validation);
+        assert!(err.to_string().contains("outside"));
     }
 
     #[test]
     fn rejects_bad_row_sum() {
         let scale = two_state_scale();
-        let err = GeneratorMatrix::new(scale, &[-0.1, 0.05, 0.0, 0.0]);
-        assert!(matches!(err, Err(MigrationError::RowSumViolation { .. })));
+        let err = GeneratorMatrix::new(scale, &[-0.1, 0.05, 0.0, 0.0]).expect_err("bad row sum");
+        assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Validation);
+        assert!(err.to_string().contains("sums to"));
     }
 
     #[test]
@@ -510,10 +521,10 @@ mod generator_tests {
         )
         .expect("valid stochastic matrix with absorbing default");
 
-        assert!(matches!(
-            GeneratorMatrix::from_transition_matrix(&p, None),
-            Err(MigrationError::NoValidGenerator { .. })
-        ));
+        let err = GeneratorMatrix::from_transition_matrix(&p, None)
+            .expect_err("negative eigenvalue has no real generator");
+        assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Computation);
+        assert!(err.to_string().contains("non-positive"));
     }
 
     /// Policy-visibility stamping : a matrix
@@ -941,7 +952,8 @@ mod serde_invariant_tests {
 
 #[cfg(test)]
 mod labeled_matrix_tests {
-    use crate::credit::migration::{MigrationError, RatingScale, TransitionMatrix};
+    use crate::credit::migration::{RatingScale, TransitionMatrix};
+    use finstack_quant_core::ErrorKind;
 
     #[test]
     fn labeled_matrix_preserves_probabilities_and_infers_last_absorbing_state() {
@@ -976,34 +988,35 @@ mod labeled_matrix_tests {
         let labels = vec!["A".into(), "B".into(), "D".into()];
         let permuted = vec!["B".into(), "A".into(), "D".into()];
         let data = [0.90, 0.08, 0.02, 0.10, 0.80, 0.10, 0.0, 0.0, 1.0];
-        assert!(matches!(
-            TransitionMatrix::from_labeled(&labels, &permuted, &data, 1.0, None),
-            Err(MigrationError::ScaleMismatch)
-        ));
+        let err = TransitionMatrix::from_labeled(&labels, &permuted, &data, 1.0, None)
+            .expect_err("permuted columns");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("scale mismatch"));
         let scale = RatingScale::custom(labels.clone(), None).expect("scale");
-        assert!(matches!(
-            TransitionMatrix::from_labeled(&permuted, &permuted, &data, 1.0, Some(scale)),
-            Err(MigrationError::ScaleMismatch)
-        ));
+        let err = TransitionMatrix::from_labeled(&permuted, &permuted, &data, 1.0, Some(scale))
+            .expect_err("permuted scale");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("scale mismatch"));
         let short = vec!["A".into(), "D".into()];
         let scale = RatingScale::custom(labels.clone(), None).expect("full scale");
-        assert!(matches!(
-            TransitionMatrix::from_labeled(&short, &short, &[0.9, 0.1, 0.0, 1.0], 1.0, Some(scale)),
-            Err(MigrationError::ScaleMismatch)
-        ));
+        let err =
+            TransitionMatrix::from_labeled(&short, &short, &[0.9, 0.1, 0.0, 1.0], 1.0, Some(scale))
+                .expect_err("short scale");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("scale mismatch"));
         let duplicate = vec!["A".into(), "A".into(), "D".into()];
-        assert!(matches!(
-            TransitionMatrix::from_labeled(&duplicate, &duplicate, &data, 1.0, None),
-            Err(MigrationError::DuplicateLabel { .. })
-        ));
+        let err = TransitionMatrix::from_labeled(&duplicate, &duplicate, &data, 1.0, None)
+            .expect_err("duplicate labels");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("duplicate state label"));
         assert!(TransitionMatrix::from_labeled(&labels, &labels, &data[..8], 1.0, None).is_err());
         assert!(TransitionMatrix::from_labeled(&labels, &labels, &data, f64::NAN, None).is_err());
         let mut nonabsorbing = data;
         nonabsorbing[6] = 0.1;
         nonabsorbing[8] = 0.9;
-        assert!(matches!(
-            TransitionMatrix::from_labeled(&labels, &labels, &nonabsorbing, 1.0, None),
-            Err(MigrationError::NonAbsorbingDefault { .. })
-        ));
+        let err = TransitionMatrix::from_labeled(&labels, &labels, &nonabsorbing, 1.0, None)
+            .expect_err("non-absorbing default");
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("absorbing"));
     }
 }

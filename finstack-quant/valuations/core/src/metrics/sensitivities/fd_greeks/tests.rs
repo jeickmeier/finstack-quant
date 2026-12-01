@@ -459,7 +459,7 @@ fn delta_errors_on_zero_spot() {
     assert!(result.is_err(), "delta should error on zero spot");
     let err_msg = result.expect_err("already asserted is_err").to_string();
     assert!(
-        err_msg.contains("Non-positive") || err_msg.contains("invalid spot"),
+        err_msg.contains("Invalid spot price") && err_msg.contains("must be finite and positive"),
         "error should mention non-positive spot: {}",
         err_msg
     );

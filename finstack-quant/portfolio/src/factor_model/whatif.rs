@@ -416,7 +416,6 @@ mod tests {
     use crate::Portfolio;
     use crate::factor_model::FactorModel;
     use crate::position::{Position, PositionUnit};
-    use crate::sensitivity::FactorSensitivityEngine;
     use crate::test_utils::build_test_market_at;
     use crate::types::{DUMMY_ENTITY_ID, PositionId};
     use finstack_quant_core::currency::Currency;
@@ -425,7 +424,6 @@ mod tests {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{Attributes, CurveId};
-    use finstack_quant_factor::SensitivityMatrix;
     use finstack_quant_factor::{
         CurveType, DependencyType, FactorCovarianceMatrix, FactorDefinition, FactorId,
         FactorModelConfig, FactorType, MarketMapping, RiskMeasure, UnmatchedPolicy,
@@ -869,7 +867,6 @@ mod tests {
             bump_config: None,
             unmatched_policy: Some(UnmatchedPolicy::Warn),
         })
-        .map(|model| model.with_custom_sensitivity_engine(FixedSensitivityEngine))
         .expect("model");
         let mut bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
             "BOND-ISSUER-B",
@@ -948,7 +945,7 @@ mod tests {
             .build()
             .expect("other discount curve");
         let market = base_market
-            .try_insert(other_curve)
+            .insert(other_curve)
             .expect("insert market curve");
         let affected_calls = Arc::new(AtomicUsize::new(0));
         let unaffected_calls = Arc::new(AtomicUsize::new(0));
@@ -996,7 +993,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["pos-affected", "pos-unaffected"]
         );
-        assert_eq!(affected_calls.load(Ordering::SeqCst), 2);
+        // Affected position: base PV + stressed PV + 2 central-difference bumps for stressed risk.
+        // Unaffected position: base PV only (reused for stressed PV and skipped by sensitivity routing).
+        assert_eq!(affected_calls.load(Ordering::SeqCst), 4);
         assert_eq!(unaffected_calls.load(Ordering::SeqCst), 1);
         assert_eq!(result.pnl.position_pnl[1].1, 0.0);
     }
@@ -1040,8 +1039,7 @@ mod tests {
             risk_measure: RiskMeasure::Variance,
             bump_config: None,
             unmatched_policy: Some(UnmatchedPolicy::Warn),
-        })
-        .map(|model| model.with_custom_sensitivity_engine(FixedSensitivityEngine));
+        });
         assert!(model_result.is_ok());
         let Ok(model) = model_result else {
             return None;
@@ -1210,35 +1208,6 @@ mod tests {
                 .discount_curves
                 .push(self.discount_curve.clone());
             Ok(dependencies)
-        }
-    }
-
-    #[derive(Clone)]
-
-    struct FixedSensitivityEngine;
-
-    impl FactorSensitivityEngine for FixedSensitivityEngine {
-        fn compute_sensitivities(
-            &self,
-            positions: &[(String, &dyn Instrument, f64)],
-            factors: &[FactorDefinition],
-            _market: &MarketContext,
-            _as_of: finstack_quant_core::dates::Date,
-            _base_currency: finstack_quant_core::currency::Currency,
-        ) -> finstack_quant_core::Result<SensitivityMatrix> {
-            let mut matrix = SensitivityMatrix::zeros(
-                positions
-                    .iter()
-                    .map(|(position_id, _, _)| position_id.clone())
-                    .collect(),
-                factors.iter().map(|factor| factor.id.clone()).collect(),
-            );
-            if !factors.is_empty() {
-                for position_index in 0..positions.len() {
-                    matrix.set_delta(position_index, 0, 10.0);
-                }
-            }
-            Ok(matrix)
         }
     }
 }

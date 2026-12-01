@@ -28,9 +28,7 @@ use finstack_quant_factor::{
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::factor_model::FactorModel;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
-use finstack_quant_portfolio::sensitivity::{
-    DeltaBasedEngine, FactorSensitivityEngine, FullRepricingEngine,
-};
+use finstack_quant_portfolio::sensitivity::{DeltaBasedEngine, FullRepricingEngine};
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
 use finstack_quant_valuations::pricer::InstrumentType;
@@ -125,7 +123,7 @@ fn repricing_market(as_of: Date) -> MarketContext {
         .build()
         .expect("bench: discount curve should build");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -166,7 +164,7 @@ fn sparse_repricing_market(as_of: Date, n_factors: usize) -> MarketContext {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("bench: sparse discount curve should build");
-        market.try_insert(curve).expect("insert market curve")
+        market.insert(curve).expect("insert market curve")
     })
 }
 

@@ -44,9 +44,9 @@ fn create_test_market() -> MarketContext {
         .expect("price curve should build");
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(price_curve)
+        .insert(price_curve)
         .expect("insert market curve")
 }
 

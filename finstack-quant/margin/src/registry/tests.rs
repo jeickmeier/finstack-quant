@@ -403,3 +403,42 @@ fn v26_overlay_missing_cq_bucket_weights_is_rejected() {
         "v2.6 without cq_bucket_weights must be rejected, got {result:?}"
     );
 }
+
+#[test]
+fn generated_compile_time_defaults_match_embedded_json_registry() {
+    use crate::calculators::im::CcpMethodology;
+    use crate::types::CollateralAssetClass;
+
+    let reg = embedded_registry().expect("embedded margin registry should load");
+    for (methodology, key) in [
+        (CcpMethodology::LchSwapClear, "lch_swapclear"),
+        (CcpMethodology::LchCdsClear, "lch_cdsclear"),
+        (CcpMethodology::Cme, "cme"),
+        (CcpMethodology::IceClearCredit, "ice_clear_credit"),
+        (CcpMethodology::IceClearUs, "ice_clear_us"),
+        (CcpMethodology::Jscc, "jscc"),
+        (CcpMethodology::Eurex, "eurex"),
+        (CcpMethodology::GenericProxy, "generic_proxy"),
+    ] {
+        let generated = default_ccp_params(&methodology);
+        let parsed = reg.ccp.get(key).unwrap_or(&reg.ccp_default_params);
+        assert_eq!(generated.mpor_days, parsed.mpor_days);
+        assert_eq!(generated.conservative_rate, parsed.conservative_rate);
+    }
+    for asset_class in [
+        CollateralAssetClass::Cash,
+        CollateralAssetClass::GovernmentBonds,
+        CollateralAssetClass::AgencyBonds,
+        CollateralAssetClass::CoveredBonds,
+        CollateralAssetClass::CorporateBonds,
+        CollateralAssetClass::Equity,
+        CollateralAssetClass::Gold,
+        CollateralAssetClass::MutualFunds,
+    ] {
+        let generated = default_collateral_asset_class(asset_class);
+        let parsed = &reg.collateral_asset_class_defaults[&asset_class];
+        assert_eq!(generated.standard_haircut, parsed.standard_haircut);
+        assert_eq!(generated.fx_addon, parsed.fx_addon);
+        assert_eq!(generated.concentration_limit, parsed.concentration_limit);
+    }
+}

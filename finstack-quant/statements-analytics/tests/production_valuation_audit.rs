@@ -306,8 +306,7 @@ fn growth_terminal_flow_rejects_missing_calendar_quarters() {
     let mut rows = model.periods.to_vec();
     rows.retain(|period| period.id != missing_period);
     model.periods =
-        finstack_quant_core::dates::PeriodPlan::try_new(model.periods.get_calendar(), rows)
-            .unwrap();
+        finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();
     model
         .nodes
         .get_mut("ufcf")
@@ -385,7 +384,7 @@ fn growth_terminal_flow_rejects_partial_week_at_calendar_year_boundary() {
 #[test]
 fn growth_terminal_flow_rejects_annual_identifier_on_partial_year() {
     use finstack_quant_core::dates::{Period, PeriodCalendar, PeriodPlan};
-    let error = PeriodPlan::try_new(
+    let error = PeriodPlan::new(
         PeriodCalendar::Gregorian,
         vec![Period {
             id: PeriodId::annual(2025).unwrap(),

@@ -143,7 +143,7 @@ fn create_mc_market(as_of: Date, spot: f64, vol: f64, rate: f64) -> MarketContex
     );
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price("SPOT", MarketScalar::unitless(spot).expect("valid scalar"))

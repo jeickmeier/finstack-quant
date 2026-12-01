@@ -828,7 +828,7 @@ mod tests {
     ) -> FinancialModelSpec {
         let mut model = FinancialModelSpec::new(
             "borrower",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods(range),
             )
@@ -1019,7 +1019,7 @@ mod tests {
             }
             day = day.next_day().expect("next day");
         }
-        model.periods = finstack_quant_core::dates::PeriodPlan::try_new(
+        model.periods = finstack_quant_core::dates::PeriodPlan::new(
             model.periods.get_calendar(),
             reporting_days,
         )
@@ -1079,7 +1079,7 @@ mod tests {
         let mut rows = model.periods.to_vec();
         rows.remove(1);
         model.periods =
-            finstack_quant_core::dates::PeriodPlan::try_new(model.periods.get_calendar(), rows)
+            finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows)
                 .unwrap();
         let sparse = capital_structure_summary(&results, &model, &config(target, None)).unwrap();
         assert_eq!(sparse.ltm_periods_found, 364);
@@ -1211,7 +1211,7 @@ mod tests {
         rows.retain(|period| period.id != q(4));
         rows.extend(periods("2026Q1..2026Q1"));
         model.periods =
-            finstack_quant_core::dates::PeriodPlan::try_new(model.periods.get_calendar(), rows)
+            finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows)
                 .unwrap();
         let period = PeriodId::quarter(2026, 1).expect("valid quarter");
         let mut results = results;

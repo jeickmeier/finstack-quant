@@ -130,19 +130,19 @@ pub struct CeclConfig {
     pub warm_annual_loss_rate: Option<f64>,
 }
 
-fn default_impaired_dpd_threshold() -> u32 {
+pub(super) fn default_impaired_dpd_threshold() -> u32 {
     90
 }
 
-fn default_impaired_qualitative_triggers_enabled() -> bool {
+pub(super) fn default_impaired_qualitative_triggers_enabled() -> bool {
     true
 }
 
-fn default_impaired_time_to_recovery_years() -> f64 {
+pub(super) fn default_impaired_time_to_recovery_years() -> f64 {
     1.0
 }
 
-fn default_discount_expected_losses() -> bool {
+pub(super) fn default_discount_expected_losses() -> bool {
     true
 }
 
@@ -231,7 +231,7 @@ pub struct CeclResult {
 /// CECL engine computing lifetime ECL with R&S forecast and historical reversion.
 pub struct CeclEngine<'a> {
     config: CeclConfig,
-    pd_sources: Vec<(&'a MacroScenario, &'a dyn PdTermStructure)>,
+    pd_sources: Vec<(&'a MacroScenario, &'a PdTermStructure)>,
 }
 
 impl<'a> CeclEngine<'a> {
@@ -255,7 +255,7 @@ impl<'a> CeclEngine<'a> {
     ///   For PD-LGD-EAD, weights must be in [0, 1] and sum to exactly one; WARM ignores these sources.
     pub fn new(
         config: CeclConfig,
-        pd_sources: Vec<(&'a MacroScenario, &'a dyn PdTermStructure)>,
+        pd_sources: Vec<(&'a MacroScenario, &'a PdTermStructure)>,
     ) -> Result<Self> {
         config.validate()?;
         if config.methodology == CeclMethodology::PdLgdEad {
@@ -350,7 +350,7 @@ impl<'a> CeclEngine<'a> {
                 // historical annual PD; the straddling bucket composes
                 // both sub-intervals multiplicatively so that no
                 // survival weight is lost at the R&S boundary.
-                let cond_mpd = self.blended_conditional_mpd(*pd_source, rating, t_start, t_end)?;
+                let cond_mpd = self.blended_conditional_mpd(pd_source, rating, t_start, t_end)?;
 
                 if !(0.0..=1.0).contains(&cond_mpd) {
                     return Err(Error::Validation(
@@ -435,7 +435,7 @@ impl<'a> CeclEngine<'a> {
     ///   over-weight the post-boundary hazard.
     fn blended_conditional_mpd(
         &self,
-        pd_source: &dyn PdTermStructure,
+        pd_source: &PdTermStructure,
         rating: &str,
         t1: f64,
         t2: f64,
@@ -468,7 +468,7 @@ impl<'a> CeclEngine<'a> {
     /// hazard, blended linearly from 0 to 1 over the reversion window.
     fn reverted_conditional_mpd(
         &self,
-        pd_source: &dyn PdTermStructure,
+        pd_source: &PdTermStructure,
         rating: &str,
         t1: f64,
         t2: f64,
@@ -514,7 +514,7 @@ impl<'a> CeclEngine<'a> {
 
     fn forecast_boundary_hazard(
         &self,
-        pd_source: &dyn PdTermStructure,
+        pd_source: &PdTermStructure,
         rating: &str,
         bucket_width: f64,
     ) -> Result<f64> {
@@ -562,12 +562,14 @@ mod tests {
         }
     }
 
-    fn make_pd_curve() -> RawPdCurve {
-        RawPdCurve::new(
-            "BBB",
-            vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+    fn make_pd_curve() -> PdTermStructure {
+        PdTermStructure::Curve(
+            RawPdCurve::new(
+                "BBB",
+                vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+            )
+            .expect("valid BBB PD curve"),
         )
-        .expect("valid BBB PD curve")
     }
 
     #[test]
@@ -578,8 +580,7 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-            vec![(&scenario, &curve as &dyn PdTermStructure)];
+        let pd_sources = vec![(&scenario, &curve)];
 
         let config = CeclConfig::default();
         let engine = CeclEngine::new(config, pd_sources).unwrap();
@@ -602,8 +603,7 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-            vec![(&scenario, &curve as &dyn PdTermStructure)];
+        let pd_sources = vec![(&scenario, &curve)];
 
         let config = CeclConfig {
             forecast_horizon_years: 1.0,
@@ -626,8 +626,7 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-            vec![(&scenario, &curve as &dyn PdTermStructure)];
+        let pd_sources = vec![(&scenario, &curve)];
 
         let config = CeclConfig {
             forecast_horizon_years: 1.0,
@@ -683,7 +682,8 @@ mod tests {
 
     #[test]
     fn cecl_source_lgd_override_controls_allowance() {
-        let curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.20)]).unwrap();
+        let curve =
+            PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.20)]).unwrap());
         let scenario = MacroScenario {
             id: "downside".into(),
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
@@ -718,8 +718,7 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let cecl_pd: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-            vec![(&cecl_scenario, &curve as &dyn PdTermStructure)];
+        let cecl_pd = vec![(&cecl_scenario, &curve)];
         let cecl_config = CeclConfig {
             forecast_horizon_years: 10.0, // Covers full 5-year maturity
             reversion_method: ReversionMethod::Immediate,

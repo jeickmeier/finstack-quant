@@ -829,9 +829,9 @@ mod tests {
             .expect("discount curve");
 
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve");
 
         let swaption = CommoditySwaption::builder()
@@ -963,9 +963,9 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve");
 
         let swap_start = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
@@ -1083,9 +1083,9 @@ mod tests {
             .expect("price curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve")
             .insert_surface(flat_vol_surface("NG-VOL", vol))
     }

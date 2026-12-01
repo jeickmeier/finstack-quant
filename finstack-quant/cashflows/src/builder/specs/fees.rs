@@ -49,7 +49,7 @@ pub enum FeeSpec {
         calendar_id: String,
         /// Stub-handling rule for irregular first or last fee periods
         /// (`ShortFront` when omitted from the wire form).
-        #[serde(default = "crate::builder::specs::schedule::stub_short_front")]
+        #[serde(default = "finstack_quant_core::wire::stub_short_front")]
         stub: StubKind,
         /// How the outstanding balance is sampled for fee calculation.
         #[serde(default, skip_serializing_if = "FeeAccrualBasis::is_default")]

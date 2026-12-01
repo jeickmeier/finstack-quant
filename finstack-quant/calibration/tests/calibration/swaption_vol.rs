@@ -161,7 +161,7 @@ fn swaption_vol_step_builds_and_inserts_surface() {
     let currency = Currency::USD;
 
     let source_market = MarketContext::new()
-        .try_insert(create_test_discount_curve(base_date))
+        .insert(create_test_discount_curve(base_date))
         .expect("insert market curve");
 
     let swpt_quotes = create_test_swaption_quotes();
@@ -254,7 +254,7 @@ fn calibrated_swaption_surface_is_not_silently_reused_as_strike_surface() {
     let currency = Currency::USD;
 
     let source_market = MarketContext::new()
-        .try_insert(create_test_discount_curve(base_date))
+        .insert(create_test_discount_curve(base_date))
         .expect("insert market curve");
 
     let swpt_quotes = create_test_swaption_quotes();
@@ -373,7 +373,7 @@ fn swaption_vol_out_of_bounds_targets_error_by_default() {
     let currency = Currency::USD;
 
     let source_market = MarketContext::new()
-        .try_insert(create_test_discount_curve(base_date))
+        .insert(create_test_discount_curve(base_date))
         .expect("insert market curve");
 
     let swpt_quotes = create_test_swaption_quotes();
@@ -431,7 +431,7 @@ fn swaption_vol_out_of_bounds_targets_can_clamp_when_configured() {
     let currency = Currency::USD;
 
     let source_market = MarketContext::new()
-        .try_insert(create_test_discount_curve(base_date))
+        .insert(create_test_discount_curve(base_date))
         .expect("insert market curve");
 
     let swpt_quotes = create_test_swaption_quotes();
@@ -512,7 +512,7 @@ fn swaption_vol_settlement_lag_uses_canonical_tenor_axis() {
 
     let execute_for_tenor = |target_tenor: f64| {
         let source_market = MarketContext::new()
-            .try_insert(create_test_discount_curve(base_date))
+            .insert(create_test_discount_curve(base_date))
             .expect("insert market curve");
         let mut swpt_quotes: Vec<_> = create_test_swaption_quotes().into_iter().take(5).collect();
         for quote in &mut swpt_quotes {
@@ -598,7 +598,7 @@ fn calibrate_flat_normal_cube(fixed_day_count: DayCount, tenor_years: i32) -> Ma
         .build()
         .expect("discount curve");
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let mut quotes = Vec::new();
     for (expiry, maturity, vol) in [

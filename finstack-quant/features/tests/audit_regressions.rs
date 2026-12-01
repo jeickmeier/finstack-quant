@@ -397,3 +397,34 @@ fn rolling_regression_requires_the_configured_complete_row_count() {
     );
     assert!(neutralize(&values, &entity, &singular, None).is_err());
 }
+
+#[test]
+fn large_offset_series_avoid_catastrophic_cancellation() {
+    let offset = 1e12_f64;
+    let base = [0.0, 1.0, 2.0, 5.0];
+    let shifted: Vec<_> = base.iter().map(|x| Some(offset + x)).collect();
+    let plain: Vec<_> = base.iter().copied().map(Some).collect();
+    for op in [
+        "rolling_std",
+        "rolling_skew",
+        "rolling_kurtosis",
+        "rolling_zscore",
+        "rolling_slope",
+    ] {
+        close(
+            ts(&shifted, op, json!({"window": 4})).unwrap()[3].unwrap(),
+            ts(&plain, op, json!({"window": 4})).unwrap()[3].unwrap(),
+        );
+    }
+    let (entity, order) = keys(base.len());
+    let corr = transform_timeseries_pairwise(
+        &shifted,
+        &plain,
+        &entity,
+        &order,
+        PairwiseOp::RollingCorr,
+        Some(&json!({"window": 4})),
+    )
+    .unwrap();
+    close(corr[3].unwrap(), 1.0);
+}

@@ -23,7 +23,7 @@ There is **no `prelude` module** — import the names you need directly.
 | `standard_deal_families`, `StandardDealFamily` | Each family `StructuredCredit::new_standard` accepts, with its registry profile id and an example of its inputs. `new_standard` rejects a `pool.deal_type` that contradicts the family. |
 | `AssetPool`, `PoolAsset`, `RepLine`, `PoolStats`, `calculate_pool_stats`, `PoolReport`, `PoolConcentrationEntry`, `pool_report` | Collateral pool and its aggregates. `pool_report` is the one call for a pool screen: `PoolStats`, WARF and concentration tables by obligor, industry and rating. Floating rows (`forward_curve_id` + `spread_bp`) may carry `index_floor_bp`, a floor on the index in basis points applied before the spread. |
 | `Tranche`, `TrancheBuilder`, `TrancheStructure` | Capital structure; tranche coupons are the cashflows `RateSpec`. |
-| `Waterfall`, `WaterfallBuilder`, `WaterfallTier`, `Recipient`, `RecipientType`, `PaymentType`, `PaymentCalculation`, `AllocationMode` | Waterfall construction. |
+| `Waterfall`, `WaterfallTier`, `Recipient`, `RecipientType`, `PaymentType`, `PaymentCalculation`, `AllocationMode` | Waterfall construction. |
 | `WaterfallRules`, `AfcSpec`, `StepDownSpec`, `StepDownTrigger`, `ShiftingInterestSpec`, `ShiftMode` | Declarative rules layered onto the base waterfall per period (`pricing/resolve.rs`). |
 | `CoverageTestSpec`, `CoverageTestAction`, `CoverageTestType`, `CoverageTrigger` (tranche-level), `TriggerConsequence` | OC/IC tests as waterfall positions — see [Coverage tests](#coverage-tests). |
 | `DealFees`, `IncentiveFeeSpec` | Fee schedule the template turns into senior, junior and incentive fee tiers. |
@@ -53,7 +53,7 @@ There is **no `prelude` module** — import the names you need directly.
 | `tranche_discount_margin`, `tranche_oas` (+ `OasConfig`, `OasResult`), `tranche_breakeven_cdr` | Individual tranche analytics, bound under the same names in Python and (camelCase) in WASM. |
 | `calculate_tranche_wal`, `_duration`, `_convexity`, `_spread_convexity`, `_z_spread`, `_cs01` | Individual tranche analytics used by `tranche_metrics` (Rust-only). |
 | Cashflow rate helpers | Import `annual_to_monthly`, `monthly_to_annual`, and `psa_cpr` from `finstack_quant_cashflows::builder`. |
-| `validate_tiers`, `ValidationError` | Waterfall validation. |
+| `validate_tiers` | Waterfall validation (returns diagnostic messages). |
 | Constants | Solver tolerances stay crate-internal (basis-point conversion is `finstack_quant_core::math::units`). The pool-balance cleanup threshold is read from the embedded assumptions registry. |
 
 ## Module layout
@@ -211,7 +211,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     WaterfallTier,
 };
 
-let waterfall = Waterfall::builder(Currency::USD)
+let waterfall = Waterfall::new(Currency::USD)
     .add_tier(
         WaterfallTier::new("fees", 1, PaymentType::Fee).add_recipient(Recipient::fixed_fee(
             "trustee",
@@ -224,13 +224,13 @@ let waterfall = Waterfall::builder(Currency::USD)
             .allocation_mode(AllocationMode::Sequential)
             .add_recipient(Recipient::tranche_interest("A_INT", "CLASS_A")),
     )
-    .build()?;
+    .validated()?;
 
 // Execution takes the whole period state as a WaterfallContext.
 let distribution = execute_waterfall(&waterfall, &tranches, &pool, context)?;
 ```
 
-`Waterfall::builder(..)...build()` validates the tiers and returns `Result<Waterfall>`. `WaterfallContext`
+`Waterfall::new(..)...validated()` validates the tiers and returns `Result<Waterfall>`. `WaterfallContext`
 carries the full period state: `available_cash`, `interest_collections`,
 `principal_collections`, `payment_date`, `period_start`, `valuation_date`,
 `pool_balance`, the `MarketContext`, plus optional current tranche/asset
@@ -400,7 +400,7 @@ deal.validate_invariants()?;
 
 ```rust
 // Custom waterfall: an explicit test position between two interest tiers.
-let waterfall = Waterfall::builder(Currency::USD)
+let waterfall = Waterfall::new(Currency::USD)
     .add_tier(WaterfallTier::new("a_interest", 1, PaymentType::Interest)
         .add_recipient(Recipient::tranche_interest("a_int", "CLASS_A")))
     .add_tier(WaterfallTier::coverage_tests("a_coverage", 2, vec![
@@ -408,7 +408,7 @@ let waterfall = Waterfall::builder(Currency::USD)
         CoverageTestSpec::ic("CLASS_A", 1.20),
     ]))
     // ... junior interest, principal, residual ...
-    .build()?;
+    .validated()?;
 ```
 
 Tranche-level `CoverageTrigger`s (`Tranche::oc_trigger` / `ic_trigger`) are the

@@ -1,7 +1,7 @@
 //! The equity family: cash equity, listed equity derivatives, volatility
 //! products, private markets and equity-linked structures.
 
-use finstack_quant_valuations_core::metrics::{MetricRegistry, MetricRegistryError};
+use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::{
     Family, InstrumentType, PricerRegistry, PricingError,
 };
@@ -78,7 +78,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     Ok(())
 }
 
-fn register_metrics(registry: &mut MetricRegistry) -> Result<(), MetricRegistryError> {
+fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetricRegistration> {
     crate::spot::metrics::register_equity_metrics(registry)?;
     crate::equity_option::metrics::register_equity_option_metrics(registry)?;
     crate::equity_future::metrics::register_equity_future_metrics(registry)?;

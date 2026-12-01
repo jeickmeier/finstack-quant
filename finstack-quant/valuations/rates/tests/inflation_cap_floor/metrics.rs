@@ -48,14 +48,14 @@ fn build_caplet() -> InflationCapFloor {
 
 fn build_market(as_of: Date, vol: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(flat_discount_curve_with_day_count(
+        .insert(flat_discount_curve_with_day_count(
             0.02,
             as_of,
             "USD-OIS",
             DayCount::Act365F,
         ))
         .expect("insert market curve")
-        .try_insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
+        .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
         .insert_surface(flat_vol_surface("US-CPI-VOL", &[1.0, 5.0], &[0.025], vol))
@@ -81,13 +81,13 @@ fn risk_uses_selected_model_and_declared_bump_units() {
     ] {
         let market_at_vol = |vol| {
             MarketContext::new()
-                .try_insert(flat_discount_curve_with_day_count(
+                .insert(flat_discount_curve_with_day_count(
                     0.02,
                     as_of,
                     "USD-OIS",
                     DayCount::Act365F,
                 )).expect("insert market curve")
-                .try_insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation).unwrap()).expect("insert market curve")
+                .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation).unwrap()).expect("insert market curve")
                 .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
                 .insert_surface(
                     finstack_quant_valuations_test_support::volatility::flat_vol_surface_with_quote_type(
@@ -467,14 +467,14 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
     assert!((override_vega - surface_vega).abs() < 1e-6 * surface_vega.abs().max(1.0));
 
     let low_vol_market = MarketContext::new()
-        .try_insert(flat_discount_curve_with_day_count(
+        .insert(flat_discount_curve_with_day_count(
             0.02,
             as_of,
             "USD-OIS",
             DayCount::Act365F,
         ))
         .expect("insert market curve")
-        .try_insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
+        .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
         .insert_surface(

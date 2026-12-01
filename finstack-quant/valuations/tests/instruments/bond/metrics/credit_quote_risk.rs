@@ -49,7 +49,7 @@ fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         .build()
         .expect("discount curve should build");
     let source = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source,
@@ -59,7 +59,7 @@ fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         "USD-OIS",
     )
     .expect("hazard calibration should succeed");
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn cross_credit_rates_recalibrates_after_discount_shock_and_converges() {
             .unwrap();
         bond.value(
             &rate_market
-                .try_insert(rebuilt.as_ref().clone())
+                .insert(rebuilt.as_ref().clone())
                 .expect("insert market curve"),
             as_of,
         )
@@ -356,7 +356,7 @@ fn cross_credit_rates_recalibrates_after_discount_shock_and_converges() {
             .unwrap();
         let credit_market = market
             .clone()
-            .try_insert(credit.as_ref().clone())
+            .insert(credit.as_ref().clone())
             .expect("insert market curve");
         let rate_market = credit_market
             .bump([MarketBump::DiscountCurve {
@@ -378,7 +378,7 @@ fn cross_credit_rates_recalibrates_after_discount_shock_and_converges() {
             .unwrap();
         bond.value(
             &rate_market
-                .try_insert(rebuilt.as_ref().clone())
+                .insert(rebuilt.as_ref().clone())
                 .expect("insert market curve"),
             as_of,
         )

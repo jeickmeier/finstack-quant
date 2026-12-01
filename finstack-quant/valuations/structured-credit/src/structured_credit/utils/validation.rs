@@ -11,85 +11,6 @@ use crate::structured_credit::types::{
 };
 use finstack_quant_core::FxHashSet;
 
-/// Validation error details.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[non_exhaustive]
-pub enum ValidationError {
-    /// Duplicate tier ID.
-    #[error("Duplicate tier ID: {tier_id}")]
-    DuplicateTierId {
-        /// Tier id.
-        tier_id: String,
-    },
-    /// Duplicate recipient ID within a tier.
-    #[error("Duplicate recipient ID '{recipient_id}' in tier '{tier_id}'")]
-    DuplicateRecipientId {
-        /// Tier id.
-        tier_id: String,
-        /// Recipient id.
-        recipient_id: String,
-    },
-    /// Tier has no recipients.
-    #[error("Tier '{tier_id}' has no recipients")]
-    EmptyTier {
-        /// Tier id.
-        tier_id: String,
-    },
-    /// Invalid recipient weight (must be >= 0).
-    #[error(
-        "Invalid weight {weight} for recipient '{recipient_id}' in tier '{tier_id}' (must be >= 0)"
-    )]
-    InvalidWeight {
-        /// Tier id.
-        tier_id: String,
-        /// Recipient id.
-        recipient_id: String,
-        /// Weight.
-        weight: f64,
-    },
-    /// Pro-rata tier with invalid total weight.
-    #[error("Pro-rata tier '{tier_id}' has invalid total weight {total_weight} (must be > 0)")]
-    InvalidProRataWeights {
-        /// Tier id.
-        tier_id: String,
-        /// Total weight.
-        total_weight: f64,
-    },
-    /// A debt class is paid by a calculation that is not a note entitlement.
-    #[error(
-        "Recipient '{recipient_id}' in tier '{tier_id}' pays tranche '{tranche_id}' with a \
-         {calculation} calculation, which a note has no claim to. Pay its coupon with \
-         tranche_interest, its balance with tranche_principal or residual_cash, and fee or \
-         reserve formulas to a service provider, manager fee or reserve account. Model a class \
-         that takes excess cash with equity seniority."
-    )]
-    NonNoteCalculation {
-        /// Tier id.
-        tier_id: String,
-        /// Recipient id.
-        recipient_id: String,
-        /// Tranche the recipient pays.
-        tranche_id: String,
-        /// Wire name of the rejected calculation (`fixed_amount`).
-        calculation: String,
-    },
-    /// A recipient pays one tranche the interest or principal of another.
-    #[error(
-        "Recipient '{recipient_id}' in tier '{tier_id}' pays tranche '{tranche_id}' an amount \
-         calculated for tranche '{calculated_for}'"
-    )]
-    TrancheMismatch {
-        /// Tier id.
-        tier_id: String,
-        /// Recipient id.
-        recipient_id: String,
-        /// Tranche the recipient pays.
-        tranche_id: String,
-        /// Tranche the calculation names.
-        calculated_for: String,
-    },
-}
-
 /// What a tranche recipient may be paid: `Ok` with the tranche a note calculation
 /// is sized on (`None` for residual cash), or `Err` naming a calculation no note
 /// has a claim to.
@@ -134,16 +55,14 @@ fn wire_name(calculation: &PaymentCalculation) -> String {
 ///
 /// # Returns
 ///
-/// Every violation found; empty when the tiers are valid.
-pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<ValidationError> {
+/// Diagnostic message for every violation found; empty when the tiers are valid.
+pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<String> {
     let mut errors = Vec::new();
 
     let mut seen_tier_ids = FxHashSet::default();
     for tier in tiers {
         if !seen_tier_ids.insert(&tier.id) {
-            errors.push(ValidationError::DuplicateTierId {
-                tier_id: tier.id.clone(),
-            });
+            errors.push(format!("Duplicate tier ID: {}", tier.id));
         }
 
         // Check for empty tiers (residual tiers may be empty; coverage-test
@@ -151,32 +70,27 @@ pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<ValidationError> {
         let is_test_tier = tier.payment_type == PaymentType::CoverageTest;
         if tier.recipients.is_empty() && !is_test_tier && tier.payment_type != PaymentType::Residual
         {
-            errors.push(ValidationError::EmptyTier {
-                tier_id: tier.id.clone(),
-            });
+            errors.push(format!("Tier '{}' has no recipients", tier.id));
         }
         if is_test_tier && tier.tests.is_empty() {
-            errors.push(ValidationError::EmptyTier {
-                tier_id: tier.id.clone(),
-            });
+            errors.push(format!("Tier '{}' has no recipients", tier.id));
         }
         for test in &tier.tests {
             if !test.trigger_level.is_finite() || test.trigger_level <= 0.0 {
-                errors.push(ValidationError::InvalidWeight {
-                    tier_id: tier.id.clone(),
-                    recipient_id: test.id.clone(),
-                    weight: test.trigger_level,
-                });
+                errors.push(format!(
+                    "Invalid weight {} for recipient '{}' in tier '{}' (must be >= 0)",
+                    test.trigger_level, test.id, tier.id
+                ));
             }
         }
 
         let mut seen_recipient_ids = FxHashSet::default();
         for recipient in &tier.recipients {
             if !seen_recipient_ids.insert(&recipient.id) {
-                errors.push(ValidationError::DuplicateRecipientId {
-                    tier_id: tier.id.clone(),
-                    recipient_id: recipient.id.clone(),
-                });
+                errors.push(format!(
+                    "Duplicate recipient ID '{}' in tier '{}'",
+                    recipient.id, tier.id
+                ));
             }
 
             // Check recipient weights.
@@ -190,11 +104,10 @@ pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<ValidationError> {
             if let Some(weight) = recipient.weight
                 && (!weight.is_finite() || weight < 0.0)
             {
-                errors.push(ValidationError::InvalidWeight {
-                    tier_id: tier.id.clone(),
-                    recipient_id: recipient.id.clone(),
-                    weight,
-                });
+                errors.push(format!(
+                    "Invalid weight {weight} for recipient '{}' in tier '{}' (must be >= 0)",
+                    recipient.id, tier.id
+                ));
             }
             // A non-finite payment PARAMETER reaches `Money::new` in
             // `calculate_payment_amount` and panics there. Validation is the
@@ -216,27 +129,29 @@ pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<ValidationError> {
                 _ => false,
             };
             if bad_amount {
-                errors.push(ValidationError::InvalidWeight {
-                    tier_id: tier.id.clone(),
-                    recipient_id: recipient.id.clone(),
-                    weight: f64::NAN,
-                });
+                errors.push(format!(
+                    "Invalid weight {} for recipient '{}' in tier '{}' (must be >= 0)",
+                    f64::NAN,
+                    recipient.id,
+                    tier.id
+                ));
             }
             if let RecipientType::Tranche(tranche_id) = &recipient.recipient_type {
                 match non_note_calculation(&recipient.calculation) {
-                    Err(calculation) => errors.push(ValidationError::NonNoteCalculation {
-                        tier_id: tier.id.clone(),
-                        recipient_id: recipient.id.clone(),
-                        tranche_id: tranche_id.clone(),
-                        calculation,
-                    }),
+                    Err(calculation) => errors.push(format!(
+                        "Recipient '{}' in tier '{}' pays tranche '{tranche_id}' with a \
+                         {calculation} calculation, which a note has no claim to. Pay its coupon with \
+                         tranche_interest, its balance with tranche_principal or residual_cash, and fee or \
+                         reserve formulas to a service provider, manager fee or reserve account. Model a class \
+                         that takes excess cash with equity seniority.",
+                        recipient.id, tier.id
+                    )),
                     Ok(Some(calculated_for)) if calculated_for != tranche_id => {
-                        errors.push(ValidationError::TrancheMismatch {
-                            tier_id: tier.id.clone(),
-                            recipient_id: recipient.id.clone(),
-                            tranche_id: tranche_id.clone(),
-                            calculated_for: calculated_for.to_string(),
-                        });
+                        errors.push(format!(
+                            "Recipient '{}' in tier '{}' pays tranche '{tranche_id}' an amount \
+                             calculated for tranche '{calculated_for}'",
+                            recipient.id, tier.id
+                        ));
                     }
                     Ok(_) => {}
                 }
@@ -252,10 +167,10 @@ pub fn validate_tiers(tiers: &[WaterfallTier]) -> Vec<ValidationError> {
                 .sum();
 
             if total_weight <= 0.0 {
-                errors.push(ValidationError::InvalidProRataWeights {
-                    tier_id: tier.id.clone(),
-                    total_weight,
-                });
+                errors.push(format!(
+                    "Pro-rata tier '{}' has invalid total weight {total_weight} (must be > 0)",
+                    tier.id
+                ));
             }
         }
     }
@@ -294,7 +209,11 @@ mod tests {
 
         let errors = validate_tiers(&tiers);
         assert_eq!(errors.len(), 1);
-        assert!(matches!(errors[0], ValidationError::DuplicateTierId { .. }));
+        assert!(
+            errors[0].contains("Duplicate tier ID: tier1"),
+            "{}",
+            errors[0]
+        );
     }
 
     #[test]
@@ -304,10 +223,10 @@ mod tests {
 
         let errors = validate_tiers(&tiers);
         assert_eq!(errors.len(), 1);
-        assert!(matches!(errors[0], ValidationError::EmptyTier { .. }));
+        assert!(errors[0].contains("has no recipients"), "{}", errors[0]);
     }
 
-    fn paying_class_b(calculation: PaymentCalculation) -> Vec<ValidationError> {
+    fn paying_class_b(calculation: PaymentCalculation) -> Vec<String> {
         validate_tiers(&[
             WaterfallTier::new("tier", 1, PaymentType::Residual).add_recipient(Recipient::new(
                 "class_b",
@@ -364,11 +283,8 @@ mod tests {
         ] {
             let errors = paying_class_b(calculation);
             assert_eq!(errors.len(), 1, "{name}");
-            assert!(matches!(
-                &errors[0],
-                ValidationError::NonNoteCalculation { calculation, .. } if calculation == name
-            ));
-            let message = errors[0].to_string();
+            let message = &errors[0];
+            assert!(message.contains(name), "{message}");
             assert!(message.contains("CLASS_B"), "{message}");
             assert!(message.contains("tranche_principal"), "{message}");
             assert!(message.contains("equity seniority"), "{message}");
@@ -394,7 +310,7 @@ mod tests {
             },
             PaymentCalculation::ResidualCash,
         ] {
-            assert_eq!(paying_class_b(calculation), Vec::new());
+            assert!(paying_class_b(calculation).is_empty());
         }
     }
 
@@ -413,10 +329,12 @@ mod tests {
             },
         ] {
             let errors = paying_class_b(calculation);
-            assert!(matches!(
-                &errors[..],
-                [ValidationError::TrancheMismatch { calculated_for, .. }] if calculated_for == "CLASS_A"
-            ));
+            assert_eq!(errors.len(), 1);
+            assert!(
+                errors[0].contains("calculated for tranche 'CLASS_A'"),
+                "{}",
+                errors[0]
+            );
         }
     }
 

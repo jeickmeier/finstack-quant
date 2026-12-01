@@ -37,7 +37,7 @@ pub(super) fn record_opening_accruals(
             period.accrual_end,
             DayCountContext::default(),
         )?;
-        let mut rate = tranche.coupon.try_rate_for_period(
+        let mut rate = tranche.coupon.rate_for_period(
             period.accrual_start,
             period.accrual_end,
             accrual,

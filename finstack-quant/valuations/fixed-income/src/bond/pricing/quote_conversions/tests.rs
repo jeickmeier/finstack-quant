@@ -28,7 +28,7 @@ fn b11_quote_set_propagates_applicable_metric_failure() {
     let bond = Bond::example().expect("bond");
     let as_of = bond.issue_date;
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(bond.discount_curve_id.as_str())
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (20.0, 0.5)])
@@ -73,7 +73,7 @@ fn quote_set_rejects_a_non_finite_metric_with_its_name() {
     let bond = Bond::example().expect("bond");
     let as_of = bond.issue_date;
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(bond.discount_curve_id.as_str())
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (20.0, 0.5)])
@@ -316,7 +316,7 @@ fn compute_quotes_returns_zeroes_for_effectively_zero_notional() {
     let quotes = compute_quotes(
         &bond,
         &MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"),
         as_of,
         BondQuoteInput::CleanPricePct(99.0),
@@ -357,7 +357,7 @@ fn z_spread_input_rejects_option_bond_without_quoted_workout_price() {
         puts: Vec::new(),
     });
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 0.80)])
@@ -421,7 +421,7 @@ fn quote_engine_ytw_input_uses_callable_workout_inverse() {
         puts: Vec::new(),
     });
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 0.80)])
@@ -488,7 +488,7 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
     assert_eq!(bond.default_model(), ModelKey::Tree);
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 0.80)])

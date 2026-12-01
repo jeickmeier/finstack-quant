@@ -117,8 +117,16 @@ it("returns each Rust package template as the facade does", async () => {
 });
 
 it("validates an engine natively and returns its canonical text", async () => {
+  const engine = native.CovenantEngine.fromJson(engineJson);
+  let expected: string;
+  try {
+    engine.validate();
+    expected = engine.toJson();
+  } finally {
+    engine.free();
+  }
   expect(unwrap(await harness.proxy.validateCovenantEngine(engineJson))).toBe(
-    native.validateCovenantEngineJson(engineJson),
+    expected,
   );
   const unknown = await harness.proxy.validateCovenantEngine(
     JSON.stringify({ ...JSON.parse(engineJson), extra: 1 }),

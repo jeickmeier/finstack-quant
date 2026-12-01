@@ -251,17 +251,12 @@ macro_rules! kinded_error {
     )*};
 }
 
-kinded_error!(
-    finstack_quant_models::credit::pd::PdCalibrationError,
-    finstack_quant_models::credit::migration::MigrationError,
-    finstack_quant_models::credit::scoring::CreditScoringError,
-    finstack_quant_factor::credit::decomposition::DecompositionError,
-);
+kinded_error!(finstack_quant_factor::credit::decomposition::DecompositionError,);
 
-/// Convert a typed domain error with a Rust-owned kind (PD calibration,
-/// migration, credit scoring, factor decomposition) into a Python exception:
-/// `NotFound` → `KeyError`, `Validation` → `ValueError`, `Computation` →
-/// `RuntimeError`, with the full source chain as the message.
+/// Convert a typed domain error with a Rust-owned kind (factor
+/// decomposition) into a Python exception: `NotFound` → `KeyError`,
+/// `Validation` → `ValueError`, `Computation` → `RuntimeError`, with the full
+/// source chain as the message.
 pub fn kinded_to_py<E: KindedError>(e: E) -> PyErr {
     kind_to_py(e.error_kind(), format_chain(&e))
 }
@@ -279,14 +274,13 @@ pub fn analytics_to_py(e: finstack_quant_core::Error) -> PyErr {
 }
 
 /// Convert a `finstack_quant_scenarios::Error` into a Python exception by its
-/// Rust-owned kind. Wrapped core, statements and valuations errors keep their
-/// own message rendering.
+/// Rust-owned kind. Wrapped core and statements errors keep their own message
+/// rendering.
 pub fn scenarios_to_py(e: finstack_quant_scenarios::Error) -> PyErr {
     use finstack_quant_scenarios::Error as SErr;
     match e {
         SErr::Core(core) => core_to_py(core),
         SErr::Statements(inner) => statements_to_py(inner),
-        SErr::Valuations(inner) => core_to_py(inner.into()),
         err => kind_to_py(err.kind(), format_chain(&err)),
     }
 }

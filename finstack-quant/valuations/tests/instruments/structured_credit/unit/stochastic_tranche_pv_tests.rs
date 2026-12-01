@@ -52,7 +52,7 @@ fn discount_curve(base_date: Date) -> DiscountCurve {
 
 fn fixed_market() -> MarketContext {
     MarketContext::new()
-        .try_insert(discount_curve(as_of()))
+        .insert(discount_curve(as_of()))
         .expect("insert market curve")
 }
 
@@ -411,7 +411,7 @@ fn stochastic_default_volatility_changes_loss_dispersion() {
 #[test]
 fn non_pik_deferred_interest_cannot_consume_principal() {
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of())
                 .knots([(0.0, 1.0), (5.0, 1.0)])

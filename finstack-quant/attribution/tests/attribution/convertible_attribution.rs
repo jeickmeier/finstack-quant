@@ -132,9 +132,9 @@ fn market_with_rate(credit_spread_bp: f64, rf: f64) -> MarketContext {
     )
     .unwrap();
     MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(credit_curve)
+        .insert(credit_curve)
         .expect("insert market curve")
         // Spot well below the $100 conversion price → bond-like, so the credit
         // factor is material rather than swamped by equity optionality.
@@ -350,18 +350,12 @@ fn conversion_change_spec(
             market_t0: state.clone(),
             market_t1: state,
             options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0: t0(),
-                as_of_t1: t0(),
-                method,
                 model_params_t0: Some(
                     finstack_quant_attribution::ModelParamsSnapshot::Convertible {
                         conversion_spec: opening_conversion,
                     },
                 ),
-                config: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
+                ..finstack_quant_attribution::AttributionOptions::new(t0(), t0(), method)
             },
         },
     }
@@ -370,10 +364,8 @@ fn conversion_change_spec(
 #[test]
 fn metrics_spec_restores_opening_conversion_and_rounding() {
     let mut spec = conversion_change_spec(AttributionMethod::MetricsBased);
-    spec.inputs.options.config = Some(
-        serde_json::from_value(serde_json::json!({"rounding_scale": 4, "metrics": ["delta"]}))
-            .unwrap(),
-    );
+    spec.inputs.options.rounding_scale = Some(4);
+    spec.inputs.options.metrics = Some(vec!["delta".to_string()]);
     let result = spec.execute().unwrap().attribution;
     let opening = convertible_with_credit()
         .value(&market(150.0), t0())
@@ -436,8 +428,7 @@ fn taylor_market_gamma_uses_opening_conversion_state() {
 #[test]
 fn requested_reporting_currency_requires_fx() {
     let mut spec = conversion_change_spec(AttributionMethod::Parallel);
-    spec.inputs.options.config =
-        Some(serde_json::from_value(serde_json::json!({"target_currency": "EUR"})).unwrap());
+    spec.inputs.options.target_currency = Some(Currency::EUR);
     let error = spec.execute().unwrap_err();
     assert!(error.to_string().contains("fx"), "{error}");
 }

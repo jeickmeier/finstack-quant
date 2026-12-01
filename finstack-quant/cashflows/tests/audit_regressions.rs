@@ -17,7 +17,7 @@ fn spec(issue: &str, maturity: &str) -> Value {
 fn build(v: Value) -> CashFlowSchedule {
     serde_json::from_value::<cf::CashflowScheduleBuildSpec>(v)
         .expect("valid spec")
-        .build(None)
+        .build(None, None)
         .expect("valid economics")
 }
 fn date(s: &str) -> finstack_quant_core::dates::Date {
@@ -85,7 +85,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
             )
             .expect("flat term curve");
             let market = MarketContext::new()
-                .try_insert(curve)
+                .insert(curve)
                 .expect("insert market curve");
             if floating {
                 value["coupon_program"][0]["kind"] = json!("floating");
@@ -100,7 +100,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
             }
             let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(value)
                 .expect("spec")
-                .build(Some(&market))
+                .build(Some(&market), None)
                 .expect("coupon schedule");
             let coupons: Vec<_> = schedule.coupons().collect();
             assert_eq!(coupons.len(), 2);
@@ -320,11 +320,14 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
     .expect("constant overnight rate");
     let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(v)
         .expect("spec")
-        .build(Some(
-            &MarketContext::new()
-                .try_insert(curve)
-                .expect("insert market curve"),
-        ))
+        .build(
+            Some(
+                &MarketContext::new()
+                    .insert(curve)
+                    .expect("insert market curve"),
+            ),
+            None,
+        )
         .expect("coupon");
     // Sterling RFR working-group NCCR convention: weight each increment of
     // the original period's cumulative compounded rate by that day's balance.
@@ -388,7 +391,7 @@ fn initialization_rejects_over_repayment() {
         v["notional"]["initial"]["amount"] = json!("100");
         v["principal_events"] = json!([{"date":day,"payment_date":day,"delta":{"amount":"-150","currency":"USD"},"kind":"amortization"}]);
         let spec: cf::CashflowScheduleBuildSpec = serde_json::from_value(v).expect("spec");
-        assert!(spec.build(None).is_err(), "over-repayment on {day}");
+        assert!(spec.build(None, None).is_err(), "over-repayment on {day}");
     }
 }
 #[test]
@@ -1301,7 +1304,7 @@ mod slice3_regressions {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         let mut mismatch = base_term_spec(
@@ -1351,7 +1354,7 @@ mod slice3_regressions {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(fwd_err)
+            .insert(fwd_err)
             .expect("insert market curve");
         let mut schedule_params = ScheduleParams::quarterly_act360();
         schedule_params.stub = finstack_quant_core::dates::StubKind::ShortBack;
@@ -1403,7 +1406,7 @@ mod slice3_regressions {
         });
         let spec: cf::CashflowScheduleBuildSpec = serde_json::from_value(spec_json).unwrap();
         let err = spec
-            .build_as_of(Some(&fixings_only), Some(as_of))
+            .build(Some(&fixings_only), Some(as_of))
             .expect_err("incomplete supplied fixing series must fail under SpreadOnly");
         assert!(err.to_string().contains("2025-04-11"));
         assert!(issue < maturity);
@@ -1424,7 +1427,7 @@ mod slice3_regressions {
             .build()
             .unwrap();
         let market = MarketContext::new()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         // `Simple` compounding matches `None`.
@@ -1433,14 +1436,14 @@ mod slice3_regressions {
             None,
             FloatingRateFallback::Error,
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+        .rate_for_period(start, end, 91.0 / 360.0, base, &market)
         .unwrap();
         let r_simple = RateSpec::Floating(base_term_spec(
             Some(Tenor::quarterly()),
             Some(FloatingLegCompounding::Simple),
             FloatingRateFallback::Error,
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+        .rate_for_period(start, end, 91.0 / 360.0, base, &market)
         .unwrap();
         assert!((r_none - r_simple).abs() < 1e-12);
 
@@ -1451,7 +1454,7 @@ mod slice3_regressions {
                 Some(FloatingLegCompounding::Simple),
                 FloatingRateFallback::Error,
             ))
-            .try_rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
             .is_err()
         );
 
@@ -1462,7 +1465,7 @@ mod slice3_regressions {
             Some(FloatingLegCompounding::Simple),
             FloatingRateFallback::FixedRate(dec!(0.045)),
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, base, &empty)
+        .rate_for_period(start, end, 91.0 / 360.0, base, &empty)
         .unwrap();
         assert!((r_missing_curve - 0.055).abs() < 1e-12);
 
@@ -1471,7 +1474,7 @@ mod slice3_regressions {
             None,
             FloatingRateFallback::FixedRate(dec!(0.045)),
         ))
-        .try_rate_for_period(start, end, 91.0 / 360.0, start, &market)
+        .rate_for_period(start, end, 91.0 / 360.0, start, &market)
         .unwrap();
         assert!((r_missing_series - 0.055).abs() < 1e-12);
     }
@@ -1519,7 +1522,7 @@ mod slice3_regressions {
         .unwrap();
         let market_json = serde_json::to_string(
             &MarketContext::new()
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("insert market curve")
                 .insert_series(fixings),
         )
@@ -1553,22 +1556,22 @@ mod slice3_regressions {
             })
         };
 
+        let market: MarketContext = serde_json::from_str(&market_json).unwrap();
         // Jan-15..Apr-15 reset is 2025-01-13 (< as_of 2025-04-15), missing from fixings -> fails.
-        let spec = float_spec("2025-04-15", "2025-01-15", "2025-07-15");
-        let err = cf::build_cashflow_schedule_json(&spec.to_string(), Some(&market_json), None)
+        let spec: cf::CashflowScheduleBuildSpec =
+            serde_json::from_value(float_spec("2025-04-15", "2025-01-15", "2025-07-15")).unwrap();
+        let err = spec
+            .build(Some(&market), None)
             .expect_err("spec.as_of requires Jan-13 historical fixing");
         assert!(err.to_string().contains("2025-01-13"));
 
         // Overriding `as_of` on a schedule whose only past reset IS supplied (Apr-15..Jul-15):
-        let apr_spec = float_spec("2025-01-01", "2025-04-15", "2025-10-15");
+        let apr_spec: cf::CashflowScheduleBuildSpec =
+            serde_json::from_value(float_spec("2025-01-01", "2025-04-15", "2025-10-15")).unwrap();
         // Explicit `as_of = 2025-05-01` overrides `spec.as_of = 2025-01-01` and selects the 0.032 fixing!
-        let sched_json = cf::build_cashflow_schedule_json(
-            &apr_spec.to_string(),
-            Some(&market_json),
-            Some(d(2025, Month::May, 1)),
-        )
-        .unwrap();
-        let sched: CashFlowSchedule = serde_json::from_str(&sched_json).unwrap();
+        let sched = apr_spec
+            .build(Some(&market), Some(d(2025, Month::May, 1)))
+            .unwrap();
         let first_float = sched
             .get_flows()
             .iter()
@@ -1577,22 +1580,10 @@ mod slice3_regressions {
         assert!((first_float.get_rate().unwrap() - 0.032).abs() < 1e-12);
 
         // `as_of` with `market = None` on floating schedule fails; on fixed schedule succeeds.
-        assert!(
-            cf::build_cashflow_schedule_json(
-                &apr_spec.to_string(),
-                None,
-                Some(d(2025, Month::May, 1)),
-            )
-            .is_err()
-        );
-        assert!(
-            cf::build_cashflow_schedule_json(
-                &super::spec("2025-01-15", "2025-07-15").to_string(),
-                None,
-                Some(d(2025, Month::May, 1)),
-            )
-            .is_ok()
-        );
+        assert!(apr_spec.build(None, Some(d(2025, Month::May, 1))).is_err());
+        let fixed_spec: cf::CashflowScheduleBuildSpec =
+            serde_json::from_value(super::spec("2025-01-15", "2025-07-15")).unwrap();
+        assert!(fixed_spec.build(None, Some(d(2025, Month::May, 1))).is_ok());
     }
 
     #[test]

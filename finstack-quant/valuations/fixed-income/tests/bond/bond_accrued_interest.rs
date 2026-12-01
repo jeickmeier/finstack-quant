@@ -349,7 +349,7 @@ fn test_accrued_interest_amortizing_schedule_driven() {
         .build()
         .unwrap();
     let curves = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Midway through last coupon period (year2 to maturity): outstanding notional

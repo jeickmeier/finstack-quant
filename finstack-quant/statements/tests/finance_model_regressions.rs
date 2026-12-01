@@ -381,7 +381,7 @@ fn model_period_intervals_must_match_their_identifiers_and_be_contiguous() {
     let mut overlapping = model.periods.to_vec();
     overlapping[1].start = date!(2025 - 03 - 31);
     for rows in [empty, overlapping] {
-        let error = PeriodPlan::try_new(calendar, rows).unwrap_err();
+        let error = PeriodPlan::new(calendar, rows).unwrap_err();
         assert!(error.to_string().contains("calendar bounds"), "{error}");
     }
 
@@ -390,7 +390,7 @@ fn model_period_intervals_must_match_their_identifiers_and_be_contiguous() {
         .unwrap()
         .into_periods();
     rows.remove(1);
-    sparse.periods = PeriodPlan::try_new(calendar, rows).unwrap();
+    sparse.periods = PeriodPlan::new(calendar, rows).unwrap();
     assert!(
         sparse
             .validate_semantics()
@@ -437,8 +437,7 @@ fn runnable_model_keeps_missing_cells_and_rejects_plan_gaps_and_open_references(
     let mut rows = direct.periods.to_vec();
     rows.remove(1);
     direct.periods =
-        finstack_quant_core::dates::PeriodPlan::try_new(direct.periods.get_calendar(), rows)
-            .unwrap();
+        finstack_quant_core::dates::PeriodPlan::new(direct.periods.get_calendar(), rows).unwrap();
     Evaluator::new()
         .evaluate(&direct)
         .expect_err("evaluation revalidates a mutated model");

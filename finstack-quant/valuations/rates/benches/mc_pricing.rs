@@ -90,7 +90,7 @@ fn build_market(as_of: Date) -> MarketContext {
         .expect("Valid curve");
 
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -448,7 +448,7 @@ fn bench_lmm_consumer(c: &mut Criterion) {
                 .interp(InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build().expect("single-curve LMM market");
-            let market = MarketContext::new().try_insert(curve).expect("insert market curve");
+            let market = MarketContext::new().insert(curve).expect("insert market curve");
             let discount = market.get_discount("D").expect("discount curve");
             let params = BermudanSwaptionLmmPricer::build_lmm_params(
                 &swaption, discount.as_ref(), as_of, 0.15,

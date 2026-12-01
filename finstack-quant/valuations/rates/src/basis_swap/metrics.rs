@@ -19,7 +19,7 @@ use finstack_quant_valuations_core::pricer::InstrumentType;
 /// * `registry` — The metric registry to register the calculators with
 pub(crate) fn register_basis_swap_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: InstrumentType::BasisSwap,

@@ -3,7 +3,7 @@
 //! [`credit_score_report`] owns the grading default, so every host gets the
 //! same grade: an implied PD is mapped on [`MasterScale::default_calibration`].
 
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -97,14 +97,9 @@ pub fn credit_score_report(request: &CreditScoreRequest) -> Result<CreditScoreRe
         CreditScoreRequest::AltmanEmScore(input) => altman_em_score(input),
         CreditScoreRequest::OhlsonOScore(input) => ohlson_o_score(input),
         CreditScoreRequest::ZmijewskiScore(input) => zmijewski_score(input),
-    }
-    .map_err(|error| Error::Validation(error.to_string()))?;
+    }?;
     let grade = match result.implied_pd {
-        Some(pd) => Some(
-            MasterScale::default_calibration()?
-                .map_pd(pd)
-                .map_err(|error| Error::Validation(error.to_string()))?,
-        ),
+        Some(pd) => Some(MasterScale::default_calibration()?.map_pd(pd)?),
         None => None,
     };
     Ok(CreditScoreReport { result, grade })
@@ -112,6 +107,8 @@ pub fn credit_score_report(request: &CreditScoreRequest) -> Result<CreditScoreRe
 
 #[cfg(test)]
 mod tests {
+    use finstack_quant_core::Error;
+
     use super::*;
 
     fn zmijewski() -> CreditScoreRequest {

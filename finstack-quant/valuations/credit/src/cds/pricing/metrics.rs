@@ -53,7 +53,7 @@ fn premium_schedule(cds: &CreditDefaultSwap) -> Result<Schedule> {
     let schedule = builder.build()?;
     let mut dates = schedule.get_dates().to_vec();
     dates[0] = cds.premium_leg.start;
-    Schedule::try_new(
+    Schedule::new(
         dates,
         schedule.get_payment_dates().to_vec(),
         schedule.get_fixing_dates().to_vec(),

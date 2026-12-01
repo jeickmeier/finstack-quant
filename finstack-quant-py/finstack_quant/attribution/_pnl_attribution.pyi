@@ -271,7 +271,7 @@ class PnlAttribution(_FactoryOnly):
         """
         FX translation P&L amount.
 
-        Reporting-currency FX P&L when ``AttributionConfig.target_currency`` was
+        Reporting-currency FX P&L when ``AttributionInputs.target_currency`` was
         supplied and differs from native. Equals
         ``val_t0_native × (T1_fx − T0_fx)``. Zero by default.
 

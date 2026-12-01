@@ -41,7 +41,6 @@
 //!   Markov Chains via Empirical Transition Matrices." *Mathematical Finance*,
 //!   11(2), 245-265.
 
-mod error;
 mod generator;
 mod matrix;
 mod projection;
@@ -50,7 +49,6 @@ mod simulation;
 #[cfg(test)]
 mod tests;
 
-pub use error::MigrationError;
 pub use generator::GeneratorMatrix;
 pub use matrix::TransitionMatrix;
 pub use projection::project;

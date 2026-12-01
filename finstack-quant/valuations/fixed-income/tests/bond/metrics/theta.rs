@@ -32,7 +32,7 @@ fn test_theta_finite() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -84,7 +84,7 @@ fn test_theta_sign_diagnostic() {
             .build()
             .unwrap();
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let base_pv = Instrument::value(&bond, &market, as_of).unwrap();
@@ -180,7 +180,7 @@ fn theta_receives_coupon_and_redemption_once_at_maturity() {
     )
     .unwrap();
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 1.0), (10.0, 1.0)])

@@ -43,7 +43,7 @@ fn first_ohlc_bar_contributes_to_realized_and_seasoned_variance() {
         .df_between_dates(as_of, swap.effective_settlement_date().unwrap())
         .unwrap();
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     for (id, value) in [("O", 100.0), ("H", 101.0), ("L", 99.0), ("C", 100.0)] {
         market = market.insert_series(
@@ -132,7 +132,7 @@ fn test_get_historical_prices_errors_when_past_observations_lack_data() {
     // the swap has accrued past observations.
     let swap = sample_swap(PayReceive::Receive);
     let ctx = MarketContext::new()
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::DiscountCurve::builder(DISC_ID)
                 .base_date(swap.start_date)
                 .knots([(0.0, 1.0), (1.0, 0.95)])
@@ -164,7 +164,7 @@ fn test_get_historical_prices_returns_empty_before_swap_starts() {
     // swap starts so there are no past observations.
     let swap = sample_swap(PayReceive::Receive);
     let ctx = MarketContext::new()
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::DiscountCurve::builder(DISC_ID)
                 .base_date(swap.start_date)
                 .knots([(0.0, 1.0), (1.0, 0.95)])

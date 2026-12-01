@@ -44,7 +44,7 @@ fn create_test_context() -> MarketContext {
         .build()
         .expect("should succeed");
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
         .insert_price(
             "BOND_ABC_PRICE",
@@ -118,7 +118,7 @@ fn test_dv01_negative_when_rates_rise_price_falls() {
         .expect("should succeed");
     let repo = create_test_repo();
     let ctx = create_test_context()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let pv = repo.value(&ctx, as_of).expect("should succeed");
     let reg = crate::RATES.metrics();

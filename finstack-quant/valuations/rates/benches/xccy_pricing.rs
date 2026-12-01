@@ -189,13 +189,13 @@ fn create_market() -> MarketContext {
     let fx = FxMatrix::new(provider, None);
 
     MarketContext::new()
-        .try_insert(usd_disc)
+        .insert(usd_disc)
         .expect("insert market curve")
-        .try_insert(eur_disc)
+        .insert(eur_disc)
         .expect("insert market curve")
-        .try_insert(usd_fwd)
+        .insert(usd_fwd)
         .expect("insert market curve")
-        .try_insert(eur_fwd)
+        .insert(eur_fwd)
         .expect("insert market curve")
         .insert_fx(fx)
 }

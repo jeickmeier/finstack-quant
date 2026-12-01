@@ -100,7 +100,7 @@ const displays = [
     pointer: "#",
     route: "schema",
     convention:
-      "Generated covenant_engine form (the caller's engine; Rust publishes no example), optionally replaced by the specs of a Rust package template (covenants.covenantTemplate over the generated covenant_template form, whose thresholds start empty); metric ids are free text with the model's node ids as suggestions, and each spec's metric id is listed with whether the model has that node, without inferring an unset one; validated natively by validateCovenantEngineJson.",
+      "Generated covenant_engine form (the caller's engine; Rust publishes no example), optionally replaced by the specs of a Rust package template (covenants.covenantTemplate over the generated covenant_template form, whose thresholds start empty); metric ids are free text with the model's node ids as suggestions, and each spec's metric id is listed with whether the model has that node, without inferring an unset one; validated natively by CovenantEngine.fromJson and validate.",
   },
   {
     id: "covenant-breach-forecast",

@@ -140,7 +140,7 @@
     "interiorGap": {
       "name": "FinstackError",
       "kind": "validation",
-      "message": "Validation error: panel: Invalid return series for ticker \"Credit\" at row 30: returns must be finite and at least -1, with wipeout allowed only as the final observation"
+      "message": "Validation error: panel: Validation error: Invalid return series for ticker \"Credit\" at row 30: returns must be finite and at least -1, with wipeout allowed only as the final observation"
     },
     "noOverlap": {
       "name": "FinstackError",

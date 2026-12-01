@@ -233,13 +233,13 @@ mod tests {
         let disc = flat_discount_curve("USD-OIS", rate, as_of);
 
         MarketContext::new()
-            .try_insert(leg1_fwd)
+            .insert(leg1_fwd)
             .expect("insert market curve")
-            .try_insert(leg2_fwd)
+            .insert(leg2_fwd)
             .expect("insert market curve")
             .insert_surface(leg1_vol)
             .insert_surface(leg2_vol)
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 

@@ -35,7 +35,7 @@ pub struct AdvanceRate {
 #[serde(deny_unknown_fields)]
 pub struct EligibilityRule {
     /// Defaulted collateral is ineligible (the default).
-    #[serde(default = "default_true")]
+    #[serde(default = "finstack_quant_core::wire::default_true")]
     pub exclude_defaulted: bool,
     /// Collateral maturing after this date is ineligible.
     #[serde(default)]
@@ -53,7 +53,7 @@ pub struct EligibilityRule {
     /// Non-performing rows (an unresolved `liquidation` timeline) are
     /// ineligible (the default); the re-performing share becomes eligible
     /// once the timeline resolves.
-    #[serde(default = "default_true")]
+    #[serde(default = "finstack_quant_core::wire::default_true")]
     pub exclude_non_performing: bool,
 }
 
@@ -68,10 +68,6 @@ pub struct LiveCollateral<'a> {
     pub delinquent: &'a [Vec<f64>],
     /// `true` while the asset's liquidation timeline has not resolved.
     pub unresolved_npl: &'a [bool],
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl Default for EligibilityRule {

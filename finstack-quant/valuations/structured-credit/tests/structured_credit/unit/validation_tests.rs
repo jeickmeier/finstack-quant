@@ -4,9 +4,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AllocationMode, PaymentCalculation, PaymentType, Recipient, RecipientType, WaterfallTier,
-};
-use finstack_quant_valuations_structured_credit::structured_credit::{
-    ValidationError, validate_tiers,
+    validate_tiers,
 };
 
 fn fixed_fee_recipient(id: &str) -> Recipient {
@@ -30,7 +28,11 @@ fn test_duplicate_tier_ids() {
 
     let errors = validate_tiers(&tiers);
     assert_eq!(errors.len(), 1);
-    assert!(matches!(errors[0], ValidationError::DuplicateTierId { .. }));
+    assert!(
+        errors[0].contains("Duplicate tier ID: tier-a"),
+        "{}",
+        errors[0]
+    );
 }
 
 #[test]
@@ -41,10 +43,11 @@ fn test_duplicate_recipient_ids_within_tier() {
 
     let errors = validate_tiers(&[tier]);
     assert_eq!(errors.len(), 1);
-    assert!(matches!(
-        errors[0],
-        ValidationError::DuplicateRecipientId { .. }
-    ));
+    assert!(
+        errors[0].contains("Duplicate recipient ID 'dup'"),
+        "{}",
+        errors[0]
+    );
 }
 
 #[test]
@@ -52,7 +55,7 @@ fn test_empty_tier_is_invalid_except_residual() {
     let empty_fee = WaterfallTier::new("tier-a", 1, PaymentType::Fee);
     let errors = validate_tiers(&[empty_fee]);
     assert_eq!(errors.len(), 1);
-    assert!(matches!(errors[0], ValidationError::EmptyTier { .. }));
+    assert!(errors[0].contains("has no recipients"), "{}", errors[0]);
 
     let empty_residual = WaterfallTier::new("tier-b", 1, PaymentType::Residual);
     let residual_errors = validate_tiers(&[empty_residual]);
@@ -68,7 +71,7 @@ fn test_negative_recipient_weight_is_invalid() {
 
     let errors = validate_tiers(&[tier]);
     assert_eq!(errors.len(), 1);
-    assert!(matches!(errors[0], ValidationError::InvalidWeight { .. }));
+    assert!(errors[0].contains("Invalid weight -0.25"), "{}", errors[0]);
 }
 
 #[test]
@@ -86,10 +89,11 @@ fn test_pro_rata_requires_positive_total_weight() {
 
     let errors = validate_tiers(&[tier]);
     assert_eq!(errors.len(), 1);
-    assert!(matches!(
-        errors[0],
-        ValidationError::InvalidProRataWeights { .. }
-    ));
+    assert!(
+        errors[0].contains("invalid total weight 0"),
+        "{}",
+        errors[0]
+    );
 }
 
 #[test]

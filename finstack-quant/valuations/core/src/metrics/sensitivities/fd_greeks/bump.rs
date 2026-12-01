@@ -47,14 +47,10 @@ pub(super) const CRN_SEED_SCENARIO: &str = "greeks_crn";
 ///
 /// Returns an error if the spot is non-positive, NaN, or infinite.
 pub(super) fn validate_spot(spot: f64, greek_name: &str) -> Result<()> {
-    if !spot.is_finite() || spot <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Non-positive or invalid spot price ({}) for {} calculation. \
-             Spot must be positive and finite.",
-            spot, greek_name
-        )));
-    }
-    Ok(())
+    finstack_quant_core::validation::validate_f64_positive(
+        spot,
+        &format!("spot price for {greek_name}"),
+    )
 }
 
 #[derive(Debug, Clone, Copy)]

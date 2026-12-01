@@ -97,7 +97,7 @@ impl TrsScheduleSpec {
             dates.extend(periods.iter().map(|period| period.accrual_end));
         }
         let payment_dates = periods.iter().map(|period| period.payment_date).collect();
-        Schedule::try_new(dates, payment_dates, Vec::new())
+        Schedule::new(dates, payment_dates, Vec::new())
     }
 
     /// Computes the payment date for a given accrual end date.

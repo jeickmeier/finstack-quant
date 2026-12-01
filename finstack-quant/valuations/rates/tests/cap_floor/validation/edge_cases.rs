@@ -91,9 +91,9 @@ fn test_zero_vol_itm_cap() {
     let vol_surface = build_flat_vol_surface(0.0001, as_of, "USD_CAP_VOL"); // Near-zero vol
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -141,9 +141,9 @@ fn test_zero_vol_otm_cap() {
     let vol_surface = build_flat_vol_surface(0.0001, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -195,9 +195,9 @@ fn test_very_high_strike() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -246,9 +246,9 @@ fn test_very_low_strike_floor() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -297,9 +297,9 @@ fn test_very_short_maturity() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -348,9 +348,9 @@ fn test_expired_cap() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -404,9 +404,9 @@ fn test_zero_notional() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -458,9 +458,9 @@ fn test_very_high_vol() {
     let vol_surface = build_flat_vol_surface(2.0, as_of, "USD_CAP_VOL"); // 200% vol!
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 

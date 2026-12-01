@@ -237,7 +237,7 @@ pub(super) fn build_flat_ytm_market(
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()?;
-    market.clone().try_insert(flat_curve)
+    market.clone().insert(flat_curve)
 }
 
 /// Repo/funding cost of carrying `PV(t0)` from `as_of_t0` to `as_of_t1`

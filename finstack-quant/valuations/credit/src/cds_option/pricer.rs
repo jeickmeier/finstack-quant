@@ -348,9 +348,9 @@ mod settlement_and_sigma_tests {
 
     fn market(as_of: Date) -> MarketContext {
         MarketContext::new()
-            .try_insert(flat_discount(as_of))
+            .insert(flat_discount(as_of))
             .expect("insert market curve")
-            .try_insert(flat_hazard(as_of))
+            .insert(flat_hazard(as_of))
             .expect("insert market curve")
     }
 

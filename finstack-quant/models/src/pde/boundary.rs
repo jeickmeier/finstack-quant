@@ -51,8 +51,7 @@ pub enum BoundaryCondition {
     /// Supported on the lower y-edge of a 2D problem only, where the
     /// condition must hold for every x and every time. A solver given this
     /// condition on any other edge, or on an edge where the coefficient
-    /// requirements fail, returns
-    /// [`PdeError::UnsupportedBoundary`](super::PdeError::UnsupportedBoundary).
+    /// requirements fail, returns [`finstack_quant_core::Error::Validation`].
     Degenerate,
 }
 

@@ -12,6 +12,7 @@ use super::{Copula, CopulaSpec, RecoveryModel, RecoverySpec};
 use crate::invalid_input;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::RandomStream;
+use finstack_quant_core::math::stats::empirical_upper_tail_mean;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_unit_interval};
 use finstack_quant_core::{Error, Result};
@@ -185,7 +186,10 @@ impl PortfolioLossResult {
     ///   ES averages the worst `1 - confidence` probability mass, with fractional
     ///   weight on the boundary observation when necessary.
     pub fn from_losses(losses: Vec<f64>, confidence: f64) -> Result<Self> {
-        validate_confidence(confidence)?;
+        finstack_quant_core::validation::validate_f64_open_unit_interval(
+            confidence,
+            "portfolio loss confidence",
+        )?;
         if losses.is_empty() {
             return Err(invalid_input(
                 "portfolio loss distribution must not be empty",
@@ -216,24 +220,7 @@ impl PortfolioLossResult {
             .saturating_sub(1)
             .min(sorted.len() - 1);
         let var = sorted[var_index];
-        let tail_mass = (1.0 - confidence) * sorted.len() as f64;
-        let whole = tail_mass.floor() as usize;
-        let fraction = tail_mass - whole as f64;
-        let tail_start = sorted.len() - whole;
-        // Normalize before summing so finite large losses cannot overflow.
-        let scale = sorted[sorted.len() - 1];
-        let expected_shortfall = if scale == 0.0 {
-            0.0
-        } else {
-            let mut sum = NeumaierAccumulator::new();
-            for &loss in &sorted[tail_start..] {
-                sum.add(loss / scale)?;
-            }
-            if fraction > 0.0 {
-                sum.add(fraction * (sorted[tail_start - 1] / scale))?;
-            }
-            (sum.get_total()? / tail_mass).min(1.0) * scale
-        };
+        let expected_shortfall = empirical_upper_tail_mean(&sorted, 1.0 - confidence)?;
         if !var.is_finite() || !expected_loss.is_finite() || !expected_shortfall.is_finite() {
             return Err(invalid_input("portfolio loss statistics must be finite"));
         }
@@ -421,13 +408,13 @@ pub fn simulate_portfolio_loss(
     recovery: Option<&RecoverySpec>,
 ) -> Result<PortfolioLossResult> {
     let recovery = recovery.map(RecoverySpec::build).transpose()?;
-    simulate(exposures, config, recovery.as_deref())
+    simulate(exposures, config, recovery.as_ref())
 }
 
 fn simulate(
     exposures: &[CreditExposure],
     config: &PortfolioLossConfig,
-    recovery: Option<&dyn RecoveryModel>,
+    recovery: Option<&RecoveryModel>,
 ) -> Result<PortfolioLossResult> {
     let validated = ValidatedSimulation::new(exposures, config, recovery.is_some())?;
     let simulate_path =
@@ -461,7 +448,10 @@ impl ValidatedSimulation {
                 config.num_paths
             )));
         }
-        validate_confidence(config.confidence)?;
+        finstack_quant_core::validation::validate_f64_open_unit_interval(
+            config.confidence,
+            "portfolio loss confidence",
+        )?;
         let loading_norms = validate_exposures(exposures)?;
 
         let factor_count = exposures
@@ -520,7 +510,7 @@ impl ValidatedSimulation {
         exposures: &[CreditExposure],
         seed: u64,
         path_index: usize,
-        recovery: Option<&dyn RecoveryModel>,
+        recovery: Option<&RecoveryModel>,
     ) -> Result<f64> {
         let mut rng = PhiloxRng::with_stream(seed, path_index as u64);
         let mixing = if self.is_student_t {
@@ -676,16 +666,6 @@ fn validate_exposures(exposures: &[CreditExposure]) -> Result<Vec<f64>> {
         loading_norms.push(squared_norm.clamp(0.0, 1.0));
     }
     Ok(loading_norms)
-}
-
-fn validate_confidence(confidence: f64) -> Result<()> {
-    if confidence.is_finite() && confidence > 0.0 && confidence < 1.0 {
-        Ok(())
-    } else {
-        Err(invalid_input(format!(
-            "portfolio loss confidence must be finite and strictly between 0 and 1, got {confidence}"
-        )))
-    }
 }
 
 fn scaled_mean(values: &[f64], statistic: &str) -> Result<f64> {

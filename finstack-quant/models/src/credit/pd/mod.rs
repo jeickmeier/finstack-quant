@@ -24,7 +24,6 @@
 //! ```
 
 mod calibration;
-mod error;
 mod master_scale;
 #[cfg(test)]
 mod tests;
@@ -33,5 +32,4 @@ pub use calibration::{
     BASEL_IRB_PD_FLOOR, PdCycleParams, apply_basel_irb_pd_floor, central_tendency, pit_to_ttc,
     ttc_to_pit,
 };
-pub use error::PdCalibrationError;
 pub use master_scale::{MasterScale, MasterScaleGrade, MasterScaleResult};

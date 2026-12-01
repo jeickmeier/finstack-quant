@@ -48,9 +48,9 @@ fn swap_market(forward_rate: f64) -> MarketContext {
     let forward = ForwardCurve::flat("USD-SOFR-3M", as_of, forward_rate, DayCount::Act360)
         .expect("valid signed forward curve");
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
 }
 
@@ -472,7 +472,7 @@ fn empty_debt_context() -> (
     let period = PeriodId::quarter(2025, 1).expect("valid quarter");
     let mut context = EvaluationContext::new(
         period,
-        &finstack_quant_core::dates::PeriodPlan::try_new(
+        &finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             Vec::new(),
         )
@@ -637,8 +637,7 @@ fn plain_evaluate_generates_fixed_rate_capital_structure_cashflows() {
     let mut rows = model.periods.to_vec();
     rows[0].is_actual = true;
     model.periods =
-        finstack_quant_core::dates::PeriodPlan::try_new(model.periods.get_calendar(), rows)
-            .unwrap();
+        finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();
     let plain = Evaluator::new().evaluate(&model).expect("plain evaluation");
     assert_eq!(
         plain.get_source("cash", &q1),

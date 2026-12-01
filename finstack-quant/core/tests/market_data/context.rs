@@ -71,7 +71,7 @@ fn volatility_objects_reject_blank_ids_before_context_insertion() {
 #[test]
 fn condition_rejects_dates_before_source_base_date() {
     let context = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve");
     for date in [Date::MIN, sample_base_date() - time::Duration::days(1)] {
         assert!(context.condition(date).is_err());
@@ -109,15 +109,15 @@ fn curve_storage_helpers() {
 #[test]
 fn market_context_inserts_and_retrieves_curves() {
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve")
-        .try_insert(sample_hazard_curve("CDX"))
+        .insert(sample_hazard_curve("CDX"))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve("USD-CPI"))
+        .insert(sample_inflation_curve("USD-CPI"))
         .expect("insert market curve")
-        .try_insert(sample_base_correlation_curve("CDX-BC"))
+        .insert(sample_base_correlation_curve("CDX-BC"))
         .expect("insert market curve");
 
     let stats = ctx.stats();
@@ -145,11 +145,11 @@ fn market_context_inserts_and_retrieves_curves() {
 #[test]
 fn market_context_getters_accept_preparsed_curve_ids() {
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve")
-        .try_insert(sample_hazard_curve("CDX"))
+        .insert(sample_hazard_curve("CDX"))
         .expect("insert market curve");
 
     assert_eq!(
@@ -181,9 +181,9 @@ fn market_context_typed_mut_variants_store_curves() {
     let forward = sample_forward_curve("USD-LIBOR");
 
     let ctx = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
 
     assert_eq!(
@@ -259,14 +259,14 @@ fn market_context_manages_fx_and_scalars() {
 
     let ctx = MarketContext::new()
         .insert_fx(sample_fx_matrix())
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
         .insert_series(series)
         .insert_inflation_index(index)
         .insert_dividends(dividends)
-        .try_insert(Arc::clone(credit_index.index_credit_curve()))
+        .insert(Arc::clone(credit_index.index_credit_curve()))
         .expect("insert market curve")
-        .try_insert(Arc::clone(credit_index.base_correlation_curve()))
+        .insert(Arc::clone(credit_index.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX", credit_index)
         .expect("canonical credit index")
@@ -303,9 +303,9 @@ fn market_context_manages_fx_and_scalars() {
 #[test]
 fn market_context_supports_curve_bumps() {
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve");
 
     // Get the original discount factor for verification
@@ -434,9 +434,9 @@ fn market_context_roll_forward_keeps_credit_index_curves_consistent() {
         .unwrap();
 
     let rolled = MarketContext::new()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(base_corr)
+        .insert(base_corr)
         .expect("insert market curve")
         .insert_credit_index("CDX-IG", credit_index)
         .expect("canonical credit index")
@@ -474,13 +474,13 @@ fn generic_curve_replace_rebinds_credit_index_dependencies() {
             .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(original_hazard)
+        .insert(original_hazard)
         .expect("insert market curve")
-        .try_insert(base_corr)
+        .insert(base_corr)
         .expect("insert market curve")
         .insert_credit_index("CDX-IG", credit_index)
         .expect("canonical credit index")
-        .try_insert(replacement_hazard)
+        .insert(replacement_hazard)
         .expect("insert market curve");
 
     let direct_hazard = ctx.get_hazard("CDX").unwrap();
@@ -503,18 +503,13 @@ fn generic_cross_type_curve_replacement_is_rejected_and_preserves_credit_index()
         .build()
         .expect("valid index");
     let market = MarketContext::new()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("CDX-IG", index)
         .expect("valid canonical index");
-    assert!(
-        market
-            .clone()
-            .try_insert(sample_discount_curve("CDX"))
-            .is_err()
-    );
+    assert!(market.clone().insert(sample_discount_curve("CDX")).is_err());
     assert!(market.get_hazard("CDX").is_ok());
     assert!(market.get_discount("CDX").is_err());
     assert!(market.get_credit_index("CDX-IG").is_ok());
@@ -557,11 +552,11 @@ fn credit_index_insert_uses_canonical_dependencies_before_roundtrip_or_other_ins
         .build()
         .expect("index");
     let context = MarketContext::new()
-        .try_insert(Arc::clone(&canonical_hazard))
+        .insert(Arc::clone(&canonical_hazard))
         .expect("insert market curve")
-        .try_insert(Arc::clone(&canonical_issuer))
+        .insert(Arc::clone(&canonical_issuer))
         .expect("insert market curve")
-        .try_insert(Arc::clone(&canonical_correlation))
+        .insert(Arc::clone(&canonical_correlation))
         .expect("insert market curve")
         .insert_credit_index("INDEX", index)
         .expect("all dependencies present");
@@ -581,7 +576,7 @@ fn credit_index_insert_uses_canonical_dependencies_before_roundtrip_or_other_ins
             .expect("restore canonical market");
     let unrelated = context
         .clone()
-        .try_insert(sample_discount_curve("UNRELATED"))
+        .insert(sample_discount_curve("UNRELATED"))
         .expect("insert market curve");
     for market in [&context, &restored, &unrelated] {
         let index = market.get_credit_index("INDEX").expect("index");
@@ -615,12 +610,12 @@ fn credit_index_insert_rejects_missing_or_wrong_type_dependencies_atomically() {
     for mut context in [
         MarketContext::new(),
         MarketContext::new()
-            .try_insert(Arc::clone(&hazard))
+            .insert(Arc::clone(&hazard))
             .expect("insert market curve"),
         MarketContext::new()
-            .try_insert(sample_discount_curve("CDX"))
+            .insert(sample_discount_curve("CDX"))
             .expect("insert market curve")
-            .try_insert(Arc::clone(&correlation))
+            .insert(Arc::clone(&correlation))
             .expect("insert market curve"),
     ] {
         let before = serde_json::to_string(&context).expect("before");
@@ -633,9 +628,9 @@ fn credit_index_insert_rejects_missing_or_wrong_type_dependencies_atomically() {
     }
 
     let mut context = MarketContext::new()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("INDEX", index.clone())
         .expect("index dependencies");
@@ -723,13 +718,13 @@ fn retaining_curves_removes_dangling_indices() {
         .build()
         .expect("index");
     let context = MarketContext::new()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(issuer)
+        .insert(issuer)
         .expect("insert market curve")
-        .try_insert(correlation)
+        .insert(correlation)
         .expect("insert market curve")
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
         .insert_credit_index("INDEX", index)
         .expect("index dependencies");
@@ -779,20 +774,20 @@ fn cross_type_curve_replacement_rejects_atomically_and_preserves_credit_index() 
         .unwrap();
 
     let mut ctx = MarketContext::new()
-        .try_insert(original_hazard)
+        .insert(original_hazard)
         .expect("insert market curve")
-        .try_insert(base_corr)
+        .insert(base_corr)
         .expect("insert market curve")
         .insert_credit_index("CDX-IG", credit_index)
         .expect("canonical credit index");
 
-    assert!(ctx.try_insert_mut(replacement_discount.clone()).is_err());
+    assert!(ctx.insert_mut(replacement_discount.clone()).is_err());
     assert!(ctx.get_hazard("CDX").is_ok());
     assert!(ctx.get_discount("CDX").is_err());
     assert!(ctx.get_credit_index("CDX-IG").is_ok());
 
     let err = ctx
-        .try_insert(replacement_discount)
+        .insert(replacement_discount)
         .expect_err("cross-family replacement must fail");
     assert!(err.to_string().contains("CDX"));
 }
@@ -847,7 +842,7 @@ fn inflation_key_rate_bump_preserves_curve_metadata() {
             .unwrap();
 
     let bumped = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .bump([MarketBump::InflationCurve {
             id: CurveId::from("US-CPI"),
@@ -877,7 +872,7 @@ fn market_context_handles_additional_introspection() {
     assert!(ctx.is_empty());
 
     ctx = ctx
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve");
     assert!(!ctx.is_empty());
     assert!(ctx.curve("USD-OIS").is_some());
@@ -902,9 +897,9 @@ fn market_context_update_and_bump_failures() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(hazard.as_ref().clone())
+        .insert(hazard.as_ref().clone())
         .expect("insert market curve")
-        .try_insert(base_corr.as_ref().clone())
+        .insert(base_corr.as_ref().clone())
         .expect("insert market curve")
         .insert_credit_index("CDX", credit_index)
         .expect("canonical credit index");
@@ -930,9 +925,9 @@ fn market_context_mutations_preserve_and_report_credit_index_rebind_status() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(base_corr)
+        .insert(base_corr)
         .expect("insert market curve")
         .insert_credit_index("CDX-IG", credit_index)
         .expect("canonical credit index");
@@ -960,7 +955,7 @@ fn market_context_mutations_preserve_and_report_credit_index_rebind_status() {
 #[test]
 fn market_context_roll_forward_propagates_errors_and_metadata() {
     let stable = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve");
     let rolled = stable
         .condition(sample_base_date() + time::Duration::days(30))
@@ -978,7 +973,7 @@ fn market_context_roll_forward_propagates_errors_and_metadata() {
             .build()
             .unwrap();
     MarketContext::new()
-        .try_insert(sparse)
+        .insert(sparse)
         .expect("insert market curve")
         .condition(sample_base_date() + time::Duration::days(400))
         .expect_err("conditioning past sparse curve support should fail");
@@ -1052,7 +1047,7 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
     .unwrap();
     let fx_delta = FxDeltaVolSurface::builder(
         "EURUSD-DELTA-VOL",
-        CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -1065,9 +1060,9 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
     .unwrap();
 
     let mut ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve")
         .insert_surface(sample_vol_surface())
         .insert_vol_cube(cube)
@@ -1118,7 +1113,7 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
             Arc::new(
                 FxDeltaVolSurface::builder(
                     "GBPUSD-DELTA-VOL",
-                    CurrencyPair::try_new(Currency::GBP, Currency::USD).unwrap(),
+                    CurrencyPair::new(Currency::GBP, Currency::USD).unwrap(),
                 )
                 .delta_convention(FxDeltaConvention::ForwardUnadjusted)
                 .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -1157,9 +1152,9 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
 #[test]
 fn market_context_getters_type_mismatch_and_not_found() {
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve")
         .insert_surface(sample_vol_surface())
         .insert_price("EQ-SPOT", MarketScalar::unitless(1.0).unwrap());
@@ -1224,15 +1219,15 @@ fn market_context_surface_and_dividends_arc_variants_preserve_identity() {
 fn market_context_roll_forward_preserves_ids_and_clones_non_curves() {
     let surface = sample_vol_surface();
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve")
-        .try_insert(sample_hazard_curve("CDX"))
+        .insert(sample_hazard_curve("CDX"))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve("USD-CPI"))
+        .insert(sample_inflation_curve("USD-CPI"))
         .expect("insert market curve")
-        .try_insert(sample_base_correlation_curve("CDX-BC"))
+        .insert(sample_base_correlation_curve("CDX-BC"))
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price("EQ-SPOT", MarketScalar::unitless(1.0).unwrap())
@@ -1332,7 +1327,7 @@ fn market_context_bump_fx_spot_error_and_success_paths() {
 #[test]
 fn market_context_bumps_inflation_triangular_key_rate_branch() {
     let ctx = MarketContext::new()
-        .try_insert(sample_inflation_curve("USD-CPI"))
+        .insert(sample_inflation_curve("USD-CPI"))
         .expect("insert market curve");
 
     let orig = ctx.get_inflation_curve("USD-CPI").unwrap();
@@ -1359,9 +1354,9 @@ fn market_context_apply_bumps_exercises_all_variants() {
     let date = sample_base_date();
 
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_base_correlation_curve("CDX-BC"))
+        .insert(sample_base_correlation_curve("CDX-BC"))
         .expect("insert market curve")
         .insert_surface(sample_vol_surface())
         .insert_fx(sample_fx_matrix());
@@ -1501,7 +1496,7 @@ fn market_context_insert_and_stats_setters_cover_remaining_paths() {
         .unwrap();
 
     let mut ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
         .insert_surface(surface_by_value)
         .insert_dividends(dividends_by_value)
@@ -1509,9 +1504,9 @@ fn market_context_insert_and_stats_setters_cover_remaining_paths() {
 
     // insert_credit_index + insert_fx
     ctx = ctx
-        .try_insert(Arc::clone(credit_index.index_credit_curve()))
+        .insert(Arc::clone(credit_index.index_credit_curve()))
         .expect("insert market curve")
-        .try_insert(Arc::clone(credit_index.base_correlation_curve()))
+        .insert(Arc::clone(credit_index.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX", credit_index)
         .expect("canonical credit index")
@@ -1580,15 +1575,15 @@ fn market_context_insert_and_stats_setters_cover_remaining_paths() {
 fn market_context_bump_more_curve_types_and_error_paths() {
     // Cover additional bump branches: forward multiplicative, hazard, inflation parallel, base correlation.
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(sample_forward_curve("USD-LIBOR"))
+        .insert(sample_forward_curve("USD-LIBOR"))
         .expect("insert market curve")
-        .try_insert(sample_hazard_curve("CDX"))
+        .insert(sample_hazard_curve("CDX"))
         .expect("insert market curve")
-        .try_insert(sample_inflation_curve("USD-CPI"))
+        .insert(sample_inflation_curve("USD-CPI"))
         .expect("insert market curve")
-        .try_insert(sample_base_correlation_curve("CDX-BC"))
+        .insert(sample_base_correlation_curve("CDX-BC"))
         .expect("insert market curve")
         .insert_surface(sample_vol_surface());
 
@@ -1725,7 +1720,7 @@ fn market_context_apply_bumps_additional_branches_and_errors() {
 
     // FxPct error branch (missing FX)
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve");
     assert!(
         ctx.bump([MarketBump::FxPct {
@@ -1771,7 +1766,7 @@ fn market_context_apply_bumps_additional_branches_and_errors() {
 
     // BaseCorrBucketPts "all buckets" (detachments None) path
     let ctx = MarketContext::new()
-        .try_insert(sample_base_correlation_curve("CDX-BC"))
+        .insert(sample_base_correlation_curve("CDX-BC"))
         .expect("insert market curve");
     let before = ctx.get_base_correlation("CDX-BC").unwrap().correlations()[0];
     let bumped = ctx
@@ -1803,7 +1798,7 @@ fn market_context_apply_bumps_additional_branches_and_errors() {
 fn market_context_clone_thread_safe_smoke() {
     // MarketContext is cheap to clone and safe to use across threads when wrapped in Arc.
     let ctx = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve");
     let cloned = ctx;
 
@@ -1830,7 +1825,7 @@ fn discount_stress_and_invalid_bumps_preserve_scratch_restoration() {
         .build()
         .unwrap();
     let mut context = MarketContext::new()
-        .try_insert(curve.clone())
+        .insert(curve.clone())
         .expect("insert market curve");
     for spec in [
         BumpSpec::parallel_bp(f64::NAN),
@@ -1883,7 +1878,7 @@ fn inflation_bumps_match_direct_curve_and_context_entry_points() {
         .build()
         .unwrap();
     let context = MarketContext::new()
-        .try_insert(curve.clone())
+        .insert(curve.clone())
         .expect("insert market curve");
     for (mode, units, value) in [
         (BumpMode::Additive, BumpUnits::RateBp, 100.0),
@@ -1969,7 +1964,7 @@ fn market_context_len_counts_fx_and_dividends() {
     );
 
     let mixed = MarketContext::new()
-        .try_insert(sample_discount_curve("USD-OIS"))
+        .insert(sample_discount_curve("USD-OIS"))
         .expect("insert market curve")
         .insert_fx(sample_fx_matrix());
     assert_eq!(mixed.len(), 2);

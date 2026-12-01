@@ -121,7 +121,7 @@ fn create_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
 }
 

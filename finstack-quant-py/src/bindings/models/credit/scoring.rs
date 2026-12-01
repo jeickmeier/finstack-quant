@@ -16,7 +16,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule};
 
 use super::pd::PyMasterScaleResult;
-use crate::errors::{core_to_py, kinded_to_py};
+use crate::errors::core_to_py;
 
 /// A frozen pyclass over one scoring input struct: a keyword-only constructor
 /// and one getter per Rust field, all decimal ratios.
@@ -240,7 +240,7 @@ macro_rules! scoring_fn {
             fn $fn_name(input: $input_ty) -> PyResult<PyScoringResult> {
                 $core_fn(&input.inner)
                     .map(PyScoringResult::from_inner)
-                    .map_err(kinded_to_py)
+                    .map_err(core_to_py)
             }
         )+
     };

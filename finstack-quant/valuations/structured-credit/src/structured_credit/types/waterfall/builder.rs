@@ -1,27 +1,93 @@
-//! Constructing waterfalls: [`Waterfall::builder`], the standard sequential
+//! Constructing waterfalls: [`Waterfall::new`], the standard sequential
 //! template and the placement of coverage tests and hedge payments.
 
 use super::*;
 use finstack_quant_core::currency::Currency;
 
 impl Waterfall {
-    /// Start building a waterfall in `currency`; tiers are added with
-    /// [`WaterfallBuilder::add_tier`] and [`WaterfallBuilder::build`]
-    /// validates the result.
+    /// Create an empty waterfall in `currency`; add tiers with
+    /// [`Self::add_tier`] and validate with [`Self::validate`] or
+    /// [`Self::validated`].
     ///
     /// # Arguments
     ///
     /// * `currency` - Currency every tier allocates in.
     #[must_use]
-    pub fn builder(currency: Currency) -> WaterfallBuilder {
-        WaterfallBuilder {
-            engine: Self {
-                tiers: Vec::new(),
-                currency,
-                coverage_rules: None,
-            },
-            next_priority: 1,
+    pub fn new(currency: Currency) -> Self {
+        Self {
+            tiers: Vec::new(),
+            currency,
+            coverage_rules: None,
         }
+    }
+
+    /// Add a tier; a tier with priority `0` takes the next free priority.
+    /// Tiers are kept in priority order.
+    ///
+    /// # Arguments
+    ///
+    /// * `tier` - Payment tier (id, payment type, recipients, allocation mode)
+    ///   appended to the waterfall at its own priority, or the next free one
+    ///   when that is `0`.
+    #[must_use]
+    pub fn add_tier(mut self, mut tier: WaterfallTier) -> Self {
+        if tier.priority == 0 {
+            tier.priority = self.tiers.iter().map(|t| t.priority).max().unwrap_or(0) + 1;
+        }
+        self.tiers.push(tier);
+        self.tiers.sort_by_key(|t| t.priority);
+        self
+    }
+
+    /// Attach collateral valuation rules for the OC tests (rating haircuts,
+    /// defaulted-asset valuation, CCC bucket and discount-obligation rules).
+    ///
+    /// # Arguments
+    ///
+    /// * `rules` - Coverage rules applied by every OC test.
+    #[must_use]
+    pub fn with_coverage_rules(mut self, rules: CoverageRules) -> Self {
+        self.coverage_rules = Some(rules);
+        self
+    }
+
+    /// Validate tier priority uniqueness and structural tier invariants.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when two tiers share a priority or
+    /// [`crate::structured_credit::validate_tiers`] reports a structural error
+    /// (duplicate ids, empty tiers, invalid weights or non-finite payment
+    /// parameters).
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if let Some(pair) = self
+            .tiers
+            .windows(2)
+            .find(|pair| pair[0].priority == pair[1].priority)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "waterfall tiers '{}' and '{}' have duplicate priority {}",
+                pair[0].id, pair[1].id, pair[0].priority
+            )));
+        }
+        let errors = crate::structured_credit::utils::validate_tiers(&self.tiers);
+        if let Some(first) = errors.first() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "waterfall is structurally invalid ({} error(s); first: {first})",
+                errors.len()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Validate this waterfall and return it on success.
+    ///
+    /// # Errors
+    ///
+    /// Propagates any error returned by [`Self::validate`].
+    pub fn validated(self) -> finstack_quant_core::Result<Self> {
+        self.validate()?;
+        Ok(self)
     }
 
     /// Every coverage test in the waterfall, in tier priority order.
@@ -393,73 +459,5 @@ impl Waterfall {
                 tier.funding = Some(FundingSource::InterestThenPrincipal);
             }
         }
-    }
-}
-
-/// Builder for a [`Waterfall`], started by [`Waterfall::builder`].
-pub struct WaterfallBuilder {
-    engine: Waterfall,
-    next_priority: usize,
-}
-
-impl WaterfallBuilder {
-    /// Add a tier; a tier with priority `0` takes the next free priority.
-    /// Tiers are kept in priority order.
-    ///
-    /// # Arguments
-    ///
-    /// * `tier` - Payment tier (id, payment type, recipients, allocation mode)
-    ///   appended to the waterfall at its own priority, or the next free one
-    ///   when that is `0`.
-    #[must_use]
-    pub fn add_tier(mut self, mut tier: WaterfallTier) -> Self {
-        if tier.priority == 0 {
-            tier.priority = self.next_priority;
-            self.next_priority += 1;
-        }
-        self.engine.tiers.push(tier);
-        self.engine.tiers.sort_by_key(|t| t.priority);
-        self
-    }
-
-    /// Attach collateral valuation rules for the OC tests (rating haircuts,
-    /// defaulted-asset valuation, CCC bucket and discount-obligation rules).
-    ///
-    /// # Arguments
-    ///
-    /// * `rules` - Coverage rules applied by every OC test.
-    #[must_use]
-    pub fn coverage_rules(mut self, rules: CoverageRules) -> Self {
-        self.engine.coverage_rules = Some(rules);
-        self
-    }
-
-    /// Validate and return the waterfall.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` when two tiers share a priority or
-    /// [`crate::structured_credit::validate_tiers`]
-    /// reports a structural error (duplicate ids, empty tiers, invalid
-    /// weights or non-finite payment parameters).
-    pub fn build(self) -> finstack_quant_core::Result<Waterfall> {
-        let tiers = &self.engine.tiers;
-        if let Some(pair) = tiers
-            .windows(2)
-            .find(|pair| pair[0].priority == pair[1].priority)
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "waterfall tiers '{}' and '{}' have duplicate priority {}",
-                pair[0].id, pair[1].id, pair[0].priority
-            )));
-        }
-        let errors = crate::structured_credit::utils::validate_tiers(tiers);
-        if let Some(first) = errors.first() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "waterfall is structurally invalid ({} error(s); first: {first})",
-                errors.len()
-            )));
-        }
-        Ok(self.engine)
     }
 }

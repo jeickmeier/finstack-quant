@@ -28,7 +28,7 @@ fn expected_loss_conditions_on_survival_even_below_the_old_floor() {
         assert!(hazard.sp_on_date(as_of).expect("survival") < 1e-12);
         let market = Arc::new(
             MarketContext::new()
-                .try_insert(hazard)
+                .insert(hazard)
                 .expect("insert market curve"),
         );
         let mut context = MetricContext::new(

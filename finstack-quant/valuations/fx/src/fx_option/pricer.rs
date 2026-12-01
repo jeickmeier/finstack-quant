@@ -361,9 +361,9 @@ mod delegation_tests {
         let fx_matrix = FxMatrix::new(Arc::new(provider), None);
 
         MarketContext::new()
-            .try_insert(usd_curve)
+            .insert(usd_curve)
             .expect("insert market curve")
-            .try_insert(eur_curve)
+            .insert(eur_curve)
             .expect("insert market curve")
             .insert_surface(vol_surface)
             .insert_fx(fx_matrix)
@@ -488,7 +488,7 @@ mod delegation_tests {
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
                 .expect("sloped curve");
-            market.try_insert_mut(curve).expect("curve");
+            market.insert_mut(curve).expect("curve");
         }
         let mut call = build_option(expiry);
         call.spot_basis = FxSpotBasis::ValueDate { date: spot_date };
@@ -596,10 +596,9 @@ mod delegation_tests {
         option.strike = 1.25;
         option.vol_surface_id = CurveId::new("EURUSD-DELTA");
 
-        let eurusd = CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("eur/usd");
-        let clock =
-            VolatilityClock::try_new(as_of, DayCount::Act365F, DayCountContextState::default())
-                .expect("clock");
+        let eurusd = CurrencyPair::new(Currency::EUR, Currency::USD).expect("eur/usd");
+        let clock = VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
+            .expect("clock");
         let fx_delta = FxDeltaVolSurface::builder("EURUSD-DELTA", eurusd)
             .delta_convention(FxDeltaConvention::ForwardUnadjusted)
             .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -670,12 +669,12 @@ mod delegation_tests {
         option.vol_surface_id = CurveId::new("EURUSD-DELTA");
         option.day_count = DayCount::Act360;
 
-        let eurusd = CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("eur/usd");
-        let usdeur = CurrencyPair::try_new(Currency::USD, Currency::EUR).expect("usd/eur");
+        let eurusd = CurrencyPair::new(Currency::EUR, Currency::USD).expect("eur/usd");
+        let usdeur = CurrencyPair::new(Currency::USD, Currency::EUR).expect("usd/eur");
         let matching_clock =
-            VolatilityClock::try_new(as_of, DayCount::Act365F, DayCountContextState::default())
+            VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
                 .expect("clock");
-        let wrong_date_clock = VolatilityClock::try_new(
+        let wrong_date_clock = VolatilityClock::new(
             date!(2025 - 01 - 03),
             DayCount::Act365F,
             DayCountContextState::default(),

@@ -24,7 +24,7 @@ only to replay an already-calibrated context.
 | `config.rs` | re-exported | `CalibrationConfig` and the per-curve solve configs |
 | `report.rs` | re-exported | `CalibrationReport`, `CalibrationDiagnostics`, `QuoteQuality` |
 | `step_runtime.rs` | crate-private | Step execution plumbing |
-| `lmm.rs` | private | Bermudan LMM implementation; its two calibration functions are exported at the crate root |
+| `lmm.rs` | private | Bermudan LMM implementation; `calibrate_bermudan_lmm_base_vol` is exported at the crate root |
 | `versions.rs` | crate-private | Methodology identifiers recorded in reports |
 | `constants.rs` | crate-private | Shared numerical thresholds for the solvers and targets |
 
@@ -35,7 +35,7 @@ Public re-exports from `finstack_quant_calibration`: `CalibrationConfig`,
 `MarketQuoteSide`, `SolverConfig`, `CalibrationReport`, `CalibrationDiagnostics`,
 `QuoteQuality`, `ResidualUnits`, `SolverMethod`, `FittedSlice`, and
 `FittedSliceParameters`. The root also exports
-`calibrate_bermudan_lmm_base_vol` and `calibrate_bermudan_lmm_base_vol_from_json`.
+`calibrate_bermudan_lmm_base_vol`.
 `RateBounds`, `RateBoundsPolicy`, `ValidationConfig`, `ValidationMode`,
 `CurveValidator`, and the surface validators live in
 `finstack_quant_calibration::validation`. Quote types are exported directly

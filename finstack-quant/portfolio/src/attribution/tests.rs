@@ -247,7 +247,7 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
         Ok(MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"))
     };
     let market_t0 = market(as_of_t0, 0.04)?;

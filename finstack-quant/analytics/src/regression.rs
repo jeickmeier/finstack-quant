@@ -4,7 +4,8 @@
 //! Holdings constrain the aggregate fitted return; they do not weight the loss.
 
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_core::{Error, InputError, NonFiniteKind};
+use finstack_quant_core::validation::validate_f64_slice_finite_input;
+use finstack_quant_core::{Error, InputError};
 use nalgebra::DMatrix;
 use num_rational::BigRational;
 use num_traits::Zero;
@@ -182,7 +183,7 @@ impl NormalizedSvd {
         if p == 0 || n < p {
             return Err(InputError::DimensionMismatch.into());
         }
-        ensure_finite(design.as_slice())?;
+        validate_f64_slice_finite_input(design.as_slice())?;
         let original_design = design.clone();
         let mut scales = Vec::with_capacity(p);
         for mut column in design.column_iter_mut() {
@@ -210,7 +211,7 @@ impl NormalizedSvd {
             .clone()
             .try_svd(true, true, 5.0 * f64::EPSILON, 1000)
             .ok_or_else(|| calculation("bounded SVD did not converge"))?;
-        ensure_finite(svd.singular_values.as_slice())
+        validate_f64_slice_finite_input(svd.singular_values.as_slice())
             .map_err(|_| calculation("nonfinite singular values"))?;
         if svd.singular_values.iter().any(|&value| value < 0.0) {
             return Err(calculation("negative singular value"));
@@ -233,8 +234,9 @@ impl NormalizedSvd {
         let vt = svd
             .v_t
             .ok_or_else(|| calculation("missing right singular vectors"))?;
-        ensure_finite(u.as_slice()).map_err(|_| calculation("nonfinite left singular vectors"))?;
-        ensure_finite(vt.as_slice())
+        validate_f64_slice_finite_input(u.as_slice())
+            .map_err(|_| calculation("nonfinite left singular vectors"))?;
+        validate_f64_slice_finite_input(vt.as_slice())
             .map_err(|_| calculation("nonfinite right singular vectors"))?;
         Ok(Self {
             original_design,
@@ -483,13 +485,15 @@ impl NormalizedSvd {
         let ncols = self.original_design.ncols();
         let coeff_q: Vec<BigRational> = coefficients
             .iter()
-            .map(|&c| crate::exact::rational(c))
+            .map(|&c| finstack_quant_core::math::stats::exact::rational(c))
             .collect::<finstack_quant_core::Result<_>>()?;
         let mut residual_q = Vec::with_capacity(nrows);
         for (i, &ret) in returns.iter().enumerate().take(nrows) {
-            let mut err = crate::exact::rational(ret)?;
+            let mut err = finstack_quant_core::math::stats::exact::rational(ret)?;
             for (m, cm) in coeff_q.iter().enumerate() {
-                let x_q = crate::exact::rational(self.original_design[(i, m)])?;
+                let x_q = finstack_quant_core::math::stats::exact::rational(
+                    self.original_design[(i, m)],
+                )?;
                 err -= &x_q * cm;
             }
             residual_q.push(err);
@@ -497,7 +501,9 @@ impl NormalizedSvd {
         let col_grad = |col: usize| -> finstack_quant_core::Result<BigRational> {
             let mut sum = BigRational::zero();
             for (i, err) in residual_q.iter().enumerate() {
-                let x_q = crate::exact::rational(self.original_design[(i, col)])?;
+                let x_q = finstack_quant_core::math::stats::exact::rational(
+                    self.original_design[(i, col)],
+                )?;
                 sum += &x_q * err;
             }
             Ok(sum)
@@ -508,7 +514,7 @@ impl NormalizedSvd {
         };
         let weights_q: Vec<BigRational> = weights
             .iter()
-            .map(|&w| crate::exact::rational(w))
+            .map(|&w| finstack_quant_core::math::stats::exact::rational(w))
             .collect::<finstack_quant_core::Result<_>>()?;
         if ncols == 1 {
             let mut hold_err = BigRational::zero();
@@ -520,7 +526,9 @@ impl NormalizedSvd {
         let col_hold = |col: usize| -> finstack_quant_core::Result<BigRational> {
             let mut sum = BigRational::zero();
             for (i, w) in weights_q.iter().enumerate() {
-                let x_q = crate::exact::rational(self.original_design[(i, col)])?;
+                let x_q = finstack_quant_core::math::stats::exact::rational(
+                    self.original_design[(i, col)],
+                )?;
                 sum += &x_q * w;
             }
             Ok(sum)
@@ -588,7 +596,7 @@ pub(crate) fn normalized_svd_fit(
     if targets.nrows() != design.nrows() || targets.ncols() == 0 {
         return Err(InputError::DimensionMismatch.into());
     }
-    ensure_finite(targets.as_slice())?;
+    validate_f64_slice_finite_input(targets.as_slice())?;
     let model = NormalizedSvd::new(design)?;
     let mut coefficients = DMatrix::zeros(model.design.ncols(), targets.ncols());
     let mut fitted = DMatrix::zeros(targets.nrows(), targets.ncols());
@@ -707,9 +715,9 @@ pub fn constrained_least_squares(
     if n.checked_mul(n_factors) != Some(exposures.len()) || weights.len() != n {
         return Err(InputError::DimensionMismatch.into());
     }
-    ensure_finite(exposures)?;
-    ensure_finite(returns)?;
-    ensure_finite(weights)?;
+    validate_f64_slice_finite_input(exposures)?;
+    validate_f64_slice_finite_input(returns)?;
+    validate_f64_slice_finite_input(weights)?;
     let model = NormalizedSvd::new(DMatrix::from_row_slice(n, n_factors, exposures))?;
     let target: Vec<Scaled> = returns.iter().copied().map(Scaled::new).collect();
     let coordinates = model.refined_coordinates(&target)?;
@@ -733,7 +741,10 @@ pub fn constrained_least_squares(
             }
         }
         if orthogonal {
-            return Err(InputError::ConstraintUnreachable { denominator: 0.0 }.into());
+            return Err(Error::Validation(
+                "Equality constraint is unreachable: denominator is degenerate (0.000e0)"
+                    .to_string(),
+            ));
         }
         if direction_norm <= 0.0 {
             return Err(calculation("nonzero holdings projection is unresolved"));
@@ -819,26 +830,6 @@ pub fn constrained_least_squares(
     Ok(coefficients)
 }
 
-/// Returns an input error if any supplied value is NaN or infinite.
-///
-/// # Arguments
-///
-/// * `values` - Input floating-point observations required to be finite.
-pub(crate) fn ensure_finite(values: &[f64]) -> finstack_quant_core::Result<()> {
-    for &value in values {
-        if !value.is_finite() {
-            let kind = if value.is_nan() {
-                NonFiniteKind::NaN
-            } else if value.is_sign_positive() {
-                NonFiniteKind::PosInfinity
-            } else {
-                NonFiniteKind::NegInfinity
-            };
-            return Err(InputError::NonFiniteValue { kind }.into());
-        }
-    }
-    Ok(())
-}
 #[cfg(test)]
 mod tests {
     use super::constrained_least_squares;

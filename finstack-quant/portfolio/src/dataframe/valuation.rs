@@ -4,15 +4,6 @@ use crate::metrics::PortfolioMetrics;
 use crate::valuation::PortfolioValuation;
 use finstack_quant_core::Result;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
-use indexmap::IndexMap;
-use serde_json::json;
-
-fn table_metadata(source: &str) -> IndexMap<String, serde_json::Value> {
-    let mut metadata = IndexMap::new();
-    metadata.insert("layout".to_string(), json!("long"));
-    metadata.insert("source".to_string(), json!(source));
-    metadata
-}
 
 /// Export position values to a table envelope.
 ///
@@ -109,7 +100,7 @@ pub fn positions_to_table(valuation: &PortfolioValuation) -> Result<TableEnvelop
             TableColumn::new("risk_error", TableColumnData::NullableString(risk_errors))
                 .with_role(TableColumnRole::Attribute),
         ],
-        table_metadata("portfolio_positions"),
+        TableEnvelope::metadata_with_layout("long", "portfolio_positions"),
     )
 }
 
@@ -160,7 +151,7 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
             TableColumn::new("value", TableColumnData::Float64(values))
                 .with_role(TableColumnRole::Measure),
         ],
-        table_metadata("portfolio_metrics"),
+        TableEnvelope::metadata_with_layout("long", "portfolio_metrics"),
     )
 }
 
@@ -197,7 +188,7 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
             TableColumn::new("total", TableColumnData::Float64(totals))
                 .with_role(TableColumnRole::Measure),
         ],
-        table_metadata("portfolio_aggregated_metrics"),
+        TableEnvelope::metadata_with_layout("long", "portfolio_aggregated_metrics"),
     )
 }
 

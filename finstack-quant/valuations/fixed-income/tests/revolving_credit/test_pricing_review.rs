@@ -87,12 +87,8 @@ fn test_pricing_recovery_consistency() {
         .unwrap();
 
     let mut market = MarketContext::new();
-    market = market
-        .try_insert(discount_curve)
-        .expect("insert market curve");
-    market = market
-        .try_insert(hazard_curve)
-        .expect("insert market curve");
+    market = market.insert(discount_curve).expect("insert market curve");
+    market = market.insert(hazard_curve).expect("insert market curve");
 
     // 3. Price
     let pv = facility.value(&market, as_of).unwrap();
@@ -297,9 +293,9 @@ fn test_floating_rcf_dv01_bumps_forward_curve() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(
@@ -371,7 +367,7 @@ fn test_upfront_fee_excluded_after_commitment() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = facility.value(&market, after_commitment).unwrap();

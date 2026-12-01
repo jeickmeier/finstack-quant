@@ -106,9 +106,9 @@ fn create_inflation_linked_bond_market() -> MarketContext {
         .expect("CPI-ratio deflation-floor volatility");
 
     MarketContext::new()
-        .try_insert(disc_ois)
+        .insert(disc_ois)
         .expect("insert market curve")
-        .try_insert(infl_curve)
+        .insert(infl_curve)
         .expect("insert market curve")
         .insert_inflation_index(index)
         .insert_surface(floor_vol)

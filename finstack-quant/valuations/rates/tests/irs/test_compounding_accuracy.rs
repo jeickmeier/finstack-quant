@@ -55,9 +55,9 @@ fn test_compounding_lookback_sensitivity() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     // If lookback pushes observations before `as_of`, provide minimal fixings so the test
@@ -172,9 +172,9 @@ fn test_rate_cutoff_uses_business_day_lockout_over_weekend() {
         .build()
         .unwrap();
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut irs = InterestRateSwap::builder()
@@ -267,9 +267,9 @@ fn test_payment_delay_sensitivity() {
     .expect("fixings series");
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings);
 
@@ -314,9 +314,9 @@ fn test_seasoned_compounded_swap_requires_fixings() {
     let fwd = ForwardCurve::flat("FWD", as_of, 0.05, DayCount::Act360).unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let irs = InterestRateSwap::builder()
@@ -401,9 +401,9 @@ fn test_seasoned_compounded_swap_with_fixings_prices() {
     .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings);
 
@@ -474,9 +474,9 @@ fn test_compounded_swap_with_spread_near_zero_rates() {
     let fwd = ForwardCurve::flat("FWD", base, 0.001, DayCount::Act360).unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     // Create swap with significant spread (50bp) on near-zero rate
@@ -561,9 +561,9 @@ fn test_compounded_swap_with_spread_negative_rates() {
     let fwd = ForwardCurve::flat("FWD", base, -0.005, DayCount::Act360).unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     // Create swap with spread (100bp) on negative rate
@@ -665,9 +665,9 @@ fn test_observation_shift_before_curve_base_date() {
     .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings);
 

@@ -35,23 +35,19 @@ fn validate_forward_for_convention(
         VolatilityConvention::Normal => Ok(()),
         VolatilityConvention::Lognormal => {
             if forward_rate <= 0.0 {
-                return Err(InputError::NonPositiveForwardForLognormal {
-                    forward: forward_rate,
-                    required_shift: (-forward_rate).max(0.0) + 1e-4,
-                }
-                .into());
+                let required_shift = (-forward_rate).max(0.0) + 1e-4;
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Lognormal volatility requires positive forward rate (got {forward_rate:.6}); use ShiftedLognormal with shift >= {required_shift:.6}"
+                )));
             }
             Ok(())
         }
         VolatilityConvention::ShiftedLognormal { shift } => {
             let shifted = forward_rate + shift;
             if shifted <= 0.0 {
-                return Err(InputError::NonPositiveShiftedForward {
-                    forward: forward_rate,
-                    shift,
-                    shifted,
-                }
-                .into());
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Shifted forward must be positive: forward ({forward_rate:.6}) + shift ({shift:.6}) = {shifted:.6}"
+                )));
             }
             Ok(())
         }
@@ -72,10 +68,10 @@ fn validate_forward_for_convention(
 /// # Errors
 ///
 /// Returns an error if:
-/// - `vol` is not positive and finite ([`InputError::InvalidVolatility`])
-/// - `time_to_expiry` is negative ([`InputError::InvalidTimeToExpiry`])
-/// - Forward rate is non-positive for lognormal conversion ([`InputError::NonPositiveForwardForLognormal`])
-/// - Shifted forward is non-positive ([`InputError::NonPositiveShiftedForward`])
+/// - `vol` is not positive and finite
+/// - `time_to_expiry` is negative
+/// - Forward rate is non-positive for lognormal conversion
+/// - Shifted forward is non-positive
 /// - Solver fails to converge ([`InputError::VolatilityConversionFailed`])
 ///
 /// Strike-specific conversions belong on a volatility surface that handles the
@@ -119,14 +115,15 @@ pub fn convert_atm_volatility(
     time_to_expiry: f64,
 ) -> Result<f64> {
     if !vol.is_finite() || vol <= 0.0 {
-        return Err(InputError::InvalidVolatility { value: vol }.into());
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid volatility: expected positive finite value, got {vol}"
+        )));
     }
 
     if time_to_expiry < 0.0 {
-        return Err(InputError::InvalidTimeToExpiry {
-            value: time_to_expiry,
-        }
-        .into());
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid time to expiry: expected non-negative, got {time_to_expiry:.6}"
+        )));
     }
 
     if !forward_rate.is_finite() {

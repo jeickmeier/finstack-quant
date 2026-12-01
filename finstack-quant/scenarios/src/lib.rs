@@ -51,7 +51,7 @@
 //! let as_of = date!(2025-01-01);
 //!
 //! // The scenario bumps USD_SOFR, so that curve has to be in the context.
-//! let mut market = MarketContext::new().try_insert(
+//! let mut market = MarketContext::new().insert(
 //!     DiscountCurve::builder("USD_SOFR")
 //!         .base_date(as_of)
 //!         .day_count(DayCount::Act365F)

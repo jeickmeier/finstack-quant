@@ -43,26 +43,18 @@ pub(crate) fn ensure_tranche_metrics_finite(metrics: &TrancheMetrics) -> Result<
         "structured-credit tranche metrics",
     )?;
     for (id, value) in &metrics.metrics {
-        if !value.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "structured-credit tranche metrics produced a non-finite registry \
-                 metric `{id}` ({value})"
-            )));
-        }
+        finstack_quant_core::validation::validate_f64_finite(
+            *value,
+            &format!("structured-credit tranche metrics registry metric `{id}`"),
+        )?;
     }
     Ok(())
 }
 
 /// Reject non-finite metrics before `serde_json` converts them to JSON `null`.
 fn ensure_finite(fields: &[(&str, f64)], metric: &str) -> Result<()> {
-    for (name, value) in fields {
-        if !value.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{metric} produced a non-finite `{name}` ({value}). Serializing \
-                 it would emit JSON `null`, which downstream consumers coerce to \
-                 0 — a failed computation must not read as a valid result."
-            )));
-        }
+    for &(name, value) in fields {
+        finstack_quant_core::validation::validate_f64_finite(value, &format!("{metric} `{name}`"))?;
     }
     Ok(())
 }
@@ -100,7 +92,7 @@ mod tests {
                 .expect_err("a non-finite metric must be rejected");
             let msg = err.to_string();
             assert!(
-                msg.contains("pv") && msg.contains("non-finite"),
+                msg.contains("pv") && msg.contains("finite"),
                 "the error must name the offending field; got: {msg}"
             );
         }
@@ -149,7 +141,7 @@ mod tests {
                 .expect_err("a non-finite cs01 must be rejected");
             let message = err.to_string();
             assert!(
-                message.contains("cs01") && message.contains("non-finite"),
+                message.contains("cs01") && message.contains("finite"),
                 "the error must identify cs01; got: {message}"
             );
         }
@@ -220,7 +212,7 @@ mod tests {
                 .expect_err("a non-finite scenario cell field must be rejected");
             let message = err.to_string();
             assert!(
-                message.contains(field) && message.contains("non-finite"),
+                message.contains(field) && message.contains("finite"),
                 "the error must identify {field}; got: {message}"
             );
         }

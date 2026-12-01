@@ -316,7 +316,7 @@ fn validate_decomposition_inputs(
         )));
     }
 
-    crate::config::validate_confidence(confidence)?;
+    finstack_quant_core::validation::validate_tail_confidence(confidence, "confidence")?;
 
     if weights.iter().any(|v| !v.is_finite()) {
         return Err(finstack_quant_core::Error::Validation(

@@ -14,7 +14,7 @@ const MONTE_CARLO_DEFAULTS_CONTRACT: ContractDescriptor =
     ContractDescriptor::new("finstack_quant.models.monte_carlo_defaults");
 
 static EMBEDDED_DEFAULTS: EmbeddedJsonRegistry<MonteCarloDefaults, DefaultsFile> =
-    EmbeddedJsonRegistry::new(PRICER_DEFAULTS, None, "Monte Carlo defaults");
+    EmbeddedJsonRegistry::new(PRICER_DEFAULTS, "Monte Carlo defaults");
 
 /// Resolved Monte Carlo defaults.
 #[derive(Debug, Clone, Deserialize)]
@@ -217,13 +217,6 @@ pub(crate) fn embedded_defaults() -> Result<&'static MonteCarloDefaults> {
     EMBEDDED_DEFAULTS.load(defaults_from_file)
 }
 
-/// Panic-on-failure access for `Default` implementations backed by embedded data.
-#[must_use]
-#[allow(clippy::expect_used)]
-pub(crate) fn embedded_defaults_or_panic() -> &'static MonteCarloDefaults {
-    embedded_defaults().expect("embedded Monte Carlo defaults are compile-time assets")
-}
-
 fn defaults_from_file(file: DefaultsFile) -> Result<MonteCarloDefaults> {
     validate_file(&file)?;
     Ok(MonteCarloDefaults {
@@ -252,9 +245,9 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
         "rust.path_dependent_pricer.chunk_size",
         file.rust.path_dependent_pricer.chunk_size,
     )?;
-    validate_positive_f64(
-        "rust.path_dependent_pricer.steps_per_year",
+    finstack_quant_core::validation::validate_f64_positive(
         file.rust.path_dependent_pricer.steps_per_year,
+        "rust.path_dependent_pricer.steps_per_year",
     )?;
     validate_positive_usize(
         "rust.path_dependent_pricer.min_steps",
@@ -270,9 +263,9 @@ fn validate_file(file: &DefaultsFile) -> Result<()> {
         "convenience.european_pricer",
         &file.convenience.european_pricer,
     )?;
-    validate_nonblank(
-        "convenience.default_currency",
+    finstack_quant_core::validation::validate_non_blank(
         &file.convenience.default_currency,
+        "convenience.default_currency",
     )?;
     validate_convenience_pricer(
         "convenience.path_dependent_pricer",
@@ -317,7 +310,10 @@ fn validate_python_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> R
     validate_positive_usize(&format!("{label}.num_paths"), defaults.num_paths)?;
     validate_positive_usize(&format!("{label}.num_steps"), defaults.num_steps)?;
     validate_positive_usize(&format!("{label}.lrm_num_steps"), defaults.lrm_num_steps)?;
-    validate_positive_f64(&format!("{label}.bump_size"), defaults.bump_size)?;
+    finstack_quant_core::validation::validate_f64_positive(
+        defaults.bump_size,
+        &format!("{label}.bump_size"),
+    )?;
     validate_positive_usize(&format!("{label}.chunk_size"), defaults.chunk_size)?;
     let _seed = defaults.seed;
     let _parallel = defaults.use_parallel;
@@ -328,20 +324,6 @@ fn validate_python_greeks(label: &str, defaults: &ConvenienceGreekDefaults) -> R
 fn validate_positive_usize(label: &str, value: usize) -> Result<()> {
     if value == 0 {
         return Err(Error::Validation(format!("{label} must be positive")));
-    }
-    Ok(())
-}
-
-fn validate_positive_f64(label: &str, value: f64) -> Result<()> {
-    if !value.is_finite() || value <= 0.0 {
-        return Err(Error::Validation(format!("{label} must be positive")));
-    }
-    Ok(())
-}
-
-fn validate_nonblank(label: &str, value: &str) -> Result<()> {
-    if value.trim().is_empty() {
-        return Err(Error::Validation(format!("{label} must not be blank")));
     }
     Ok(())
 }
@@ -363,5 +345,85 @@ mod tests {
             serde_json::from_str(PRICER_DEFAULTS).expect("embedded defaults JSON");
         missing.as_object_mut().expect("object").remove("schema");
         assert!(serde_json::from_value::<DefaultsFile>(missing).is_err());
+    }
+
+    #[test]
+    fn generated_compile_time_defaults_match_embedded_json() {
+        use super::super::generated_defaults;
+
+        let parsed = &embedded_defaults().expect("embedded defaults").rust;
+        assert_eq!(
+            generated_defaults::ENGINE_DEFAULTS.use_parallel,
+            parsed.engine.use_parallel
+        );
+        assert_eq!(
+            generated_defaults::ENGINE_DEFAULTS.antithetic,
+            parsed.engine.antithetic
+        );
+        assert_eq!(
+            generated_defaults::EUROPEAN_PRICER_DEFAULTS.num_paths,
+            parsed.european_pricer.num_paths
+        );
+        assert_eq!(
+            generated_defaults::EUROPEAN_PRICER_DEFAULTS.seed,
+            parsed.european_pricer.seed
+        );
+        assert_eq!(
+            generated_defaults::EUROPEAN_PRICER_DEFAULTS.use_parallel,
+            parsed.european_pricer.use_parallel
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.num_paths,
+            parsed.path_dependent_pricer.num_paths
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.seed,
+            parsed.path_dependent_pricer.seed
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_parallel,
+            parsed.path_dependent_pricer.use_parallel
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.chunk_size,
+            parsed.path_dependent_pricer.chunk_size
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.steps_per_year,
+            parsed.path_dependent_pricer.steps_per_year
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.min_steps,
+            parsed.path_dependent_pricer.min_steps
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_sobol,
+            parsed.path_dependent_pricer.use_sobol
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.antithetic,
+            parsed.path_dependent_pricer.antithetic
+        );
+        assert_eq!(
+            generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS.use_brownian_bridge,
+            parsed.path_dependent_pricer.use_brownian_bridge
+        );
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.num_paths,
+            parsed.hw1f.num_paths
+        );
+        assert_eq!(generated_defaults::HW1F_DEFAULTS.seed, parsed.hw1f.seed);
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.antithetic,
+            parsed.hw1f.antithetic
+        );
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.min_steps_between_events,
+            parsed.hw1f.min_steps_between_events
+        );
+        assert_eq!(
+            generated_defaults::HW1F_DEFAULTS.basis_degree,
+            parsed.hw1f.basis_degree
+        );
     }
 }

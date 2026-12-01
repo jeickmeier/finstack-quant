@@ -96,6 +96,7 @@ pub mod control_variate;
 pub mod convenience;
 pub(crate) use convenience::require_positive_vol;
 pub mod engine;
+pub(crate) mod generated_defaults;
 pub mod greeks;
 pub mod payoff;
 pub mod pricer;

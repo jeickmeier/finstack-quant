@@ -28,7 +28,7 @@ fn raw_cashflow_schedule_matches_full_pricing_path_averages() {
         8,
     );
     let market = market()
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
     let result = facility
         .price_with_paths(&market, AS_OF)
@@ -148,7 +148,7 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
         32,
     );
     let market = market()
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
     let result = facility
         .price_with_paths(&market, AS_OF)
@@ -193,7 +193,7 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
 #[test]
 fn draw_option_cost_is_independent_of_the_margin_level() {
     let market = market()
-        .try_insert(widening_hazard_curve())
+        .insert(widening_hazard_curve())
         .expect("insert market curve");
     let spread = || CreditSpreadProcessSpec::MarketAnchored {
         credit_curve_id: HAZARD_ID.into(),

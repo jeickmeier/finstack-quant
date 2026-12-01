@@ -120,9 +120,9 @@ fn counting_market() -> MarketContext {
             .expect("curve")
     };
     MarketContext::new()
-        .try_insert(curve("USD-OIS"))
+        .insert(curve("USD-OIS"))
         .expect("insert market curve")
-        .try_insert(curve("USD-REPO"))
+        .insert(curve("USD-REPO"))
         .expect("insert market curve")
 }
 
@@ -368,7 +368,7 @@ fn flat_ytm_market_uses_street_semiannual_compounding() {
         .build()
         .expect("base curve");
     let market = MarketContext::new()
-        .try_insert(base_curve)
+        .insert(base_curve)
         .expect("insert market curve");
 
     let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
@@ -427,7 +427,7 @@ fn flat_ytm_market_uses_bond_coupon_frequency() {
         .build()
         .expect("base curve");
     let market = MarketContext::new()
-        .try_insert(base_curve)
+        .insert(base_curve)
         .expect("insert market curve");
 
     let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
@@ -479,9 +479,9 @@ fn reprice_funding_cost_uses_repo_curve_when_configured() {
         .build()
         .expect("repo");
     let market = MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(repo)
+        .insert(repo)
         .expect("insert market curve");
 
     let mut warnings = Vec::new();

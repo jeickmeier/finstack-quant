@@ -103,7 +103,7 @@ fn market_context_snapshot_propagates_unstable_fx_revision_errors() {
         }
     }
 
-    let matrix = FxMatrix::try_with_config(
+    let matrix = FxMatrix::with_config(
         Arc::new(UpdatingSnapshotProvider(AtomicU64::new(0))),
         FxConfig::new(Some(Currency::USD)),
     )
@@ -283,13 +283,13 @@ fn market_context_roundtrip() {
     fx_provider
         .set_quotes(&[(Currency::USD, Currency::EUR, 1.1)])
         .expect("valid test quote");
-    let fx = FxMatrix::try_with_config(fx_provider, FxConfig::new(Some(Currency::USD)))
+    let fx = FxMatrix::with_config(fx_provider, FxConfig::new(Some(Currency::USD)))
         .expect("valid FxConfig");
 
     let ctx = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_dividends(dividends)
@@ -329,7 +329,7 @@ fn market_context_roundtrip_preserves_hierarchy() {
         .unwrap();
 
     let mut ctx = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     ctx.set_hierarchy(hierarchy);
 
@@ -359,7 +359,7 @@ fn market_context_requires_hierarchy_key_and_accepts_explicit_null() {
 
     let state = MarketContextState::try_from(
         &MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve"),
     )
     .expect("coherent market snapshot");
@@ -587,7 +587,7 @@ fn semantic_restore_fixture() -> MarketContextState {
         use finstack_quant_core::money::fx::CurrencyPair;
         FxDeltaVolSurface::builder(
             "EURUSD-DELTA-VOL",
-            CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("valid currency pair"),
+            CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid currency pair"),
         )
         .delta_convention(FxDeltaConvention::ForwardUnadjusted)
         .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -717,7 +717,7 @@ fn market_context_restore_reports_every_credit_index_reference_without_truncatio
 #[test]
 fn market_context_restore_uses_quote_only_fx_snapshot() {
     let fx_provider = Arc::new(SimpleFxProvider::new());
-    let fx = FxMatrix::try_with_config(fx_provider, FxConfig::new(Some(Currency::USD)))
+    let fx = FxMatrix::with_config(fx_provider, FxConfig::new(Some(Currency::USD)))
         .expect("valid FxConfig");
     fx.set_quotes(&[(Currency::USD, Currency::EUR, 1.10)])
         .expect("valid test quote");
@@ -853,15 +853,15 @@ fn market_context_state_is_deterministically_sorted_and_roundtrips_full_snapshot
     };
 
     let ctx = MarketContext::new()
-        .try_insert(discount_b)
+        .insert(discount_b)
         .expect("insert market curve")
-        .try_insert(discount_a)
+        .insert(discount_a)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
-        .try_insert(issuer2_haz)
+        .insert(issuer2_haz)
         .expect("insert market curve")
-        .try_insert(base_corr)
+        .insert(base_corr)
         .expect("insert market curve")
         .insert_credit_index("CDX", credit_index)
         .expect("canonical credit index")
@@ -1177,17 +1177,17 @@ fn market_context_state_roundtrip_hits_more_state_serde_lines() {
     };
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
-        .try_insert(haz)
+        .insert(haz)
         .expect("insert market curve")
-        .try_insert(issuer_haz)
+        .insert(issuer_haz)
         .expect("insert market curve")
-        .try_insert(inf)
+        .insert(inf)
         .expect("insert market curve")
-        .try_insert(bc)
+        .insert(bc)
         .expect("insert market curve")
         .insert_credit_index("CDX", credit_index)
         .expect("canonical credit index")
@@ -1342,7 +1342,7 @@ fn volatility_index_kind_is_carried_by_price_curve_snapshot() {
         .build()
         .unwrap();
     let context = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     assert_eq!(
         context.get_vol_index_curve("VIX").unwrap().kind(),
@@ -1392,7 +1392,7 @@ fn sample_fx_delta_surface() -> finstack_quant_core::market_data::surfaces::FxDe
     use finstack_quant_core::money::fx::CurrencyPair;
     FxDeltaVolSurface::builder(
         "EURUSD-DELTA-VOL",
-        CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -1431,7 +1431,7 @@ fn fx_delta_vol_surface_requires_paired_wings_on_deserialize() {
     use finstack_quant_core::money::fx::CurrencyPair;
     let surface = FxDeltaVolSurface::builder(
         "EURUSD",
-        CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -1467,7 +1467,7 @@ fn fx_delta_vol_surface_constructor_owns_wing_pairing() {
     let build = |rr: Option<Vec<f64>>, bf: Option<Vec<f64>>| {
         FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
             id: CurveId::new("EURUSD"),
-            pair: CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
             delta_convention: FxDeltaConvention::ForwardUnadjusted,
             atm_convention: FxAtmConvention::DeltaNeutralStraddle,
             butterfly_convention: FxButterflyConvention::Smile,
@@ -1520,7 +1520,7 @@ fn fx_delta_vol_surface_requires_pair_and_conventions_and_roundtrips_clock() {
     bad_pair["pair"] = serde_json::json!({"base": "EUR", "quote": "EUR"});
     assert!(serde_json::from_value::<FxDeltaVolSurface>(bad_pair).is_err());
 
-    let clock = VolatilityClock::try_new(
+    let clock = VolatilityClock::new(
         test_date(),
         DayCount::Act365F,
         DayCountContextState::default(),
@@ -1528,7 +1528,7 @@ fn fx_delta_vol_surface_requires_pair_and_conventions_and_roundtrips_clock() {
     .unwrap();
     let with_clock = FxDeltaVolSurface::builder(
         "EURUSD-CLOCK",
-        CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+        CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
     )
     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)

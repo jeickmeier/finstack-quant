@@ -23,7 +23,6 @@ const TBA_ASSUMPTIONS_SCHEMA: &str = "finstack_quant.tba_assumptions/1";
 
 static TBA_DEFAULTS: EmbeddedJsonRegistry<TbaAssumptions> = EmbeddedJsonRegistry::new(
     include_str!("../../data/assumptions/tba_assumptions.v1.json"),
-    None,
     "TBA assumptions",
 );
 
@@ -268,7 +267,7 @@ mod tests {
             .expect("valid curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -375,7 +374,7 @@ mod production_mortgage_audit {
         let settle = date!(2026 - 03 - 11);
         tba.settlement_date = Some(settle);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (40.0, 1.0)])

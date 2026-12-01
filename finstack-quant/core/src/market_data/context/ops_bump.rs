@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn ordered_bumps_compose_mixed_bucket_and_parallel_shocks_to_one_curve() {
         let context = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat("USD", as_of(), 0.05, crate::dates::DayCount::Act365F)
                     .expect("flat discount curve"),
             )
@@ -663,7 +663,7 @@ mod tests {
             .build()
             .expect("inflation curve");
         let context = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_inflation_index(index);
 
@@ -703,7 +703,7 @@ mod tests {
             .build()
             .expect("inflation curve");
         let bumped = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .bump([MarketBump::InflationCurve {
                 id: CurveId::new("US-CPI"),
@@ -731,7 +731,7 @@ mod tests {
             .build()
             .expect("inflation curve");
         let bumped = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .bump([MarketBump::InflationCurve {
                 id: CurveId::new("US-CPI"),
@@ -892,7 +892,7 @@ mod tests {
             .build()
             .expect("curve");
         let mut ctx = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
 
         let token = ctx
@@ -940,9 +940,9 @@ mod tests {
             .build()
             .expect("forward curve");
         let mut scratch = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve");
         let discount_before = scratch
             .get_discount("USD-OIS")
@@ -1018,7 +1018,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve");
         // Several missing ids in an order unrelated to their hash order; the
         // error must name the first one the caller passed, on every target.
@@ -1070,7 +1070,7 @@ mod tests {
         };
         let sabr = SabrParameterData::new(0.2, 0.5, 0.3, -0.2, None).expect("sabr");
         let cube = VolCube::from_grid("SHARED-ID", &[1.0], &[5.0], &[sabr], &[0.03]).expect("cube");
-        let pair = crate::money::fx::CurrencyPair::try_new(
+        let pair = crate::money::fx::CurrencyPair::new(
             crate::currency::Currency::EUR,
             crate::currency::Currency::USD,
         )
@@ -1101,7 +1101,7 @@ mod tests {
             .insert_surface(surface)
             .insert_vol_cube(cube)
             .insert_fx_delta_vol_surface(fx_delta)
-            .try_insert(curve)
+            .insert(curve)
             .expect("curve collection is distinct")
             .insert_price("SHARED-ID", MarketScalar::unitless(1.0).expect("1.0"))
             .insert_series(series);
@@ -1177,7 +1177,7 @@ mod tests {
 
         let sabr = SabrParameterData::new(0.2, 0.5, 0.3, -0.2, None).expect("sabr");
         let cube = VolCube::from_grid("CUBE-VOL", &[1.0], &[5.0], &[sabr], &[0.03]).expect("cube");
-        let pair = CurrencyPair::try_new(
+        let pair = CurrencyPair::new(
             crate::currency::Currency::EUR,
             crate::currency::Currency::USD,
         )
@@ -1272,9 +1272,9 @@ mod tests {
             .expect("credit index");
 
         let mut ctx = MarketContext::new()
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
-            .try_insert(corr)
+            .insert(corr)
             .expect("insert market curve")
             .insert_credit_index("CDX-IG", index)
             .expect("insert credit index");
@@ -1283,7 +1283,7 @@ mod tests {
             DiscountCurve::flat("CDX-HZD", as_of(), 0.03, crate::dates::DayCount::Act365F)
                 .expect("discount curve");
         let err = ctx
-            .try_insert_mut(replacement_discount)
+            .insert_mut(replacement_discount)
             .expect_err("replacing referenced hazard curve with discount curve must fail");
         assert!(err.to_string().contains("CDX-HZD"));
         assert!(ctx.get_hazard("CDX-HZD").is_ok());

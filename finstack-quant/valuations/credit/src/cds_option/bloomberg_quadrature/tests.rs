@@ -48,9 +48,9 @@ fn flat_hazard(id: &str, base: Date, recovery: f64, hazard_rate: f64) -> HazardC
 
 fn market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", as_of, 0.03))
+        .insert(flat_discount("USD-OIS", as_of, 0.03))
         .expect("insert market curve")
-        .try_insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
+        .insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
         .expect("insert market curve")
 }
 
@@ -205,9 +205,7 @@ fn index_front_end_protection_is_recomputed_on_bumped_curve() {
     let bumped_hazard = hazard
         .with_parallel_hazard_rate_bump_bp(1.0)
         .expect("bumped hazard");
-    let bumped_market = market
-        .try_insert(bumped_hazard)
-        .expect("insert market curve");
+    let bumped_market = market.insert(bumped_hazard).expect("insert market curve");
     let bumped_ctx = context_for(&option, &bumped_market, as_of, 0.30);
 
     assert!(
@@ -285,9 +283,9 @@ fn calibration_mean_is_option_type_invariant() {
 fn calibration_rejects_distressed_forward_spreads() {
     let as_of = date!(2025 - 01 - 01);
     let distressed_market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", as_of, 0.03))
+        .insert(flat_discount("USD-OIS", as_of, 0.03))
         .expect("insert market curve")
-        .try_insert(flat_hazard("HZ-SN", as_of, 0.4, 0.25))
+        .insert(flat_hazard("HZ-SN", as_of, 0.4, 0.25))
         .expect("insert market curve");
     let option = option(as_of, OptionType::Call, 100.0, 0.30);
     let ctx = context_for(&option, &distressed_market, as_of, 0.30);
@@ -792,9 +790,9 @@ fn price_strike_monotonicity_in_strike_and_spread() {
     let as_of = date!(2025 - 01 - 01);
     let mkt = market(as_of);
     let wider_spread_market = MarketContext::new()
-        .try_insert(flat_discount("USD-OIS", as_of, 0.03))
+        .insert(flat_discount("USD-OIS", as_of, 0.03))
         .expect("insert market curve")
-        .try_insert(flat_hazard("HZ-SN", as_of, 0.4, 0.03))
+        .insert(flat_hazard("HZ-SN", as_of, 0.4, 0.03))
         .expect("insert market curve");
     let vol = 0.40;
 
@@ -938,9 +936,9 @@ mod production_cds_option_audit {
     fn index_parity_contains_front_end_protection_once() {
         let as_of = date!(2025 - 01 - 01);
         let curves = MarketContext::new()
-            .try_insert(flat_discount("USD-OIS", as_of, 0.0))
+            .insert(flat_discount("USD-OIS", as_of, 0.0))
             .expect("insert market curve")
-            .try_insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
+            .insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
             .expect("insert market curve");
         let mut payer = option_with_coupon(as_of, OptionType::Call, 100.0, 100.0, 0.3);
         payer.underlying_is_index = true;
@@ -982,9 +980,9 @@ mod production_cds_option_audit {
     fn knockout_forward_excludes_pre_expiry_defaults() {
         let as_of = date!(2025 - 01 - 01);
         let curves = MarketContext::new()
-            .try_insert(flat_discount("USD-OIS", as_of, 0.0))
+            .insert(flat_discount("USD-OIS", as_of, 0.0))
             .expect("insert market curve")
-            .try_insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
+            .insert(flat_hazard("HZ-SN", as_of, 0.4, 0.02))
             .expect("insert market curve");
         let mut option = option_with_coupon(as_of, OptionType::Call, 100.0, 100.0, 0.3);
         option.knockout = true;

@@ -40,7 +40,7 @@ fn flat_curve(as_of: Date, rate: f64) -> DiscountCurve {
 
 fn test_market(as_of: Date, rate: f64) -> MarketContext {
     MarketContext::new()
-        .try_insert(flat_curve(as_of, rate))
+        .insert(flat_curve(as_of, rate))
         .expect("insert market curve")
 }
 

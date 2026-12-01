@@ -81,7 +81,7 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
     )
     .expect("ForwardCurve should succeed");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut builder = CashFlowSchedule::builder();
@@ -148,7 +148,7 @@ fn term_index_rate_is_invariant_to_payment_frequency() {
     )
     .expect("ForwardCurve should succeed");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut b = CashFlowSchedule::builder();
@@ -361,7 +361,7 @@ fn test_floating_rate_default_fallback_with_curve() {
     )
     .expect("ForwardCurve should succeed");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut b = CashFlowSchedule::builder();
@@ -475,7 +475,7 @@ fn make_flat_forward_market(
     let fwd = ForwardCurve::flat("USD-SOFR-3M", base, cont_rate, DayCount::Act360)
         .expect("Flat ForwardCurve should succeed");
     MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 
@@ -515,7 +515,7 @@ fn make_exact_quarterly_market(
     )
     .expect("Exact quarterly ForwardCurve should succeed");
     MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 
@@ -1284,7 +1284,7 @@ fn test_overnight_observation_shift_samples_pre_accrual_window() {
     )
     .expect("rising forward curve builds");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     // Zero spread so the emitted rate is exactly the compounded index rate.
@@ -1394,7 +1394,7 @@ fn test_overnight_lookback_samples_pre_accrual_rates() {
     )
     .expect("rising forward curve builds");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let arrears_spec = make_overnight_float_spec(
@@ -1610,7 +1610,7 @@ fn test_overnight_compounding_weekend_start_no_lost_days() {
     let friday = Date::from_calendar_date(2025, Month::January, 3).unwrap();
     let fwd = ForwardCurve::flat("USD-SOFR-ON", friday, 0.05, DayCount::Act360).unwrap();
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let make_spec = |business_day_convention| FloatingCouponSpec {
@@ -1721,7 +1721,7 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
     let cont_rate = 360.0 * (0.05_f64 / 360.0).ln_1p();
     let fwd = ForwardCurve::flat("USD-SOFR-ON", issue, cont_rate, DayCount::Act360).unwrap();
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let spec = FloatingCouponSpec {
@@ -1773,7 +1773,7 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
     let projected = b
         .build(Some(
             &MarketContext::new()
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("insert market curve"),
         ))
         .expect("Friday fixing can be projected from its base date");
@@ -1897,7 +1897,7 @@ fn test_overnight_sampling_uses_fixing_calendar() {
     )
     .expect("rising forward curve builds");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let build_with_fixing_cal = |fixing_calendar_id: Option<String>| {
@@ -1962,7 +1962,7 @@ fn make_exact_overnight_market_with_fixings(
         .expect("Exact overnight ForwardCurve should succeed");
     attach_fixings(
         MarketContext::new()
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve"),
         fixings,
     )
@@ -2633,7 +2633,7 @@ fn overnight_projection_is_invariant_to_the_curve_day_count_clock() {
         )
         .expect("same dated curve in either clock");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut spec = make_overnight_float_spec(
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },

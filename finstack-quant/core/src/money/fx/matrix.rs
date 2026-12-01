@@ -57,7 +57,7 @@ fn is_not_found(error: &crate::Error) -> bool {
 /// Note: `FxMatrix` cannot be directly serialized due to the trait object
 /// `Arc<dyn FxProvider>`. To persist FX state, use
 /// [`FxMatrix::get_serializable_state`] to extract the config and quotes, then
-/// recreate the matrix with [`FxMatrix::try_from_state`].
+/// recreate the matrix with [`FxMatrix::from_state`].
 ///
 /// # Thread Safety
 ///
@@ -92,7 +92,7 @@ impl FxMatrix {
     /// Create a new [`FxMatrix`] wrapping `provider` with an explicit routing
     /// choice (record CORE-CONVENTIONS-013 #5).
     ///
-    /// Retains 256 provider-observed quotes; use [`Self::try_with_config`]
+    /// Retains 256 provider-observed quotes; use [`Self::with_config`]
     /// for another capacity. Explicit quotes and pinned fixings start empty.
     ///
     /// # Arguments
@@ -188,7 +188,7 @@ impl FxMatrix {
     ///
     /// * `provider` - FX quote source consulted when no explicit or pinned quote answers the pair.
     /// * `config` - Explicit routing pivot (or `None`) and observed-quote cache capacity. Capacity must be greater than zero.
-    pub fn try_with_config(provider: Arc<dyn FxProvider>, config: FxConfig) -> crate::Result<Self> {
+    pub fn with_config(provider: Arc<dyn FxProvider>, config: FxConfig) -> crate::Result<Self> {
         let Some(capacity) = NonZeroUsize::new(config.cache_capacity) else {
             return Err(crate::Error::Validation(
                 "FxConfig.cache_capacity must be > 0".to_string(),
@@ -522,11 +522,11 @@ impl FxMatrix {
     /// identity pair or has a non-finite or non-positive rate, or a store
     /// repeats an ordered key (opposite orientations and different stores are
     /// distinct keys). Nothing is published on error.
-    pub fn try_from_state(state: &FxMatrixState) -> crate::Result<Self> {
+    pub fn from_state(state: &FxMatrixState) -> crate::Result<Self> {
         let provider = super::SimpleFxProvider::new();
         provider.set_quotes(&state.provider_quotes)?;
         provider.set_snapshot_pinned_quotes(&state.provider_pinned_quotes)?;
-        let matrix = Self::try_with_config(Arc::new(provider), state.config)?;
+        let matrix = Self::with_config(Arc::new(provider), state.config)?;
         matrix.set_quotes(&state.quotes)?;
         matrix.insert_pinned_batch(&state.pinned_quotes)?;
         Ok(matrix)
@@ -575,10 +575,10 @@ impl FxMatrix {
     pub fn with_bumped_rate(&self, reference: FxQuery, bump: f64) -> crate::Result<Self> {
         let shock = PairShock::new(reference.from, reference.to, bump)?;
         let state = self.get_serializable_state()?;
-        let baseline = Self::try_from_state(&state)?;
+        let baseline = Self::from_state(&state)?;
         let reference_rate = baseline.rate(reference)?.rate;
         shock.apply(reference.from, reference.to, reference_rate)?;
-        Self::try_from_state(&shock.shocked_state(&baseline, &state)?)
+        Self::from_state(&shock.shocked_state(&baseline, &state)?)
     }
 
     /// Derive `query` through `pivot` after the provider reported it missing.

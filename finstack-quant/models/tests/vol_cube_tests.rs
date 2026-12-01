@@ -1047,7 +1047,7 @@ fn vol_cube_materialization_retains_clock_and_rejects_incompatible_shifts() {
         materialize_cube_tenor_slice,
     };
 
-    let clock = VolatilityClock::try_new(
+    let clock = VolatilityClock::new(
         time::macros::date!(2025 - 01 - 01),
         DayCount::Act365F,
         Default::default(),

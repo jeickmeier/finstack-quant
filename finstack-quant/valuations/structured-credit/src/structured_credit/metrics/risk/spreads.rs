@@ -603,7 +603,7 @@ mod zspread_quote_tests {
         let deal = StructuredCredit::example().expect("example");
         let discount_curve_id = deal.discount_curve_id.clone();
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(discount_curve_id.as_str())
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (1.0, 0.95)])

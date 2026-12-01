@@ -1,8 +1,6 @@
 //! Tests for the surrounding crate component and its documented behavior.
 //!
-use finstack_quant_attribution::{
-    AttributionConfig, AttributionEnvelope, AttributionMethod, AttributionSpec,
-};
+use finstack_quant_attribution::{AttributionEnvelope, AttributionMethod, AttributionSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, create_date};
 use finstack_quant_core::market_data::context::MarketContextState;
@@ -57,23 +55,12 @@ fn spec_rejects_unknown_metrics() {
             market_t0: empty_market_state(),
             market_t1: empty_market_state(),
             options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0,
-                as_of_t1,
-                method: AttributionMethod::MetricsBased,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                config: Some(AttributionConfig {
-                    tolerance_abs: None,
-                    tolerance_pct: None,
-                    metrics: Some(vec!["dv01".to_string(), "unknown_metric".to_string()]),
-                    strict_validation: None,
-                    rounding_scale: None,
-                    rate_bump_bp: None,
-                    target_currency: None,
-                    execution_policy: None,
-                }),
-                full_cross_attribution: false,
+                metrics: Some(vec!["dv01".to_string(), "unknown_metric".to_string()]),
+                ..finstack_quant_attribution::AttributionOptions::new(
+                    as_of_t0,
+                    as_of_t1,
+                    AttributionMethod::MetricsBased,
+                )
             },
         },
     };
@@ -119,8 +106,11 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
     let second = serde_json::from_value(second_payload).unwrap();
     let prepare =
         |instrument| ParsedInstrument::from_instrument_json(instrument, None, None).unwrap();
+    let (market_t0, market_t1) = spec.inputs.evaluation_markets().unwrap();
     let batch = finstack_quant_attribution::attribute_pnl_many(
-        &spec.inputs,
+        &spec.inputs.options,
+        &market_t0,
+        &market_t1,
         vec![prepare(spec.instrument.clone()), prepare(second)],
     )
     .unwrap();
@@ -132,14 +122,21 @@ fn batch_shared_inputs_preserve_order_and_single_results() {
     );
     assert_eq!(batch[1].total_pnl, first.total_pnl);
     assert!(
-        finstack_quant_attribution::attribute_pnl_many(&spec.inputs, vec![])
-            .unwrap()
-            .is_empty()
+        finstack_quant_attribution::attribute_pnl_many(
+            &spec.inputs.options,
+            &market_t0,
+            &market_t1,
+            vec![]
+        )
+        .unwrap()
+        .is_empty()
     );
     spec.inputs.options.as_of_t1 = spec.inputs.options.as_of_t0 - time::Duration::days(1);
     assert!(
         finstack_quant_attribution::attribute_pnl_many(
-            &spec.inputs,
+            &spec.inputs.options,
+            &market_t0,
+            &market_t1,
             vec![prepare(spec.instrument)]
         )
         .is_err()

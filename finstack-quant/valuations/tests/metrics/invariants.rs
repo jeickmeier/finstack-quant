@@ -61,7 +61,7 @@ fn bucketed_dv01_uses_configured_bucket_grid() {
         .build()
         .expect("bond");
     let market = MarketContext::new()
-        .try_insert(build_discount_curve(0.04))
+        .insert(build_discount_curve(0.04))
         .expect("insert market curve");
     let pv = bond.value(&market, as_of).expect("pv");
     let mut cfg = FinstackConfig::default();
@@ -128,7 +128,7 @@ proptest! {
 
         // Build market
         let disc = build_discount_curve(flat_rate);
-        let market = MarketContext::new().try_insert(disc).expect("insert market curve");
+        let market = MarketContext::new().insert(disc).expect("insert market curve");
 
         // Compute metrics
         let metrics = vec![MetricId::Dv01, MetricId::BucketedDv01];
@@ -212,7 +212,7 @@ proptest! {
             .expect("Bond construction should succeed");
 
         let disc = build_discount_curve(flat_rate);
-        let market = MarketContext::new().try_insert(disc).expect("insert market curve");
+        let market = MarketContext::new().insert(disc).expect("insert market curve");
 
         let metrics = vec![MetricId::Dv01];
         let registry = finstack_quant_valuations::pricer::STANDARD.metrics();
@@ -287,7 +287,7 @@ mod mc_invariants {
             .unwrap();
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
             .insert_surface(vol_surface)
             .insert_price("SPOT", MarketScalar::unitless(spot).expect("valid scalar"))
@@ -515,8 +515,8 @@ mod cds_invariants {
             cds_with_recovery.protection_leg.recovery_rate = recovery;
 
             let market = MarketContext::new()
-                .try_insert(disc).expect("insert market curve")
-                .try_insert(hazard).expect("insert market curve");
+                .insert(disc).expect("insert market curve")
+                .insert(hazard).expect("insert market curve");
             let ps = metric_value(&cds_with_recovery, &market, as_of, MetricId::ParSpread);
             prop_assert!(
                 ps > 0.0,
@@ -561,12 +561,12 @@ mod cds_invariants {
             // directly comparable.
             let (disc_low, hazard_low) = build_test_curves(0.04, hazard_rate, 0.30);
             let market_low = MarketContext::new()
-                .try_insert(disc_low).expect("insert market curve")
-                .try_insert(hazard_low).expect("insert market curve");
+                .insert(disc_low).expect("insert market curve")
+                .insert(hazard_low).expect("insert market curve");
             let (disc_high, hazard_high) = build_test_curves(0.04, hazard_rate, 0.50);
             let market_high = MarketContext::new()
-                .try_insert(disc_high).expect("insert market curve")
-                .try_insert(hazard_high).expect("insert market curve");
+                .insert(disc_high).expect("insert market curve")
+                .insert(hazard_high).expect("insert market curve");
             let prot_low = metric_value(&cds_low, &market_low, as_of, MetricId::ProtectionLegPv);
             let prot_high =
                 metric_value(&cds_high_recovery, &market_high, as_of, MetricId::ProtectionLegPv);
@@ -613,7 +613,7 @@ mod cs01_invariants {
             .unwrap();
 
         let source = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
         let spread_bp = hazard_rate * 0.6 * 10_000.0;
         let hazard = crate::metrics::credit_support::calibrated_hazard_curve_with_pillars(
@@ -631,7 +631,7 @@ mod cs01_invariants {
         )
         .expect("hazard calibration should succeed");
 
-        source.try_insert(hazard).expect("insert market curve")
+        source.insert(hazard).expect("insert market curve")
     }
 
     proptest! {
@@ -762,9 +762,9 @@ mod cs_gamma_consistency {
             .unwrap();
 
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard_no_par)
+            .insert(hazard_no_par)
             .expect("insert market curve");
         let error = compute_metric_error(&cds, &market, as_of, MetricId::CsGamma);
         assert!(error.contains("calibration recipe"));
@@ -803,7 +803,7 @@ mod bucketed_cs01_invariants {
             .unwrap();
 
         let source = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
         let spread_bp = hazard_rate * 0.6 * 10_000.0;
         let hazard = crate::metrics::credit_support::calibrated_hazard_curve_with_pillars(
@@ -821,7 +821,7 @@ mod bucketed_cs01_invariants {
         )
         .expect("hazard calibration should succeed");
 
-        source.try_insert(hazard).expect("insert market curve")
+        source.insert(hazard).expect("insert market curve")
     }
 
     /// Test that bucketed CS01 values are consistent with parallel CS01.
@@ -901,7 +901,7 @@ mod additional_invariants {
         let as_of = date!(2025 - 01 - 01);
         let disc = build_discount_curve(0.04);
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
         let registry = finstack_quant_valuations::pricer::STANDARD.metrics();
 

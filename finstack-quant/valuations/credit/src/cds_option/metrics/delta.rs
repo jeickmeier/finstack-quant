@@ -194,5 +194,5 @@ pub(super) fn spread_bumped_market(
         deal_quote_override: None,
         action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bump_bp)),
     })?;
-    curves.clone().try_insert(bumped.as_ref().clone())
+    curves.clone().insert(bumped.as_ref().clone())
 }

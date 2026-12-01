@@ -7,8 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::credit::scoring::ScoringResult;
-
-use super::error::PdCalibrationError;
+use finstack_quant_core::{Error, Result};
 
 /// A master scale mapping continuous PDs to discrete rating grades.
 ///
@@ -41,9 +40,9 @@ struct MasterScaleWire {
 }
 
 impl TryFrom<MasterScaleWire> for MasterScale {
-    type Error = PdCalibrationError;
+    type Error = Error;
 
-    fn try_from(wire: MasterScaleWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: MasterScaleWire) -> Result<Self> {
         MasterScale::new(wire.grades)
     }
 }
@@ -87,38 +86,39 @@ impl MasterScale {
     ///
     /// # Errors
     ///
-    /// - [`PdCalibrationError::EmptyInput`] if grades are empty.
-    /// - [`PdCalibrationError::GradesNotSorted`] if grades are not in ascending order.
-    /// - [`PdCalibrationError::ValueOutOfRange`] if any PD value is invalid.
+    /// Returns [`Error::Validation`] if grades are empty, not ordered by
+    /// strictly ascending `upper_pd`, or contain any out-of-range PD value.
     ///
     /// # Arguments
     ///
     /// * `grades` - Ordered credit grades from strongest to weakest.
-    pub fn new(grades: Vec<MasterScaleGrade>) -> Result<Self, PdCalibrationError> {
+    pub fn new(grades: Vec<MasterScaleGrade>) -> Result<Self> {
         if grades.is_empty() {
-            return Err(PdCalibrationError::EmptyInput);
+            return Err(Error::Validation(
+                "empty input: at least one value is required".into(),
+            ));
         }
 
         for g in &grades {
             if g.upper_pd <= 0.0 || g.upper_pd > 1.0 || !g.upper_pd.is_finite() {
-                return Err(PdCalibrationError::ValueOutOfRange {
-                    value: g.upper_pd,
-                    min: 0.0,
-                    max: 1.0,
-                });
+                return Err(Error::Validation(format!(
+                    "value {} is outside [0, 1]",
+                    g.upper_pd
+                )));
             }
             if g.central_pd <= 0.0 || g.central_pd >= 1.0 || !g.central_pd.is_finite() {
-                return Err(PdCalibrationError::ValueOutOfRange {
-                    value: g.central_pd,
-                    min: 0.0,
-                    max: 1.0,
-                });
+                return Err(Error::Validation(format!(
+                    "value {} is outside [0, 1]",
+                    g.central_pd
+                )));
             }
         }
 
         for i in 1..grades.len() {
             if grades[i].upper_pd <= grades[i - 1].upper_pd {
-                return Err(PdCalibrationError::GradesNotSorted);
+                return Err(Error::Validation(
+                    "master scale grades must have ascending upper_pd values".into(),
+                ));
             }
         }
 
@@ -136,7 +136,7 @@ impl MasterScale {
     ///
     /// Returns the [`Self::map_pd`] error of the first PD that is non-finite
     /// or outside `[0, 1]`.
-    pub fn map_pds(&self, pds: &[f64]) -> Result<Vec<MasterScaleResult>, PdCalibrationError> {
+    pub fn map_pds(&self, pds: &[f64]) -> Result<Vec<MasterScaleResult>> {
         pds.iter().map(|pd| self.map_pd(*pd)).collect()
     }
 
@@ -147,24 +147,21 @@ impl MasterScale {
     ///
     /// # Errors
     ///
-    /// Returns [`PdCalibrationError::NonFiniteValue`] if `pd` is NaN or
-    /// infinite, and [`PdCalibrationError::ValueOutOfRange`] if `pd` lies
-    /// outside `[0, 1]` (a sign error or a percent/decimal mix-up such as
-    /// `5.0` for 5% is rejected instead of silently clamping to an end band).
+    /// Returns [`Error::Validation`] if `pd` is NaN, infinite, or outside
+    /// `[0, 1]` (a sign error or a percent/decimal mix-up such as `5.0` for
+    /// 5% is rejected instead of silently clamping to an end band).
     ///
     /// # Arguments
     ///
     /// * `pd` - Default probability represented as a decimal in the closed unit interval.
-    pub fn map_pd(&self, pd: f64) -> Result<MasterScaleResult, PdCalibrationError> {
+    pub fn map_pd(&self, pd: f64) -> Result<MasterScaleResult> {
         if !pd.is_finite() {
-            return Err(PdCalibrationError::NonFiniteValue { value: pd });
+            return Err(Error::Validation(format!(
+                "non-finite value encountered: {pd}"
+            )));
         }
         if !(0.0..=1.0).contains(&pd) {
-            return Err(PdCalibrationError::ValueOutOfRange {
-                value: pd,
-                min: 0.0,
-                max: 1.0,
-            });
+            return Err(Error::Validation(format!("value {pd} is outside [0, 1]")));
         }
         for (i, grade) in self.grades.iter().enumerate() {
             if pd <= grade.upper_pd {
@@ -191,18 +188,15 @@ impl MasterScale {
     ///
     /// # Errors
     ///
-    /// Returns [`PdCalibrationError::MissingImpliedPd`] when the scoring model
-    /// has no native or explicitly calibrated probability, or
-    /// [`PdCalibrationError::NonFiniteValue`] when it is non-finite.
-    pub fn map_score(
-        &self,
-        result: &ScoringResult,
-    ) -> Result<MasterScaleResult, PdCalibrationError> {
-        self.map_pd(
-            result
-                .implied_pd
-                .ok_or(PdCalibrationError::MissingImpliedPd)?,
-        )
+    /// Returns [`Error::Validation`] when the scoring model has no native or
+    /// explicitly calibrated probability, or when the probability is non-finite
+    /// or outside `[0, 1]`.
+    pub fn map_score(&self, result: &ScoringResult) -> Result<MasterScaleResult> {
+        self.map_pd(result.implied_pd.ok_or_else(|| {
+            Error::Validation(
+                "scoring result has no implied PD; request an explicit calibration first".into(),
+            )
+        })?)
     }
 
     /// Load the registry-selected default PD-band calibration.

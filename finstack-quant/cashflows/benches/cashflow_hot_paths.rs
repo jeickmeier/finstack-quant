@@ -24,9 +24,7 @@ use finstack_quant_cashflows::aggregation::{
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingLegCompounding, Notional, merge_cashflow_schedules,
 };
-use finstack_quant_cashflows::{
-    DatedFlowJson, build_cashflow_schedule_json, dated_flows_json, validate_cashflow_schedule_json,
-};
+use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
@@ -83,7 +81,7 @@ fn bench_pv_by_period_credit(c: &mut Criterion) {
                     .build()
                     .unwrap();
                 let market = fixtures::make_discount_market(base)
-                    .try_insert(hazard)
+                    .insert(hazard)
                     .expect("insert market curve");
                 let disc_id = CurveId::from("USD-OIS");
                 let credit_id = CurveId::from("BENCH-CREDIT");
@@ -487,53 +485,61 @@ fn bench_build_structured(c: &mut Criterion) {
 fn bench_json_bridge(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_json_bridge");
     group.bench_function("build_5y_q", |b| {
-        let spec = fixtures::five_year_fixed_json();
-        let preflight = build_cashflow_schedule_json(spec, None, None).unwrap();
-        let parsed: CashFlowSchedule = serde_json::from_str(&preflight).unwrap();
-        checks::fixed_bullet(&parsed, fixtures::base_date(), 5, 20, true);
-        drop(parsed);
+        let spec_json = fixtures::five_year_fixed_json();
+        let preflight = serde_json::from_str::<CashflowScheduleBuildSpec>(spec_json)
+            .unwrap()
+            .build(None, None)
+            .unwrap();
+        checks::fixed_bullet(&preflight, fixtures::base_date(), 5, 20, true);
         drop(preflight);
         b.iter(|| {
-            black_box(
-                build_cashflow_schedule_json(black_box(spec), None, None)
-                    .expect("valid JSON schedule build"),
-            )
+            let spec: CashflowScheduleBuildSpec =
+                serde_json::from_str(black_box(spec_json)).expect("valid JSON spec");
+            black_box(spec.build(None, None).expect("valid JSON schedule build"))
         });
     });
     group.bench_function("validate_5y_q", |b| {
-        let schedule_json =
-            build_cashflow_schedule_json(fixtures::five_year_fixed_json(), None, None).unwrap();
-        let canonical = validate_cashflow_schedule_json(&schedule_json).unwrap();
-        assert_eq!(canonical, schedule_json);
-        let parsed: CashFlowSchedule = serde_json::from_str(&canonical).unwrap();
+        let schedule =
+            serde_json::from_str::<CashflowScheduleBuildSpec>(fixtures::five_year_fixed_json())
+                .unwrap()
+                .build(None, None)
+                .unwrap();
+        let schedule_json = serde_json::to_string(&schedule).unwrap();
+        let parsed: CashFlowSchedule = serde_json::from_str(&schedule_json).unwrap();
+        parsed.validate().unwrap();
         checks::fixed_bullet(&parsed, fixtures::base_date(), 5, 20, true);
         drop(parsed);
-        drop(canonical);
         b.iter(|| {
-            black_box(
-                validate_cashflow_schedule_json(black_box(&schedule_json))
-                    .expect("valid JSON schedule canonicalization"),
-            )
+            let parsed: CashFlowSchedule =
+                serde_json::from_str(black_box(&schedule_json)).expect("valid JSON schedule");
+            parsed.validate().expect("valid schedule");
+            black_box(serde_json::to_string(&parsed).expect("serialize"))
         });
     });
     group.bench_function("dated_flows_5y_q", |b| {
-        let schedule_json =
-            build_cashflow_schedule_json(fixtures::five_year_fixed_json(), None, None).unwrap();
-        let schedule: CashFlowSchedule = serde_json::from_str(&schedule_json).unwrap();
+        let schedule =
+            serde_json::from_str::<CashflowScheduleBuildSpec>(fixtures::five_year_fixed_json())
+                .unwrap()
+                .build(None, None)
+                .unwrap();
         checks::fixed_bullet(&schedule, fixtures::base_date(), 5, 20, true);
-        let preflight = dated_flows_json(&schedule_json).unwrap();
-        let parsed: Vec<DatedFlowJson> = serde_json::from_str(&preflight).unwrap();
-        assert_eq!(parsed.len(), 22);
-        for (row, flow) in parsed.iter().zip(schedule.get_flows()) {
+        let preflight: Vec<DatedFlowJson> = schedule
+            .dated_flows()
+            .unwrap()
+            .into_iter()
+            .map(DatedFlowJson::from)
+            .collect();
+        assert_eq!(preflight.len(), 22);
+        for (row, flow) in preflight.iter().zip(schedule.get_flows()) {
             assert_eq!((row.date, row.amount), (flow.get_date(), flow.get_amount()));
             assert_eq!(row.amount.currency(), Currency::USD);
         }
-        drop(parsed);
-        drop(schedule);
         drop(preflight);
         b.iter(|| {
             black_box(
-                dated_flows_json(black_box(&schedule_json)).expect("valid JSON cash extraction"),
+                black_box(&schedule)
+                    .dated_flows()
+                    .expect("valid dated flows"),
             )
         });
     });

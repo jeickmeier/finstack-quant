@@ -691,9 +691,9 @@ mod prepared_cds_tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()?;
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(hazard.clone())
+            .insert(hazard.clone())
             .expect("insert market curve");
         Ok((market, hazard))
     }
@@ -720,7 +720,7 @@ mod prepared_cds_tests {
 
         let bumped_hazard = hazard.with_parallel_hazard_rate_bump_bp(1.0)?;
         let mut bumped_market = market.clone();
-        bumped_market.try_insert_mut(bumped_hazard.clone())?;
+        bumped_market.insert_mut(bumped_hazard.clone())?;
         let bumped_cached = cache.price(&bumped_hazard)?;
         let bumped_full = cds.value(&bumped_market, as_of)?.amount();
         assert_npv_matches(bumped_cached, bumped_full, "bumped hazard");
@@ -809,7 +809,7 @@ mod prepared_cds_tests {
                     .build()?;
                 let changed = market
                     .clone()
-                    .try_insert(replacement)
+                    .insert(replacement)
                     .expect("insert market curve");
                 assert_eq!(prepared.price(&hazard)?.to_bits(), original.to_bits());
                 assert!(
@@ -828,7 +828,7 @@ mod prepared_cds_tests {
         let cds = create_test_cds(CdsValuationConvention::IsdaDirty)?;
         let discount = market.get_discount("USD-OIS")?;
         let discount_only = MarketContext::new()
-            .try_insert(discount.as_ref().clone())
+            .insert(discount.as_ref().clone())
             .expect("insert market curve");
         let prepared = PreparedCds::new(&cds, &discount_only, date!(2025 - 02 - 15))?;
         assert!(prepared.price(&hazard)?.is_finite());
@@ -1004,7 +1004,7 @@ mod prepared_cds_tests {
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()?;
             let market = MarketContext::new()
-                .try_insert(discount.clone())
+                .insert(discount.clone())
                 .expect("insert market curve");
             for delay in [0, 3, 7] {
                 let mut cds = create_test_cds(CdsValuationConvention::BloombergCdswClean)?;
@@ -1156,9 +1156,9 @@ mod cds_review_regression_tests {
                         expected,
                     );
                     let market = MarketContext::new()
-                        .try_insert(disc.clone())
+                        .insert(disc.clone())
                         .expect("insert market curve")
-                        .try_insert(surv.clone())
+                        .insert(surv.clone())
                         .expect("insert market curve");
                     let cached = PreparedCds::new(&cds, &market, as_of)?.price(&surv)?;
                     close(cached, -expected);
@@ -1216,9 +1216,9 @@ mod cds_review_regression_tests {
                 );
                 close(npv_full(&cds, &disc, &surv, as_of)?, -expected_premium);
                 let market = MarketContext::new()
-                    .try_insert(disc)
+                    .insert(disc)
                     .expect("insert market curve")
-                    .try_insert(surv.clone())
+                    .insert(surv.clone())
                     .expect("insert market curve");
                 close(
                     PreparedCds::new(&cds, &market, as_of)?.price(&surv)?,
@@ -1269,9 +1269,9 @@ mod cds_review_regression_tests {
                 let npv = npv_full(&cds, &disc, &surv, as_of)?;
                 close(npv, expected_protection - expected_premium + accrued);
                 let market = MarketContext::new()
-                    .try_insert(disc.clone())
+                    .insert(disc.clone())
                     .expect("insert market curve")
-                    .try_insert(surv.clone())
+                    .insert(surv.clone())
                     .expect("insert market curve");
                 close(PreparedCds::new(&cds, &market, as_of)?.price(&surv)?, npv);
                 values.push(npv);

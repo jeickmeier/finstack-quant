@@ -14,7 +14,7 @@ use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFd
 /// Register FX variance swap metrics with the registry.
 pub(crate) fn register_fx_variance_swap_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
@@ -234,9 +234,9 @@ mod expected_variance_tests {
             .build()
             .expect("surface");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("insert market curve")
-            .try_insert(eur)
+            .insert(eur)
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(Arc::new(provider), None))
             .insert_series(series)

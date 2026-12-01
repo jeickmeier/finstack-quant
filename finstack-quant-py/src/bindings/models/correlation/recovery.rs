@@ -91,8 +91,8 @@ wire_methods!(
     frozen
 )]
 pub struct PyRecoveryModel {
-    /// Boxed trait object.
-    pub(crate) inner: Box<dyn RecoveryModel + Send + Sync>,
+    /// Concrete recovery model enum.
+    pub(crate) inner: RecoveryModel,
 }
 
 #[pymethods]

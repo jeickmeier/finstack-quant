@@ -126,9 +126,7 @@ fn test_coupon_amounts_reflect_inflation_adjustment() {
             ])
             .build()
             .unwrap();
-    ctx = ctx
-        .try_insert(inflation_curve)
-        .expect("insert market curve");
+    ctx = ctx.insert(inflation_curve).expect("insert market curve");
 
     let as_of = d(2024, 1, 1);
 

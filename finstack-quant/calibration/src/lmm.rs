@@ -302,35 +302,6 @@ pub fn calibrate_bermudan_lmm_base_vol(
     })
 }
 
-/// Parse a canonical instrument envelope and calibrate the Bermudan LMM loading scale.
-///
-/// The envelope must contain a `bermudan_swaption` payload. Host bindings
-/// extract only the market and valuation date; this function owns the
-/// instrument parse and kind check.
-///
-/// # Arguments
-///
-/// * `instrument_json` - Canonical instrument envelope JSON. The payload
-///   `type` must be `bermudan_swaption`; any other instrument type is
-///   rejected at parse (see [`BermudanSwaption::from_envelope_json`]).
-/// * `market` - Immutable market containing discount/projection curves and the
-///   Black-lognormal swaption volatility surface.
-/// * `as_of` - Calibration date used for curve and expiry year fractions;
-///   exercise dates on or before this date are excluded from calibration.
-///
-/// # Errors
-///
-/// Returns an error if `instrument_json` is malformed, exceeds the instrument
-/// size cap, is not a Bermudan swaption, or the typed calibration fails.
-pub fn calibrate_bermudan_lmm_base_vol_from_json(
-    instrument_json: &str,
-    market: &MarketContext,
-    as_of: Date,
-) -> Result<f64> {
-    let swaption = BermudanSwaption::from_envelope_json(instrument_json)?;
-    calibrate_bermudan_lmm_base_vol(&swaption, market, as_of)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,7 +438,7 @@ mod tests {
     fn public_helper_produces_positive_finite_override() {
         let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
         let market = MarketContext::new()
-            .try_insert(test_discount_curve(as_of, "D"))
+            .insert(test_discount_curve(as_of, "D"))
             .expect("insert market curve")
             .insert_surface(test_surface());
         let base_vol = calibrate_bermudan_lmm_base_vol(&test_swaption(), &market, as_of)
@@ -518,15 +489,11 @@ mod tests {
             .build()
             .expect("Black surface");
         let market = MarketContext::new()
-            .try_insert(curve.clone())
+            .insert(curve.clone())
             .expect("insert market curve")
             .insert_surface(surface);
-        let base_vol = calibrate_bermudan_lmm_base_vol_from_json(
-            &bermudan_envelope_json(swaption.clone()),
-            &market,
-            as_of,
-        )
-        .expect("one-forward calibration");
+        let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
+            .expect("one-forward calibration");
         let params =
             BermudanSwaptionLmmPricer::build_lmm_params(&swaption, &curve, as_of, base_vol)
                 .expect("one-forward structure");
@@ -583,15 +550,11 @@ mod tests {
         ] {
             let curve = test_discount_curve(as_of, "D");
             let market = MarketContext::new()
-                .try_insert(curve.clone())
+                .insert(curve.clone())
                 .expect("insert market curve")
                 .insert_surface(test_surface());
-            let base_vol = calibrate_bermudan_lmm_base_vol_from_json(
-                &bermudan_envelope_json(swaption.clone()),
-                &market,
-                as_of,
-            )
-            .expect("remaining-exercise calibration");
+            let base_vol = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
+                .expect("remaining-exercise calibration");
             let params =
                 BermudanSwaptionLmmPricer::build_lmm_params(&swaption, &curve, as_of, base_vol)
                     .expect("remaining-exercise model");
@@ -628,7 +591,7 @@ mod tests {
             .last()
             .expect("last exercise");
         let market = MarketContext::new()
-            .try_insert(test_discount_curve(as_of, "D"))
+            .insert(test_discount_curve(as_of, "D"))
             .expect("insert market curve");
         let error = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
             .expect_err("no remaining option to calibrate")
@@ -643,7 +606,7 @@ mod tests {
     fn calibration_rejects_overnight_compounding_before_surface_lookup() {
         let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
         let market = MarketContext::new()
-            .try_insert(test_discount_curve(as_of, "USD-OIS"))
+            .insert(test_discount_curve(as_of, "USD-OIS"))
             .expect("insert market curve");
         let mut swaption = test_swaption();
         swaption.underlying_fixed_leg.discount_curve_id = "USD-OIS".into();
@@ -677,24 +640,21 @@ mod tests {
     fn from_json_matches_typed_helper() {
         let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
         let market = MarketContext::new()
-            .try_insert(test_discount_curve(as_of, "D"))
+            .insert(test_discount_curve(as_of, "D"))
             .expect("insert market curve")
             .insert_surface(test_surface());
         let swaption = test_swaption();
         let typed = calibrate_bermudan_lmm_base_vol(&swaption, &market, as_of)
             .expect("typed LMM base-vol calibration");
-        let from_json = calibrate_bermudan_lmm_base_vol_from_json(
-            &bermudan_envelope_json(swaption),
-            &market,
-            as_of,
-        )
-        .expect("JSON LMM base-vol calibration");
+        let parsed = BermudanSwaption::from_envelope_json(&bermudan_envelope_json(swaption))
+            .expect("parse Bermudan envelope");
+        let from_json = calibrate_bermudan_lmm_base_vol(&parsed, &market, as_of)
+            .expect("JSON LMM base-vol calibration");
         assert_eq!(typed, from_json);
     }
 
     #[test]
     fn from_json_rejects_non_bermudan_instrument() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
         let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
             "TEST-BOND",
             Money::from((1_000_000_i64, Currency::USD)),
@@ -709,7 +669,7 @@ mod tests {
             finstack_quant_valuations::instruments::json_loader::InstrumentJson::Bond(bond),
         );
         let json = serde_json::to_string(&envelope).expect("serialize bond envelope");
-        let err = calibrate_bermudan_lmm_base_vol_from_json(&json, &MarketContext::new(), as_of)
+        let err = BermudanSwaption::from_envelope_json(&json)
             .expect_err("non-Bermudan instrument must be rejected");
         let msg = err.to_string();
         assert!(
@@ -723,7 +683,7 @@ mod tests {
         let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
         let curve = test_discount_curve(as_of, "D");
         let calibration_market = MarketContext::new()
-            .try_insert(curve.clone())
+            .insert(curve.clone())
             .expect("insert market curve")
             .insert_surface(test_surface());
         let mut swaption = test_swaption();
@@ -735,7 +695,7 @@ mod tests {
             .lmm_base_vol = Some(base_vol);
 
         let pricing_market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
             num_paths: 32,
@@ -753,7 +713,7 @@ mod tests {
     fn pricing_rejects_missing_or_invalid_override_before_surface_lookup() {
         let as_of = Date::from_calendar_date(2025, Month::January, 17).expect("as of");
         let market = MarketContext::new()
-            .try_insert(test_discount_curve(as_of, "D"))
+            .insert(test_discount_curve(as_of, "D"))
             .expect("insert market curve");
         let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
             num_paths: 8,

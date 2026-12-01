@@ -51,10 +51,7 @@ fn cdx_ig_46_linked_spot_cds_reconciliation() {
         None,
     )
     .expect("replay index quote");
-    let bumped_market = market
-        .clone()
-        .try_insert(bumped)
-        .expect("insert bumped hazard");
+    let bumped_market = market.clone().insert(bumped).expect("insert bumped hazard");
     let spread_dv01 = cds.value_raw(&bumped_market, as_of).expect("bumped CDS PV") - clean_pv;
     assert!(
         (spread_dv01 / 46_963.21 - 1.0).abs() < 0.01,

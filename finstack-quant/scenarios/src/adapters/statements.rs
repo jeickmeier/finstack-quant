@@ -309,7 +309,7 @@ mod tests {
             .into_periods();
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods.clone(),
             )
@@ -370,9 +370,9 @@ mod tests {
             .expect("end");
         let log_growth = -forward.df_between_dates(start, end).expect("growth").ln();
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve");
         let mut binding = RateBindingSpec {
             node_id: "rate".into(),

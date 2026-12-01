@@ -1,7 +1,7 @@
 //! Shared types for academic credit scoring models.
 
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 /// Result from any academic scoring model.
 ///
@@ -45,46 +45,13 @@ pub enum ScoringZone {
     Distress,
 }
 
-/// Errors from credit scoring model computation.
-#[derive(Debug, Clone, PartialEq, Error, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum CreditScoringError {
-    /// An input ratio is NaN or infinite.
-    #[error("input field '{field}' is not finite: {value}")]
-    NonFiniteInput {
-        /// Name of the offending field.
-        field: &'static str,
-        /// The non-finite value.
-        value: f64,
-    },
-
-    /// A binary indicator was not exactly zero or one.
-    #[error("input field '{field}' must be exactly 0 or 1, got {value}")]
-    InvalidBinaryIndicator {
-        /// Name of the offending field.
-        field: &'static str,
-        /// The invalid indicator.
-        value: f64,
-    },
-}
-
-impl CreditScoringError {
-    /// Classify this error for host-language exception mapping.
-    ///
-    /// Every variant rejects a caller-supplied financial ratio or indicator,
-    /// so the kind is always validation.
-    #[must_use]
-    pub fn kind(&self) -> finstack_quant_core::ErrorKind {
-        finstack_quant_core::ErrorKind::Validation
-    }
-}
-
-/// Validate that a value is finite, returning `CreditScoringError::NonFiniteInput` if not.
-pub(crate) fn check_finite(field: &'static str, value: f64) -> Result<(), CreditScoringError> {
+/// Validate that a value is finite, returning [`Error::Validation`] if not.
+pub(crate) fn check_finite(field: &'static str, value: f64) -> Result<()> {
     if value.is_finite() {
         Ok(())
     } else {
-        Err(CreditScoringError::NonFiniteInput { field, value })
+        Err(Error::Validation(format!(
+            "input field '{field}' is not finite: {value}"
+        )))
     }
 }

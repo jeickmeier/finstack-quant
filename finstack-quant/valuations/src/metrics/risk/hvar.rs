@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::VarConfig;
 use super::var_calculator::{VarResult, calculate_var_with_dispatch};
 use crate::metrics::{
-    MetricCalculator, MetricContext, MetricId, MetricRegistry, MetricRegistryError,
+    DuplicateMetricRegistration, MetricCalculator, MetricContext, MetricId, MetricRegistry,
 };
 use finstack_quant_core::Result;
 
@@ -48,23 +48,8 @@ fn cache_var_diagnostics(context: &mut MetricContext, result: &VarResult) {
 /// This calculator integrates Historical VaR into the standard metrics
 /// framework. It requires a `MarketHistory` to be provided at the pricing
 /// boundary (see [`crate::instruments::Instrument::price_with_metrics`]).
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_valuations::metrics::{MetricId, MetricRegistry};
-/// use finstack_quant_valuations::metrics::risk::GenericHVar;
-/// use std::sync::Arc;
-///
-/// // Configuration comes from PricingOptions metric overrides (95% by default).
-/// let var_calc = GenericHVar;
-///
-/// // Register in metric registry
-/// let mut registry = MetricRegistry::new();
-/// registry.register_metric(MetricId::HVar, Arc::new(var_calc), &[]);
-/// ```
 #[derive(Debug, Clone, Copy, Default)]
-pub struct GenericHVar;
+pub(crate) struct GenericHVar;
 
 impl MetricCalculator for GenericHVar {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
@@ -100,7 +85,7 @@ impl MetricCalculator for GenericHVar {
 ///   computed first will populate the other in `context.computed` so the second computation
 ///   will be skipped by the registry (deterministic and avoids duplicated repricing).
 #[derive(Debug, Clone, Copy, Default)]
-pub struct GenericExpectedShortfall;
+pub(crate) struct GenericExpectedShortfall;
 
 impl MetricCalculator for GenericExpectedShortfall {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
@@ -124,7 +109,7 @@ impl MetricCalculator for GenericExpectedShortfall {
 /// Register the historical VaR and expected-shortfall calculators into `registry`.
 pub(crate) fn register_risk_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), MetricRegistryError> {
+) -> std::result::Result<(), DuplicateMetricRegistration> {
     registry.register_metric(MetricId::HVar, Arc::new(GenericHVar), &[])?;
     registry.register_metric(
         MetricId::ExpectedShortfall,

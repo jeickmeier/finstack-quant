@@ -103,11 +103,11 @@ mod tests {
             .unwrap();
 
         MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve")
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve")
-            .try_insert(hazard_curve)
+            .insert(hazard_curve)
             .expect("insert market curve")
             .insert_series(
                 ScalarTimeSeries::new(

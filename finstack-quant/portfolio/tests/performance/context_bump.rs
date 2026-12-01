@@ -11,7 +11,7 @@ use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_factor::{
     BumpSizeConfig, FactorDefinition, FactorId, FactorType, MarketMapping,
 };
-use finstack_quant_portfolio::sensitivity::{DeltaBasedEngine, FactorSensitivityEngine};
+use finstack_quant_portfolio::sensitivity::DeltaBasedEngine;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use serde_json::{Value, json};

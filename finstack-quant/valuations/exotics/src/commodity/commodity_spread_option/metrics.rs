@@ -144,7 +144,7 @@ impl MetricCalculator for SpreadVegaCalculator {
 /// Register commodity spread option metrics with the registry.
 pub(crate) fn register_commodity_spread_option_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: InstrumentType::CommoditySpreadOption,
@@ -235,11 +235,11 @@ mod tests {
         )
         .expect("v2");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("disc")
-            .try_insert(p1)
+            .insert(p1)
             .expect("p1")
-            .try_insert(p2)
+            .insert(p2)
             .expect("p2")
             .insert_surface(low_vol)
             .insert_surface(v2);

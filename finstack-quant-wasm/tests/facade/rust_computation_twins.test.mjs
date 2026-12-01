@@ -947,11 +947,6 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
 test('attributeReturnContribution runs the Rust return-contribution engine', () => {
   const spec = { as_of: '2026-01-02', positions: [{ id: 'A', market_value: 100.0, return: 0.02 }] };
   assert.equal(attribution.attributeReturnContribution(spec).portfolio_return, 0.02);
-  assert.equal(
-    JSON.parse(attribution.attributeReturnContributionJson(spec)).portfolio_return,
-    0.02
-  );
-  assert.equal(typeof attribution.validateReturnContributionJson(JSON.stringify(spec)), 'string');
   assert.throws(
     () => attribution.attributeReturnContribution({ as_of: '2026-01-02', positions: [] }),
     (e) => e.kind === 'validation'

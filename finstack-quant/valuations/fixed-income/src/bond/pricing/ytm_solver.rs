@@ -9,9 +9,9 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::money::Money;
 
-use super::quote_conversions::{
-    YieldCompounding, bond_flow_times, flow_times, price_from_ytm_timed,
-};
+#[cfg(test)]
+use super::quote_conversions::flow_times;
+use super::quote_conversions::{YieldCompounding, bond_flow_times, price_from_ytm_timed};
 
 /// Specification for yield-to-maturity calculations
 #[derive(Debug, Clone, Copy)]
@@ -156,7 +156,8 @@ fn initial_guess(
 /// # Returns
 ///
 /// Yield to maturity as decimal.
-pub fn solve_ytm(
+#[cfg(test)]
+pub(crate) fn solve_ytm(
     cashflows: &[(Date, Money)],
     as_of: Date,
     target_price: Money,
@@ -221,7 +222,7 @@ mod tests {
         let notional = Money::from((1000_i64, Currency::USD));
         let frequency = Tenor::semi_annual();
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("ACT365L-DISC")
                     .base_date(issue)
                     .knots([(0.0, 1.0), (3.0, 0.88)])
@@ -232,7 +233,7 @@ mod tests {
                     .expect("discount curve"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat(
                     "ACT365L-FWD",
                     issue,

@@ -347,7 +347,7 @@ mod tests {
     }
 
     fn fx_pair() -> CurrencyPair {
-        CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("valid pair")
+        CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair")
     }
 
     fn flat_fx_delta_surface(clock: Option<VolatilityClock>) -> FxDeltaVolSurface {
@@ -386,7 +386,7 @@ mod tests {
             .is_err()
         );
 
-        let wrong_ref_clock = VolatilityClock::try_new(
+        let wrong_ref_clock = VolatilityClock::new(
             date!(2025 - 01 - 03),
             DayCount::Act365F,
             DayCountContextState::default(),
@@ -410,11 +410,11 @@ mod tests {
         );
 
         let good_clock =
-            VolatilityClock::try_new(as_of, DayCount::Act365F, DayCountContextState::default())
+            VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
                 .expect("clock");
         let reversed_surface = FxDeltaVolSurface::builder(
             "EURUSD-DELTA",
-            CurrencyPair::try_new(Currency::USD, Currency::EUR).expect("pair"),
+            CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair"),
         )
         .delta_convention(FxDeltaConvention::ForwardUnadjusted)
         .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -447,9 +447,8 @@ mod tests {
     fn fx_sigma_applies_variance_bridge_and_override_skips_unused_fx_delta_surface() {
         let as_of = date!(2025 - 01 - 02);
         let expiry = date!(2025 - 02 - 01); // 30 days
-        let clock =
-            VolatilityClock::try_new(as_of, DayCount::Act365F, DayCountContextState::default())
-                .expect("clock");
+        let clock = VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
+            .expect("clock");
         let surface = flat_fx_delta_surface(Some(clock));
         let market = MarketContext::new().insert_fx_delta_vol_surface(surface);
 
@@ -481,7 +480,7 @@ mod tests {
             overrides: &overrides,
             curves: &market_clockless,
             vol_surface_id: "EURUSD-DELTA",
-            pair: CurrencyPair::try_new(Currency::USD, Currency::EUR).expect("pair"),
+            pair: CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair"),
             as_of,
             expiry,
             model_time,
@@ -496,10 +495,10 @@ mod tests {
     fn clocked_vol_surface_validates_as_of_and_applies_variance_bridge() {
         let as_of = date!(2025 - 01 - 02);
         let expiry = date!(2025 - 02 - 01); // 30 days
-        let pair = CurrencyPair::try_new(Currency::USD, Currency::EUR).expect("pair");
+        let pair = CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair");
         let model_time = 30.0 / 360.0;
 
-        let wrong_clock = VolatilityClock::try_new(
+        let wrong_clock = VolatilityClock::new(
             date!(2025 - 01 - 01),
             DayCount::Act365F,
             DayCountContextState::default(),
@@ -530,7 +529,7 @@ mod tests {
         assert!(err.to_string().contains("reference_date"));
 
         let matching_clock =
-            VolatilityClock::try_new(as_of, DayCount::Act365F, DayCountContextState::default())
+            VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
                 .expect("clock");
         let clocked = VolSurface::builder("EURUSD-VOL")
             .expiries(&[30.0 / 365.0])

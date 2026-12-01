@@ -37,7 +37,7 @@ pub(super) fn undrawn_at(facility: &RevolvingCredit, as_of: Date, drawn: f64) ->
 /// facility-specific metrics (utilization rate, available capacity, weighted average cost).
 pub(crate) fn register_revolving_credit_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,

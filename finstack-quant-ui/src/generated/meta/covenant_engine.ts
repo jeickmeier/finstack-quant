@@ -3,7 +3,7 @@ export default [
   {
     "path": "#",
     "source": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json#",
-    "description": "Covenant engine for evaluation and consequence application.",
+    "description": "Covenant engine for evaluation and breach tracking.",
     "title": "CovenantEngine"
   },
   {

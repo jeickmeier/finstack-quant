@@ -69,7 +69,7 @@ fn commodity_spot_option_default_equals_black76_for_pv_and_raw() {
     let option = CommoditySpotOption::example().expect("example");
     let as_of = Date::from_calendar_date(2025, time::Month::January, 15).expect("valid date");
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97)])
@@ -80,7 +80,7 @@ fn commodity_spot_option_default_equals_black76_for_pv_and_raw() {
                 .expect("discount curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             PriceCurve::builder("WTI-FORWARD")
                 .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -152,7 +152,7 @@ fn bermudan_exercise_requires_schedule() {
     option.spot_id = Some("WTI-SPOT".into());
     let as_of = Date::from_calendar_date(2025, time::Month::January, 15).expect("valid");
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97)])
@@ -163,7 +163,7 @@ fn bermudan_exercise_requires_schedule() {
                 .expect("discount curve"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             PriceCurve::builder("WTI-FORWARD")
                 .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -252,7 +252,7 @@ fn schwartz_smith_risk_retains_custom_registry_and_rejects_black_vega() {
             "WTI-SPOT",
             MarketScalar::unitless(75.0).expect("valid scalar"),
         )
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 0.9)])
@@ -310,7 +310,7 @@ fn resolved_spot_claim_keeps_cash_or_physical_delivery_until_payment() {
         exercised: true,
     });
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -321,7 +321,7 @@ fn resolved_spot_claim_keeps_cash_or_physical_delivery_until_payment() {
                 .unwrap(),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             PriceCurve::builder("WTI-FORWARD")
                 .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -376,7 +376,7 @@ fn spot_currency_is_checked_at_expiry_and_in_analytic_and_mc_pricing() {
     option.quoted_forward = Some(80.0);
     let as_of = date!(2025 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (1.0, 0.97)])
@@ -520,9 +520,9 @@ fn low_vol_analytical_greeks_succeed_without_negative_vol_bump() {
     )
     .expect("surf");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("disc")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("fwd")
         .insert_surface(surf);
 

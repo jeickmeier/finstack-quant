@@ -246,31 +246,12 @@ pub(crate) fn net_cashflows(
         notional: trs.notional,
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
     };
-    let mut flows = std::collections::BTreeMap::<Date, f64>::new();
-    let sign = trs.side.sign();
-    for (date, amount) in
-        TrsEngine::cashflows_total_return_leg_with_model(params, context, as_of, &model)?
-    {
-        *flows.entry(date).or_default() += sign * amount.amount();
-    }
-    let (financing, fixings) = TrsEngine::cashflows_financing_leg_with_fixings(
+    TrsEngine::net_cashflows_with_model(
+        params,
         &trs.financing_leg,
-        &trs.schedule,
-        trs.notional,
+        trs.side,
         context,
         as_of,
-    )?;
-    for (date, amount) in financing {
-        *flows.entry(date).or_default() -= sign * amount.amount();
-    }
-    let flows = flows
-        .into_iter()
-        .map(|(date, amount)| {
-            Ok((
-                date,
-                Money::from_model_value(amount, trs.notional.currency())?,
-            ))
-        })
-        .collect::<Result<_>>()?;
-    Ok((flows, fixings))
+        &model,
+    )
 }

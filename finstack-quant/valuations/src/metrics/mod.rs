@@ -18,8 +18,8 @@ pub use finstack_quant_valuations_core::metrics::{
     volatility_override,
 };
 pub use finstack_quant_valuations_core::metrics::{
-    MetricAggregation, MetricCalculator, MetricContext, MetricGroup, MetricId, MetricRegistry,
-    MetricRegistryError, MetricSeed, MetricUnit, PeriodCash, STANDARD_BUCKET_LABELS,
+    DuplicateMetricRegistration, MetricAggregation, MetricCalculator, MetricContext, MetricGroup,
+    MetricId, MetricRegistry, MetricSeed, MetricUnit, PeriodCash, STANDARD_BUCKET_LABELS,
     STANDARD_BUCKETS_YEARS, bump_surface_vol_absolute, collect_period_cash, format_bucket_label,
     format_key_rate_label, metric_not_found, parse_key_rate_label,
     validate_buckets_strictly_increasing,

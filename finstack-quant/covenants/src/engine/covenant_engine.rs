@@ -1,11 +1,8 @@
 use super::evaluation::{
-    InstrumentMutator, SpecEvaluation, headroom_for, headroom_raw_for, is_covenant_breached,
-    spec_metric_name, springing_condition_met, validate_metric, validated_ratio_value,
+    SpecEvaluation, headroom_for, headroom_raw_for, is_covenant_breached, spec_metric_name,
+    springing_condition_met, validate_metric, validated_ratio_value,
 };
-use super::types::{
-    ConsequenceApplication, CovenantBreach, CovenantConsequence, CovenantScope, CovenantSpec,
-    CovenantWaiver, CovenantWindow,
-};
+use super::types::{CovenantBreach, CovenantScope, CovenantSpec, CovenantWaiver, CovenantWindow};
 use crate::CovenantReport;
 use crate::metric::{CovenantMetricId, CovenantMetricSource};
 use finstack_quant_core::dates::Date;
@@ -451,9 +448,7 @@ impl CovenantEngine {
     /// gets a new [`CovenantBreach`] entry in `breach_history`. A later passing
     /// report cures the newest active breach only when its cure deadline has
     /// not elapsed. Repeated failures for the same still-active breach do not
-    /// create duplicate records. This method does not apply consequences; pass
-    /// the tracked breaches to [`apply_consequences`](Self::apply_consequences)
-    /// after their cure periods have elapsed.
+    /// create duplicate records.
     ///
     /// # Errors
     ///
@@ -530,100 +525,6 @@ impl CovenantEngine {
         self.breach_history.extend(new_breaches);
 
         Ok(reports)
-    }
-
-    /// Apply outstanding consequences from the current historical breach state.
-    ///
-    /// Supplied snapshots identify historical episodes by covenant id and breach
-    /// date. Eligibility and progress come from current history. Each episode
-    /// retains its original consequence order independently of later amendments.
-    /// Successfully completed actions form a prefix; retries resume at the first
-    /// outstanding action. Cured or future breaches and unexpired cure periods
-    /// are skipped.
-    ///
-    /// Each action is applied to a clone and committed only after success. Earlier
-    /// successful actions remain committed if a later action fails. Mutators must
-    /// only change their own state, with no external side effects.
-    ///
-    /// # Arguments
-    ///
-    /// * `instrument` - Cloneable target whose state is committed after each
-    ///   successful default, rate, sweep, distribution, collateral, or maturity action.
-    /// * `breaches` - Snapshots identifying existing historical episodes; stale
-    ///   flags and consequence lists do not override current history.
-    /// * `as_of` - Eligibility and execution date; actions cannot precede the
-    ///   breach or execute on or before its inclusive cure deadline.
-    ///
-    /// # Errors
-    ///
-    /// Returns `NotFound` for an unknown historical episode, validation errors
-    /// for malformed history or terms, and the target's error for an unsupported
-    /// or failed action. A failed action remains outstanding and changes no target state.
-    pub fn apply_consequences<T>(
-        &mut self,
-        instrument: &mut T,
-        breaches: &[CovenantBreach],
-        as_of: Date,
-    ) -> finstack_quant_core::Result<Vec<ConsequenceApplication>>
-    where
-        T: InstrumentMutator + Clone,
-    {
-        self.validate()?;
-        let indices = breaches
-            .iter()
-            .map(|breach| {
-                self.breach_history
-                    .iter()
-                    .position(|historical| {
-                        historical.covenant_id == breach.covenant_id
-                            && historical.breach_date == breach.breach_date
-                    })
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::from(
-                            finstack_quant_core::InputError::NotFound {
-                                id: format!(
-                                    "covenant_breach:{}:{}",
-                                    breach.covenant_id, breach.breach_date
-                                ),
-                            },
-                        )
-                    })
-            })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-        let mut applications = Vec::new();
-        for index in indices {
-            let breach = &self.breach_history[index];
-            if breach.is_cured
-                || as_of < breach.breach_date
-                || breach
-                    .cure_deadline
-                    .is_some_and(|deadline| as_of <= deadline)
-            {
-                continue;
-            }
-            loop {
-                let next = {
-                    let breach = &self.breach_history[index];
-                    breach
-                        .consequences
-                        .get(breach.applied_consequences.len())
-                        .cloned()
-                };
-                let Some(consequence) = next else {
-                    break;
-                };
-                let mut candidate = instrument.clone();
-                let application =
-                    self.apply_single_consequence(&mut candidate, &consequence, as_of)?;
-                *instrument = candidate;
-                self.breach_history[index]
-                    .applied_consequences
-                    .push(consequence);
-                applications.push(application);
-            }
-        }
-
-        Ok(applications)
     }
 
     pub(crate) fn applicable_specs(&self, test_date: Date) -> Vec<&CovenantSpec> {
@@ -748,66 +649,5 @@ impl CovenantEngine {
     fn find_active_breach(&self, cid: &str, as_of: Date) -> Option<&CovenantBreach> {
         self.find_active_breach_idx(cid, as_of)
             .map(|idx| &self.breach_history[idx])
-    }
-
-    fn apply_single_consequence<T>(
-        &self,
-        instrument: &mut T,
-        consequence: &CovenantConsequence,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<ConsequenceApplication>
-    where
-        T: InstrumentMutator,
-    {
-        match consequence {
-            CovenantConsequence::Default => {
-                instrument.set_default_status(true, as_of)?;
-                Ok(ConsequenceApplication {
-                    consequence_type: "default".to_string(),
-                    applied_date: as_of,
-                    details: "Loan in default".to_string(),
-                })
-            }
-            CovenantConsequence::RateIncrease { bp_increase } => {
-                instrument.increase_rate(*bp_increase / 10000.0)?;
-                Ok(ConsequenceApplication {
-                    consequence_type: "rate_increase".to_string(),
-                    applied_date: as_of,
-                    details: format!("Rate increased by {} bp", bp_increase),
-                })
-            }
-            CovenantConsequence::CashSweep { sweep_percentage } => {
-                instrument.set_cash_sweep(*sweep_percentage)?;
-                Ok(ConsequenceApplication {
-                    consequence_type: "cash_sweep".to_string(),
-                    applied_date: as_of,
-                    details: format!("{}% cash sweep activated", sweep_percentage * 100.0),
-                })
-            }
-            CovenantConsequence::BlockDistributions => {
-                instrument.set_distribution_block(true)?;
-                Ok(ConsequenceApplication {
-                    consequence_type: "block_distributions".to_string(),
-                    applied_date: as_of,
-                    details: "Distributions blocked".to_string(),
-                })
-            }
-            CovenantConsequence::RequireCollateral { description } => {
-                instrument.require_collateral(description, as_of)?;
-                Ok(ConsequenceApplication {
-                    consequence_type: "require_collateral".to_string(),
-                    applied_date: as_of,
-                    details: description.clone(),
-                })
-            }
-            CovenantConsequence::AccelerateMaturity { new_maturity } => {
-                instrument.set_maturity(*new_maturity)?;
-                Ok(ConsequenceApplication {
-                    consequence_type: "accelerate_maturity".to_string(),
-                    applied_date: as_of,
-                    details: format!("Maturity accelerated to {}", new_maturity),
-                })
-            }
-        }
     }
 }

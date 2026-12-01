@@ -457,7 +457,7 @@ fn restore_market_context(
     let mut ctx = MarketContext::new();
 
     for curve_state in state.curves {
-        ctx.try_insert_mut(CurveStorage::from_state(curve_state))?;
+        ctx.insert_mut(CurveStorage::from_state(curve_state))?;
     }
 
     for surface in state.surfaces {
@@ -471,7 +471,7 @@ fn restore_market_context(
             explicit_quote_count = fx_state.quotes.len(),
             "restoring MarketContext FX as quote-only snapshot"
         );
-        ctx.insert_fx_mut(FxMatrix::try_from_state(&fx_state)?);
+        ctx.insert_fx_mut(FxMatrix::from_state(&fx_state)?);
     }
 
     for (id_str, scalar) in state.prices {

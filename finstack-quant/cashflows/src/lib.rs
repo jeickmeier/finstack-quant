@@ -93,8 +93,7 @@ pub mod schema;
 
 pub use json::{
     CashflowScheduleBuildSpec, CouponLegSpec, DatedFlowJson, MarginStepSpec, PaymentProgramSpec,
-    PaymentStepSpec, build_cashflow_schedule_json, dated_flows_json,
-    validate_cashflow_schedule_json,
+    PaymentStepSpec,
 };
 pub use traits::{
     CashflowProvider, CashflowScheduleSource, ScheduleBuildOpts, schedule_from_classified_flows,

@@ -39,9 +39,9 @@ fn build_market(as_of: Date) -> MarketContext {
         .expect("valid rate");
     let fx = FxMatrix::new(Arc::new(provider), None);
     MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
         .insert_fx(fx)
 }
@@ -51,7 +51,7 @@ fn zero_rate_market(as_of: Date, volatility: f64) -> MarketContext {
     let mut market = build_market(as_of);
     for id in ["USD-OIS", "EUR-OIS"] {
         market = market
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(id)
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -762,9 +762,9 @@ fn fx_variance_swap_forward_recovery_is_date_based() {
         .build()
         .expect("surface");
     let market = MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(Arc::new(provider), None))
         .insert_surface(surface);
@@ -943,9 +943,9 @@ fn fx_variance_swap_terminal_discount_is_date_based() {
         .build()
         .expect("surface");
     let market = MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(Arc::new(provider), None))
         .insert_surface(surface);

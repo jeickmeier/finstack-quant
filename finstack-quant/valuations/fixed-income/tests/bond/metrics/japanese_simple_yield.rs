@@ -24,7 +24,7 @@ fn flat_jpy_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         .build()
         .expect("JPY discount curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -260,9 +260,9 @@ fn quote_engine_japanese_simple_yield_rejects_frn() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let bond = Bond::floating(
         finstack_quant_valuations_fixed_income::bond::FloatingBondParams {

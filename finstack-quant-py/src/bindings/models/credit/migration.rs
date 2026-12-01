@@ -4,7 +4,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::table_builders::TableBuilder;
-use crate::errors::{core_to_py, kinded_to_py, value_error};
+use crate::errors::{core_to_py, value_error};
 use finstack_quant_models::credit::migration::{
     self, GeneratorMatrix, MigrationSimulator, RatingPath, RatingPaths, RatingScale,
     TransitionMatrix,
@@ -74,7 +74,7 @@ impl PyRatingScale {
     fn custom(labels: Vec<String>, default_label: Option<&str>) -> PyResult<Self> {
         RatingScale::custom(labels, default_label)
             .map(Self::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.index_of")]
@@ -86,7 +86,7 @@ impl PyRatingScale {
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.index_of_required")]
     #[pyo3(text_signature = "($self, label)")]
     fn index_of_required(&self, label: &str) -> PyResult<usize> {
-        self.inner.index_of_required(label).map_err(kinded_to_py)
+        self.inner.index_of_required(label).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.label_of")]
@@ -110,7 +110,7 @@ impl PyRatingScale {
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.warf")]
     #[pyo3(text_signature = "($self, label)")]
     fn warf(&self, label: &str) -> PyResult<f64> {
-        self.inner.warf(label).map_err(kinded_to_py)
+        self.inner.warf(label).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.rating_from_warf")]
@@ -119,7 +119,7 @@ impl PyRatingScale {
         self.inner
             .rating_from_warf(warf)
             .map(str::to_owned)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.__len__")]
@@ -189,7 +189,7 @@ impl PyTransitionMatrix {
         )?;
         TransitionMatrix::new(scale.inner.clone(), &data, horizon)
             .map(Self::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.from_dataframe")]
@@ -222,7 +222,7 @@ impl PyTransitionMatrix {
             scale.map(|scale| scale.inner.clone()),
         )
         .map(Self::from_inner)
-        .map_err(kinded_to_py)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.from_labeled")]
@@ -249,13 +249,13 @@ impl PyTransitionMatrix {
             scale.map(|scale| scale.inner.clone()),
         )
         .map(Self::from_inner)
-        .map_err(kinded_to_py)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.probability")]
     #[pyo3(signature = (from_, to))]
     fn probability(&self, from_: &str, to: &str) -> PyResult<f64> {
-        self.inner.probability(from_, to).map_err(kinded_to_py)
+        self.inner.probability(from_, to).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.probability_by_index")]
@@ -263,13 +263,13 @@ impl PyTransitionMatrix {
     fn probability_by_index(&self, from_: usize, to: usize) -> PyResult<f64> {
         self.inner
             .probability_by_index(from_, to)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.row")]
     #[pyo3(signature = (from_))]
     fn row(&self, from_: &str) -> PyResult<Vec<f64>> {
-        self.inner.row(from_).map_err(kinded_to_py)
+        self.inner.row(from_).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.compose")]
@@ -278,7 +278,7 @@ impl PyTransitionMatrix {
         self.inner
             .compose(&other.inner)
             .map(Self::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.to_rows")]
@@ -357,7 +357,7 @@ impl PyGeneratorMatrix {
         )?;
         GeneratorMatrix::new(scale.inner.clone(), &data)
             .map(Self::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.from_transition_matrix")]
@@ -371,19 +371,19 @@ impl PyGeneratorMatrix {
     ) -> PyResult<Self> {
         py.detach(|| GeneratorMatrix::from_transition_matrix(&p.inner, round_trip_tol))
             .map(Self::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.intensity")]
     #[pyo3(signature = (from_, to))]
     fn intensity(&self, from_: &str, to: &str) -> PyResult<f64> {
-        self.inner.intensity(from_, to).map_err(kinded_to_py)
+        self.inner.intensity(from_, to).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.exit_rate")]
     #[pyo3(text_signature = "($self, state)")]
     fn exit_rate(&self, state: &str) -> PyResult<f64> {
-        self.inner.exit_rate(state).map_err(kinded_to_py)
+        self.inner.exit_rate(state).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.to_rows")]
@@ -604,7 +604,7 @@ impl PyMigrationSimulator {
     fn new(generator: &PyGeneratorMatrix, horizon: f64) -> PyResult<Self> {
         MigrationSimulator::new(generator.inner.clone(), horizon)
             .map(Self::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.simulate")]
@@ -618,7 +618,7 @@ impl PyMigrationSimulator {
     ) -> PyResult<PyRatingPaths> {
         let paths = py
             .detach(|| self.inner.simulate(initial_state, n_paths, seed))
-            .map_err(kinded_to_py)?;
+            .map_err(core_to_py)?;
         Ok(PyRatingPaths { inner: paths })
     }
 
@@ -633,7 +633,7 @@ impl PyMigrationSimulator {
         let matrix = py.detach(|| self.inner.empirical_matrix(n_paths_per_state, seed));
         matrix
             .map(PyTransitionMatrix::from_inner)
-            .map_err(kinded_to_py)
+            .map_err(core_to_py)
     }
 }
 
@@ -661,7 +661,7 @@ wire_methods!(
 fn project(py: Python<'_>, generator: &PyGeneratorMatrix, t: f64) -> PyResult<PyTransitionMatrix> {
     py.detach(|| migration::project(&generator.inner, t))
         .map(PyTransitionMatrix::from_inner)
-        .map_err(kinded_to_py)
+        .map_err(core_to_py)
 }
 
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {

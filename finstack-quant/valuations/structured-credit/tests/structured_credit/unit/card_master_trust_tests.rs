@@ -50,7 +50,7 @@ fn market() -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

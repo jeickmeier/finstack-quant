@@ -235,16 +235,22 @@ impl From<DatedFlowJson> for (Date, Money) {
 }
 
 impl CashflowScheduleBuildSpec {
-    /// Build a canonical cashflow schedule.
+    /// Build a canonical cashflow schedule with an optional valuation cutoff date.
     ///
     /// This applies the same builder pipeline used by Rust callers: principal
     /// setup, amortization, fixed coupons, floating coupons, fees, principal
-    /// events, validation, and deterministic sorting.
+    /// events, validation, and deterministic sorting. Resolves
+    /// `as_of.or(self.as_of)` to separate realized historical fixings from
+    /// forward projections.
     ///
     /// # Arguments
     ///
-    /// * `market` - Optional market context used for floating-rate projection.
-    ///   Fixed-rate schedules can pass `None`.
+    /// * `market` - Optional market context providing forward curves and
+    ///   `FIXING:{index_id}` series for floating coupons. Fixed-rate schedules
+    ///   can pass `None`.
+    /// * `as_of` - Optional cutoff date overriding `self.as_of`. Resets before
+    ///   the effective cutoff require historical fixings; on the cutoff
+    ///   published fixings take precedence over projection.
     ///
     /// # Returns
     ///
@@ -253,8 +259,10 @@ impl CashflowScheduleBuildSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error when the specification is internally inconsistent or
-    /// when floating coupons require market data that is unavailable.
+    /// Returns a validation error when an effective cutoff is supplied without
+    /// `market` for a floating-rate schedule, when the specification is
+    /// internally inconsistent, or when schedule compilation or projection
+    /// fails.
     ///
     /// # Examples
     ///
@@ -287,37 +295,14 @@ impl CashflowScheduleBuildSpec {
     /// }"#;
     ///
     /// let spec: CashflowScheduleBuildSpec = serde_json::from_str(spec_json).expect("valid spec");
-    /// let schedule = spec.build(None)?;
+    /// let schedule = spec.build(None, None)?;
     /// assert_eq!(
     ///     schedule.get_meta().issue_date,
     ///     Some(Date::from_calendar_date(2024, Month::August, 31).expect("valid date"))
     /// );
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn build(&self, market: Option<&MarketContext>) -> Result<CashFlowSchedule> {
-        self.build_as_of(market, None)
-    }
-
-    /// Build a [`CashFlowSchedule`] from this specification with an optional
-    /// valuation cutoff date.
-    ///
-    /// Resolves `as_of.or(self.as_of)` to separate realized historical fixings
-    /// from forward projections.
-    ///
-    /// # Arguments
-    ///
-    /// * `market` - Optional market context providing forward curves and
-    ///   `FIXING:{index_id}` series for floating coupons.
-    /// * `as_of` - Optional cutoff date overriding `self.as_of`. Resets before
-    ///   the effective cutoff require historical fixings; on the cutoff
-    ///   published fixings take precedence over projection.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when an effective cutoff is supplied without
-    /// `market` for a floating-rate schedule, or when schedule compilation or
-    /// projection fails.
-    pub fn build_as_of(
+    pub fn build(
         &self,
         market: Option<&MarketContext>,
         as_of: Option<Date>,
@@ -403,200 +388,4 @@ impl CashflowScheduleBuildSpec {
 
         builder.build_with_cutoff(market, cutoff)
     }
-}
-
-/// Build a schedule from JSON and return canonical schedule JSON.
-///
-/// The input must be a JSON-encoded [`CashflowScheduleBuildSpec`]. The output
-/// is the canonical serde representation of [`CashFlowSchedule`], including
-/// builder-populated metadata such as `meta.issue_date` and deterministic
-/// cashflow ordering. The payload is not wrapped in a schema envelope; callers
-/// that store versioned examples should track that version outside this bridge.
-///
-/// # Arguments
-///
-/// * `spec_json` - JSON-encoded [`CashflowScheduleBuildSpec`]. Optional
-///   `principal_exchange` is `"none"` or `"initial_and_final"` (default), and
-///   optional `as_of` sets the default observation cutoff date.
-/// * `market_json` - Optional JSON-encoded [`MarketContext`] used for floating
-///   coupon projection and historical fixing lookups.
-/// * `as_of` - Optional observation cutoff overriding `spec.as_of`; dates
-///   before it require realized fixings and dates after it project forwards.
-///
-/// # Returns
-///
-/// Canonical JSON string for the generated [`CashFlowSchedule`].
-///
-/// # Errors
-///
-/// Returns an error if the input JSON cannot be parsed, the market JSON is
-/// invalid, the build spec is inconsistent, or the output cannot be serialized.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_cashflows::build_cashflow_schedule_json;
-///
-/// let spec_json = r#"{
-///   "notional": {
-///     "initial": { "amount": "1000000", "currency": "USD" },
-///     "amort": "none"
-///   },
-///   "issue_date": "2024-08-31",
-///   "maturity": "2025-08-31",
-///   "coupon_program": [{
-///     "kind": "fixed",
-///     "spec": {
-///       "coupon_type": "cash",
-///       "rate": "0.06",
-///       "frequency": { "count": 12, "unit": "months" },
-///       "day_count": "30_360",
-///       "business_day_convention": "following",
-///       "calendar_id": "weekends_only",
-///       "stub": "none",
-///       "end_of_month": false,
-///       "payment_lag_days": 0
-///     }
-///   }]
-/// }"#;
-///
-/// let schedule_json = build_cashflow_schedule_json(spec_json, None, None)?;
-/// assert!(schedule_json.contains("\"flows\""));
-/// assert!(schedule_json.contains("\"issue_date\":\"2024-08-31\""));
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn build_cashflow_schedule_json(
-    spec_json: &str,
-    market_json: Option<&str>,
-    as_of: Option<Date>,
-) -> Result<String> {
-    let spec: CashflowScheduleBuildSpec = serde_json::from_str(spec_json).map_err(|err| {
-        Error::Validation(format!("invalid cashflow schedule build spec JSON: {err}"))
-    })?;
-    let market = parse_optional_market(market_json)?;
-    let schedule = spec.build_as_of(market.as_ref(), as_of)?;
-    serialize_json(&schedule, "cashflow schedule")
-}
-
-/// Validate a schedule JSON payload and return canonical schedule JSON.
-///
-/// Canonicalization parses the payload as [`CashFlowSchedule`] and serializes
-/// it back with the Rust serde model. This verifies the shape and normalizes
-/// serialization, but it does not rebuild or regenerate cashflows from an
-/// economic spec.
-///
-/// # Pre-Issue Flows
-///
-/// When `meta.issue_date` is set, interest-bearing flows (coupons, PIK,
-/// stubs) dated before the issue date are rejected. Principal-type flows
-/// (notional exchanges, amortization, prepayments) and fees may predate the
-/// issue date: the builder produces such schedules for delayed-funding
-/// structures.
-///
-/// # Arguments
-///
-/// * `schedule_json` - JSON-encoded [`CashFlowSchedule`].
-///
-/// # Returns
-///
-/// Canonical JSON string for the parsed schedule.
-///
-/// # Errors
-///
-/// Returns an error if the input is not a valid [`CashFlowSchedule`] JSON value.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_cashflows::{build_cashflow_schedule_json, validate_cashflow_schedule_json};
-///
-/// let spec_json = r#"{
-///   "notional": {
-///     "initial": { "amount": "1000000", "currency": "USD" },
-///     "amort": "none"
-///   },
-///   "issue_date": "2024-08-31",
-///   "maturity": "2025-08-31",
-///   "coupon_program": []
-/// }"#;
-///
-/// let schedule_json = build_cashflow_schedule_json(spec_json, None, None)?;
-/// let canonical = validate_cashflow_schedule_json(&schedule_json)?;
-/// assert_eq!(serde_json::from_str::<serde_json::Value>(&canonical).unwrap()["meta"]["issue_date"], "2024-08-31");
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn validate_cashflow_schedule_json(schedule_json: &str) -> Result<String> {
-    let schedule = parse_schedule(schedule_json)?;
-    schedule.validate()?;
-    serialize_json(&schedule, "cashflow schedule")
-}
-
-/// Extract dated amounts from a schedule JSON payload.
-///
-/// The returned JSON is an array of [`DatedFlowJson`] values. Each entry
-/// contains the cashflow date and currency-tagged amount. Non-cash state rows
-/// (`PIK` and `DefaultedNotional`) are excluded so the result is safe to sum
-/// as dated settlement cash.
-///
-/// # Arguments
-///
-/// * `schedule_json` - JSON-encoded [`CashFlowSchedule`].
-///
-/// # Returns
-///
-/// JSON array of dated amount objects.
-///
-/// # Errors
-///
-/// Returns an error if the schedule JSON is invalid, the schedule fails
-/// validation (see [`CashFlowSchedule::dated_flows`]), or the output cannot be serialized.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_cashflows::{build_cashflow_schedule_json, dated_flows_json};
-///
-/// let spec_json = r#"{
-///   "notional": {
-///     "initial": { "amount": "1000000", "currency": "USD" },
-///     "amort": "none"
-///   },
-///   "issue_date": "2024-08-31",
-///   "maturity": "2025-08-31",
-///   "coupon_program": []
-/// }"#;
-///
-/// let schedule_json = build_cashflow_schedule_json(spec_json, None, None)?;
-/// let flows_json = dated_flows_json(&schedule_json)?;
-/// let flows: Vec<serde_json::Value> = serde_json::from_str(&flows_json).unwrap();
-/// assert!(!flows.is_empty());
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn dated_flows_json(schedule_json: &str) -> Result<String> {
-    let schedule = parse_schedule(schedule_json)?;
-    let flows: Vec<DatedFlowJson> = schedule
-        .dated_flows()?
-        .into_iter()
-        .map(DatedFlowJson::from)
-        .collect();
-    serialize_json(&flows, "dated flows")
-}
-
-fn parse_schedule(schedule_json: &str) -> Result<CashFlowSchedule> {
-    serde_json::from_str(schedule_json)
-        .map_err(|err| Error::Validation(format!("invalid cashflow schedule JSON: {err}")))
-}
-
-fn parse_optional_market(market_json: Option<&str>) -> Result<Option<MarketContext>> {
-    market_json
-        .map(|json| {
-            serde_json::from_str::<MarketContext>(json)
-                .map_err(|err| Error::Validation(format!("invalid market context JSON: {err}")))
-        })
-        .transpose()
-}
-
-fn serialize_json<T: serde::Serialize>(value: &T, label: &str) -> Result<String> {
-    serde_json::to_string(value)
-        .map_err(|err| Error::Validation(format!("failed to serialize {label} JSON: {err}")))
 }

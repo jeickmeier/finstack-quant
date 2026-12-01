@@ -140,11 +140,9 @@ fn validate_core_inputs(
         .find(|(date, _)| *date < issue || *date > maturity)
         .map(|(date, _)| *date);
     if let Some(date) = out_of_range {
-        return Err(InputError::DateOutOfRange {
-            date,
-            range: (issue, maturity),
-        }
-        .into());
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Date {date} is outside the allowed range [{issue} to {maturity}]"
+        )));
     }
 
     Ok((notional, issue, maturity))
@@ -536,11 +534,10 @@ impl CashFlowBuilder {
         }
 
         if let Some(ev) = principal_events.iter().find(|ev| ev.date > maturity) {
-            return Err(InputError::DateOutOfRange {
-                date: ev.date,
-                range: (issue, maturity),
-            }
-            .into());
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Date {} is outside the allowed range [{issue} to {maturity}]",
+                ev.date
+            )));
         }
 
         let (redemption_date, redemption_effective_date) =
@@ -548,11 +545,9 @@ impl CashFlowBuilder {
         let late_amortization = match &notional.amort {
             AmortizationSpec::LinearBetween { start, end } => {
                 if *start < issue {
-                    return Err(InputError::DateOutOfRange {
-                        date: *start,
-                        range: (issue, redemption_effective_date),
-                    }
-                    .into());
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Date {start} is outside the allowed range [{issue} to {redemption_effective_date}]"
+                    )));
                 }
                 (*end > redemption_effective_date).then_some(*end)
             }

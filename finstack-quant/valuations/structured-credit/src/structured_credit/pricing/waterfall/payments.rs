@@ -30,7 +30,7 @@ fn shifted_tranche_rate(
     market: &MarketContext,
     floating_rate_shift: f64,
 ) -> Result<f64> {
-    let raw = tranche.coupon.try_rate_for_period(
+    let raw = tranche.coupon.rate_for_period(
         period_start,
         period_end,
         accrual_year_fraction,

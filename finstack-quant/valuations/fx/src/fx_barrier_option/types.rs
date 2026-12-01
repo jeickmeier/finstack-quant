@@ -789,9 +789,9 @@ mod tests {
             .build()
             .expect("vol");
         let market = MarketContext::new()
-            .try_insert(usd)
+            .insert(usd)
             .expect("usd")
-            .try_insert(eur)
+            .insert(eur)
             .expect("eur")
             .insert_surface(vol)
             .insert_price(

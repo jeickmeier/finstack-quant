@@ -38,10 +38,11 @@
 //! ```
 
 use finstack_quant_core::Result;
-
-use super::vanilla::{
-    checked_closed_form_value, require_finite, require_finite_non_negative, require_finite_positive,
+use finstack_quant_core::validation::{
+    validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
 };
+
+use super::vanilla::checked_closed_form_value;
 use super::{
     bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma, bachelier_put,
     bachelier_vega, black_call, black_delta_call, black_delta_put, black_gamma, black_put,
@@ -92,19 +93,17 @@ impl ForwardGreeks {
 }
 
 fn validate_black76(forward: f64, strike: f64, vol: f64, expiry: f64) -> Result<()> {
-    const MODEL: &str = "Black-76";
-    require_finite_positive(MODEL, "forward", forward)?;
-    require_finite_positive(MODEL, "strike", strike)?;
-    require_finite_non_negative(MODEL, "vol", vol)?;
-    require_finite_non_negative(MODEL, "expiry", expiry)
+    validate_f64_positive(forward, "Black-76 forward")?;
+    validate_f64_positive(strike, "Black-76 strike")?;
+    validate_f64_non_negative(vol, "Black-76 vol")?;
+    validate_f64_non_negative(expiry, "Black-76 expiry")
 }
 
 fn validate_bachelier(forward: f64, strike: f64, normal_vol: f64, expiry: f64) -> Result<()> {
-    const MODEL: &str = "Bachelier";
-    require_finite(MODEL, "forward", forward)?;
-    require_finite(MODEL, "strike", strike)?;
-    require_finite_non_negative(MODEL, "normal_vol", normal_vol)?;
-    require_finite_non_negative(MODEL, "expiry", expiry)
+    validate_f64_finite(forward, "Bachelier forward")?;
+    validate_f64_finite(strike, "Bachelier strike")?;
+    validate_f64_non_negative(normal_vol, "Bachelier normal_vol")?;
+    validate_f64_non_negative(expiry, "Bachelier expiry")
 }
 
 fn validate_black_shifted(
@@ -114,14 +113,13 @@ fn validate_black_shifted(
     expiry: f64,
     shift: f64,
 ) -> Result<()> {
-    const MODEL: &str = "shifted Black";
-    require_finite(MODEL, "forward", forward)?;
-    require_finite(MODEL, "strike", strike)?;
-    require_finite(MODEL, "shift", shift)?;
-    require_finite_positive(MODEL, "forward + shift", forward + shift)?;
-    require_finite_positive(MODEL, "strike + shift", strike + shift)?;
-    require_finite_non_negative(MODEL, "vol", vol)?;
-    require_finite_non_negative(MODEL, "expiry", expiry)
+    validate_f64_finite(forward, "shifted Black forward")?;
+    validate_f64_finite(strike, "shifted Black strike")?;
+    validate_f64_finite(shift, "shifted Black shift")?;
+    validate_f64_positive(forward + shift, "shifted Black forward + shift")?;
+    validate_f64_positive(strike + shift, "shifted Black strike + shift")?;
+    validate_f64_non_negative(vol, "shifted Black vol")?;
+    validate_f64_non_negative(expiry, "shifted Black expiry")
 }
 
 /// Discounted Black-76 price of a European option on a forward.
@@ -159,7 +157,7 @@ pub fn black76_price(
     option_type: OptionType,
 ) -> Result<f64> {
     validate_black76(forward, strike, vol, expiry)?;
-    require_finite_positive("Black-76", "df", df)?;
+    validate_f64_positive(df, "Black-76 df")?;
     let undiscounted = match option_type {
         OptionType::Call => black_call(forward, strike, vol, expiry),
         OptionType::Put => black_put(forward, strike, vol, expiry),

@@ -5,8 +5,8 @@
 //! input validation, and EAD amortization schedules.
 
 use finstack_quant_statements_analytics::analysis::{
-    CeclConfig, CeclEngine, CeclMethodology, EclConfig, EclConfigBuilder, Exposure, MacroScenario,
-    PdTermStructure, QualitativeFlags, RawPdCurve, Stage, compute_ecl_from_curve,
+    CeclConfig, CeclEngine, CeclMethodology, EclConfig, Exposure, MacroScenario, PdTermStructure,
+    QualitativeFlags, RawPdCurve, Stage, compute_ecl_from_curve,
 };
 
 fn exposure(id: &str) -> Exposure {
@@ -29,34 +29,14 @@ fn exposure(id: &str) -> Exposure {
     }
 }
 
-fn bbb_curve() -> RawPdCurve {
-    RawPdCurve::new(
-        "BBB",
-        vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+fn bbb_curve() -> PdTermStructure {
+    PdTermStructure::Curve(
+        RawPdCurve::new(
+            "BBB",
+            vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+        )
+        .unwrap(),
     )
-    .unwrap()
-}
-
-struct ForecastHorizonGuardCurve {
-    rating: &'static str,
-    max_t: f64,
-}
-
-impl PdTermStructure for ForecastHorizonGuardCurve {
-    fn cumulative_pd(&self, rating: &str, t: f64) -> finstack_quant_core::Result<f64> {
-        if rating != self.rating {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "curve is for {}, got {rating}",
-                self.rating
-            )));
-        }
-        if t > self.max_t + 1e-12 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "forecast curve queried beyond supportable horizon: {t}"
-            )));
-        }
-        Ok(0.02 * t)
-    }
 }
 
 // Stage 3 measurement (IFRS 9 5.5.33 / B5.5.33)
@@ -95,10 +75,7 @@ fn cecl_engine_rejects_invalid_pd_source_weights() {
         weight: finstack_quant_core::wire::DecimalWire("0.3".parse().unwrap()), // sums to 0.8, not 1.0
         lgd_override: None,
     };
-    let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![
-        (&s1, &curve as &dyn PdTermStructure),
-        (&s2, &curve as &dyn PdTermStructure),
-    ];
+    let pd_sources = vec![(&s1, &curve), (&s2, &curve)];
 
     let result = CeclEngine::new(CeclConfig::default(), pd_sources);
     assert!(
@@ -130,8 +107,7 @@ fn cecl_impaired_dpd_uses_lgd_ead_shortcut() {
         weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
         lgd_override: None,
     };
-    let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-        vec![(&scenario, &curve as &dyn PdTermStructure)];
+    let pd_sources = vec![(&scenario, &curve)];
     let config = CeclConfig {
         impaired_time_to_recovery_years: 1.0,
         ..CeclConfig::default()
@@ -160,10 +136,8 @@ fn cecl_discount_toggle_controls_expected_loss_discounting() {
         weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
         lgd_override: None,
     };
-    let discounted_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-        vec![(&scenario, &curve as &dyn PdTermStructure)];
-    let undiscounted_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-        vec![(&scenario, &curve as &dyn PdTermStructure)];
+    let discounted_sources = vec![(&scenario, &curve)];
+    let undiscounted_sources = vec![(&scenario, &curve)];
 
     let discounted = CeclEngine::new(CeclConfig::default(), discounted_sources)
         .unwrap()
@@ -188,47 +162,51 @@ fn cecl_discount_toggle_controls_expected_loss_discounting() {
 
 #[test]
 fn cecl_linear_reversion_does_not_query_forecast_after_rs_horizon() {
-    let curve = ForecastHorizonGuardCurve {
-        rating: "BBB",
-        max_t: 1.0,
-    };
+    let base_curve = PdTermStructure::Curve(
+        RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04)]).unwrap(),
+    );
+    let shocked_post_horizon_curve = PdTermStructure::Curve(
+        RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.99)]).unwrap(),
+    );
     let scenario = MacroScenario {
         id: "base".to_string(),
         weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
         lgd_override: None,
     };
-    let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-        vec![(&scenario, &curve as &dyn PdTermStructure)];
-    let engine = CeclEngine::new(
-        CeclConfig {
-            forecast_horizon_years: 1.0,
-            reversion_method:
-                finstack_quant_statements_analytics::analysis::ReversionMethod::Linear {
-                    reversion_years: 1.0,
-                },
-            historical_annual_pd: 0.03,
-            ..CeclConfig::default()
+    let config = CeclConfig {
+        forecast_horizon_years: 1.0,
+        reversion_method: finstack_quant_statements_analytics::analysis::ReversionMethod::Linear {
+            reversion_years: 1.0,
         },
-        pd_sources,
-    )
-    .unwrap();
+        historical_annual_pd: 0.03,
+        ..CeclConfig::default()
+    };
 
     let mut exp = exposure("linear-reversion");
     exp.remaining_maturity_years = 2.0;
-    let result = engine.compute_cecl(&exp).unwrap();
-    assert!(result.ecl > 0.0);
+    let base_result = CeclEngine::new(config.clone(), vec![(&scenario, &base_curve)])
+        .unwrap()
+        .compute_cecl(&exp)
+        .unwrap();
+    let shocked_result = CeclEngine::new(config, vec![(&scenario, &shocked_post_horizon_curve)])
+        .unwrap()
+        .compute_cecl(&exp)
+        .unwrap();
+    assert!(base_result.ecl > 0.0);
+    assert!((base_result.ecl - shocked_result.ecl).abs() < 1e-12);
 }
 
 #[test]
 fn cecl_impaired_still_validates_pd_curve_rating() {
-    let wrong_curve = RawPdCurve::new("AAA", vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.02)]).unwrap();
+    let wrong_curve = PdTermStructure::Curve(
+        RawPdCurve::new("AAA", vec![(0.0, 0.0), (1.0, 0.005), (5.0, 0.02)]).unwrap(),
+    );
     let scenario = MacroScenario {
         id: "base".to_string(),
         weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
         lgd_override: None,
     };
-    let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-        vec![(&scenario, &wrong_curve as &dyn PdTermStructure)];
+    let pd_sources = vec![(&scenario, &wrong_curve)];
     let engine = CeclEngine::new(CeclConfig::default(), pd_sources).unwrap();
 
     let mut exp = exposure("cecl-impaired-rating-mismatch");
@@ -244,7 +222,7 @@ fn cecl_impaired_still_validates_pd_curve_rating() {
 #[test]
 fn amortizing_ead_schedule_reduces_lifetime_ecl_in_ifrs9_and_cecl() {
     let curve = bbb_curve();
-    let config = EclConfigBuilder::new().build().unwrap();
+    let config = EclConfig::default();
 
     let constant = exposure("constant");
     let mut amortizing = exposure("amortizing");
@@ -267,8 +245,7 @@ fn amortizing_ead_schedule_reduces_lifetime_ecl_in_ifrs9_and_cecl() {
         weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
         lgd_override: None,
     };
-    let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-        vec![(&scenario, &curve as &dyn PdTermStructure)];
+    let pd_sources = vec![(&scenario, &curve)];
     let engine = CeclEngine::new(CeclConfig::default(), pd_sources).unwrap();
     let cecl_constant = engine.compute_cecl(&constant).unwrap();
     let cecl_amortizing = engine.compute_cecl(&amortizing).unwrap();
@@ -303,7 +280,8 @@ fn undrawn_ccf_scales_stage1_ecl() {
     exp.remaining_maturity_years = 1.0;
     exp.lgd = 0.45;
 
-    let curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap();
+    let curve =
+        PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap());
     let result =
         compute_ecl_from_curve(&exp, Stage::Stage1, &curve, &EclConfig::default()).unwrap();
 

@@ -162,7 +162,7 @@
       "type": "registry:hook",
       "title": "useCovenantEngineValidator",
       "description": "Validates covenant engine JSON natively and returns its canonical text through the WASM worker.",
-      "docs": "covenants.validateCovenantEngineJson: canonical CovenantEngine text (schema, covenant package and engine invariants, unknown fields), or the native error. Pass it as schema-form's or covenant-engine-editor's validate. Requires the shared Finstack provider.",
+      "docs": "covenants.CovenantEngine.fromJson + validate + toJson: canonical CovenantEngine text (schema, covenant package and engine invariants, unknown fields), or the native error. Pass it as schema-form's or covenant-engine-editor's validate. Requires the shared Finstack provider.",
       "files": [
         {
           "path": "hooks/use-covenant-engine-validator/use-covenant-engine-validator.ts",

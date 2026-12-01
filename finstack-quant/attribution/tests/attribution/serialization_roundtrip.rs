@@ -4,7 +4,7 @@
 //! can be serialized to JSON and deserialized back without loss.
 
 use finstack_quant_attribution::{
-    AttributionConfig, AttributionEnvelope, AttributionFactor, AttributionMethod,
+    AttributionEnvelope, AttributionFactor, AttributionMethod, AttributionOptions,
     AttributionSchema, AttributionSpec, ExecutionPolicy, ModelParamsSnapshot,
 };
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
@@ -63,16 +63,11 @@ fn test_attribution_envelope_json_roundtrip() {
                 hierarchy: None,
                 vol_cubes: vec![],
             },
-            options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0: create_date(2025, Month::January, 1).unwrap(),
-                as_of_t1: create_date(2025, Month::January, 2).unwrap(),
-                method: AttributionMethod::Parallel,
-                config: None,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
-            },
+            options: AttributionOptions::new(
+                create_date(2025, Month::January, 1).unwrap(),
+                create_date(2025, Month::January, 2).unwrap(),
+                AttributionMethod::Parallel,
+            ),
         },
     };
 
@@ -148,16 +143,11 @@ fn test_attribution_envelope_deserialization_rejects_unknown_schema() {
                 hierarchy: None,
                 vol_cubes: vec![],
             },
-            options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0: create_date(2025, Month::January, 1).unwrap(),
-                as_of_t1: create_date(2025, Month::January, 2).unwrap(),
-                method: AttributionMethod::Parallel,
-                config: None,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
-            },
+            options: AttributionOptions::new(
+                create_date(2025, Month::January, 1).unwrap(),
+                create_date(2025, Month::January, 2).unwrap(),
+                AttributionMethod::Parallel,
+            ),
         },
     };
 
@@ -219,20 +209,15 @@ fn test_attribution_envelope_waterfall_roundtrip() {
                 hierarchy: None,
                 vol_cubes: vec![],
             },
-            options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0: create_date(2025, Month::January, 1).unwrap(),
-                as_of_t1: create_date(2025, Month::January, 2).unwrap(),
-                method: AttributionMethod::Waterfall(vec![
+            options: AttributionOptions::new(
+                create_date(2025, Month::January, 1).unwrap(),
+                create_date(2025, Month::January, 2).unwrap(),
+                AttributionMethod::Waterfall(vec![
                     AttributionFactor::Carry,
                     AttributionFactor::RatesCurves,
                     AttributionFactor::CreditCurves,
                 ]),
-                config: None,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
-            },
+            ),
         },
     };
 
@@ -252,20 +237,22 @@ fn test_attribution_envelope_waterfall_roundtrip() {
 }
 
 #[test]
-fn test_attribution_config_roundtrip() {
-    let config = AttributionConfig {
+fn test_attribution_options_roundtrip() {
+    let options = AttributionOptions {
         tolerance_abs: Some(0.01),
         tolerance_pct: Some(0.001),
         metrics: Some(vec!["theta".to_string(), "dv01".to_string()]),
         strict_validation: Some(false),
-        rounding_scale: None,
-        rate_bump_bp: None,
-        target_currency: None,
         execution_policy: Some(ExecutionPolicy::Serial),
+        ..AttributionOptions::new(
+            create_date(2025, Month::January, 1).unwrap(),
+            create_date(2025, Month::January, 2).unwrap(),
+            AttributionMethod::Parallel,
+        )
     };
 
-    let json = serde_json::to_string(&config).unwrap();
-    let parsed: AttributionConfig = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&options).unwrap();
+    let parsed: AttributionOptions = serde_json::from_str(&json).unwrap();
 
     assert_eq!(parsed.tolerance_abs, Some(0.01));
     assert_eq!(parsed.tolerance_pct, Some(0.001));
@@ -341,16 +328,11 @@ fn test_attribution_envelope_to_from_json_helpers() {
                 hierarchy: None,
                 vol_cubes: vec![],
             },
-            options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0: create_date(2025, Month::January, 1).unwrap(),
-                as_of_t1: create_date(2025, Month::January, 2).unwrap(),
-                method: AttributionMethod::MetricsBased,
-                config: None,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: Default::default(),
-                full_cross_attribution: false,
-            },
+            options: AttributionOptions::new(
+                create_date(2025, Month::January, 1).unwrap(),
+                create_date(2025, Month::January, 2).unwrap(),
+                AttributionMethod::MetricsBased,
+            ),
         },
     };
 

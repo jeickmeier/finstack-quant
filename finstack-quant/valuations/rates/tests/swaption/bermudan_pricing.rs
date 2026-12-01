@@ -395,7 +395,7 @@ fn build_market_context() -> MarketContext {
     let curve = test_discount_curve();
     let (kappa_key, sigma_key) = hw1f_scalar_keys("USD-OIS");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
         .insert_price(
             &kappa_key,
@@ -641,7 +641,7 @@ fn test_tree_rejects_missing_hw1f_parameters() {
     // because we expect early return on the uncalibrated guard. Use the
     // dyn Pricer trait as the registry does.
     let market = MarketContext::new()
-        .try_insert(test_discount_curve())
+        .insert(test_discount_curve())
         .expect("insert market curve");
     let err = pricer
         .price_dyn(&swaption, &market, as_of)
@@ -676,7 +676,7 @@ fn test_lsmc_rejects_partial_hw1f_parameters() {
     });
 
     let market = MarketContext::new()
-        .try_insert(test_discount_curve())
+        .insert(test_discount_curve())
         .expect("insert market curve");
     let err = pricer
         .price_dyn(&swaption, &market, as_of)

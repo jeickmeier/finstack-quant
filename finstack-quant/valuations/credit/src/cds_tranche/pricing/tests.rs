@@ -72,11 +72,11 @@ fn sample_market_context() -> MarketContext {
         .expect("Curve builder should succeed with valid test data");
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.index_credit_curve()))
+        .insert(Arc::clone(index_data.index_credit_curve()))
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered")
@@ -589,11 +589,11 @@ fn homogeneity_detection_uses_consistent_tolerance() {
             .build()
             .expect("index data");
         let mut market = MarketContext::new()
-            .try_insert(discount_curve.clone())
+            .insert(discount_curve.clone())
             .expect("insert market curve")
-            .try_insert(Arc::clone(index.index_credit_curve()))
+            .insert(Arc::clone(index.index_credit_curve()))
             .expect("insert market curve")
-            .try_insert(Arc::clone(index.base_correlation_curve()))
+            .insert(Arc::clone(index.base_correlation_curve()))
             .expect("insert market curve");
         for curve in index
             .issuer_credit_curves()
@@ -601,7 +601,7 @@ fn homogeneity_detection_uses_consistent_tolerance() {
             .values()
         {
             market
-                .try_insert_mut(Arc::clone(curve))
+                .insert_mut(Arc::clone(curve))
                 .expect("insert market curve");
         }
         market
@@ -1329,7 +1329,7 @@ fn correlation01_rejects_an_unrepresentable_two_sided_shock() {
         .build()
         .expect("valid source");
     let market = sample_market_context()
-        .try_insert(curve)
+        .insert(curve)
         .expect("replace correlation");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let error = CdsTranchePricer::new()
@@ -1620,7 +1620,7 @@ fn test_par_spread_missing_credit_index_errors() {
     let tranche = sample_tranche();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let market_ctx = MarketContext::new()
-        .try_insert(
+        .insert(
             sample_market_context()
                 .get_discount("USD-OIS")
                 .expect("sample discount curve")
@@ -1689,11 +1689,11 @@ fn arbitrage_market_context() -> MarketContext {
         .expect("Index builder should succeed");
 
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.index_credit_curve()))
+        .insert(Arc::clone(index_data.index_credit_curve()))
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered")
@@ -1825,11 +1825,11 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
         .build()
         .expect("index data");
     let market_ctx = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.index_credit_curve()))
+        .insert(Arc::clone(index_data.index_credit_curve()))
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered");
@@ -2048,11 +2048,11 @@ fn discounting_is_invariant_under_curve_rebasing() {
 
     let make_ctx = |base: Date| {
         MarketContext::new()
-            .try_insert(make_disc(base))
+            .insert(make_disc(base))
             .expect("insert market curve")
-            .try_insert(Arc::clone(index_data.index_credit_curve()))
+            .insert(Arc::clone(index_data.index_credit_curve()))
             .expect("insert market curve")
-            .try_insert(Arc::clone(index_data.base_correlation_curve()))
+            .insert(Arc::clone(index_data.base_correlation_curve()))
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", index_data.clone())
             .expect("Credit index dependencies should be registered")
@@ -2148,11 +2148,11 @@ fn rising_hazard_lowers_premium_leg_pv() {
             .build()
             .expect("index data");
         MarketContext::new()
-            .try_insert(discount_curve)
+            .insert(discount_curve)
             .expect("insert market curve")
-            .try_insert(Arc::clone(index_data.index_credit_curve()))
+            .insert(Arc::clone(index_data.index_credit_curve()))
             .expect("insert market curve")
-            .try_insert(Arc::clone(index_data.base_correlation_curve()))
+            .insert(Arc::clone(index_data.base_correlation_curve()))
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", index_data)
             .expect("Credit index dependencies should be registered")
@@ -2209,11 +2209,11 @@ fn recovery_market_context(recovery: f64, hazard_scale: f64) -> MarketContext {
         .build()
         .expect("index data");
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.index_credit_curve()))
+        .insert(Arc::clone(index_data.index_credit_curve()))
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered")
@@ -2552,7 +2552,7 @@ fn seasoned_aod_reduces_only_the_remaining_day_of_accrual() {
         .build()
         .expect("rebuilt index");
     let market = market
-        .try_insert(Arc::clone(index.index_credit_curve()))
+        .insert(Arc::clone(index.index_credit_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index)
         .expect("index");
@@ -2751,9 +2751,9 @@ fn credit_performance_numerical_baseline() {
             .build()
             .expect("index");
         let market = sample_market_context()
-            .try_insert(index_curve)
+            .insert(index_curve)
             .expect("insert market curve")
-            .try_insert(correlation)
+            .insert(correlation)
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", index.clone())
             .expect("market");
@@ -2959,7 +2959,7 @@ fn prepared_tranche_snapshots_market_and_reuses_only_correlation_inputs() {
                 .expect("trial index");
             let trial_market = market
                 .clone()
-                .try_insert(Arc::clone(&curve))
+                .insert(Arc::clone(&curve))
                 .expect("insert market curve")
                 .insert_credit_index("CDX.NA.IG.42", trial_index)
                 .expect("trial market");
@@ -2992,7 +2992,7 @@ fn prepared_tranche_snapshots_market_and_reuses_only_correlation_inputs() {
             .expect("changed index");
         let changed_market = market
             .clone()
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
             .insert_credit_index("CDX.NA.IG.42", changed_index)
             .expect("changed market");
@@ -3028,7 +3028,7 @@ fn prepared_wiped_tranche_preserves_upfront_without_requiring_credit_index() {
         .build()
         .expect("discount");
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let mut tranche = sample_tranche();
     tranche.realized_loss = 0.08;

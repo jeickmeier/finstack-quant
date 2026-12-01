@@ -530,7 +530,7 @@ mod tests {
         inst.option_type = OptionType::Call;
 
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
+            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
             .expect("insert market curve")
             .insert_surface(flat_vol_surface("USD-SWAPTION-VOL-10Y", 0.25))
             .insert_surface(flat_vol_surface("USD-SWAPTION-VOL-2Y", 0.25));
@@ -590,9 +590,9 @@ mod tests {
     fn future_market(as_of: Date) -> MarketContext {
         use finstack_quant_core::market_data::term_structures::ForwardCurve;
         MarketContext::new()
-            .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.02, 30.0))
+            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.02, 30.0))
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat("USD-SOFR-3M", as_of, 0.04, DayCount::Act360).expect("forward"),
             )
             .expect("insert market curve")

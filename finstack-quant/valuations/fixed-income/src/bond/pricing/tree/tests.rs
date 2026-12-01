@@ -109,9 +109,9 @@ fn create_test_market_context() -> MarketContext {
             .build()
             .expect("Treasury curve should build");
     MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(treasury_curve)
+        .insert(treasury_curve)
         .expect("insert market curve")
 }
 #[test]
@@ -359,9 +359,9 @@ fn test_rates_credit_default_lowers_price() {
         .expect("Curve builder should succeed with valid test data");
 
     let ctx_low = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve")
-        .try_insert(low_hazard)
+        .insert(low_hazard)
         .expect("insert market curve");
     let discount_curve2 =
         finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
@@ -381,9 +381,9 @@ fn test_rates_credit_default_lowers_price() {
             .build()
             .expect("Curve builder should succeed with valid test data");
     let ctx_high = MarketContext::new()
-        .try_insert(discount_curve2)
+        .insert(discount_curve2)
         .expect("insert market curve")
-        .try_insert(high_hazard2)
+        .insert(high_hazard2)
         .expect("insert market curve");
 
     let as_of = base_date;
@@ -729,7 +729,7 @@ fn frn_market() -> MarketContext {
     )
     .expect("forward curve");
     create_test_market_context()
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve")
 }
 

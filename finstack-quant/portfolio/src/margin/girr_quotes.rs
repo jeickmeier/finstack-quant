@@ -73,13 +73,13 @@ impl GirrQuoteSource {
                 let curve = market.get_discount(curve_id.as_str())?;
                 market
                     .clone()
-                    .try_insert(bump_discount_rate_quote(&curve, market, quote, 1.0)?)?
+                    .insert(bump_discount_rate_quote(&curve, market, quote, 1.0)?)?
             }
             Self::Projection { curve_id } => {
                 let curve = market.get_forward(curve_id.as_str())?;
                 market
                     .clone()
-                    .try_insert(bump_forward_rate_quote(&curve, market, quote, 1.0)?)?
+                    .insert(bump_forward_rate_quote(&curve, market, quote, 1.0)?)?
             }
             Self::LinkedOis {
                 discount_curve_id,

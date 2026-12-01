@@ -2,9 +2,6 @@
 
 use super::{check_constant_slice, frexp_exp, ldexp, normalize_zero, validate_finite_slice};
 use crate::math::summation::{NeumaierAccumulator, neumaier_sum};
-use num_bigint::BigInt;
-use num_rational::BigRational;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 
 struct ScaledSliceMoments {
     origin: f64,
@@ -12,6 +9,7 @@ struct ScaledSliceMoments {
     mean_z: f64,
     sum_r: f64,
     ss_z: f64,
+    origin_overflow: bool,
 }
 
 /// Compute shifted, power-of-two scaled compensated mean and centered second moment
@@ -60,6 +58,7 @@ fn scaled_slice_moments(xs: &[f64]) -> crate::Result<ScaledSliceMoments> {
         mean_z,
         sum_r,
         ss_z,
+        origin_overflow: overflow,
     })
 }
 
@@ -227,6 +226,154 @@ pub fn std_dev(xs: &[f64]) -> crate::Result<Option<f64>> {
         ));
     }
     Ok(Some(sd))
+}
+
+/// Population standard deviation (square root of population variance, `n`
+/// denominator) using shifted, scaled moments without materializing squared
+/// variance first.
+///
+/// Validates all observations up front. Returns `Ok(None)` when `xs` is empty,
+/// and `Ok(Some(0.0))` when `xs` has one element or all elements are equal.
+///
+/// # Arguments
+///
+/// * `xs` - Complete population of finite observations.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `xs` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `xs.len()` exceeds the exact count
+///   limit (`2^53`).
+/// * Returns [`crate::Error::Internal`] if a non-constant sample's population
+///   standard deviation overflows or underflows out of the positive finite range.
+pub fn population_std(xs: &[f64]) -> crate::Result<Option<f64>> {
+    validate_finite_slice(xs)?;
+    if xs.is_empty() {
+        return Ok(None);
+    }
+    if xs.len() == 1 || check_constant_slice(xs).is_some() {
+        return Ok(Some(0.0));
+    }
+    let m = scaled_slice_moments(xs)?;
+    let sd = ldexp((m.ss_z / xs.len() as f64).sqrt(), m.exp);
+    if !sd.is_finite() || sd <= 0.0 {
+        return Err(crate::Error::Internal(
+            "Population standard deviation overflowed or underflowed out of the positive finite range"
+                .into(),
+        ));
+    }
+    Ok(Some(sd))
+}
+
+/// Fisher-adjusted (Type 2 / G1) sample skewness using origin-shifted,
+/// power-of-two scaled moments with exact rational fallback under cancellation.
+///
+/// Validates all observations up front. Returns `Ok(None)` when `xs.len() < 3`
+/// or all observations are identical.
+///
+/// # Arguments
+///
+/// * `xs` - Finite sample observations whose Fisher G1 skewness is required.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `xs` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `xs.len()` exceeds the exact count
+///   limit (`2^53`).
+/// * Returns [`crate::Error::Internal`] if numerical evaluation yields a
+///   non-finite value or underflows a nonzero skewness outside binary64 range.
+pub fn skewness(xs: &[f64]) -> crate::Result<Option<f64>> {
+    validate_finite_slice(xs)?;
+    if xs.len() < 3 || check_constant_slice(xs).is_some() {
+        return Ok(None);
+    }
+    let m = scaled_slice_moments(xs)?;
+    if m.origin_overflow {
+        return super::exact::skewness(xs);
+    }
+    let n = xs.len() as f64;
+    let shift = m.sum_r / n;
+    let mut acc_sq = NeumaierAccumulator::new();
+    let mut acc_cu = NeumaierAccumulator::new();
+    let mut abs_cu = 0.0_f64;
+    for &x in xs {
+        let d = (ldexp(x - m.origin, -m.exp) - m.mean_z) - shift;
+        let sq = d * d;
+        let cu = sq * d;
+        acc_sq.add(sq)?;
+        acc_cu.add(cu)?;
+        abs_cu += cu.abs();
+    }
+    let m2 = acc_sq.get_total()?;
+    let m3 = acc_cu.get_total()?;
+    let denom = m2 * m2.sqrt();
+    let adj = n * (n - 1.0).sqrt() / (n - 2.0);
+    let g1 = if denom.is_finite() && denom > 0.0 {
+        adj * m3 / denom
+    } else {
+        f64::NAN
+    };
+    if !g1.is_finite() || m3.abs() <= f64::EPSILON.sqrt() * abs_cu {
+        return super::exact::skewness(xs);
+    }
+    Ok(Some(normalize_zero(g1)))
+}
+
+/// Fisher-adjusted (Type 2 / G2) sample excess kurtosis (normal = 0.0) using
+/// origin-shifted, power-of-two scaled moments with exact rational fallback
+/// under cancellation.
+///
+/// Validates all observations up front. Returns `Ok(None)` when `xs.len() < 4`
+/// or all observations are identical.
+///
+/// # Arguments
+///
+/// * `xs` - Finite sample observations whose Fisher G2 excess kurtosis is required.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `xs` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `xs.len()` exceeds the exact count
+///   limit (`2^53`).
+/// * Returns [`crate::Error::Internal`] if numerical evaluation yields a
+///   non-finite value or underflows a nonzero excess kurtosis outside binary64 range.
+pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
+    validate_finite_slice(xs)?;
+    if xs.len() < 4 || check_constant_slice(xs).is_some() {
+        return Ok(None);
+    }
+    let m = scaled_slice_moments(xs)?;
+    if m.origin_overflow {
+        return super::exact::excess_kurtosis(xs);
+    }
+    let n = xs.len() as f64;
+    let shift = m.sum_r / n;
+    let mut acc_sq = NeumaierAccumulator::new();
+    let mut acc_fourth = NeumaierAccumulator::new();
+    for &x in xs {
+        let d = (ldexp(x - m.origin, -m.exp) - m.mean_z) - shift;
+        let sq = d * d;
+        acc_sq.add(sq)?;
+        acc_fourth.add(sq * sq)?;
+    }
+    let m2 = acc_sq.get_total()?;
+    let m4 = acc_fourth.get_total()?;
+    let m2_sq = m2 * m2;
+    let ratio = if m2_sq.is_finite() && m2_sq > 0.0 {
+        n * m4 / m2_sq
+    } else {
+        f64::NAN
+    };
+    let numer = (n + 1.0) * (ratio - 3.0) + 6.0;
+    let g2 = (n - 1.0) * numer / ((n - 2.0) * (n - 3.0));
+    let cancel_scale = (n + 1.0) * ratio.abs() + 3.0 * (n - 1.0);
+    if !g2.is_finite() || numer.abs() <= f64::EPSILON.sqrt() * cancel_scale {
+        return super::exact::excess_kurtosis(xs);
+    }
+    Ok(Some(normalize_zero(g2)))
 }
 
 /// Return `(mean, variance)` pair with fieldwise `Option` availability.
@@ -400,62 +547,6 @@ pub fn covariance(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
     Ok(Some(normalize_zero(cov)))
 }
 
-/// Reconstruct exact binary64-rational Pearson correlation without endpoint clamping.
-fn exact_rational_pearson(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
-    let mut xs = Vec::with_capacity(x.len());
-    let mut ys = Vec::with_capacity(y.len());
-    for (&xi, &yi) in x.iter().zip(y.iter()) {
-        xs.push(BigRational::from_float(xi).ok_or_else(|| {
-            crate::Error::from(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(xi),
-            })
-        })?);
-        ys.push(BigRational::from_float(yi).ok_or_else(|| {
-            crate::Error::from(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(yi),
-            })
-        })?);
-    }
-    let count = BigRational::from_integer(BigInt::from(xs.len()));
-    let mx = xs.iter().cloned().sum::<BigRational>() / &count;
-    let my = ys.iter().cloned().sum::<BigRational>() / &count;
-    let mut sxx = BigRational::zero();
-    let mut sxy = BigRational::zero();
-    let mut syy = BigRational::zero();
-    for (xi, yi) in xs.iter().zip(&ys) {
-        let dx = xi - &mx;
-        let dy = yi - &my;
-        sxx += &dx * &dx;
-        sxy += &dx * &dy;
-        syy += &dy * &dy;
-    }
-    if sxx.is_zero() || syy.is_zero() {
-        return Ok(None);
-    }
-    if sxy.is_zero() {
-        return Ok(Some(0.0));
-    }
-    let square = (&sxy * &sxy) / (&sxx * &syy);
-    let exponent = (square.numer().bits() as i128 - square.denom().bits() as i128) as i32;
-    let half = exponent.div_euclid(2);
-    let scaled = if half < 0 {
-        &square * BigRational::from_integer(BigInt::one() << ((-2 * half) as usize))
-    } else {
-        &square / BigRational::from_integer(BigInt::one() << ((2 * half) as usize))
-    };
-    let normalized = scaled.to_f64().ok_or_else(|| {
-        crate::Error::Internal("Exact Pearson reconstruction failed conversion to binary64".into())
-    })?;
-    let mag = ldexp(normalized.sqrt(), half);
-    if !mag.is_finite() || !(0.0..=1.0).contains(&mag) || mag == 0.0 {
-        return Err(crate::Error::Internal(format!(
-            "Exact Pearson reconstruction yielded invalid magnitude {mag}"
-        )));
-    }
-    let signed = if sxy.is_negative() { -mag } else { mag };
-    Ok(Some(normalize_zero(signed)))
-}
-
 /// Pearson correlation coefficient between two equal-length finite slices.
 ///
 /// Validates length equality and finiteness of both slices before checking
@@ -493,7 +584,7 @@ pub fn correlation(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
         || r.abs() >= 1.0 - 16.0 * f64::EPSILON
         || p.cp_z.abs() <= f64::EPSILON.sqrt() * denom
     {
-        return exact_rational_pearson(x, y);
+        return super::exact::pearson(x, y);
     }
     Ok(Some(normalize_zero(r)))
 }

@@ -95,7 +95,7 @@ fn dated_curve_carry_plus_funding_matches_theta_on_sloped_curve() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("sloped discount curve");
-    let market = MarketContext::new().try_insert(curve).expect("market");
+    let market = MarketContext::new().insert(curve).expect("market");
     let result = deposit
         .price_with_metrics(
             &market,

@@ -8,8 +8,8 @@ use finstack_quant_models::correlation::LatentMultiFactor;
 use finstack_quant_models::credit::migration::{
     GeneratorMatrix, MigrationSimulator, RatingScale, TransitionMatrix, default_rate,
 };
-use finstack_quant_models::credit::pd::{MasterScale, MasterScaleGrade, PdCalibrationError};
-use finstack_quant_models::credit::scoring::CreditScoringError;
+use finstack_quant_models::credit::pd::{MasterScale, MasterScaleGrade};
+use finstack_quant_models::credit::scoring::{AltmanZScoreInput, altman_z_score};
 
 fn three_state_scale() -> RatingScale {
     RatingScale::custom(vec!["A".into(), "B".into(), "D".into()], None).expect("valid scale")
@@ -94,16 +94,18 @@ fn master_scale_maps_batches_in_order_and_rejects_bad_pds() {
     assert!(scale.map_pds(&[]).expect("empty batch").is_empty());
 
     let err = scale.map_pds(&[0.01, 5.0]).expect_err("5.0 is not a PD");
-    assert!(matches!(err, PdCalibrationError::ValueOutOfRange { .. }));
     assert_eq!(err.kind(), ErrorKind::Validation);
-    assert_eq!(
-        CreditScoringError::NonFiniteInput {
-            field: "x",
-            value: f64::NAN
-        }
-        .kind(),
-        ErrorKind::Validation
-    );
+    assert!(err.to_string().contains("outside [0, 1]"), "{err}");
+
+    let score_err = altman_z_score(&AltmanZScoreInput {
+        working_capital_to_total_assets: f64::NAN,
+        retained_earnings_to_total_assets: 0.2,
+        ebit_to_total_assets: 0.1,
+        market_equity_to_total_liabilities: 1.0,
+        sales_to_total_assets: 1.0,
+    })
+    .expect_err("NaN input");
+    assert_eq!(score_err.kind(), ErrorKind::Validation);
 }
 
 #[test]

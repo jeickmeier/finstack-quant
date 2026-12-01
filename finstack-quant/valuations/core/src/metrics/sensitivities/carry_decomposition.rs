@@ -226,7 +226,7 @@ impl MetricCalculator for CarryDecompositionCalculator {
     }
 }
 
-pub fn compute_funding_cost(context: &MetricContext, rolled_date: Date) -> Result<f64> {
+fn compute_funding_cost(context: &MetricContext, rolled_date: Date) -> Result<f64> {
     let Some(repo_curve_id) = context.instrument.repo_curve_id() else {
         return Ok(0.0);
     };

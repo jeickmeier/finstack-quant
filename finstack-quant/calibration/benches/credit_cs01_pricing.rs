@@ -80,7 +80,7 @@ fn create_cds_market() -> MarketContext {
         .unwrap();
 
     let source_market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = credit_support::calibrated_hazard_curve_with_pillars(
         &source_market,
@@ -97,9 +97,7 @@ fn create_cds_market() -> MarketContext {
     )
     .unwrap();
 
-    source_market
-        .try_insert(hazard)
-        .expect("insert market curve")
+    source_market.insert(hazard).expect("insert market curve")
 }
 
 fn validate_cds_metrics(result: &ValuationResult, metrics: &[MetricId]) {
@@ -226,7 +224,7 @@ fn create_index_market_single_curve() -> MarketContext {
         .unwrap();
 
     let source_market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = credit_support::calibrated_hazard_curve_with_pillars(
         &source_market,
@@ -243,9 +241,7 @@ fn create_index_market_single_curve() -> MarketContext {
     )
     .expect("calibrated index hazard with replay metadata");
 
-    source_market
-        .try_insert(hazard)
-        .expect("insert market curve")
+    source_market.insert(hazard).expect("insert market curve")
 }
 
 fn bench_cds_index_cs01(c: &mut Criterion) {
@@ -372,7 +368,7 @@ fn create_tranche_market() -> MarketContext {
         .unwrap();
 
     let source_market = MarketContext::new()
-        .try_insert(discount_curve)
+        .insert(discount_curve)
         .expect("insert market curve");
     let index_curve = credit_support::calibrated_hazard_curve_with_pillars(
         &source_market,
@@ -410,9 +406,9 @@ fn create_tranche_market() -> MarketContext {
         .unwrap();
 
     source_market
-        .try_insert(index_curve)
+        .insert(index_curve)
         .expect("insert market curve")
-        .try_insert(Arc::clone(index_data.base_correlation_curve()))
+        .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered")

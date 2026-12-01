@@ -93,7 +93,7 @@ fn test_asw_par_tracks_coupon_minus_par_rate() {
 
     let disc = simple_discount_curve("USD-OIS", as_of);
     let market = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve");
 
     let registry = FIXED_INCOME.metrics();
@@ -165,7 +165,7 @@ fn test_asw_market_tightens_when_price_rises() {
 
     let disc = simple_discount_curve("USD-OIS", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let registry = FIXED_INCOME.metrics();
@@ -234,7 +234,7 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
         .build()
         .expect("discount curve should build");
     let market = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve");
 
     let registry = FIXED_INCOME.metrics();
@@ -374,7 +374,7 @@ fn test_asw_par_metric_rejects_matured_schedule() {
 
     let disc = simple_discount_curve("USD-OIS", issue);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let registry = FIXED_INCOME.metrics();
 
@@ -416,7 +416,7 @@ fn test_asw_market_metric_rejects_matured_schedule() {
 
     let disc = simple_discount_curve("USD-OIS", issue);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let registry = FIXED_INCOME.metrics();
 
@@ -445,9 +445,9 @@ fn test_asw_par_with_forward_day_count_override_changes_result() {
     let disc = simple_discount_curve("USD-OIS", as_of);
     let fwd = simple_forward_curve("USD-SOFR-3M", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let par_default = finstack_quant_valuations_fixed_income::bond::asw_par_with_forward(
@@ -488,9 +488,9 @@ fn test_asw_market_with_forward_requires_dirty_price() {
     let disc = simple_discount_curve("USD-OIS", as_of);
     let fwd = simple_forward_curve("USD-SOFR-3M", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let err = finstack_quant_valuations_fixed_income::bond::asw_market_with_forward(
@@ -519,9 +519,9 @@ fn test_asw_market_with_forward_moves_with_dirty_price() {
     let disc = simple_discount_curve("USD-OIS", as_of);
     let fwd = simple_forward_curve("USD-SOFR-3M", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let par_asw = finstack_quant_valuations_fixed_income::bond::asw_par_with_forward(
@@ -575,9 +575,9 @@ fn test_asw_par_forward_returns_zero_for_zero_notional() {
     let disc = simple_discount_curve("USD-OIS", as_of);
     let fwd = simple_forward_curve("USD-SOFR-3M", as_of);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let asw = finstack_quant_valuations_fixed_income::bond::asw_par_with_forward(
@@ -613,9 +613,9 @@ fn test_asw_par_forward_rejects_matured_schedule() {
     let disc = simple_discount_curve("USD-OIS", issue);
     let fwd = simple_forward_curve("USD-SOFR-3M", issue);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let err = finstack_quant_valuations_fixed_income::bond::asw_par_with_forward(
@@ -654,9 +654,9 @@ fn test_asw_market_forward_rejects_matured_schedule() {
     let disc = simple_discount_curve("USD-OIS", issue);
     let fwd = simple_forward_curve("USD-SOFR-3M", issue);
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let err = finstack_quant_valuations_fixed_income::bond::asw_market_with_forward(
@@ -706,7 +706,7 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("D")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 1.0)])

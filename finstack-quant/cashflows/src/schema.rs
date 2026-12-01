@@ -229,12 +229,15 @@ fn build_spec_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> 
 
 /// Canonical `CashFlowSchedule`: the schedule built from [`example_build_spec`].
 fn cashflow_schedule_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    serialize_example(&example_build_spec()?.build(None)?, "cashflow schedule")
+    serialize_example(
+        &example_build_spec()?.build(None, None)?,
+        "cashflow schedule",
+    )
 }
 
 /// Canonical `PeriodAggregation`: [`example_build_spec`]'s flows by calendar quarter.
 fn period_aggregation_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let schedule = example_build_spec()?.build(None)?;
+    let schedule = example_build_spec()?.build(None, None)?;
     let flows: Vec<(Date, Money)> = schedule
         .flows
         .iter()

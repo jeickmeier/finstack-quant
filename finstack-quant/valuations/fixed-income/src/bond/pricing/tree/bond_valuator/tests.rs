@@ -241,7 +241,7 @@ fn explicit_grid_day_count_controls_event_mapping_when_curve_basis_differs() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let horizon = DayCount::Act365F
         .year_fraction(as_of, maturity, DayCountContext::default())
@@ -354,7 +354,7 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let valuator = BondValuator::new(bond, &market, as_of, 1.0, 4).expect("valuator");
@@ -433,7 +433,7 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let valuator = BondValuator::new(bond, &market, as_of, 1.0, 1).expect("valuator");
@@ -482,7 +482,7 @@ fn make_whole_reference_value_adds_near_coupon_accrued_once() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let flows = bond
         .pricing_dated_cashflows(&market, issue)
@@ -562,7 +562,7 @@ fn incompatible_same_date_put_above_call_is_rejected() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let error = BondValuator::new(bond, &market, as_of, 1.0, 12)
@@ -628,7 +628,7 @@ fn off_grid_nonexercise_cashflows_carry_df_correction() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let discount_curve = market.get_discount("USD-OIS").expect("discount curve");
     let day_count = discount_curve.day_count();
@@ -732,7 +732,7 @@ fn coupon_inside_first_time_step_books_share_at_step_zero() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let discount_curve = market.get_discount("USD-OIS").expect("discount curve");
     let day_count = discount_curve.day_count();
@@ -838,7 +838,7 @@ fn exercise_date_cashflows_are_adjusted_to_snapped_step_time() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let discount_curve = market.get_discount("USD-OIS").expect("discount curve");
     let day_count = discount_curve.day_count();

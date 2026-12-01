@@ -49,7 +49,7 @@ fn create_test_market(base_date: Date) -> MarketContext {
         .unwrap();
 
     let source = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = test_utils::calibrated_hazard_curve(
         &source,
@@ -59,7 +59,7 @@ fn create_test_market(base_date: Date) -> MarketContext {
         "USD-OIS",
     )
     .unwrap();
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 fn metric_value(

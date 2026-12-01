@@ -567,7 +567,7 @@ mod tests {
             .build()
             .expect("hazard curve");
         let market = MarketContext::new()
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
 
         for (metric, calculator, operation) in [
@@ -632,7 +632,7 @@ mod tests {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
-        let market = MarketContext::new().try_insert(curve).unwrap();
+        let market = MarketContext::new().insert(curve).unwrap();
         let error = bond
             .price_with_metrics(
                 &market,

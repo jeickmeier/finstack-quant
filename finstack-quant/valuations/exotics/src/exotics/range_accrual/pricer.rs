@@ -87,7 +87,7 @@ fn asset_growth(
         fx_forward,
         "RangeAccrual quanto FX forward",
     )?;
-    let fx_pair = finstack_quant_core::money::fx::CurrencyPair::try_new(
+    let fx_pair = finstack_quant_core::money::fx::CurrencyPair::new(
         quanto.asset_currency,
         inst.terms.notional.currency(),
     )?;
@@ -617,7 +617,7 @@ mod tests {
             .expect("surface");
 
         MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
             .insert_price(
@@ -705,7 +705,7 @@ mod tests {
         let inst = RangeAccrual::example().expect("example");
         let base_market = market(as_of);
         let no_div_market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -898,9 +898,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("curve");
-        let curves = market(as_of)
-            .try_insert(curve)
-            .expect("insert market curve");
+        let curves = market(as_of).insert(curve).expect("insert market curve");
         for (payment, df) in [(date(2026, 1, 1), 0.9), (date(2027, 1, 1), 0.8)] {
             inst.terms.payment_date = Some(payment);
             let expected = 1_000_000.0 * 0.1 * 182.0 / 360.0 * df;
@@ -939,7 +937,7 @@ mod tests {
             .build()
             .expect("surface");
         let curves = market(as_of)
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface);
         let full_coupon = 1_000_000.0 * 0.1 * 182.0 / 360.0;
@@ -1013,9 +1011,7 @@ mod tests {
         let payment_df = curve.df_between_dates(as_of, second).expect("payment DF");
         inst.terms.lower_bound = first_forward - 0.0001;
         inst.terms.upper_bound = first_forward + 0.0001;
-        let curves = market(as_of)
-            .try_insert(curve)
-            .expect("insert market curve");
+        let curves = market(as_of).insert(curve).expect("insert market curve");
         let expected = 1_000_000.0 * 0.1 * (29.0 / 360.0) * 0.5 * payment_df;
         let mc = RangeAccrualMcPricer::new()
             .price_internal(&inst, &curves, as_of)
@@ -1070,9 +1066,9 @@ mod tests {
             .build()
             .expect("FX vol");
         let curves = market(as_of)
-            .try_insert(payment_curve)
+            .insert(payment_curve)
             .expect("insert market curve")
-            .try_insert(asset_curve)
+            .insert(asset_curve)
             .expect("insert market curve")
             .insert_surface(fx_surface)
             .insert_price("SPX-DIV", MarketScalar::unitless(q).expect("valid scalar"))
@@ -1152,7 +1148,7 @@ mod tests {
             .build()
             .expect("zero vol");
         let curves = market(as_of)
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_surface(zero_surface);
         // S/DF at the observation is exactly 100 / .8 = 125; payment DF is .75.
@@ -1241,7 +1237,7 @@ mod tests {
                 .build()
                 .expect("surface");
             let curves = MarketContext::new()
-                .try_insert(curve)
+                .insert(curve)
                 .expect("curve")
                 .insert_surface(surface)
                 .insert_price("SPX-SPOT", MarketScalar::unitless(spot).expect("spot"))

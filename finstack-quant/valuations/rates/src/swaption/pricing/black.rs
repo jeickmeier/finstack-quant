@@ -200,7 +200,7 @@ mod tests {
             shift: None,
         });
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor(
+            .insert(flat_discount_with_tenor(
                 black.get_discount_curve_id().as_str(),
                 as_of,
                 0.03,
@@ -251,7 +251,7 @@ mod tests {
         let discount =
             flat_discount_with_tenor(swaption.get_discount_curve_id().as_str(), as_of, 0.03, 10.0);
         let market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert discount curve");
         let node = SabrParameterData::new(0.2, 1.0, 0.0, -0.25, Some(0.03)).expect("SABR node");
         let tail = SabrParameterData::new(0.4, 1.0, 0.0, -0.25, Some(0.03)).expect("SABR node");
@@ -272,7 +272,7 @@ mod tests {
         );
 
         let clock = |reference_date, day_count| {
-            VolatilityClock::try_new(reference_date, day_count, DayCountContextState::default())
+            VolatilityClock::new(reference_date, day_count, DayCountContextState::default())
                 .expect("volatility clock")
         };
         let registry = crate::RATES.pricers();
@@ -371,7 +371,7 @@ mod tests {
         baseline.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_implied_volatility(0.20);
         let market = MarketContext::new()
-            .try_insert(flat_discount_with_tenor(
+            .insert(flat_discount_with_tenor(
                 baseline.get_discount_curve_id().as_str(),
                 as_of,
                 0.03,

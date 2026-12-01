@@ -8,10 +8,7 @@
 //! with the same helper, so both paths produce identical cells for any factor
 //! that maps directly onto market data.
 
-use super::{
-    DEFAULT_PNL_SCENARIO_POINTS, DeltaBasedEngine, FactorPnlProfile, FactorSensitivityEngine,
-    FullRepricingEngine,
-};
+use super::{DEFAULT_PNL_SCENARIO_POINTS, DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
 use crate::Portfolio;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;

@@ -508,9 +508,9 @@ mod step_down_weight_tests {
     #[test]
     fn step_down_weights_principal_by_current_balance() {
         let date = Date::from_calendar_date(2026, Month::January, 1).expect("date");
-        let base = Waterfall::builder(Currency::USD)
+        let base = Waterfall::new(Currency::USD)
             .add_tier(principal_tier())
-            .build()
+            .validated()
             .expect("valid waterfall");
         let rules = stepped_down_rules(date);
         let metrics = healthy_metrics();
@@ -554,9 +554,9 @@ mod step_down_weight_tests {
     #[test]
     fn step_down_with_all_tranches_retired_leaves_weights_unset() {
         let date = Date::from_calendar_date(2026, Month::January, 1).expect("date");
-        let base = Waterfall::builder(Currency::USD)
+        let base = Waterfall::new(Currency::USD)
             .add_tier(principal_tier())
-            .build()
+            .validated()
             .expect("valid waterfall");
         let rules = stepped_down_rules(date);
 

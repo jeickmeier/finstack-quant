@@ -4,8 +4,8 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::schema::MarginEnvelope;
 use finstack_quant_margin::schema::{
-    MARGIN_SCHEMA_BASE, MARGIN_SCHEMA_DESCRIPTION, MARGIN_SCHEMA_FILENAME, MARGIN_SCHEMA_TITLE,
-    generated_margin_schema,
+    ARTIFACTS, MARGIN_SCHEMA_BASE, MARGIN_SCHEMA_DESCRIPTION, MARGIN_SCHEMA_FILENAME,
+    MARGIN_SCHEMA_TITLE,
 };
 use finstack_quant_margin::types::{
     CollateralAssetClass, CollateralEligibility, CsaSpec, EligibleCollateralSchedule, ImParameters,
@@ -168,7 +168,9 @@ fn assert_described_one_of_enum(schema_name: &str, schema: &Value) {
 fn checked_in_schema_matches_generated_margin_contract() {
     assert_eq!(
         margin_schema(),
-        generated_margin_schema().expect("margin schema should generate")
+        ARTIFACTS[0]
+            .generate()
+            .expect("margin schema should generate")
     );
 }
 

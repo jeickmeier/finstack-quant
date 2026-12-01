@@ -263,9 +263,9 @@ mod tests {
             .expect("price curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve")
             .insert_surface(flat_vol_surface("CL-VOL", &expiries, &strikes, vol))
     }
@@ -300,9 +300,9 @@ mod tests {
             .expect("price curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve")
             .insert_surface(flat_vol_surface("CL-VOL", &expiries, &strikes, vol))
     }

@@ -834,7 +834,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("disc");
-        let market = MarketContext::new().try_insert(disc).expect("market");
+        let market = MarketContext::new().insert(disc).expect("market");
 
         let (coupon_pv, _, _) =
             settlement_asw_components(&bond, &market, issue).expect("settlement asw");

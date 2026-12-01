@@ -44,7 +44,7 @@ fn test_dv01_positive_for_asset() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -127,7 +127,7 @@ fn test_dv01_increases_with_maturity() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -208,7 +208,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
     let pricer = TermLoanTreePricer;
     let oas_bp = pricer
@@ -314,7 +314,7 @@ fn quoted_callable_discounting_dv01_uses_quote_spread_not_tree_oas() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
     let options = PricingOptions::default().with_model(ModelKey::Discounting);
 

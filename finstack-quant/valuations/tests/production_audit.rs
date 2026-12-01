@@ -58,7 +58,7 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
         ))
         .expect("registry");
     let market = MarketContext::new()
-        .try_insert(curve.clone())
+        .insert(curve.clone())
         .expect("insert market curve");
     let result = registry
         .price_with_metrics(
@@ -144,7 +144,7 @@ fn m2_lsmc_partial_coupon_and_spread_match_cashflows() {
         .model_config
         .hw1f_sigma = Some(1e-7);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(swaption.get_discount_curve_id().clone())
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, (-0.4_f64).exp())])
@@ -276,7 +276,7 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     for (as_of, first_time, dirty) in [(start, 0.5, 100.0), (date!(2024 - 05 - 31), 0.25, 101.0)] {
         let result = bond
@@ -350,9 +350,9 @@ fn b12_dm_inversion_applies_settlement_once() {
         .expect("curve");
     let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.03, DayCount::Act360).expect("forward");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let target = 0.015;
     let dirty = price_from_dm(&bond, &market, as_of, target).expect("DM price");
@@ -486,7 +486,7 @@ fn m28_model_yield_does_not_repeat_settlement_carry() {
     let result = loan
         .price_with_metrics(
             &MarketContext::new()
-                .try_insert(curve)
+                .insert(curve)
                 .expect("insert market curve"),
             as_of,
             &[MetricId::Ytm],
@@ -528,7 +528,7 @@ fn m28_coupon_date_purchase_uses_balance_after_settled_amortization() {
     let result = loan
         .price_with_metrics(
             &MarketContext::new()
-                .try_insert(curve)
+                .insert(curve)
                 .expect("insert market curve"),
             as_of,
             &[MetricId::Ytm],
@@ -593,7 +593,7 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
     };
     let as_of = date!(2024 - 01 - 02);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("DISC")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -604,7 +604,7 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(ForwardCurve::flat("FWD", as_of, 0.02, DayCount::Act360).expect("forward"))
+        .insert(ForwardCurve::flat("FWD", as_of, 0.02, DayCount::Act360).expect("forward"))
         .expect("insert market curve")
         .insert_surface(
             VolSurface::builder("NORMAL")
@@ -703,9 +703,9 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .build()
         .expect("discount");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
-        .try_insert(ForwardCurve::flat("FWD", as_of, 0.02, DayCount::Act360).expect("forward"))
+        .insert(ForwardCurve::flat("FWD", as_of, 0.02, DayCount::Act360).expect("forward"))
         .expect("insert market curve");
     let swap_start = date!(2025 - 01 - 02);
     let swap_end = date!(2030 - 01 - 02);
@@ -844,7 +844,7 @@ fn m4_inflation_zero_strike_requires_normal_quotes_without_fabricated_conversion
             .is_err()
     );
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -855,7 +855,7 @@ fn m4_inflation_zero_strike_requires_normal_quotes_without_fabricated_conversion
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -1003,7 +1003,7 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
         .tree_steps = Some(70);
     let curve_id = swaption.get_discount_curve_id().clone();
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(curve_id.clone())
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (20.0, (-0.6_f64).exp())])
@@ -1089,7 +1089,7 @@ fn bermudan_hw_sigma_vega_uses_absolute_bump() {
     config.hw1f_sigma = Some(sigma);
     config.tree_steps = Some(60);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder(swaption.get_discount_curve_id().clone())
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (20.0, (-0.6_f64).exp())])
@@ -1153,7 +1153,7 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("D")
                 .base_date(maturity)
                 .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -1164,7 +1164,7 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             HazardCurve::builder("H")
                 .base_date(maturity)
                 .recovery_rate(0.4)

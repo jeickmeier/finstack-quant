@@ -72,9 +72,9 @@ fn test_bond_dated_cashflows_include_floating_cfkind() {
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     // Build simplified schedule
@@ -408,7 +408,7 @@ fn build_step_up_bond_schedule(
         .expect("Bond builder should succeed for step-up test");
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(issue)
                 .knots([(0.0, 1.0), (5.0, 0.90)])
@@ -457,7 +457,7 @@ fn step_up_no_steps_equals_fixed_rate() {
         .expect("Bond builder should succeed for fixed test");
 
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(issue)
                 .knots([(0.0, 1.0), (5.0, 0.90)])

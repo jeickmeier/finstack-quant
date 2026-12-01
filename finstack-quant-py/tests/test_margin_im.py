@@ -206,7 +206,7 @@ def test_margin_constructors_apply_a_finstack_config_registry_overlay() -> None:
         SimmCalculator.from_finstack_config("v2_6", _margin_overlay({"simm": {"not_a_section": 1}}))
 
     vm = _margin_overlay({"defaults": {"defaults": {"vm": {"mta": 250_000.0}}}})
-    configured = json.loads(CsaSpec.regulatory_from_config(vm, "USD", "CSA-1", "USD-OIS").to_json())
+    configured = json.loads(CsaSpec.regulatory("USD", "CSA-1", "USD-OIS", vm).to_json())
     embedded = json.loads(CsaSpec.regulatory("USD", "CSA-1", "USD-OIS").to_json())
     assert configured["vm_params"]["mta"]["amount"] == "250000"
     assert configured["vm_params"]["mta"] != embedded["vm_params"]["mta"]

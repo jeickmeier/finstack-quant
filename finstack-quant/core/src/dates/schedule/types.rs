@@ -166,7 +166,7 @@ impl std::str::FromStr for GridMode {
 /// # Invariants
 ///
 /// Every `Schedule` (built, deserialized or constructed with
-/// [`Schedule::try_new`]) satisfies record CORE-CONVENTIONS-008 #13:
+/// [`Schedule::new`]) satisfies record CORE-CONVENTIONS-008 #13:
 ///
 /// - 2 to 100,000 strictly increasing raw grid dates (both endpoints once);
 ///   a grid that is not is an error, never repaired by dropping dates
@@ -243,7 +243,7 @@ impl TryFrom<ScheduleWire> for Schedule {
     type Error = crate::Error;
 
     fn try_from(wire: ScheduleWire) -> Result<Self, Self::Error> {
-        Self::try_new(wire.dates, wire.payment_dates, wire.fixing_dates)
+        Self::new(wire.dates, wire.payment_dates, wire.fixing_dates)
     }
 }
 
@@ -272,12 +272,12 @@ impl Schedule {
     /// use time::macros::date;
     ///
     /// let grid = vec![date!(2025 - 01 - 15), date!(2025 - 07 - 15)];
-    /// let schedule = Schedule::try_new(grid, vec![date!(2025 - 07 - 15)], vec![])?;
+    /// let schedule = Schedule::new(grid, vec![date!(2025 - 07 - 15)], vec![])?;
     /// assert_eq!(schedule.get_payment_dates().len(), 1);
-    /// assert!(Schedule::try_new(vec![date!(2025 - 01 - 15)], vec![], vec![]).is_err());
+    /// assert!(Schedule::new(vec![date!(2025 - 01 - 15)], vec![], vec![]).is_err());
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn try_new(
+    pub fn new(
         dates: Vec<Date>,
         payment_dates: Vec<Date>,
         fixing_dates: Vec<Date>,

@@ -2007,85 +2007,6 @@
       },
       "type": "object"
     },
-    "AttributionConfig": {
-      "additionalProperties": false,
-      "description": "Optional configuration for attribution runs.\n\nAllows overriding default tolerances and metrics for attribution calculations.",
-      "properties": {
-        "execution_policy": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ExecutionPolicy"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Controls whether attribution's per-factor repricings run in parallel.\n\nDefaults to [`ExecutionPolicy::Serial`] when omitted. Opt into\n[`ExecutionPolicy::Parallel`] only when the caller is not already\nparallelizing an outer portfolio or batch loop."
-        },
-        "metrics": {
-          "description": "Metrics to compute for metrics-based attribution (optional)\nIf not provided, a default set will be used",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "rate_bump_bp": {
-          "description": "Rate bump size in basis points for sensitivities",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "rounding_scale": {
-          "description": "Rounding scale override (number of decimal places)",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "strict_validation": {
-          "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "target_currency": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Currency"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional reporting currency for the attribution output.\n\nWhen supplied and different from the instrument's native pricing\ncurrency, the per-instrument attribution is computed in native\ncurrency and then translated to `target_currency` via\n[`crate::translate_to_target_currency`]. The translation:\n\n- converts every aggregate factor amount at `market_t1`'s FX,\n- emits a new `fx_translation_pnl` field that captures the FX move\n  applied to the opening position (`val_t0 × ΔFX`),\n- stamps `meta.fx_policy.target_currency` so downstream consumers know the\n  report is in a non-native currency.\n\nWhen `None` (the default), the attribution stays in\n`val_t1.currency()`."
-        },
-        "tolerance_abs": {
-          "description": "Absolute tolerance for residual validation (optional)",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "tolerance_pct": {
-          "description": "Percentage tolerance for residual validation (optional)",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "AttributionFactor": {
       "description": "Factor types for P&L attribution.\n\nGroups `MarketContext` inputs by their economic role:\n- **RatesCurves**: discount_curves + forward_curves\n- **CreditCurves**: hazard_curves\n- **InflationCurves**: inflation_curves + published inflation_indices\n- **Correlations**: base_correlation_curves\n- **Fx**: FxMatrix\n- **Volatility**: surfaces and declared scalar volatility quotes\n- **MarketScalars**: other prices, non-fixing series and dividends",
       "oneOf": [
@@ -2197,17 +2118,6 @@
           "$ref": "#/$defs/DateWire",
           "description": "Valuation date at T₁"
         },
-        "config": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/AttributionConfig"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional configuration overrides (defaults to FinstackConfig::default())"
-        },
         "credit_factor_detail_options": {
           "$ref": "#/$defs/CreditFactorDetailOptions",
           "default": {
@@ -2226,6 +2136,17 @@
             }
           ],
           "description": "Optional calibrated credit factor model. When present (and the\ninstrument has a recognizable issuer + credit-curve exposure), the\nreturned `PnlAttribution` carries a `credit_factor_detail` field with\ngeneric / per-level / adder P&L additively decomposing\n`credit_curves_pnl`. Parallel and waterfall populate the detail via\nthe reprice cascade; metrics-based and Taylor back-solve it after\nthe linear decomposition."
+        },
+        "execution_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExecutionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Controls whether attribution's per-factor repricings run in parallel.\n\nDefaults to [`ExecutionPolicy::Serial`] when omitted. Opt into\n[`ExecutionPolicy::Parallel`] only when the caller is not already\nparallelizing an outer portfolio or batch loop."
         },
         "full_cross_attribution": {
           "default": false,
@@ -2248,6 +2169,16 @@
           "$ref": "#/$defs/AttributionMethod",
           "description": "Attribution methodology"
         },
+        "metrics": {
+          "description": "Metrics to compute for metrics-based attribution (optional).\nIf not provided, a default set will be used.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "model_params_t0": {
           "anyOf": [
             {
@@ -2258,6 +2189,57 @@
             }
           ],
           "description": "Optional model parameters at T₀ (for attributing parameter changes)"
+        },
+        "rate_bump_bp": {
+          "description": "Rate bump size in basis points for sensitivities",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rounding_scale": {
+          "description": "Rounding scale override (number of decimal places)",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "strict_validation": {
+          "description": "Strict validation mode. When omitted, official spec/execution reports\ndefault to `true` so factor pricing errors fail closed instead of\nbeing zeroed into residual. Set to `false` only for diagnostic runs\nthat must complete with a soft-failed factor.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "target_currency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Currency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional reporting currency for the attribution output.\n\nWhen supplied and different from the instrument's native pricing\ncurrency, the per-instrument attribution is computed in native\ncurrency and then translated to `target_currency` via\n[`crate::translate_to_target_currency`]. The translation:\n\n- converts every aggregate factor amount at `market_t1`'s FX,\n- emits a new `fx_translation_pnl` field that captures the FX move\n  applied to the opening position (`val_t0 × ΔFX`),\n- stamps `meta.fx_policy.target_currency` so downstream consumers know the\n  report is in a non-native currency.\n\nWhen `None` (the default), the attribution stays in\n`val_t1.currency()`."
+        },
+        "tolerance_abs": {
+          "description": "Absolute tolerance for residual validation (optional)",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tolerance_pct": {
+          "description": "Percentage tolerance for residual validation (optional)",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -14497,7 +14479,7 @@
               "type": "null"
             }
           ],
-          "description": "Expected term-index tenor, checked against the resolved forward curve.\n\nThe named forward curve is already the term index (for example a 3M\nEURIBOR curve) and owns the quoted tenor. Projection is\n`fwd.rate(reset_date)`, not a FRA-style average over\n`[reset, reset + tenor]`. The builder and\n[`RateSpec::try_rate_for_period`](crate::builder::RateSpec::try_rate_for_period)\nreject schedules when it disagrees with the resolved curve's tenor by\nmore than 10%; the curve remains authoritative. Ignored for\novernight-compounded legs."
+          "description": "Expected term-index tenor, checked against the resolved forward curve.\n\nThe named forward curve is already the term index (for example a 3M\nEURIBOR curve) and owns the quoted tenor. Projection is\n`fwd.rate(reset_date)`, not a FRA-style average over\n`[reset, reset + tenor]`. The builder and\n[`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)\nreject schedules when it disagrees with the resolved curve's tenor by\nmore than 10%; the curve remains authoritative. Ignored for\novernight-compounded legs."
         },
         "overnight_basis": {
           "anyOf": [
@@ -15719,7 +15701,7 @@
     },
     "FxDeltaVolSurface": {
       "additionalProperties": false,
-      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nexplicit currency pair, quote profile conventions, and optional [`VolatilityClock`].\nModels-layer functions perform delta conversion and volatility evaluation.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::{\n    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,\n};\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::try_new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .delta_convention(FxDeltaConvention::ForwardUnadjusted)\n    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)\n    .butterfly_convention(FxButterflyConvention::Smile)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Delta-quoted FX volatility surface.\n\nStores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,\n25-delta arithmetic smile butterfly, optional 10-delta wings) together with\nexplicit currency pair, quote profile conventions, and optional [`VolatilityClock`].\nModels-layer functions perform delta conversion and volatility evaluation.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::surfaces::{\n    FxAtmConvention, FxButterflyConvention, FxDeltaConvention, FxDeltaVolSurface,\n};\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;\nlet surface = FxDeltaVolSurface::builder(\"EURUSD-DELTA-VOL\", pair)\n    .delta_convention(FxDeltaConvention::ForwardUnadjusted)\n    .atm_convention(FxAtmConvention::DeltaNeutralStraddle)\n    .butterfly_convention(FxButterflyConvention::Smile)\n    .expiries(&[0.25, 0.5, 1.0])\n    .atm_vols(&[0.08, 0.085, 0.09])\n    .rr_25d(&[0.01, 0.012, 0.015])\n    .bf_25d(&[0.005, 0.006, 0.007])\n    .build()?;\n\nassert_eq!(surface.expiries().len(), 3);\nassert!((surface.atm_vols()[0] - 0.08).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
         "atm_convention": {
           "$ref": "#/$defs/FxAtmConvention",
@@ -25791,7 +25773,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\n[`RateSpec::try_rate_for_period`] aligns `compounding` (`None` or\n`Simple`), `index_tenor` validation, and `fallback` for missing market\nsources with the cashflow builder; single-period calls still treat\n`reset_date <= as_of` as a required historical fixing and use the\nweekends-only calendar when `fixing_calendar_id` is omitted.",
+          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`](super::FloatingRateSpec).\n\n[`RateSpec::rate_for_period`] aligns `compounding` (`None` or\n`Simple`), `index_tenor` validation, and `fallback` for missing market\nsources with the cashflow builder; single-period calls still treat\n`reset_date <= as_of` as a required historical fixing and use the\nweekends-only calendar when `fixing_calendar_id` is omitted.",
           "properties": {
             "floating": {
               "$ref": "#/$defs/FloatingRateSpec"
@@ -31060,7 +31042,7 @@
     },
     "VolatilityClock": {
       "additionalProperties": false,
-      "description": "Explicit day-count clock translating calendar expiry dates into year fractions\nrelative to a surface or cube reference date.\n\nMarket data objects such as [`FxDeltaVolSurface`](crate::market_data::surfaces::FxDeltaVolSurface)\nattach an optional `VolatilityClock` so downstream pricers can validate that\nthe surface anchor matches `as_of` and bridge between instrument day-counts\nand surface variance time without silently assuming a day-count convention.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};\nuse time::macros::date;\n\nlet clock = VolatilityClock::try_new(\n    date!(2025 - 01 - 15),\n    DayCount::Act365F,\n    DayCountContextState::default(),\n)?;\nlet t = clock.expiry_time(date!(2026 - 01 - 15))?;\nassert!((t - 1.0).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "description": "Explicit day-count clock translating calendar expiry dates into year fractions\nrelative to a surface or cube reference date.\n\nMarket data objects such as [`FxDeltaVolSurface`](crate::market_data::surfaces::FxDeltaVolSurface)\nattach an optional `VolatilityClock` so downstream pricers can validate that\nthe surface anchor matches `as_of` and bridge between instrument day-counts\nand surface variance time without silently assuming a day-count convention.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};\nuse time::macros::date;\n\nlet clock = VolatilityClock::new(\n    date!(2025 - 01 - 15),\n    DayCount::Act365F,\n    DayCountContextState::default(),\n)?;\nlet t = clock.expiry_time(date!(2026 - 01 - 15))?;\nassert!((t - 1.0).abs() < 1e-12);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
       "properties": {
         "context": {
           "$ref": "#/$defs/DayCountContextState",

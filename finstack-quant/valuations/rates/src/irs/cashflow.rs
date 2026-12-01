@@ -566,7 +566,7 @@ mod tests {
         )
         .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let as_of = date!(2025 - 02 - 01);
         assert!(
@@ -628,7 +628,7 @@ mod tests {
         irs.float_leg.reset_lag_days = 0;
         irs.float_leg.payment_lag_days = 2;
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
@@ -908,7 +908,7 @@ mod tests {
         irs.float_leg.compounding =
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
@@ -919,9 +919,7 @@ mod tests {
                     .expect("discount"),
             )
             .expect("insert market curve")
-            .try_insert(
-                ForwardCurve::flat("USD-SOFR", as_of, 0.0, DayCount::Act360).expect("forward"),
-            )
+            .insert(ForwardCurve::flat("USD-SOFR", as_of, 0.0, DayCount::Act360).expect("forward"))
             .expect("insert market curve");
 
         let schedule = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
@@ -1060,7 +1058,7 @@ mod tests {
 
         // Single-curve: only the discount curve is loaded (proj is None).
         let ctx = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let sched_no_cutoff =
@@ -1101,7 +1099,7 @@ mod tests {
         irs.float_leg.fixing_calendar_id = Some("weekends_only".into());
 
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)

@@ -55,7 +55,7 @@ fn context_with_carry_and_sensitivity(
     )
     .expect("bond");
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
     let base_value = instrument.value(&market, as_of).expect("pv");
@@ -129,7 +129,7 @@ fn test_missing_sensitivity_returns_error() {
     )
     .expect("bond");
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
     let base_value = instrument.value(&market, as_of).expect("pv");
@@ -169,7 +169,7 @@ fn test_missing_config_returns_error() {
     )
     .expect("bond");
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
     let base_value = instrument.value(&market, as_of).expect("pv");
@@ -261,7 +261,7 @@ fn test_breakeven_via_standard_registry() {
         });
 
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
 
     let result = bond
@@ -330,7 +330,7 @@ fn test_breakeven_is_independent_of_request_order() {
 
     let as_of = date!(2025 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
     let bond = breakeven_bond("ORDER", BreakevenTarget::ZSpread, BreakevenMode::Linear);
 
@@ -364,7 +364,7 @@ fn test_breakeven_ytm_target_resolves_dv01_dependency_alone() {
 
     let as_of = date!(2025 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
     let bond = breakeven_bond("YTM-DEP", BreakevenTarget::Ytm, BreakevenMode::Linear);
 
@@ -425,7 +425,7 @@ fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
 
     let as_of = date!(2025 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
 
     let ids = &[MetricId::Cs01, MetricId::CarryTotal, MetricId::Breakeven];
@@ -531,9 +531,9 @@ fn test_iterative_zspread_rejected_for_credit_curve_instrument() {
         .build()
         .expect("hazard curve");
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let err = bond
@@ -599,7 +599,7 @@ fn test_breakeven_horizon_matches_carry_horizon() {
         });
 
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", 0.04, as_of))
+        .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
         .expect("insert market curve");
 
     let result_1m = bond_1m

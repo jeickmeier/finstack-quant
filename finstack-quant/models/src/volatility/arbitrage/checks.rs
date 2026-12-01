@@ -356,22 +356,34 @@ fn calendar_decreases(
             let k = (strike / anchor).ln();
             let (k1, k2) = if strict_overlap {
                 let k1 = f1 * k.exp();
-                ensure_finite(&[k, k1], "forward moneyness")?;
+                finstack_quant_core::validation::validate_f64_slice_finite(
+                    &[k, k1],
+                    "forward moneyness",
+                )?;
                 if k1 < lo || k1 > hi {
                     continue;
                 }
                 (k1, strike)
             } else {
                 let k2 = f2 * k.exp();
-                ensure_finite(&[k, k2], "forward moneyness")?;
+                finstack_quant_core::validation::validate_f64_slice_finite(
+                    &[k, k2],
+                    "forward moneyness",
+                )?;
                 (strike, k2.clamp(lo, hi))
             };
             let v1 = crate::volatility::get_surface_vol(surface, t1, k1)?;
             let v2 = crate::volatility::get_surface_vol(surface, t2, k2)?;
-            ensure_finite(&[v1, v2], "calendar probe")?;
+            finstack_quant_core::validation::validate_f64_slice_finite(
+                &[v1, v2],
+                "calendar probe",
+            )?;
             let w1 = v1 * v1 * t1;
             let w2 = v2 * v2 * t2;
-            ensure_finite(&[w1, w2], "total variance")?;
+            finstack_quant_core::validation::validate_f64_slice_finite(
+                &[w1, w2],
+                "total variance",
+            )?;
             if w2 < w1 - tolerance {
                 violations.push(CalendarDecrease {
                     k,
@@ -385,15 +397,6 @@ fn calendar_decreases(
         }
     }
     Ok(violations)
-}
-
-pub(super) fn ensure_finite(values: &[f64], calculation: &str) -> finstack_quant_core::Result<()> {
-    if values.iter().any(|value| !value.is_finite()) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Surface validation failed to evaluate finite {calculation}"
-        )));
-    }
-    Ok(())
 }
 
 /// Checks that the Dupire local variance is positive everywhere on the grid.

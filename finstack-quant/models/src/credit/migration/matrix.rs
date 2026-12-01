@@ -1,9 +1,10 @@
 //! Row-stochastic transition matrix for discrete-state Markov chains.
 
+use finstack_quant_core::{Error, Result};
 use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
 
-use super::{error::MigrationError, scale::RatingScale};
+use super::scale::RatingScale;
 
 /// Row-stochastic N×N transition matrix representing migration probabilities
 /// over a fixed time horizon.
@@ -53,9 +54,9 @@ struct TransitionMatrixWire {
 }
 
 impl TryFrom<TransitionMatrixWire> for TransitionMatrix {
-    type Error = MigrationError;
+    type Error = Error;
 
-    fn try_from(wire: TransitionMatrixWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: TransitionMatrixWire) -> Result<Self> {
         let mut data = Vec::with_capacity(wire.data.len());
         for row in 0..wire.data.nrows() {
             for col in 0..wire.data.ncols() {
@@ -77,21 +78,22 @@ impl TransitionMatrix {
     ///
     /// # Errors
     ///
-    /// - [`MigrationError::DimensionMismatch`] if `data.len() != n²`.
-    /// - [`MigrationError::EntryOutOfRange`] if any entry is outside \[0, 1\].
-    /// - [`MigrationError::RowSumViolation`] if any row does not sum to 1.
-    /// - [`MigrationError::NonAbsorbingDefault`] if the default state is not absorbing.
-    /// - [`MigrationError::InvalidHorizon`] if `horizon <= 0`.
-    pub fn new(scale: RatingScale, data: &[f64], horizon: f64) -> Result<Self, MigrationError> {
+    /// Returns a validation error if `data.len() != n²`, any entry is outside
+    /// `[0, 1]`, any row does not sum to 1, the default state is not absorbing,
+    /// or `horizon <= 0`.
+    pub fn new(scale: RatingScale, data: &[f64], horizon: f64) -> Result<Self> {
         if !horizon.is_finite() || horizon <= 0.0 {
-            return Err(MigrationError::InvalidHorizon(horizon));
+            return Err(Error::Validation(format!(
+                "horizon must be positive, got {horizon}"
+            )));
         }
         let n = scale.n_states();
         if data.len() != n * n {
-            return Err(MigrationError::DimensionMismatch {
-                expected: n * n,
-                actual: data.len(),
-            });
+            return Err(Error::Validation(format!(
+                "matrix dimension {} does not match rating scale size {}",
+                data.len(),
+                n * n
+            )));
         }
         let mut matrix = DMatrix::from_row_slice(n, n, data);
         validate_transition_matrix(&matrix, &scale)?;
@@ -122,23 +124,26 @@ impl TransitionMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::ScaleMismatch`] if the label orders differ,
-    /// a custom-scale validation error for invalid inferred labels, or the
-    /// probability, dimension, horizon and absorbing-state errors of [`Self::new`].
+    /// Returns a validation error if the label orders differ, inferred labels are
+    /// invalid, or [`Self::new`] rejects the matrix.
     pub fn from_labeled(
         row_labels: &[String],
         column_labels: &[String],
         data: &[f64],
         horizon: f64,
         scale: Option<RatingScale>,
-    ) -> Result<Self, MigrationError> {
+    ) -> Result<Self> {
         if row_labels != column_labels {
-            return Err(MigrationError::ScaleMismatch);
+            return Err(Error::Validation(
+                "scale mismatch: rating scales or ordered labels differ".to_string(),
+            ));
         }
         let scale = match scale {
             Some(scale) => {
                 if row_labels != scale.labels() {
-                    return Err(MigrationError::ScaleMismatch);
+                    return Err(Error::Validation(
+                        "scale mismatch: rating scales or ordered labels differ".to_string(),
+                    ));
                 }
                 scale
             }
@@ -151,8 +156,8 @@ impl TransitionMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::UnknownState`] if either label is not in the scale.
-    pub fn probability(&self, from: &str, to: &str) -> Result<f64, MigrationError> {
+    /// Returns a not-found error if either label is not in the scale.
+    pub fn probability(&self, from: &str, to: &str) -> Result<f64> {
         let i = self.scale.index_of_required(from)?;
         let j = self.scale.index_of_required(to)?;
         Ok(self.data[(i, j)])
@@ -167,13 +172,14 @@ impl TransitionMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::InvalidState`] if either index is outside the
-    /// scale.
-    pub fn probability_by_index(&self, from: usize, to: usize) -> Result<f64, MigrationError> {
+    /// Returns a validation error if either index is outside the scale.
+    pub fn probability_by_index(&self, from: usize, to: usize) -> Result<f64> {
         let n_states = self.n_states();
         for state in [from, to] {
             if state >= n_states {
-                return Err(MigrationError::InvalidState { state, n_states });
+                return Err(Error::Validation(format!(
+                    "state index {state} is out of range for {n_states} states"
+                )));
             }
         }
         Ok(self.data[(from, to)])
@@ -189,8 +195,8 @@ impl TransitionMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::UnknownState`] if `from` is not in the scale.
-    pub fn row(&self, from: &str) -> Result<Vec<f64>, MigrationError> {
+    /// Returns a not-found error if `from` is not in the scale.
+    pub fn row(&self, from: &str) -> Result<Vec<f64>> {
         let i = self.scale.index_of_required(from)?;
         Ok(self.data.row(i).iter().copied().collect())
     }
@@ -225,10 +231,12 @@ impl TransitionMatrix {
     ///
     /// # Errors
     ///
-    /// Returns [`MigrationError::ScaleMismatch`] if the scales differ.
-    pub fn compose(&self, other: &TransitionMatrix) -> Result<TransitionMatrix, MigrationError> {
+    /// Returns a validation error if the scales differ.
+    pub fn compose(&self, other: &TransitionMatrix) -> Result<TransitionMatrix> {
         if self.scale != other.scale {
-            return Err(MigrationError::ScaleMismatch);
+            return Err(Error::Validation(
+                "scale mismatch: rating scales or ordered labels differ".to_string(),
+            ));
         }
         let composed = &self.data * &other.data;
         let mut data = Vec::with_capacity(composed.len());
@@ -250,16 +258,13 @@ impl TransitionMatrix {
     }
 }
 
-pub(crate) fn validate_transition_matrix(
-    m: &DMatrix<f64>,
-    scale: &RatingScale,
-) -> Result<(), MigrationError> {
+pub(crate) fn validate_transition_matrix(m: &DMatrix<f64>, scale: &RatingScale) -> Result<()> {
     let n = scale.n_states();
     if m.nrows() != n || m.ncols() != n {
-        return Err(MigrationError::DimensionMismatch {
-            expected: n,
-            actual: m.nrows(),
-        });
+        return Err(Error::Validation(format!(
+            "matrix dimension {} does not match rating scale size {n}",
+            m.nrows()
+        )));
     }
 
     const ROW_SUM_TOL: f64 = 1e-8;
@@ -268,33 +273,17 @@ pub(crate) fn validate_transition_matrix(
         let mut row_sum = 0.0;
         for j in 0..n {
             let v = m[(i, j)];
-            if !v.is_finite() {
-                return Err(MigrationError::EntryOutOfRange {
-                    row: i,
-                    col: j,
-                    value: v,
-                    min: 0.0,
-                    max: 1.0,
-                });
-            }
-            if !(-1e-12..=1.0 + 1e-12).contains(&v) {
-                return Err(MigrationError::EntryOutOfRange {
-                    row: i,
-                    col: j,
-                    value: v,
-                    min: 0.0,
-                    max: 1.0,
-                });
+            if !v.is_finite() || !(-1e-12..=1.0 + 1e-12).contains(&v) {
+                return Err(Error::Validation(format!(
+                    "entry ({i},{j}) = {v} is outside [0,1]"
+                )));
             }
             row_sum += v;
         }
         if (row_sum - 1.0).abs() > ROW_SUM_TOL {
-            return Err(MigrationError::RowSumViolation {
-                row: i,
-                sum: row_sum,
-                expected: 1.0,
-                tol: ROW_SUM_TOL,
-            });
+            return Err(Error::Validation(format!(
+                "row {i} sums to {row_sum}, expected 1 (tolerance {ROW_SUM_TOL})"
+            )));
         }
     }
 
@@ -302,7 +291,9 @@ pub(crate) fn validate_transition_matrix(
     if let Some(d) = scale.default_state() {
         for j in 0..n {
             if j != d && m[(d, j)] > 1e-8 {
-                return Err(MigrationError::NonAbsorbingDefault { state: d });
+                return Err(Error::Validation(format!(
+                    "absorbing state {d} has non-zero off-diagonal entries"
+                )));
             }
         }
     }

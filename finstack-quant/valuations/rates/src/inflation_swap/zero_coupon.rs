@@ -570,7 +570,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationSwap {
             self.maturity,
             self.day_count,
             None,
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 None,
                 None,
                 None,
@@ -592,7 +592,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationSwap {
             self.maturity,
             self.day_count,
             inflation_rate,
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 None,
                 None,
                 None,

@@ -2,9 +2,10 @@
 
 #[cfg(test)]
 mod calibration_tests {
+    use finstack_quant_core::Error;
+
     use crate::credit::pd::{
-        BASEL_IRB_PD_FLOOR, PdCalibrationError, PdCycleParams, apply_basel_irb_pd_floor,
-        pit_to_ttc, ttc_to_pit,
+        BASEL_IRB_PD_FLOOR, PdCycleParams, apply_basel_irb_pd_floor, pit_to_ttc, ttc_to_pit,
     };
 
     /// PiT/TtC round-trip: converting TtC -> PiT -> TtC should recover the original.
@@ -138,19 +139,19 @@ mod calibration_tests {
         };
         assert!(matches!(
             ttc_to_pit(0.0, &params),
-            Err(PdCalibrationError::PdOutOfRange { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("outside (0, 1)")
         ));
         assert!(matches!(
             ttc_to_pit(1.0, &params),
-            Err(PdCalibrationError::PdOutOfRange { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("outside (0, 1)")
         ));
         assert!(matches!(
             ttc_to_pit(-0.5, &params),
-            Err(PdCalibrationError::PdOutOfRange { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("outside (0, 1)")
         ));
         assert!(matches!(
             pit_to_ttc(1.5, &params),
-            Err(PdCalibrationError::PdOutOfRange { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("outside (0, 1)")
         ));
     }
 
@@ -163,7 +164,7 @@ mod calibration_tests {
         };
         assert!(matches!(
             ttc_to_pit(0.05, &bad_params),
-            Err(PdCalibrationError::InvalidCorrelation { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("asset correlation")
         ));
 
         let bad_params2 = PdCycleParams {
@@ -172,7 +173,7 @@ mod calibration_tests {
         };
         assert!(matches!(
             ttc_to_pit(0.05, &bad_params2),
-            Err(PdCalibrationError::InvalidCorrelation { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("asset correlation")
         ));
     }
 
@@ -185,11 +186,11 @@ mod calibration_tests {
             };
             assert!(matches!(
                 ttc_to_pit(0.05, &params),
-                Err(PdCalibrationError::NonFiniteValue { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("non-finite")
             ));
             assert!(matches!(
                 pit_to_ttc(0.05, &params),
-                Err(PdCalibrationError::NonFiniteValue { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("non-finite")
             ));
         }
     }
@@ -197,7 +198,9 @@ mod calibration_tests {
 
 #[cfg(test)]
 mod central_tendency_tests {
-    use crate::credit::pd::{PdCalibrationError, central_tendency};
+    use finstack_quant_core::Error;
+
+    use crate::credit::pd::central_tendency;
 
     #[test]
     fn single_year() {
@@ -234,7 +237,7 @@ mod central_tendency_tests {
     fn empty_input() {
         assert!(matches!(
             central_tendency(&[]),
-            Err(PdCalibrationError::EmptyInput)
+            Err(Error::Validation(ref msg)) if msg.contains("empty input")
         ));
     }
 
@@ -242,18 +245,20 @@ mod central_tendency_tests {
     fn out_of_range() {
         assert!(matches!(
             central_tendency(&[0.5, 1.5]),
-            Err(PdCalibrationError::ValueOutOfRange { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("outside [0, 1]")
         ));
         assert!(matches!(
             central_tendency(&[-0.1, 0.5]),
-            Err(PdCalibrationError::ValueOutOfRange { .. })
+            Err(Error::Validation(ref msg)) if msg.contains("outside [0, 1]")
         ));
     }
 }
 
 #[cfg(test)]
 mod master_scale_tests {
-    use crate::credit::pd::{MasterScale, MasterScaleGrade, PdCalibrationError};
+    use finstack_quant_core::Error;
+
+    use crate::credit::pd::{MasterScale, MasterScaleGrade};
 
     #[test]
     fn sp_assumptions_mapping() {
@@ -304,8 +309,8 @@ mod master_scale_tests {
         for bad in [-0.1, 1.5, 5.0] {
             assert!(matches!(
                 scale.map_pd(bad),
-                Err(PdCalibrationError::ValueOutOfRange { value, min, max })
-                    if value == bad && min == 0.0 && max == 1.0
+                Err(Error::Validation(ref msg))
+                    if msg.contains("outside [0, 1]") && msg.contains(&bad.to_string())
             ));
         }
     }
@@ -352,7 +357,7 @@ mod master_scale_tests {
     fn empty_grades_fails() {
         assert!(matches!(
             MasterScale::new(vec![]),
-            Err(PdCalibrationError::EmptyInput)
+            Err(Error::Validation(ref msg)) if msg.contains("empty input")
         ));
     }
 
@@ -372,7 +377,7 @@ mod master_scale_tests {
         ];
         assert!(matches!(
             MasterScale::new(grades),
-            Err(PdCalibrationError::GradesNotSorted)
+            Err(Error::Validation(ref msg)) if msg.contains("ascending upper_pd")
         ));
     }
 
@@ -391,7 +396,7 @@ mod master_scale_tests {
         let uncalibrated = altman_z_score(&input).unwrap();
         assert!(matches!(
             scale.map_score(&uncalibrated),
-            Err(PdCalibrationError::MissingImpliedPd)
+            Err(Error::Validation(ref msg)) if msg.contains("no implied PD")
         ));
     }
 
@@ -413,7 +418,7 @@ mod master_scale_tests {
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(matches!(
                 scale.map_pd(bad),
-                Err(PdCalibrationError::NonFiniteValue { .. })
+                Err(Error::Validation(ref msg)) if msg.contains("non-finite")
             ));
         }
     }

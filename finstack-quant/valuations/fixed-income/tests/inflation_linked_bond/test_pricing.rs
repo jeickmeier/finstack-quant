@@ -32,9 +32,9 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
         .unwrap();
     let market = MarketContext::new()
         .insert_surface(zero_floor_vol())
-        .try_insert(discount.clone())
+        .insert(discount.clone())
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(base)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -188,9 +188,9 @@ fn test_npv_increases_with_inflation() {
 
         finstack_quant_core::market_data::context::MarketContext::new()
             .insert_surface(zero_floor_vol())
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
     };
@@ -222,9 +222,9 @@ fn test_npv_increases_with_inflation() {
 
         finstack_quant_core::market_data::context::MarketContext::new()
             .insert_surface(zero_floor_vol())
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve")
             .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
     };
@@ -280,9 +280,9 @@ fn test_npv_decreases_with_higher_discount_rate() {
     let ctx_low = finstack_quant_core::market_data::context::MarketContext::new()
         .insert_surface(zero_floor_vol())
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
-        .try_insert(disc_low)
+        .insert(disc_low)
         .expect("insert market curve")
-        .try_insert(inflation_curve)
+        .insert(inflation_curve)
         .expect("insert market curve");
 
     // Rebuild inflation curve for second context
@@ -299,9 +299,9 @@ fn test_npv_decreases_with_higher_discount_rate() {
     let ctx_high = finstack_quant_core::market_data::context::MarketContext::new()
         .insert_surface(zero_floor_vol())
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
-        .try_insert(disc_high)
+        .insert(disc_high)
         .expect("insert market curve")
-        .try_insert(inflation_curve2)
+        .insert(inflation_curve2)
         .expect("insert market curve");
 
     // Act
@@ -374,9 +374,9 @@ fn test_npv_with_deflation_protection() {
 
     let ctx = finstack_quant_core::market_data::context::MarketContext::new()
         .insert_surface(zero_floor_vol())
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -600,9 +600,9 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
         .unwrap();
     let ctx = MarketContext::new()
         .insert_surface(zero_floor_vol())
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(inflation)
+        .insert(inflation)
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI", as_of, 100.0, Currency::USD));
 

@@ -133,12 +133,16 @@ impl SabrSmile {
     ///
     /// # Arguments
     ///
-    /// * `strikes` - Option strikes in the same units as the smile's forward;
-    ///   the result holds one implied volatility per strike, in input order.
+    /// * `strikes` - Option strikes in the same price or rate units as the smile's forward.
+    ///
+    /// # Returns
+    ///
+    /// One implied volatility per strike, using absolute rate units for Normal quotes or
+    /// relative volatility for Black quotes.
     ///
     /// # Errors
     ///
-    /// Returns the first error [`Self::implied_vol`] reports for a strike.
+    /// Returns an error if implied volatility cannot be evaluated for any strike.
     pub fn generate_smile(&self, strikes: &[f64]) -> Result<Vec<f64>> {
         strikes
             .iter()

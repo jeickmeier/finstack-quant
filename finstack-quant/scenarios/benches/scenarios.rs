@@ -95,7 +95,7 @@ fn create_base_market() -> MarketContext {
     let fx_matrix = FxMatrix::new(fx_provider, None);
 
     let vol_clock =
-        VolatilityClock::try_new(base, DayCount::Act365F, DayCountContextState::default()).unwrap();
+        VolatilityClock::new(base, DayCount::Act365F, DayCountContextState::default()).unwrap();
     let vol_expiries: Vec<f64> = ["3M", "6M", "1Y"]
         .iter()
         .map(|s| {
@@ -159,18 +159,18 @@ fn create_base_market() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
-        .try_insert(eur_curve)
+        .insert(eur_curve)
         .expect("insert market curve")
         .insert_fx(fx_matrix)
         .insert_surface(vol_surface)
         .insert_surface(credit_vol)
-        .try_insert(base_corr)
+        .insert(base_corr)
         .expect("insert market curve")
-        .try_insert(hazard_ig)
+        .insert(hazard_ig)
         .expect("insert market curve")
-        .try_insert(hazard_hy)
+        .insert(hazard_hy)
         .expect("insert market curve")
         .insert_price(
             "SPY",
@@ -192,7 +192,7 @@ fn create_financial_model() -> FinancialModelSpec {
     let periods = period_plan.into_periods();
     let mut model = FinancialModelSpec::new(
         "test_model",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods.clone(),
         )
@@ -308,7 +308,7 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -371,7 +371,7 @@ fn bench_curve_node_shock(c: &mut Criterion) {
                     let mut market = create_base_market();
                     let mut model = FinancialModelSpec::new(
                         "test",
-                        finstack_quant_core::dates::PeriodPlan::try_new(
+                        finstack_quant_core::dates::PeriodPlan::new(
                             finstack_quant_core::dates::PeriodCalendar::Gregorian,
                             vec![],
                         )
@@ -421,7 +421,7 @@ fn bench_fx_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -473,7 +473,7 @@ fn bench_equity_shock(c: &mut Criterion) {
                     let mut market = create_base_market();
                     let mut model = FinancialModelSpec::new(
                         "test",
-                        finstack_quant_core::dates::PeriodPlan::try_new(
+                        finstack_quant_core::dates::PeriodPlan::new(
                             finstack_quant_core::dates::PeriodCalendar::Gregorian,
                             vec![],
                         )
@@ -524,7 +524,7 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -567,7 +567,7 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -616,7 +616,7 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -658,7 +658,7 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -1012,7 +1012,7 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -1056,7 +1056,7 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -1105,7 +1105,7 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -1148,7 +1148,7 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -1203,7 +1203,7 @@ fn bench_instrument_spread_shock(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )
@@ -1279,7 +1279,7 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
             let mut market = create_base_market();
             let mut model = FinancialModelSpec::new(
                 "test",
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     vec![],
                 )

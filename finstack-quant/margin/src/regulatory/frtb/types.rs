@@ -423,22 +423,10 @@ impl FrtbSensitivities {
     /// bucket, identifier, or numeric input is unsupported, empty, or non-finite.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         fn finite(field: &str, value: f64) -> finstack_quant_core::Result<()> {
-            if value.is_finite() {
-                Ok(())
-            } else {
-                Err(finstack_quant_core::Error::Validation(format!(
-                    "FRTB sensitivity {field} must be finite, got {value}"
-                )))
-            }
+            finstack_quant_core::validation::validate_f64_finite(value, field)
         }
         fn identifier(field: &str, value: &str) -> finstack_quant_core::Result<()> {
-            if value.trim().is_empty() {
-                Err(finstack_quant_core::Error::Validation(format!(
-                    "FRTB sensitivity {field} must not be empty"
-                )))
-            } else {
-                Ok(())
-            }
+            finstack_quant_core::validation::validate_non_blank(value, field)
         }
         fn tenor(field: &str, value: &str) -> finstack_quant_core::Result<()> {
             if super::params::girr::tenor_to_years(value).is_some() {

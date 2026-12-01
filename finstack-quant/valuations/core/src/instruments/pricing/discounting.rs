@@ -162,7 +162,7 @@ mod tests {
     fn schedule_pv_excludes_as_of_cash() -> finstack_quant_core::Result<()> {
         let as_of = date!(2024 - 01 - 01);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("DISC")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (1.0, 0.95)])

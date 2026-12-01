@@ -12,9 +12,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{CreditScoringError, ScoringResult, ScoringZone, check_finite};
+use super::types::{ScoringResult, ScoringZone, check_finite};
+use finstack_quant_core::{Error, Result};
 
-fn check_binary_indicator(field: &'static str, value: f64) -> Result<(), CreditScoringError> {
+fn check_binary_indicator(field: &'static str, value: f64) -> Result<()> {
     check_finite(field, value)?;
     if matches!(
         value.to_bits(),
@@ -22,7 +23,9 @@ fn check_binary_indicator(field: &'static str, value: f64) -> Result<(), CreditS
     ) {
         Ok(())
     } else {
-        Err(CreditScoringError::InvalidBinaryIndicator { field, value })
+        Err(Error::Validation(format!(
+            "input field '{field}' must be exactly 0 or 1, got {value}"
+        )))
     }
 }
 
@@ -117,7 +120,7 @@ pub struct OhlsonOScoreInput {
 ///
 /// # Errors
 ///
-/// Returns [`CreditScoringError::NonFiniteInput`] if any input is NaN or infinite.
+/// Returns [`Error::Validation`] if any input is NaN or infinite, or if a binary indicator is not 0 or 1.
 ///
 /// # Examples
 ///
@@ -148,14 +151,14 @@ pub struct OhlsonOScoreInput {
 /// assert_eq!(result.zone, ScoringZone::Safe);
 /// // Implied PD via logistic transform: 1 / (1 + exp(-O))
 /// assert!(result.implied_pd.is_some_and(|pd| pd < 0.019));
-/// # Ok::<_, finstack_quant_models::credit::scoring::CreditScoringError>(())
+/// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
 /// # Arguments
 ///
 /// * `input` - Finite accounting and binary-indicator inputs for the original
 ///   Ohlson O-Score distress model.
-pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult, CreditScoringError> {
+pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult> {
     check_finite("log_total_assets_adjusted", input.log_total_assets_adjusted)?;
     check_finite(
         "total_liabilities_to_total_assets",

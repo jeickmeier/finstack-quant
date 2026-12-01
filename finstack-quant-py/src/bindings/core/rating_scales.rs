@@ -45,7 +45,7 @@ impl PyRatingLevel {
     #[new]
     #[pyo3(text_signature = "(name, score, min_score)")]
     fn new(name: String, score: f64, min_score: f64) -> PyResult<Self> {
-        RatingLevel::try_new(name, score, min_score)
+        RatingLevel::new(name, score, min_score)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -105,7 +105,7 @@ impl PyScorecardScale {
         description: Option<String>,
     ) -> PyResult<Self> {
         let levels: Vec<RatingLevel> = ratings.iter().map(|r| r.inner.clone()).collect();
-        ScorecardScale::try_new(scale_name, levels, description)
+        ScorecardScale::new(scale_name, levels, description)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -203,7 +203,7 @@ impl PyRatingScaleEntry {
     #[new]
     #[pyo3(text_signature = "(id, source, scale)")]
     fn new(id: String, source: String, scale: PyRef<'_, PyScorecardScale>) -> PyResult<Self> {
-        RatingScaleEntry::try_new(id, source, scale.inner.clone())
+        RatingScaleEntry::new(id, source, scale.inner.clone())
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
@@ -257,7 +257,7 @@ impl PyRatingScaleRegistry {
     #[new]
     #[pyo3(text_signature = "(rating_scales)")]
     fn new(rating_scales: Vec<PyRef<'_, PyRatingScaleEntry>>) -> PyResult<Self> {
-        RatingScaleRegistry::try_new(rating_scales.iter().map(|e| e.inner.clone()).collect())
+        RatingScaleRegistry::new(rating_scales.iter().map(|e| e.inner.clone()).collect())
             .map(Self::from_inner)
             .map_err(core_to_py)
     }

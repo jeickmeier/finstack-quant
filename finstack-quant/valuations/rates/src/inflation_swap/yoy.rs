@@ -395,7 +395,7 @@ impl YoYInflationSwap {
                 end,
                 self.day_count,
                 None,
-                finstack_quant_core::dates::DayCountContextState::try_new(
+                finstack_quant_core::dates::DayCountContextState::new(
                     None,
                     None,
                     None,
@@ -417,7 +417,7 @@ impl YoYInflationSwap {
                 end,
                 self.day_count,
                 Some(inflation_rate),
-                finstack_quant_core::dates::DayCountContextState::try_new(
+                finstack_quant_core::dates::DayCountContextState::new(
                     None,
                     None,
                     None,

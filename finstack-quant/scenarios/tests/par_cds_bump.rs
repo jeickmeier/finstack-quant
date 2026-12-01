@@ -127,13 +127,13 @@ fn test_par_cds_bump_integration() {
     let original_lambda = hazard.hazard_rate(5.0).unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -209,9 +209,9 @@ fn test_par_cds_bump_reprices_credit_bond() {
     );
 
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let mut bond = Bond::fixed(
         "CREDIT-BOND",
@@ -244,7 +244,7 @@ fn test_par_cds_bump_reprices_credit_bond() {
     let mut market_after = market;
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -331,13 +331,13 @@ fn roll_with_discount_and_par_cds_bump_survives_knot_on_roll_tenor() {
         );
 
         let mut market = MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )
@@ -421,9 +421,9 @@ fn par_cds_market() -> (finstack_quant_core::dates::Date, MarketContext) {
     (
         base_date,
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve"),
     )
 }
@@ -435,7 +435,7 @@ fn apply_par_cds(
 ) -> finstack_quant_scenarios::ApplicationReport {
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -472,9 +472,9 @@ fn par_cds_bump_rejects_uncalibrated_hazard_curve() {
         .build()
         .unwrap();
     let mut market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let scenario = regression_scenario(
         "reject-uncalibrated",
@@ -589,7 +589,7 @@ fn sequential_same_curve_first_order_ops_compound() {
     let mut twice_market = market;
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -607,7 +607,7 @@ fn sequential_same_curve_first_order_ops_compound() {
     drop(ctx);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -665,11 +665,11 @@ fn two_independent_par_cds_curves_match_separate_applies() {
         &[("1Y", 350.0), ("5Y", 490.0)],
     );
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(ig)
+        .insert(ig)
         .expect("insert market curve")
-        .try_insert(hy)
+        .insert(hy)
         .expect("insert market curve");
 
     let together = ScenarioSpec {
@@ -890,7 +890,7 @@ fn standalone_roll_preserves_calibrated_hazard_for_a_later_zero_spread_shock() {
             .expect("second discount curve");
         let mut market = source
             .clone()
-            .try_insert(unrelated_discount)
+            .insert(unrelated_discount)
             .expect("insert market curve");
         let mut ctx = ExecutionContext {
             market: &mut market,
@@ -1184,7 +1184,7 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
         let mut market = MarketContext::new();
         let mut model = FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )

@@ -829,7 +829,7 @@ mod tests {
         )
         .expect("fixed redemption");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat("discount", as_of, 0.04, DayCount::Act365F)
                     .expect("flat discount curve"),
             )
@@ -888,15 +888,15 @@ mod tests {
             date!(2025 - 01 - 03),
             date!(2025 - 01 - 06),
         ];
-        let mut terms =
-            CsaSpec::regulatory(Currency::USD, "test-cash-csa", "collateral").expect("USD CSA");
+        let mut terms = CsaSpec::regulatory(Currency::USD, "test-cash-csa", "collateral", None)
+            .expect("USD CSA");
         terms.vm_params.threshold = Money::from((50_i64, Currency::USD));
         terms.vm_params.mta = Money::from((0_i64, Currency::USD));
         terms.vm_params.rounding = Money::from((0_i64, Currency::USD));
         terms.vm_params.independent_amount = Money::from((0_i64, Currency::USD));
         terms.vm_params.settlement_lag = 1;
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat("collateral", dates[0], 0.0, DayCount::Act365F)
                     .expect("flat collateral discount"),
             )

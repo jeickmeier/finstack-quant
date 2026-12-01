@@ -19,7 +19,7 @@ fn create_curve(base_date: Date) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

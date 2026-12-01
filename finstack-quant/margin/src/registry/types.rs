@@ -26,8 +26,10 @@ pub(crate) struct MarginRegistry {
     /// Eligible collateral schedules keyed by registry id.
     pub(crate) collateral_schedules: FxHashMap<String, EligibleCollateralSchedule>,
     /// CCP conservative fallback parameters keyed by CCP identifier.
+    #[cfg(test)]
     pub(crate) ccp: FxHashMap<String, CcpParams>,
     /// Resolved default CCP conservative fallback parameters.
+    #[cfg(test)]
     pub(crate) ccp_default_params: CcpParams,
     /// SIMM parameter sets keyed by registry id such as `"v2_6"`.
     pub(crate) simm: FxHashMap<String, SimmParams>,
@@ -163,6 +165,7 @@ pub(crate) struct CcpParams {
 
 pub(super) struct ParsedCcpRegistry {
     pub(super) ccp: FxHashMap<String, CcpParams>,
+    #[cfg(test)]
     pub(super) ccp_default_params: CcpParams,
 }
 

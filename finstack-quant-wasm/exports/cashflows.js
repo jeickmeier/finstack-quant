@@ -50,12 +50,12 @@ chain(wasm.CashFlowBuilder, [
  * `CashFlowSchedule`, `CashFlowBuilder` and `AccrualIndex` are handles. Specs,
  * flows and aggregations cross as plain objects that mirror the canonical Rust
  * serde model (types under `./types`), with their Rust constructors and
- * methods as free functions. The `*Json` functions are the JSON-string bridge.
+ * methods as free functions.
  * @example
  * ```typescript
  * import init, { cashflows } from "finstack-quant-wasm";
  * await init();
- * const spec = JSON.stringify({
+ * const schedule = cashflows.buildCashflowSchedule({
  *   notional: { initial: { amount: "1000000", currency: "USD" }, amort: "none" },
  *   issue_date: "2026-01-02",
  *   maturity: "2027-01-02",
@@ -74,8 +74,8 @@ chain(wasm.CashFlowBuilder, [
  *     }
  *   }]
  * });
- * const schedule = cashflows.buildCashflowScheduleJson(spec);
- * console.log(JSON.parse(cashflows.datedFlowsJson(schedule)).length);
+ * console.log(schedule.datedFlows().length);
+ * schedule.free();
  * ```
  */
 export const cashflows = {
@@ -91,9 +91,6 @@ export const cashflows = {
   /**
    * Build a cashflow schedule from a build spec.
    *
-   * Typed twin of `buildCashflowScheduleJson`: the same spec, returning a
-   * `CashFlowSchedule` handle.
-   *
    * @param spec - `CashflowScheduleBuildSpec` wire object or JSON: notional, issue and maturity dates, coupon program, fees and principal events.
    * @param market - Optional `MarketContext` handle holding the forward curves and fixings the floating legs reference; omitted means floating coupons that need a forward curve use their fallback policy.
    * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; resets before the cutoff require historical fixings.
@@ -106,11 +103,9 @@ export const cashflows = {
     market === undefined || market === null
       ? wasm.buildCashflowSchedule(spec, asOf)
       : wasm.buildCashflowScheduleWithMarket(spec, market, asOf),
-  buildCashflowScheduleJson: wasm.buildCashflowScheduleJson,
   calendarYearLadder: wasm.calendarYearLadder,
   couponTypeGetCashFraction: wasm.couponTypeGetCashFraction,
   couponTypeGetPikFraction: wasm.couponTypeGetPikFraction,
-  datedFlowsJson: wasm.datedFlowsJson,
   defaultModelSpecCumulativeDefaultFraction: wasm.defaultModelSpecCumulativeDefaultFraction,
   defaultModelSpecMdr: wasm.defaultModelSpecMdr,
   defaultModelSpecMdrWithSurvival: wasm.defaultModelSpecMdrWithSurvival,
@@ -148,6 +143,5 @@ export const cashflows = {
   scheduleParamsUsdSofrSwap: wasm.scheduleParamsUsdSofrSwap,
   scheduleParamsUsdTreasury: wasm.scheduleParamsUsdTreasury,
   scheduleParamsValidate: wasm.scheduleParamsValidate,
-  validateCashflowScheduleJson: wasm.validateCashflowScheduleJson,
   schema,
 };

@@ -75,9 +75,7 @@ impl McEngineConfig {
     /// A configuration using registry-backed parallel defaults, disabled path
     /// capture, and registry-backed antithetic defaults.
     pub fn new(num_paths: usize, time_grid: TimeGrid) -> Self {
-        let defaults = &crate::monte_carlo::registry::embedded_defaults_or_panic()
-            .rust
-            .engine;
+        let defaults = &crate::monte_carlo::generated_defaults::ENGINE_DEFAULTS;
         Self {
             num_paths,
             time_grid,

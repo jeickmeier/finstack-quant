@@ -88,21 +88,21 @@ fn build_test_hazard(hz: f64, rec: f64, base: Date, id: &str) -> HazardCurve {
 
 fn create_test_market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(build_test_hazard(0.015, 0.40, as_of, "CORP"))
+        .insert(build_test_hazard(0.015, 0.40, as_of, "CORP"))
         .expect("insert market curve")
 }
 
 fn create_replayable_test_market(as_of: Date) -> MarketContext {
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, as_of, "CORP", "CORP", "USD_OIS",
     )
     .expect("hazard calibration should succeed");
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 fn create_test_cds(as_of: Date, maturity: Date) -> CreditDefaultSwap {
@@ -152,15 +152,13 @@ fn standard_cs01_without_deal_quote_matches_direct_up_down_replay() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, as_of, "CORP", "CORP", "USD_OIS",
     )
     .expect("hazard calibration should succeed");
-    let market = source
-        .try_insert(hazard.clone())
-        .expect("insert market curve");
+    let market = source.insert(hazard.clone()).expect("insert market curve");
     let cds = create_test_cds(as_of, maturity);
 
     let result = cds
@@ -196,7 +194,7 @@ fn standard_cs01_without_deal_quote_matches_direct_up_down_replay() {
         .value(
             &market
                 .clone()
-                .try_insert(bumped_up)
+                .insert(bumped_up)
                 .expect("insert market curve"),
             as_of,
         )
@@ -204,7 +202,7 @@ fn standard_cs01_without_deal_quote_matches_direct_up_down_replay() {
         .amount();
     let pv_down = cds
         .value(
-            &market.try_insert(bumped_down).expect("insert market curve"),
+            &market.insert(bumped_down).expect("insert market curve"),
             as_of,
         )
         .expect("down valuation")
@@ -225,13 +223,13 @@ fn deal_quote_override_is_shared_by_cs01_and_cs_gamma() {
     // (record CALIBRATION-FRAMEWORK-007, O7).
     let maturity = date!(2028 - 12 - 30);
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, as_of, "CORP", "CORP", "USD_OIS",
     )
     .expect("hazard calibration should succeed");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
     let base = create_test_cds(as_of, maturity);
 
     let spread_risk_at_quote = |quote_bp: f64| {
@@ -316,15 +314,13 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
     let maturity = date!(2028 - 12 - 30);
     let discount_id = CurveId::new("USD_OIS");
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, as_of, "CORP", "CORP", "USD_OIS",
     )
     .expect("hazard calibration should succeed");
-    let market = source
-        .try_insert(hazard.clone())
-        .expect("insert market curve");
+    let market = source.insert(hazard.clone()).expect("insert market curve");
     let base = create_test_cds(as_of, maturity);
 
     let override_quote_bp = 130.0;
@@ -347,7 +343,7 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
     .expect("replay the materially wider deal-quote center");
     let centered_market = market
         .clone()
-        .try_insert(centered_hazard.clone())
+        .insert(centered_hazard.clone())
         .expect("insert market curve");
     let bumped_up = bump_hazard_spreads(
         &centered_hazard,
@@ -371,7 +367,7 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
         .value(
             &centered_market
                 .clone()
-                .try_insert(bumped_up)
+                .insert(bumped_up)
                 .expect("insert market curve"),
             as_of,
         )
@@ -384,7 +380,7 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
     let pv_down = base
         .value(
             &centered_market
-                .try_insert(bumped_down)
+                .insert(bumped_down)
                 .expect("insert market curve"),
             as_of,
         )
@@ -433,7 +429,7 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2030 - 01 - 01);
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
         &source,
@@ -472,7 +468,7 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
         .expect("the off-grid 4 * 365-day replay pillar must exist")
         .get_metric_label(&replay_buckets);
     assert_eq!(four_year_label, "49m");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
     let cds = create_test_cds(as_of, maturity);
 
     let result = cds
@@ -530,7 +526,7 @@ fn deal_quote_override_rejects_non_matching_replay_maturity() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2034 - 01 - 01);
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
         &source,
@@ -541,7 +537,7 @@ fn deal_quote_override_rejects_non_matching_replay_maturity() {
         &[(5 * 365, 100.0)],
     )
     .expect("5Y-only hazard calibration should succeed");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
     let mut cds = create_test_cds(as_of, maturity);
     cds.instrument_pricing_overrides.market_quotes.cds_quote_bp = Some(150.0);
 
@@ -574,7 +570,7 @@ fn test_bucketed_cs01_reconciles_with_parallel_under_cds_convention() {
 
     let discount = build_test_discount(0.035, as_of, discount_id.as_str());
     let source = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
         &source,
@@ -590,7 +586,7 @@ fn test_bucketed_cs01_reconciles_with_parallel_under_cds_convention() {
         ],
     )
     .expect("hazard calibration should succeed");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
 
     let result = cds
         .price_with_metrics(
@@ -726,13 +722,13 @@ fn test_recovery01_uses_deal_quote_replay_inputs() {
     // (record CALIBRATION-FRAMEWORK-007, O7).
     let maturity = date!(2028 - 12 - 30);
     let source = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, as_of, "CORP", "CORP", "USD_OIS",
     )
     .expect("hazard calibration should succeed");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
     let base = create_test_cds(as_of, maturity);
 
     let recovery01_at_quote = |quote_bp: f64| {
@@ -846,9 +842,9 @@ fn test_expected_loss_formula() {
     cds.protection_leg.recovery_rate = recovery;
 
     let market = MarketContext::new()
-        .try_insert(build_test_discount(0.05, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(build_test_hazard(hazard_rate, recovery, as_of, "CORP"))
+        .insert(build_test_hazard(hazard_rate, recovery, as_of, "CORP"))
         .expect("insert market curve");
 
     let result = cds
@@ -888,9 +884,9 @@ fn test_expected_loss_conditions_on_as_of() {
 
     // Curves can be based at `base` (safer for df_on_date on older dates).
     let market = MarketContext::new()
-        .try_insert(build_test_discount(0.05, base, "USD_OIS"))
+        .insert(build_test_discount(0.05, base, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(build_test_hazard(hazard_rate, recovery, base, "CORP"))
+        .insert(build_test_hazard(hazard_rate, recovery, base, "CORP"))
         .expect("insert market curve");
 
     let result = cds
@@ -1115,9 +1111,9 @@ fn test_cds_dv01_keeps_unreplayable_hazard_curve_frozen() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let result = cds
@@ -1158,9 +1154,9 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
     let discount = build_quote_calibrated_discount(0.04, as_of, discount_id.as_str());
     let hazard = build_test_hazard(0.015, 0.4, as_of, hazard_id.as_str());
     let market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let result = cds
@@ -1181,7 +1177,7 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
         cds.value_raw(
             &market
                 .clone()
-                .try_insert(bumped_discount)
+                .insert(bumped_discount)
                 .expect("insert market curve"),
             as_of,
         )
@@ -1207,7 +1203,7 @@ fn test_cds_dv01_recalibrates_hazard_on_bumped_discount_market() {
     let cds = create_test_cds(as_of, maturity);
     let discount = build_quote_calibrated_discount(0.04, as_of, discount_id.as_str());
     let source = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source,
@@ -1217,7 +1213,7 @@ fn test_cds_dv01_recalibrates_hazard_on_bumped_discount_market() {
         discount_id.as_str(),
     )
     .expect("hazard calibration should succeed");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
 
     let result = cds
         .price_with_metrics(
@@ -1253,9 +1249,9 @@ fn test_cdsw_clean_value_uses_first_class_valuation_convention() {
     let clean_cds: CreditDefaultSwap = serde_json::from_value(encoded).unwrap();
 
     let market = MarketContext::new()
-        .try_insert(build_test_discount(0.035, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.035, as_of, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(build_test_hazard(0.010, 0.40, as_of, "CORP"))
+        .insert(build_test_hazard(0.010, 0.40, as_of, "CORP"))
         .expect("insert market curve");
 
     let mut direct_clean_cds = dirty_cds;
@@ -1281,9 +1277,9 @@ fn test_cdsw_convention_values_premium_leg_with_adjusted_cashflow_accrual_dates(
         finstack_quant_valuations::market::conventions::CdsValuationConvention::BloombergCdswClean;
 
     let market = MarketContext::new()
-        .try_insert(build_test_discount(0.0, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.0, as_of, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(build_test_hazard(0.0, 0.40, as_of, "CORP"))
+        .insert(build_test_hazard(0.0, 0.40, as_of, "CORP"))
         .expect("insert market curve");
 
     let value = cds.value_raw(&market, as_of).unwrap();
@@ -1309,9 +1305,9 @@ fn test_cdsw_par_spread_metric_uses_full_premium_denominator_when_requested() {
         finstack_quant_valuations::market::conventions::CdsValuationConvention::BloombergCdswCleanFullPremium;
 
     let market = MarketContext::new()
-        .try_insert(build_test_discount(0.035, as_of, "USD_OIS"))
+        .insert(build_test_discount(0.035, as_of, "USD_OIS"))
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             HazardCurve::builder("CORP")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -1622,7 +1618,7 @@ fn test_bucketed_dv01_metric() {
 /// `doc_clause`, with that clause stored on the replay recipe.
 fn market_with_clause_recipe(as_of: Date, doc_clause: CdsDocClause) -> MarketContext {
     let source = MarketContext::new()
-        .try_insert(build_quote_calibrated_discount(0.04, as_of, "USD_OIS"))
+        .insert(build_quote_calibrated_discount(0.04, as_of, "USD_OIS"))
         .expect("insert market curve");
     let pillars: Vec<(Date, f64)> = [365, 3 * 365, 5 * 365, 10 * 365]
         .into_iter()
@@ -1642,7 +1638,7 @@ fn market_with_clause_recipe(as_of: Date, doc_clause: CdsDocClause) -> MarketCon
         },
     )
     .expect("hazard calibration should succeed");
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 const RECALIBRATED_METRICS: [MetricId; 5] = [

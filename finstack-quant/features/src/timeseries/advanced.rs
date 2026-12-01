@@ -1,6 +1,7 @@
 //! Advanced rolling time-series helpers.
 
-use crate::types::{f64_param, finite, mean, quantile_cont, sample_std, scaled_centered};
+use crate::types::{f64_param, finite};
+use finstack_quant_core::math::stats;
 use finstack_quant_core::{Error, Result};
 use serde_json::Value;
 
@@ -64,83 +65,49 @@ pub(super) fn rolling_rank_value(current: Option<f64>, sample: &mut [f64]) -> Op
 }
 
 pub(super) fn skewness(values: &[f64]) -> Result<Option<f64>> {
-    let n = values.len();
-    if n < 3 {
+    if values.len() < 3 {
         return Ok(None);
     }
-    let (_, centered) = scaled_centered(values)?;
-    let (sum_sq, sum_cubed) = centered
-        .iter()
-        .fold((0.0, 0.0), |(sum_sq, sum_cubed), value| {
-            (sum_sq + value * value, sum_cubed + value * value * value)
-        });
-    let sample_var = sum_sq / (n - 1) as f64;
-    if sample_var <= 0.0 {
-        return Ok(Some(0.0));
-    }
-    let sample_std = sample_var.sqrt();
-    let n = n as f64;
-    Ok(Some(
-        (n / ((n - 1.0) * (n - 2.0))) * sum_cubed / sample_std.powi(3),
-    ))
+    Ok(Some(stats::skewness(values)?.unwrap_or(0.0)))
 }
 
 pub(super) fn excess_kurtosis(values: &[f64]) -> Result<Option<f64>> {
-    let n = values.len();
-    if n < 4 {
+    if values.len() < 4 {
         return Ok(None);
     }
-    let (_, centered) = scaled_centered(values)?;
-    let (sum_sq, sum_fourth) = centered
-        .iter()
-        .fold((0.0, 0.0), |(sum_sq, sum_fourth), value| {
-            let squared = value * value;
-            (sum_sq + squared, sum_fourth + squared * squared)
-        });
-    let sample_var = sum_sq / (n - 1) as f64;
-    if sample_var <= 0.0 {
-        return Ok(Some(0.0));
-    }
-    let n = n as f64;
-    let g2_leading = n * (n + 1.0) / ((n - 1.0) * (n - 2.0) * (n - 3.0));
-    let g2_correction = 3.0 * (n - 1.0).powi(2) / ((n - 2.0) * (n - 3.0));
-    Ok(Some(
-        g2_leading * sum_fourth / sample_var.powi(2) - g2_correction,
-    ))
+    Ok(Some(stats::excess_kurtosis(values)?.unwrap_or(0.0)))
 }
 
 pub(super) fn rolling_slope(values: &[Option<f64>], indices: &[usize]) -> Result<Option<f64>> {
-    let pairs: Vec<_> = indices
-        .iter()
-        .enumerate()
-        .filter_map(|(pos, &idx)| finite(values[idx]).map(|value| (pos as f64, value)))
-        .collect();
-    if pairs.len() < 2 {
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for (pos, &idx) in indices.iter().enumerate() {
+        if let Some(value) = finite(values[idx]) {
+            xs.push(pos as f64);
+            ys.push(value);
+        }
+    }
+    if xs.len() < 2 {
         return Ok(None);
     }
-    let x_mean = pairs.iter().map(|(pos, _)| pos).sum::<f64>() / pairs.len() as f64;
-    let (scale, centered) =
-        scaled_centered(&pairs.iter().map(|(_, value)| *value).collect::<Vec<_>>())?;
-    let (cov, var) =
-        pairs
-            .iter()
-            .zip(centered)
-            .fold((0.0, 0.0), |(cov, var), ((pos, _), value)| {
-                let x = pos - x_mean;
-                (cov + x * value, var + x * x)
-            });
-    if var <= 0.0 {
-        Ok(Some(0.0))
+    let Some(corr) = stats::correlation(&ys, &xs)? else {
+        return Ok(Some(0.0));
+    };
+    let (Some(y_std), Some(x_std)) = (stats::std_dev(&ys)?, stats::std_dev(&xs)?) else {
+        return Ok(None);
+    };
+    Ok(Some(if x_std > 0.0 {
+        corr * (y_std / x_std)
     } else {
-        Ok(Some((cov / var) * scale))
-    }
+        0.0
+    }))
 }
 
 pub(super) fn rolling_sharpe(values: &[f64], risk_free: f64) -> Result<Option<f64>> {
-    let Some(mean) = mean(values)? else {
+    let Some(mean) = stats::mean(values)? else {
         return Ok(None);
     };
-    Ok(match sample_std(values)? {
+    Ok(match stats::std_dev(values)? {
         Some(std) if std > 0.0 => Some((mean - risk_free) / std),
         Some(_) => Some(0.0),
         None => None,
@@ -151,24 +118,30 @@ pub(super) fn hampel_value(
     current: Option<f64>,
     sample: &mut [f64],
     threshold: f64,
-) -> Option<f64> {
-    let current = current?;
+) -> Result<Option<f64>> {
+    let Some(current) = current else {
+        return Ok(None);
+    };
     sample.sort_by(f64::total_cmp);
-    let median = quantile_cont(sample, 0.5)?;
+    let Some(median) = stats::quantile_sorted(sample, 0.5)? else {
+        return Ok(None);
+    };
     let scale = sample.iter().copied().map(f64::abs).fold(0.0, f64::max);
     if scale <= 0.0 {
-        return Some(current);
+        return Ok(Some(current));
     }
     let mut deviations = sample
         .iter()
         .map(|value| (*value / scale - median / scale).abs())
         .collect::<Vec<_>>();
     deviations.sort_by(f64::total_cmp);
-    let mad = quantile_cont(&deviations, 0.5)?;
+    let Some(mad) = stats::quantile_sorted(&deviations, 0.5)? else {
+        return Ok(None);
+    };
     let scaled_mad = crate::types::MAD_NORMAL_CONSISTENCY * mad;
     if (current / scale - median / scale).abs() > threshold * scaled_mad {
-        Some(median)
+        Ok(Some(median))
     } else {
-        Some(current)
+        Ok(Some(current))
     }
 }

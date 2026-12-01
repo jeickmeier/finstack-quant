@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::registry::margin_registry_from_config;
-use crate::registry::{AssetClassDefault, embedded_registry, embedded_registry_or_panic};
+use crate::registry::{AssetClassDefault, default_collateral_asset_class, embedded_registry};
 use crate::types::serde_validation;
 use finstack_quant_core::config::FinstackConfig;
 use serde::{Deserialize, Serialize};
@@ -46,8 +46,8 @@ pub enum CollateralAssetClass {
 }
 
 impl CollateralAssetClass {
-    fn defaults_or_panic(&self) -> AssetClassDefault {
-        embedded_registry_or_panic().collateral_asset_class_defaults[self].clone()
+    const fn defaults(self) -> AssetClassDefault {
+        default_collateral_asset_class(self)
     }
 
     fn default_entry(&self, field_name: &str) -> finstack_quant_core::Result<AssetClassDefault> {
@@ -264,7 +264,7 @@ impl CollateralEligibility {
     /// Create a cash eligibility entry.
     #[must_use]
     pub fn cash() -> Self {
-        let defaults = CollateralAssetClass::Cash.defaults_or_panic();
+        let defaults = CollateralAssetClass::Cash.defaults();
         Self {
             asset_class: CollateralAssetClass::Cash,
             min_rating: None,
@@ -278,7 +278,7 @@ impl CollateralEligibility {
     /// Create a government bonds eligibility entry with standard BCBS haircuts.
     #[must_use]
     pub fn government_bonds(haircut: f64) -> Self {
-        let defaults = CollateralAssetClass::GovernmentBonds.defaults_or_panic();
+        let defaults = CollateralAssetClass::GovernmentBonds.defaults();
         Self {
             asset_class: CollateralAssetClass::GovernmentBonds,
             min_rating: Some("A-".to_string()),
@@ -292,7 +292,7 @@ impl CollateralEligibility {
     /// Create a corporate bonds eligibility entry.
     #[must_use]
     pub fn corporate_bonds(haircut: f64, min_rating: &str) -> Self {
-        let defaults = CollateralAssetClass::CorporateBonds.defaults_or_panic();
+        let defaults = CollateralAssetClass::CorporateBonds.defaults();
         Self {
             asset_class: CollateralAssetClass::CorporateBonds,
             min_rating: Some(min_rating.to_string()),

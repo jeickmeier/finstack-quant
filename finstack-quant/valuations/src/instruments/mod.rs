@@ -160,11 +160,18 @@ pub mod commodity {
 pub mod composite;
 /// Credit derivatives: CDS and related instruments.
 pub mod credit_derivatives {
-    pub use finstack_quant_valuations_credit::*;
+    pub use finstack_quant_valuations_credit::{
+        CdsDateRegime, CreditParams, PremiumLegSpec, ProtectionLegSpec, cds, cds_index, cds_option,
+        cds_tranche, constants,
+    };
 }
 /// Equity instruments and equity derivatives.
 pub mod equity {
-    pub use finstack_quant_valuations_equity::*;
+    pub use finstack_quant_valuations_equity::{
+        EquityPathModel, EquityUnderlyingParams, autocallable, cliquet_option, dcf_equity,
+        equity_future, equity_future_option, equity_option, equity_total_return_future, equity_trs,
+        private_markets_fund, spot, variance_swap, vol_index_future, vol_index_future_option,
+    };
 
     /// Real estate assets and levered real-estate equity.
     pub mod real_estate {
@@ -183,18 +190,33 @@ pub mod exotics {
 }
 /// Fixed income instruments: bonds, loans, MBS, and structured products.
 pub mod fixed_income {
-    pub use finstack_quant_valuations_fixed_income::*;
+    pub use finstack_quant_valuations_fixed_income::{
+        AntiDilutionPolicy, BarrierCrossing, BondConvention, BondQuoteInput, CalibrationParameter,
+        ConversionEvent, ConversionPolicy, ConversionSpec, DilutionEvent, DividendAdjustment,
+        IndexUnderlyingParams, MertonMcCalibrationSpec, MertonMcConfig, PikMode, PikSchedule,
+        PriceTrigger, bond, bond_future, convertible, dollar_roll, fi_trs, inflation_linked_bond,
+        loan_quotes, loan_terms, mbs_passthrough, revolving_credit, tba, term_loan,
+    };
     pub use finstack_quant_valuations_structured_credit::{
         asset_backed_facility, cmo, structured_credit,
     };
 }
 /// FX instruments and FX derivatives.
 pub mod fx {
-    pub use finstack_quant_valuations_fx::*;
+    pub use finstack_quant_valuations_fx::{
+        FxSpotBasis, NdfQuoteConvention, fx_barrier_option, fx_digital_option, fx_forward,
+        fx_future, fx_future_option, fx_option, fx_spot, fx_swap, fx_touch_option,
+        fx_variance_swap, ndf, quanto_option,
+    };
 }
 /// Interest rate derivatives and money market instruments.
 pub mod rates {
-    pub use finstack_quant_valuations_rates::*;
+    pub use finstack_quant_valuations_rates::{
+        FixedLegSpec, FloatLegSpec, VolatilityModel, add_payment_delay, basis_swap, cap_floor,
+        cms_option, cms_spread_option, cms_swap, deposit, fra, inflation_cap_floor, inflation_swap,
+        ir_future, ir_future_option, irs, repo, schedule_pv_raw, simple_average_unsupported,
+        swaption, vol_resolution, xccy_swap,
+    };
 }
 
 pub mod json_loader;

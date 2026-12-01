@@ -11,27 +11,8 @@ pub(crate) fn diagnostics_bump_h(config: &CalibrationConfig) -> f64 {
     config.discount_curve.jacobian_step_size.max(eps_cbrt)
 }
 
-/// Return `true` iff `a` and `b` straddle zero, i.e. one is strictly positive and the
-/// other strictly negative.
-///
-/// This intentionally replaces `a.signum() != b.signum()` for sign-change detection.
-/// `f64::signum` is the wrong tool here:
-///   * `signum(+0.0) = +1.0` and `signum(-0.0) = -1.0`, so `signum` reports a "sign
-///     change" between `+0.0` and `-0.0` (both are roots, not a bracket) and reports
-///     "same sign" between an exact `0.0` root and a positive value (hiding the root).
-///   * `signum(NaN) = NaN`, and `NaN != NaN`, so a non-finite objective value would be
-///     mistaken for a sign change and drive bisection/false-position on a bogus bracket.
-///
-/// With explicit `> 0.0` / `< 0.0` comparisons a zero or NaN endpoint yields `false`
-/// (no bracket), which is the safe answer — the caller's separate `|f| < tol` and
-/// finite-value checks handle exact roots and infeasible evaluations.
-#[inline]
-pub(super) fn opposite_signs(a: f64, b: f64) -> bool {
-    (a > 0.0 && b < 0.0) || (a < 0.0 && b > 0.0)
-}
-
 use finstack_quant_core::Result;
-use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::solver::{BrentSolver, opposite_signs};
 
 /// Diagnostics from bracketing scan, useful for error reporting.
 ///

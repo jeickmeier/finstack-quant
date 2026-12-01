@@ -607,9 +607,9 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
     let fwd =
         ForwardCurve::flat("USD-SOFR-3M", start, 0.04, DayCount::Act365F).expect("forward curve");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert discount curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert forward curve");
 
     // Valid missing fixing series on an unseasoned facility resolves cleanly to Ok(None).

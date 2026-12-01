@@ -31,7 +31,7 @@ fn usd(amount: f64) -> Money {
 
 fn market() -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(AS_OF)
                 .day_count(DayCount::Act365F)
@@ -680,7 +680,7 @@ fn sofr_plus(spread_bp: i64) -> RateSpec {
 
 fn market_with_forward() -> MarketContext {
     market()
-        .try_insert(
+        .insert(
             ForwardCurve::flat(
                 "USD-SOFR-3M",
                 AS_OF,
@@ -836,7 +836,7 @@ fn lc_draw_at_default_enters_the_default_leg() {
         .build()
         .expect("hazard");
     let m = market_with_forward()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
     let value = |leq: f64| {
         let facility = with_lc(
@@ -946,9 +946,9 @@ fn flat_consistent_market() -> MarketContext {
     )
     .expect("forward");
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
 }
 
@@ -1217,7 +1217,7 @@ fn leq_without_a_default_model_is_rejected() {
 #[test]
 fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
     let market = market_with_forward()
-        .try_insert(knot_hazard())
+        .insert(knot_hazard())
         .expect("insert market curve");
     let z_spread = measure(
         &exposure_facility(1_000_000.0, 0.0, false),
@@ -1271,7 +1271,7 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
 #[test]
 fn exposure_at_default_counts_the_contingent_undrawn_and_lc_draws() {
     let market = market_with_forward()
-        .try_insert(knot_hazard())
+        .insert(knot_hazard())
         .expect("insert market curve");
     let ead = measure(
         &exposure_facility(1_000_000.0, 0.5, true),
@@ -1292,7 +1292,7 @@ fn exposure_at_default_counts_the_contingent_undrawn_and_lc_draws() {
 #[test]
 fn expected_loss_grows_with_the_contingent_exposure() {
     let market = market_with_forward()
-        .try_insert(knot_hazard())
+        .insert(knot_hazard())
         .expect("insert market curve");
     let el_0 = measure(
         &exposure_facility(1_000_000.0, 0.0, true),
@@ -1590,7 +1590,7 @@ fn accordion_allows_draws_above_the_opening_commitment() {
     // The later valuation sits inside a coupon period that reset on
     // 2026-01-15, so that fixing must be on the market.
     let market = market_with_forward()
-        .try_insert(knot_hazard())
+        .insert(knot_hazard())
         .expect("insert market curve")
         .insert_series(
             finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(

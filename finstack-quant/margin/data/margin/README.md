@@ -128,7 +128,7 @@ editing.
 
 **Pinned by.** `src/types/collateral.rs::total_haircut_includes_fx_addon`
 pins the government-bond `fx_addon` of 8%, which it reads from this file via
-`CollateralAssetClass::GovernmentBonds.defaults_or_panic()`. Note the 2% in
+`CollateralAssetClass::GovernmentBonds.defaults()`. Note the 2% in
 that test is a caller-supplied argument, **not** the file's
 `standard_haircut` — so the 2% government-bond haircut in this file is not
 actually pinned by anything.

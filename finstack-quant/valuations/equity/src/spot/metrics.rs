@@ -86,7 +86,7 @@ impl MetricCalculator for DeltaCalculator {
 /// Register all Equity metrics with the registry
 pub(crate) fn register_equity_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
@@ -133,9 +133,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD).with_quoted_spot(100.0);
-        let market = MarketContext::new()
-            .try_insert(disc)
-            .expect("insert discount");
+        let market = MarketContext::new().insert(disc).expect("insert discount");
         (equity, market, as_of)
     }
 

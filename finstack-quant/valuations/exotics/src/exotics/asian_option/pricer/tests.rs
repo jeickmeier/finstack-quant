@@ -57,7 +57,7 @@ fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> Market
         .expect("vol surface");
 
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price(
@@ -81,7 +81,7 @@ fn market_without_vol(as_of: Date, spot: f64, rate: f64, div_yield: f64) -> Mark
         .expect("discount curve");
 
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
         .insert_price(
             "SPX-SPOT",
@@ -1114,7 +1114,7 @@ fn geometric_asian_uses_dated_forward_and_separate_payment_discount() {
             .build()
             .expect("curve");
         let curves = market(as_of, 100.0, 0.0, 0.0, 0.0)
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let expected = 5.0 * terminal_df;
         let actual = AsianOptionAnalyticalGeometricPricer
@@ -1365,7 +1365,7 @@ fn nonflat_multifixing_geometric_asian_matches_joint_normal_moment_oracle() {
         .build()
         .expect("curve");
     let curves = market(as_of, 100.0, sigma, 0.0, q)
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     // For two distinct observations, Cov(log S1, log S2)=sigma^2*t1.
     let f1 = 100.0 * (-q * t1).exp() / 0.99;

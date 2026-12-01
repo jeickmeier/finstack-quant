@@ -41,7 +41,7 @@ fn test_dv01_sensitivity() {
 
     let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -121,9 +121,9 @@ fn floating_dv01_reflects_forward_reprojection() {
     let fixed = build("RC-DV01-FIXED", RateSpec::Fixed { rate });
 
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(rate, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(rate, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(flat_forward_curve(rate, as_of, "USD-SOFR-3M"))
+        .insert(flat_forward_curve(rate, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");
 
     let dv01_of = |facility: &RevolvingCredit| -> f64 {

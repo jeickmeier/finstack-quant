@@ -152,24 +152,6 @@ fn cached_document(artifact: &'static SchemaArtifact) -> Result<&'static Value> 
         .ok_or_else(|| Error::Internal(format!("{} missing from validator cache", artifact.id)))
 }
 
-/// Render every artifact once, keyed by `$id`.
-///
-/// Published schemas reference each other by absolute `$id` on a host that
-/// does not resolve; this is the map that makes those references usable
-/// in process, for both validation and
-/// [`project_llm`](finstack_quant_core::schema::project_llm).
-///
-/// # Errors
-///
-/// Returns [`Error::Internal`] if an artifact cannot be rendered.
-pub fn documents_by_id() -> Result<BTreeMap<String, Value>> {
-    let mut documents = BTreeMap::new();
-    for artifact in artifacts() {
-        documents.insert(artifact.id.to_string(), cached_document(artifact)?.clone());
-    }
-    Ok(documents)
-}
-
 /// Look up one artifact by `$id`, full path, or trailing filename.
 ///
 /// # Arguments

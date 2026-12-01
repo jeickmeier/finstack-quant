@@ -2,11 +2,10 @@
 
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_core::{Error, Result};
 
-use crate::returns::{
-    finite_result, periodic_risk_free_rate, validate_cash, validate_frequency, validate_history,
-};
+use crate::returns::{finite_result, periodic_risk_free_rate, validate_cash, validate_history};
 
 /// Day-count convention applied to actual opening and closing valuations.
 ///
@@ -188,7 +187,7 @@ pub(crate) fn mean_sample_sd(values: &[f64]) -> Result<(f64, f64)> {
 pub(crate) fn mean_return(returns: &[f64], annualize: bool, ann_factor: f64) -> Result<f64> {
     validate_history(returns)?;
     if annualize {
-        validate_frequency(ann_factor)?;
+        validate_f64_positive(ann_factor, "observation frequency")?;
     }
     let moments = ScaledMoments::new(returns)?;
     if returns.is_empty() {
@@ -223,7 +222,7 @@ pub(crate) fn mean_return(returns: &[f64], annualize: bool, ann_factor: f64) -> 
 /// when a positive requested risk cannot be represented.
 pub fn volatility(returns: &[f64], periods_per_year: f64) -> Result<f64> {
     validate_history(returns)?;
-    validate_frequency(periods_per_year)?;
+    validate_f64_positive(periods_per_year, "observation frequency")?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
@@ -415,7 +414,7 @@ fn downside_scaled(returns: &[f64], mar: f64) -> Result<(f64, f64)> {
 /// All-observation annualized shortfall RMS; explicit MAR is in observation-period units.
 pub(crate) fn downside_deviation(returns: &[f64], mar: f64, ann_factor: f64) -> Result<f64> {
     validate_history(returns)?;
-    validate_frequency(ann_factor)?;
+    validate_f64_positive(ann_factor, "observation frequency")?;
     let (scale, rms) = downside_scaled(returns, mar)?;
     if returns.is_empty() {
         return Ok(f64::NAN);
@@ -442,7 +441,7 @@ pub(crate) fn downside_deviation(returns: &[f64], mar: f64, ann_factor: f64) -> 
 /// errors when positive finite risk or the requested finite ratio is unrepresentable.
 pub fn sortino(returns: &[f64], mar: f64, periods_per_year: f64) -> Result<f64> {
     validate_history(returns)?;
-    validate_frequency(periods_per_year)?;
+    validate_f64_positive(periods_per_year, "observation frequency")?;
     let (den_scale, denominator) = downside_scaled(returns, mar)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);

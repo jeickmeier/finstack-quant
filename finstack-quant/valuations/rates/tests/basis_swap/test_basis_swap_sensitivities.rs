@@ -106,11 +106,11 @@ fn market() -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve")
 }
 
@@ -506,11 +506,11 @@ fn annuity_with_payment_lag_differs_from_no_lag() {
         .unwrap();
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(f3m)
+        .insert(f3m)
         .expect("insert market curve")
-        .try_insert(f1m)
+        .insert(f1m)
         .expect("insert market curve");
 
     let as_of = d(2025, 1, 2);

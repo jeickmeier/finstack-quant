@@ -321,9 +321,9 @@ pub(super) fn prepare_endpoints(
 ) -> Result<(PortfolioValuation, PortfolioValuation)> {
     let profile = attribution_endpoint_profile(method);
     let mut plan = PortfolioEvaluationPlan::new(config);
-    let portfolio_state = plan.register_portfolio(portfolio);
-    let market_t0_state = plan.register_market(market_t0, as_of_t0);
-    let market_t1_state = plan.register_market(market_t1, as_of_t1);
+    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
+    let market_t0_state = plan.register_market(std::borrow::Cow::Borrowed(market_t0), as_of_t0);
+    let market_t1_state = plan.register_market(std::borrow::Cow::Borrowed(market_t1), as_of_t1);
     let t0_job = plan.register_evaluation(
         market_t0_state,
         portfolio_state,

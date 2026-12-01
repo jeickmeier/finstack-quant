@@ -127,13 +127,13 @@ fn compute_bumped_sensitivities(
     let curve_down = build_flat_curve(curve_id, as_of, base_rate - bump);
 
     let market_base = MarketContext::new()
-        .try_insert(curve_base)
+        .insert(curve_base)
         .expect("insert market curve");
     let market_up = MarketContext::new()
-        .try_insert(curve_up)
+        .insert(curve_up)
         .expect("insert market curve");
     let market_down = MarketContext::new()
-        .try_insert(curve_down)
+        .insert(curve_down)
         .expect("insert market curve");
 
     let price_base = instrument.value(&market_base, as_of).unwrap().amount();
@@ -190,10 +190,10 @@ fn run_analytical_parity_test(tc: &AnalyticalParityTestCase) {
     let curve_t1 = build_flat_curve("USD-OIS", as_of_t1, tc.rate_t1);
 
     let market_t0 = MarketContext::new()
-        .try_insert(curve_t0)
+        .insert(curve_t0)
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(curve_t1)
+        .insert(curve_t1)
         .expect("insert market curve");
 
     let config = FinstackConfig::default();
@@ -335,7 +335,7 @@ fn test_attribution_method_metadata() {
 
     let curve = build_flat_curve("USD-OIS", as_of_t0, 0.04);
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let config = FinstackConfig::default();
@@ -398,13 +398,13 @@ fn test_convexity_benefit_symmetric_moves() {
     let curve_down = build_flat_curve("USD-OIS", as_of_t1, rate_base - rate_shift);
 
     let market_base = MarketContext::new()
-        .try_insert(curve_base)
+        .insert(curve_base)
         .expect("insert market curve");
     let market_up = MarketContext::new()
-        .try_insert(curve_up)
+        .insert(curve_up)
         .expect("insert market curve");
     let market_down = MarketContext::new()
-        .try_insert(curve_down)
+        .insert(curve_down)
         .expect("insert market curve");
 
     let config = FinstackConfig::default();

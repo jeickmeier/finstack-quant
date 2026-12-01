@@ -104,9 +104,9 @@ fn test_par_rate_upward_sloping_curve() {
     let fwd = build_upward_forward_curve(BASE_DATE, "USD_LIBOR_3M");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let fra = create_standard_fra();
@@ -136,9 +136,9 @@ fn test_par_rate_inverted_curve() {
     let fwd = build_inverted_forward_curve(BASE_DATE, "USD_LIBOR_3M");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let fra = create_standard_fra();
@@ -261,9 +261,9 @@ fn test_par_rate_negative_rate_environment() {
     let disc = build_flat_discount_curve(-0.01, BASE_DATE, "USD_OIS");
     let fwd = build_flat_forward_curve(-0.01, BASE_DATE, "USD_LIBOR_3M");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let fra = create_standard_fra();

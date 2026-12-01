@@ -442,7 +442,7 @@ fn accrual_metadata_round_trips() {
         d(2025, 6, 15),
         DayCount::Act360,
         Some(0.031),
-        finstack_quant_core::dates::DayCountContextState::try_new(
+        finstack_quant_core::dates::DayCountContextState::new(
             None,
             None,
             None,
@@ -508,7 +508,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
         end,
         DayCount::Act365F,
         None,
-        DayCountContextState::try_new(Some("not_a_calendar".into()), None, None, None, None)
+        DayCountContextState::new(Some("not_a_calendar".into()), None, None, None, None)
             .expect("state"),
     );
     assert!(lazy_act365f.is_ok());
@@ -530,7 +530,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::Bus252,
             None,
-            DayCountContextState::try_new(Some("not_a_calendar".into()), None, None, None, None)
+            DayCountContextState::new(Some("not_a_calendar".into()), None, None, None, None)
                 .expect("state"),
         )
         .is_err()
@@ -541,8 +541,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::Bus252,
             None,
-            DayCountContextState::try_new(Some("usny".into()), None, None, None, None)
-                .expect("state"),
+            DayCountContextState::new(Some("usny".into()), None, None, None, None).expect("state"),
         )
         .is_ok()
     );
@@ -555,7 +554,17 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::ActActIsma,
             None,
-            DayCountContextState::try_new(None, None, None, Some((start, end)), None)
+            DayCountContextState::new(None, None, None, Some((start, end)), None).expect("state"),
+        )
+        .is_err()
+    );
+    assert!(
+        CashFlowAccrual::new(
+            start,
+            end,
+            DayCount::ActActIsma,
+            None,
+            DayCountContextState::new(None, Some(Tenor::quarterly()), None, None, None)
                 .expect("state"),
         )
         .is_err()
@@ -566,18 +575,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::ActActIsma,
             None,
-            DayCountContextState::try_new(None, Some(Tenor::quarterly()), None, None, None)
-                .expect("state"),
-        )
-        .is_err()
-    );
-    assert!(
-        CashFlowAccrual::new(
-            start,
-            end,
-            DayCount::ActActIsma,
-            None,
-            DayCountContextState::try_new(
+            DayCountContextState::new(
                 None,
                 Some(Tenor::quarterly()),
                 None,
@@ -594,7 +592,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::ActActIsma,
             None,
-            DayCountContextState::try_new(
+            DayCountContextState::new(
                 None,
                 Some(Tenor::quarterly()),
                 None,
@@ -625,7 +623,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::ActActIsma,
             None,
-            DayCountContextState::try_new(
+            DayCountContextState::new(
                 None,
                 Some(Tenor::quarterly()),
                 None,
@@ -642,7 +640,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             d(2025, 10, 15),
             DayCount::ActActIsma,
             None,
-            DayCountContextState::try_new(
+            DayCountContextState::new(
                 None,
                 Some(Tenor::semi_annual()),
                 None,
@@ -671,7 +669,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::Act365L,
             None,
-            DayCountContextState::try_new(None, None, None, Some((start, d(2025, 5, 1))), None)
+            DayCountContextState::new(None, None, None, Some((start, d(2025, 5, 1))), None)
                 .expect("state"),
         )
         .is_err()
@@ -694,7 +692,7 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
             end,
             DayCount::ThirtyE360Isda,
             None,
-            DayCountContextState::try_new(None, None, None, None, Some(false)).expect("state"),
+            DayCountContextState::new(None, None, None, None, Some(false)).expect("state"),
         )
         .is_ok()
     );

@@ -173,7 +173,7 @@ mod tests {
         )
         .expect("valid bond");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(curve_id)
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 0.82), (10.0, 0.67)])
@@ -240,7 +240,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let market = MarketContext::new().try_insert(curve).expect("market");
+        let market = MarketContext::new().insert(curve).expect("market");
         let mut bond = Bond::fixed(
             "QUOTE-RISK",
             Money::from((1_000_i64, Currency::USD)),

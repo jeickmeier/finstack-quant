@@ -491,7 +491,7 @@ fn deposit_pair_composite(
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let mut own = crate::instruments::rates::deposit::Deposit::example()?;
     own.id = InstrumentId::new("DEP-OWN");

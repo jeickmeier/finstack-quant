@@ -121,7 +121,7 @@ impl<'a> PreparedHistoricalScenarios<'a> {
             )));
         }
 
-        crate::config::validate_confidence(confidence)?;
+        finstack_quant_core::validation::validate_tail_confidence(confidence, "confidence")?;
 
         if n_positions == 0 || n_scenarios == 0 {
             return Ok(Self {

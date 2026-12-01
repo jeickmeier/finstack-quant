@@ -701,9 +701,9 @@ mod tests {
         MarketContext::new()
             .insert_price("WTI-SETTLE", MarketScalar::unitless(77.0).expect("spot"))
             .insert_series(fixing)
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve")
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 

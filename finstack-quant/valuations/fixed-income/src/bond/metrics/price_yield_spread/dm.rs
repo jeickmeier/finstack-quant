@@ -170,7 +170,7 @@ mod tests {
             .expect("discount curve should build");
         let market = Arc::new(
             MarketContext::new()
-                .try_insert(disc)
+                .insert(disc)
                 .expect("insert market curve"),
         );
 
@@ -257,9 +257,9 @@ mod tests {
         .expect("fixing series");
         let market = Arc::new(
             MarketContext::new()
-                .try_insert(disc)
+                .insert(disc)
                 .expect("disc")
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("fwd")
                 .insert_series(fixing),
         );

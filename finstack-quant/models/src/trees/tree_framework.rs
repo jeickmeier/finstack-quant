@@ -13,7 +13,8 @@
 //! configuration structs (e.g. `EvolutionParams`) and keep runtime engine types
 //! (`BinomialTree`, etc.) non-serializable.
 //!
-//! [`TreeDiscounting`] holds the per-node discount-factor conventions shared
+//! Tree discounting helpers ([`tree_df`], [`tree_rate_from_df`],
+//! [`tree_to_continuous`]) hold the per-node discount-factor conventions shared
 //! by the short-rate and Hull-White lattices.
 
 use crate::trees::kink_smoothing::{smoothed_call, smoothed_max};
@@ -219,56 +220,70 @@ pub struct NodeState {
 ///
 /// The bases are clamped to a small positive floor so that pathological
 /// inputs (deeply negative rates) never produce negative or NaN factors.
-pub trait TreeDiscounting: Copy {
-    /// Per-step discount factor for `rate` over the year-fraction step `dt`.
-    fn tree_df(self, rate: f64, dt: f64) -> f64;
-
-    /// Invert [`tree_df`](Self::tree_df): the per-step rate reproducing `df`
-    /// over `dt`. Returns `0.0` (with a warning) for `dt ≈ 0` or `df <= 0`.
-    fn tree_rate_from_df(self, df: f64, dt: f64) -> f64;
-
-    /// Continuous rate `r_cont` with `exp(-r_cont * dt) = tree_df(rate, dt)`.
-    fn tree_to_continuous(self, rate: f64, dt: f64) -> f64;
+/// Per-step discount factor for `rate` over the year-fraction step `dt` under
+/// `compounding`.
+///
+/// Clamps bases to a small positive floor so deeply negative node rates never
+/// produce negative or NaN discount factors.
+///
+/// # Arguments
+///
+/// * `compounding` - Compounding convention for the lattice node rate.
+/// * `rate` - Annualized node rate in decimal form.
+/// * `dt` - Year-fraction step size.
+#[inline]
+pub fn tree_df(compounding: Compounding, rate: f64, dt: f64) -> f64 {
+    const FLOOR: f64 = 1e-15;
+    match (compounding, compounding.periods_per_year().map(f64::from)) {
+        (_, Some(n)) if 1.0 + rate / n < FLOOR => FLOOR.powf(-n * dt),
+        (Compounding::Simple, None) if 1.0 + rate * dt < FLOOR => 1.0 / FLOOR,
+        _ => compounding.df_from_rate(rate, dt).unwrap_or(0.0),
+    }
 }
 
-impl TreeDiscounting for Compounding {
-    #[inline]
-    fn tree_df(self, rate: f64, dt: f64) -> f64 {
-        const FLOOR: f64 = 1e-15;
-        match (self, self.periods_per_year().map(f64::from)) {
-            (_, Some(n)) if 1.0 + rate / n < FLOOR => FLOOR.powf(-n * dt),
-            (Compounding::Simple, None) if 1.0 + rate * dt < FLOOR => 1.0 / FLOOR,
-            _ => self.df_from_rate(rate, dt).unwrap_or(0.0),
-        }
+/// Invert [`tree_df`]: per-step rate reproducing `df` over `dt` under
+/// `compounding`.
+///
+/// Returns `0.0` (with a warning) for `dt ≈ 0` or `df <= 0`.
+///
+/// # Arguments
+///
+/// * `compounding` - Compounding convention for the recovered node rate.
+/// * `df` - Positive discount factor over `dt`.
+/// * `dt` - Year-fraction step size.
+#[inline]
+pub fn tree_rate_from_df(compounding: Compounding, df: f64, dt: f64) -> f64 {
+    if dt.abs() < f64::EPSILON || df <= 0.0 {
+        tracing::warn!(
+            "tree_rate_from_df: degenerate input df={df:.6e}, dt={dt}, \
+             convention={compounding:?}; returning 0"
+        );
+        return 0.0;
     }
+    compounding.rate_from_df(df, dt).unwrap_or(0.0)
+}
 
-    #[inline]
-    fn tree_rate_from_df(self, df: f64, dt: f64) -> f64 {
-        if dt.abs() < f64::EPSILON || df <= 0.0 {
-            tracing::warn!(
-                "tree_rate_from_df: degenerate input df={df:.6e}, dt={dt}, \
-                 convention={self:?}; returning 0"
-            );
-            return 0.0;
-        }
-        self.rate_from_df(df, dt).unwrap_or(0.0)
+/// Continuous rate `r_cont` satisfying `exp(-r_cont * dt) = tree_df(compounding, rate, dt)`.
+///
+/// # Arguments
+///
+/// * `compounding` - Compounding convention of `rate`.
+/// * `rate` - Annualized node rate in decimal form.
+/// * `dt` - Year-fraction step size.
+#[inline]
+pub fn tree_to_continuous(compounding: Compounding, rate: f64, dt: f64) -> f64 {
+    if dt.abs() < f64::EPSILON {
+        return rate;
     }
-
-    #[inline]
-    fn tree_to_continuous(self, rate: f64, dt: f64) -> f64 {
-        if dt.abs() < f64::EPSILON {
-            return rate;
-        }
-        let d = self.tree_df(rate, dt);
-        if d > 0.0 {
-            -d.ln() / dt
-        } else {
-            tracing::warn!(
-                "tree_to_continuous: non-positive DF {d:.6e} for rate={rate}, \
-                 dt={dt}, convention={self:?}; falling back to raw rate"
-            );
-            rate
-        }
+    let d = tree_df(compounding, rate, dt);
+    if d > 0.0 {
+        -d.ln() / dt
+    } else {
+        tracing::warn!(
+            "tree_to_continuous: non-positive DF {d:.6e} for rate={rate}, \
+             dt={dt}, convention={compounding:?}; falling back to raw rate"
+        );
+        rate
     }
 }
 

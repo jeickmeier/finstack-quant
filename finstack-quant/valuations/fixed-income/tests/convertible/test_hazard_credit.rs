@@ -35,9 +35,9 @@ fn hazard_market(spot: f64) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(rf)
+        .insert(rf)
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             HazardCurve::flat(
                 "USD-CREDIT",
                 dates::base_date(),
@@ -163,9 +163,9 @@ fn quantlib_hazard_market(as_of: Date) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(ois)
+        .insert(ois)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
         .insert_price("AAPL", MarketScalar::unitless(1.0).expect("valid scalar"))
         .insert_price(

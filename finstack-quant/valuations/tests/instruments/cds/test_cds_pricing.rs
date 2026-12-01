@@ -81,9 +81,9 @@ fn test_protection_leg_positive_pv() {
     .expect("CDS construction should succeed");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let protection_pv = metric_value(&cds, &market, as_of, MetricId::ProtectionLegPv);
@@ -111,9 +111,9 @@ fn test_premium_leg_positive_pv() {
     .expect("CDS construction should succeed");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let premium_pv = metric_value(&cds, &market, as_of, MetricId::PremiumLegPv);
@@ -133,9 +133,9 @@ fn test_npv_calculation_buyer() {
     let hazard = build_hazard_curve(0.02, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = test_utils::cds_buy_protection(
@@ -176,14 +176,14 @@ fn test_par_spread_increases_with_hazard() {
     .expect("CDS construction should succeed");
 
     let market_low = MarketContext::new()
-        .try_insert(disc.clone())
+        .insert(disc.clone())
         .expect("insert market curve")
-        .try_insert(hazard_low)
+        .insert(hazard_low)
         .expect("insert market curve");
     let market_high = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard_high)
+        .insert(hazard_high)
         .expect("insert market curve");
 
     let par_low = metric_value(&cds, &market_low, as_of, MetricId::ParSpread);
@@ -203,9 +203,9 @@ fn test_par_spread_distinguishes_pending_coupon_from_fully_settled_cds() {
     let disc = build_discount_curve(0.03, start, "USD_OIS");
     let hazard = build_hazard_curve(0.02, 0.40, start, "CORP");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = test_utils::cds_buy_protection(
@@ -269,9 +269,9 @@ fn test_premium_leg_metric_positive() {
     let disc = build_discount_curve(0.02, as_of, "USD_OIS");
     let hazard = build_hazard_curve(0.05, 0.40, as_of, "CORP");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = test_utils::cds_buy_protection(
@@ -301,9 +301,9 @@ fn test_npv_buyer_seller_opposite() {
     let hazard = build_hazard_curve(0.015, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let buyer = test_utils::cds_buy_protection(
@@ -352,9 +352,9 @@ fn test_par_spread_positive() {
     let hazard = build_hazard_curve(0.015, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = test_utils::cds_buy_protection(
@@ -386,9 +386,9 @@ fn test_par_spread_gives_zero_npv() {
     let hazard = build_hazard_curve(0.01, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let mut cds = test_utils::cds_buy_protection(
@@ -426,9 +426,9 @@ fn test_risky_annuity_positive() {
     let hazard = build_hazard_curve(0.01, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = test_utils::cds_buy_protection(
@@ -457,9 +457,9 @@ fn test_risky_pv01_scales_with_notional() {
     let hazard = build_hazard_curve(0.01, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds1 = test_utils::cds_buy_protection(
@@ -558,9 +558,9 @@ fn test_cdsw_final_coupon_cashflow_accrual_matches_pricer_premium_pv() {
     let disc = build_discount_curve(0.0, as_of, "USD_OIS");
     let hazard = build_hazard_curve(0.0, 0.40, as_of, "CORP");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = test_utils::cds_buy_protection(
@@ -613,9 +613,9 @@ fn test_higher_hazard_increases_protection_value() {
         let disc_local = build_discount_curve(0.05, as_of, "USD_OIS");
         let hazard = build_hazard_curve(hazard_rate, 0.40, as_of, "CORP");
         let market = MarketContext::new()
-            .try_insert(disc_local)
+            .insert(disc_local)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
 
         let cds = test_utils::cds_buy_protection(
@@ -653,9 +653,9 @@ fn test_higher_recovery_decreases_protection_value() {
         let disc_local = build_discount_curve(0.05, as_of, "USD_OIS");
         let hazard = build_hazard_curve(0.015, recovery, as_of, "CORP");
         let market = MarketContext::new()
-            .try_insert(disc_local)
+            .insert(disc_local)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
 
         let mut cds = test_utils::cds_buy_protection(
@@ -692,9 +692,9 @@ fn test_premium_leg_increases_with_spread() {
     let hazard = build_hazard_curve(0.02, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds_low = test_utils::cds_buy_protection(
@@ -736,9 +736,9 @@ fn test_settlement_delay_reduces_protection_pv() {
     let hazard = build_hazard_curve(0.02, 0.40, as_of, "CORP");
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let mut cds_no_delay = test_utils::cds_buy_protection(
@@ -773,9 +773,9 @@ fn test_aod_uses_default_settlement_timing() {
     let disc = build_discount_curve(0.05, as_of, "USD_OIS");
     let hazard = build_hazard_curve(0.30, 0.40, as_of, "CORP");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let mut cds_no_delay = test_utils::cds_buy_protection(

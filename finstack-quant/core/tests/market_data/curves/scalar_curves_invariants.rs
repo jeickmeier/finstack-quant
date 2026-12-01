@@ -200,9 +200,9 @@ mod scalar_curve_invariants {
         let horizon = base_date() + Duration::days(90);
 
         let conditioned = MarketContext::new()
-            .try_insert(pc.clone())
+            .insert(pc.clone())
             .expect("insert market curve")
-            .try_insert(vc.clone())
+            .insert(vc.clone())
             .expect("insert market curve")
             .condition(horizon)
             .unwrap();

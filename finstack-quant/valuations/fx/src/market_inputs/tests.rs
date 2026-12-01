@@ -49,9 +49,9 @@ fn market(as_of: Date) -> MarketContext {
         .expect("valid rate");
     let fx = FxMatrix::new(provider, None);
     MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(foreign)
+        .insert(foreign)
         .expect("insert market curve")
         .insert_surface(vol)
         .insert_fx(fx)

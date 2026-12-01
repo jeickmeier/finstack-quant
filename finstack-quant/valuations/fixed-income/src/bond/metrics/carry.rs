@@ -65,7 +65,6 @@ mod tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::instruments::Instrument;
-    use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::compute_funding_cost;
     use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::{
         CarryDecompositionCalculator, YieldClock,
     };
@@ -172,7 +171,7 @@ mod tests {
         let as_of = date!(2026 - 01 - 15);
         let bond = zero_coupon_bond();
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::daily(), Some(0.05));
 
@@ -205,7 +204,7 @@ mod tests {
                 finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
         }
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let ytm: f64 = 0.047;
         let mut context = context_for(bond, market, as_of, Tenor::quarterly(), Some(ytm));
@@ -258,7 +257,7 @@ mod tests {
             date!(2026 - 01 - 15),
         );
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let mut context = context_for(
             bond,
@@ -290,7 +289,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 15);
         let bond = act365_semi_bond("ZERO365", 0.0, as_of, date!(2026 - 01 - 15));
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let ytm = street_equivalent_yield(0.05);
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), Some(ytm));
@@ -350,7 +349,7 @@ mod tests {
         // contains the 2025-07-15 coupon (~2.5 per 100).
         let bond = act365_semi_bond("CPN5", 0.05, date!(2025 - 01 - 15), date!(2030 - 01 - 15));
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let ytm = street_equivalent_yield(0.05);
         let mut context = context_for(bond, market, as_of, Tenor::semi_annual(), Some(ytm));
@@ -398,7 +397,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 15);
         let bond = zero_coupon_bond();
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), None);
 
@@ -418,7 +417,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 15);
         let bond = zero_coupon_bond();
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), None);
 
@@ -452,7 +451,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 15);
         let bond = zero_coupon_bond();
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), Some(0.05));
 
@@ -475,9 +474,9 @@ mod tests {
         let mut bond = zero_coupon_bond();
         bond.repo_curve_id = Some(CurveId::new("USD-REPO"));
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve")
-            .try_insert(flat_discount_curve("USD-REPO", 0.02, as_of))
+            .insert(flat_discount_curve("USD-REPO", 0.02, as_of))
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), Some(0.05));
         context.day_count = Some(DayCount::Thirty360);
@@ -538,23 +537,17 @@ mod tests {
         // continuously compounded forward rate is 5%, rather than its zero rate.
         let expected_factor = (0.05 * (t_end - t_start)).exp() - 1.0;
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve")
-            .try_insert(repo)
+            .insert(repo)
             .expect("insert market curve");
         let mut context = context_for(bond, market, as_of, Tenor::monthly(), Some(0.05));
-        context.day_count = None;
-        let funding_cost = compute_funding_cost(&context, rolled)
-            .expect("repo accrual does not require the instrument day count");
-        assert!((funding_cost - context.base_value.amount() * expected_factor).abs() < 1e-8);
-
-        // A full carry calculation still uses the bond's day count for its
-        // separate constant-yield accretion component.
         context.day_count = Some(DayCount::Thirty360);
         CarryDecompositionCalculator::with_clock(BondYieldClock)
             .calculate(&mut context)
             .expect("carry decomposition");
-        assert!((context.computed[&MetricId::FundingCost] - funding_cost).abs() < 1e-8);
+        let expected_funding = context.base_value.amount() * expected_factor;
+        assert!((context.computed[&MetricId::FundingCost] - expected_funding).abs() < 1e-8);
     }
 
     #[test]
@@ -562,7 +555,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 15);
         let bond = zero_coupon_bond();
         let market = MarketContext::new()
-            .try_insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("insert market curve");
 
         let result = bond

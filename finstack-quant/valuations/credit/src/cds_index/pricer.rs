@@ -663,9 +663,9 @@ mod tests {
             .expect("hazard curve should build");
 
         MarketContext::new()
-            .try_insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
+            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve")
     }
 
@@ -844,7 +844,7 @@ mod tests {
         // Add per-constituent hazard curves (re-use the index curve id for
         // simplicity since flat hazards make modes agree).
         market = market
-            .try_insert(
+            .insert(
                 HazardCurve::builder("HZ-A")
                     .base_date(as_of)
                     .currency(Currency::USD)
@@ -856,7 +856,7 @@ mod tests {
             )
             .expect("insert market curve");
         market = market
-            .try_insert(
+            .insert(
                 HazardCurve::builder("HZ-B")
                     .base_date(as_of)
                     .currency(Currency::USD)

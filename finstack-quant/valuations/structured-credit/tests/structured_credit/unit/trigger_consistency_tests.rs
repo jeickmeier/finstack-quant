@@ -42,9 +42,9 @@ fn market(forward: f64) -> MarketContext {
         .map(|days| (CLOSE - time::Duration::days(days), forward))
         .collect();
     MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, CLOSE, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, CLOSE, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(flat_forward_curve(forward, CLOSE, INDEX))
+        .insert(flat_forward_curve(forward, CLOSE, INDEX))
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(
@@ -192,7 +192,7 @@ fn reinvestment_suspends_on_the_executors_test_result() {
 
 /// Fees 50k, A coupon, sub-management fee 100k, A principal, equity.
 fn junior_fee_waterfall() -> Waterfall {
-    Waterfall::builder(Currency::USD)
+    Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("fees", 1, PaymentType::Fee).add_recipient(Recipient::fixed_fee(
                 "trustee",
@@ -219,7 +219,7 @@ fn junior_fee_waterfall() -> Waterfall {
                 PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("waterfall")
 }
 

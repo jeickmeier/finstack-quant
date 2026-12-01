@@ -108,9 +108,9 @@ fn linked_single_curve_ois_market(
 
     (
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve"),
         discount_curve_id,
         forward_curve_id,
@@ -370,7 +370,7 @@ fn linked_replay_rejects_a_projection_inconsistent_with_its_source_discount() {
         .build()
         .unwrap();
     let error = bump_market_via_rate_quote_shock(
-        &market.try_insert(altered).expect("insert market curve"),
+        &market.insert(altered).expect("insert market curve"),
         &discount_id,
         &forward_id,
         &QuoteBump::ParallelBp(1.0),
@@ -496,8 +496,9 @@ fn single_ois_example_market(quote_shift: f64) -> MarketContext {
     for quote in envelope["market_data"].as_array_mut().expect("quotes") {
         quote["rate"] = serde_json::json!(quote["rate"].as_f64().expect("rate") + quote_shift);
     }
-    let result = crate::api::engine::calibrate_from_json(&envelope.to_string())
-        .expect("calibrated single-OIS market");
+    let parsed = crate::api::validate::parse_envelope(&envelope.to_string())
+        .expect("parsed single-OIS envelope");
+    let result = crate::api::engine::calibrate(&parsed).expect("calibrated single-OIS market");
     MarketContext::try_from(result.result.final_market).expect("materialized market")
 }
 
@@ -696,7 +697,7 @@ fn forward_declared_ois_link_without_discount_recipe_fails_explicitly() {
         .build()
         .expect("discount representation without recipe");
     let market = market
-        .try_insert(discount_without_recipe)
+        .insert(discount_without_recipe)
         .expect("insert market curve");
 
     let error = bump_market_via_rate_quote_shock(
@@ -726,7 +727,7 @@ fn linkage_validation_precedes_missing_discount_calibration_error() {
         .build()
         .expect("discount representation without calibration metadata");
     let market = market
-        .try_insert(discount_without_metadata)
+        .insert(discount_without_metadata)
         .expect("insert market curve");
 
     let error = bump_market_via_rate_quote_shock(
@@ -768,7 +769,7 @@ fn forward_declared_ois_link_with_reverse_mismatch_fails_explicitly() {
         .build()
         .expect("mismatched discount representation");
     let market = market
-        .try_insert(mismatched_discount)
+        .insert(mismatched_discount)
         .expect("insert market curve");
 
     let error = bump_market_via_rate_quote_shock(
@@ -798,7 +799,7 @@ fn discount_declared_ois_link_without_forward_recipe_fails_explicitly() {
         .build()
         .expect("projection representation without recipe");
     let market = market
-        .try_insert(forward_without_recipe)
+        .insert(forward_without_recipe)
         .expect("insert market curve");
 
     let error = bump_market_via_rate_quote_shock(
@@ -832,9 +833,7 @@ fn reciprocal_roles_with_one_sided_ois_metadata_fail_explicitly() {
         .rate_calibration(partial_recipe)
         .build()
         .expect("projection representation with partial OIS metadata");
-    let market = market
-        .try_insert(partial_forward)
-        .expect("insert market curve");
+    let market = market.insert(partial_forward).expect("insert market curve");
 
     let error = bump_market_via_rate_quote_shock(
         &market,
@@ -884,9 +883,9 @@ fn term_index_relabel_cannot_reuse_an_ois_derived_projection() {
         .build()
         .expect("term-index projection representation");
     let market = market
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
-        .try_insert(forward)
+        .insert(forward)
         .expect("insert market curve");
 
     let mismatch = bump_market_via_rate_quote_shock(
@@ -962,7 +961,7 @@ fn projection_replay_returns_the_accepted_solve_and_rejects_a_shifted_source() {
         .build()
         .expect("discount curve");
     let context = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
     let params = ForwardCurveParams {
         curve_id: CurveId::new("USD-TERM"),

@@ -84,7 +84,6 @@ pub(crate) mod aggregation;
 pub(crate) mod benchmark;
 mod correlation;
 pub(crate) mod drawdown;
-mod exact;
 pub(crate) mod multi_factor;
 pub(crate) mod performance;
 pub mod regression;

@@ -378,7 +378,7 @@ mod tests {
     fn sample_surface() -> FxDeltaVolSurface {
         FxDeltaVolSurface::builder(
             "EURUSD-VOL",
-            CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+            CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
         )
         .delta_convention(FxDeltaConvention::ForwardUnadjusted)
         .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -396,7 +396,7 @@ mod tests {
         use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
         use time::macros::date;
 
-        let clock = VolatilityClock::try_new(
+        let clock = VolatilityClock::new(
             date!(2025 - 01 - 01),
             DayCount::Act365F,
             DayCountContextState::default(),
@@ -404,7 +404,7 @@ mod tests {
         .unwrap();
         let surface = FxDeltaVolSurface::builder(
             "EURUSD-VOL",
-            CurrencyPair::try_new(Currency::EUR, Currency::USD).unwrap(),
+            CurrencyPair::new(Currency::EUR, Currency::USD).unwrap(),
         )
         .delta_convention(FxDeltaConvention::ForwardUnadjusted)
         .atm_convention(FxAtmConvention::DeltaNeutralStraddle)

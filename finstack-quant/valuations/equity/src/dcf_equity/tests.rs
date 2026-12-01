@@ -438,7 +438,7 @@ fn build_flat_discount_curve(id: &CurveId, as_of: Date, rate: f64) -> DiscountCu
 fn build_market_with_flat_curve(as_of: Date, curve_id: &CurveId, rate: f64) -> MarketContext {
     let curve = build_flat_discount_curve(curve_id, as_of, rate);
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

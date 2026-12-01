@@ -34,7 +34,7 @@ impl SolvedRows {
     ///
     /// The kind of the lower y-edge condition may not depend on x or time,
     /// so it is read once ([`super::Solver2D::solve`] checks every x).
-    pub(super) fn of(problem: &dyn PdeProblem2D, grid: &Grid2D) -> Self {
+    pub(super) fn of<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D) -> Self {
         let x = grid.x().points()[1];
         let first = usize::from(!matches!(
             problem.boundary_y_lower(x, 0.0),
@@ -94,7 +94,7 @@ impl Operators2D {
     /// The reaction term `c(x, y, t) u` is split equally: half goes to the
     /// x-direction implicit solve, half to the y-direction. This avoids
     /// double-counting in the ADI splitting.
-    pub fn assemble(problem: &dyn PdeProblem2D, grid: &Grid2D, t: f64) -> Self {
+    pub fn assemble<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D, t: f64) -> Self {
         let nx_int = grid.nx_interior();
         let rows = SolvedRows::of(problem, grid);
         let x_pts = grid.x().points();
@@ -152,7 +152,12 @@ impl Operators2D {
 
     /// Refresh the boundary RHS corrections for time-varying boundary values
     /// along all x- and y-lines at time `t`.
-    pub(super) fn set_boundary_rhs(&mut self, problem: &dyn PdeProblem2D, grid: &Grid2D, t: f64) {
+    pub(super) fn set_boundary_rhs<P: PdeProblem2D + ?Sized>(
+        &mut self,
+        problem: &P,
+        grid: &Grid2D,
+        t: f64,
+    ) {
         let x_pts = grid.x().points();
         let y_pts = grid.y().points();
         for (jj, op) in self.op_x.iter_mut().enumerate() {
@@ -247,8 +252,8 @@ fn assemble_line(
 ///
 /// Returns a flat row-major vector over the solved points. A degenerate lower
 /// edge has no mixed term, so its entries are zero.
-fn compute_cross_derivative(
-    problem: &dyn PdeProblem2D,
+fn compute_cross_derivative<P: PdeProblem2D + ?Sized>(
+    problem: &P,
     grid: &Grid2D,
     rows: SolvedRows,
     t: f64,

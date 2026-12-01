@@ -170,7 +170,7 @@ mod core_tests {
     fn monte_carlo_two_estimators_price_waterfall_cashflows() {
         let instrument = test_instrument();
         let market = MarketContext::new()
-            .try_insert((*test_discount_curve()).clone())
+            .insert((*test_discount_curve()).clone())
             .expect("insert market curve");
         let config = StochasticPricerConfig::new(
             test_date(),
@@ -441,7 +441,7 @@ mod core_tests {
     fn mean_reversion_changes_path_statistics() {
         let instrument = test_instrument();
         let market = MarketContext::new()
-            .try_insert((*test_discount_curve()).clone())
+            .insert((*test_discount_curve()).clone())
             .expect("insert market curve");
         let price_with_kappa = |kappa: f64| {
             let mut tree_config = ScenarioTreeConfig::new(24);
@@ -585,15 +585,21 @@ mod per_name_copula_tests {
         assert_eq!(&losses[2..], &[100.0, 50.0, 10.0, 5.0, 1.0]);
     }
 
-    /// With clean input the measure is unchanged.
+    /// With clean input the measure uses exact fractional Acerbi-Tasche tail weighting.
     #[test]
     fn expected_shortfall_is_unchanged_for_finite_losses() {
         let mut losses = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
-        // 95% confidence over 10 paths -> ceil(0.5) = 1 worst loss.
+        // 95% confidence over 10 paths -> tail mass 0.5 < 1 -> single worst loss (10.0).
         let es = expected_shortfall(&mut losses, 0.95);
         assert!(
             (es - 10.0).abs() < 1e-12,
             "the 95% ES over 10 sorted losses is the single worst (10.0), got {es}"
+        );
+        // 85% confidence over 10 paths -> tail mass 1.5 -> (10.0 + 0.5 * 9.0) / 1.5 = 29/3.
+        let es_fractional = expected_shortfall(&mut losses, 0.85);
+        assert!(
+            (es_fractional - 29.0 / 3.0).abs() < 1e-12,
+            "the 85% ES over 10 sorted losses must weight the fractional boundary, got {es_fractional}"
         );
     }
 
@@ -795,7 +801,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn large_granular_pool_per_name_converges_to_lhp() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         // 600 names ⇒ granular: per-name realized fraction ≈ LHP conditional.
         let deal = clo_deal(600);
@@ -841,7 +847,7 @@ mod per_name_copula_tests {
     #[test]
     fn per_name_pricing_is_deterministic() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(80);
 
@@ -884,7 +890,7 @@ mod per_name_copula_tests {
     #[test]
     fn per_name_mask_stays_aligned_with_multiple_defaults_per_period() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         // 30 names ⇒ concentrated; high CDR + high correlation drives several
         // simultaneous defaults per period on a meaningful share of paths.
@@ -1048,7 +1054,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn persistent_systematic_factor_widens_the_loss_distribution() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(60);
 
@@ -1082,7 +1088,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn explicit_correlation_structure_changes_the_price() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(60);
 
@@ -1459,7 +1465,7 @@ mod per_name_copula_tests {
     #[test]
     fn antithetic_per_name_pricing_is_deterministic() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(60);
 
@@ -1506,7 +1512,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn concentration_increases_loss_dispersion() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
 
         let granular = StochasticPricer::new(copula_config(
@@ -1546,7 +1552,7 @@ mod per_name_copula_tests {
             LatentFactorSpec::single_factor(1.0, 20.0).expect("factor");
         let pricer = StochasticPricer::new(config);
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(40);
         let prepared = pricer.prepare_run(&deal, &market).expect("prepared");
@@ -1570,7 +1576,7 @@ mod per_name_copula_tests {
     #[test]
     fn stochastic_recovery_is_repeatable_and_serial_parallel_identical() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(80);
         for mut config in [
@@ -1599,7 +1605,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: stochastic recovery finite-pool/LHP convergence"]
     fn stochastic_recovery_large_pool_converges_to_lhp() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(600);
         for student_t in [false, true] {
@@ -1640,7 +1646,7 @@ mod per_name_copula_tests {
     #[test]
     fn per_name_recovery_dispersion_widens_loss_distribution() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(40); // concentrated pool — name-level scatter shows
 
@@ -1696,7 +1702,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn student_t_large_granular_pool_per_name_converges_to_lhp() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(600);
 
@@ -1753,7 +1759,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn student_t_concentration_increases_loss_dispersion() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
 
         let granular = StochasticPricer::new(student_t_copula_config(
@@ -1792,7 +1798,7 @@ mod per_name_copula_tests {
     #[test]
     fn student_t_per_name_pricing_is_deterministic() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(80);
 
@@ -1833,7 +1839,7 @@ mod per_name_copula_tests {
     #[ignore = "slow: covered by mise run rust-test --slow"]
     fn student_t_lhp_pricing_is_deterministic() {
         let market = MarketContext::new()
-            .try_insert((*discount_curve()).clone())
+            .insert((*discount_curve()).clone())
             .expect("insert market curve");
         let deal = clo_deal(600);
 

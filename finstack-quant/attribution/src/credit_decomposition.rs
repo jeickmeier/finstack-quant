@@ -530,9 +530,9 @@ mod tests {
         let instrument: Arc<dyn Instrument> = Arc::new(bond);
         let model = make_model();
         let market_t0 = MarketContext::new()
-            .try_insert(flat_discount(t0, r))
+            .insert(flat_discount(t0, r))
             .expect("insert market curve")
-            .try_insert(flat_hazard(curve_id.as_str(), t0, hazard_rate, recovery))
+            .insert(flat_hazard(curve_id.as_str(), t0, hazard_rate, recovery))
             .expect("insert market curve");
 
         let mut attribution = PnlAttribution::new(

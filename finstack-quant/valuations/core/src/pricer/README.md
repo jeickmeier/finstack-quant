@@ -279,7 +279,6 @@ as-of date and model key, dispatch through the standard registry.
 | `parse_instrument_from_json` | `InstrumentJson` |
 | `parse_typed_instrument_json::<T>` | concrete instrument `T` (via `TryFrom<InstrumentJson>`) |
 | `parse_boxed_instrument_from_json` | `ParsedInstrument` |
-| `instrument_from_spec` | `InstrumentJson` |
 | `instrument_envelope_from_spec` | `InstrumentEnvelope` |
 | `validate_instrument_json` | `String` (re-serialized envelope) |
 | `parse_model_key` | `ModelKey` |

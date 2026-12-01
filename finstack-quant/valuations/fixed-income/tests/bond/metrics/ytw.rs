@@ -37,7 +37,7 @@ fn test_ytw_equals_ytm_for_non_callable_bond_from_price() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     // Request both YTM and YTW so they are computed off the same quoted price
@@ -87,7 +87,7 @@ fn test_ytw_tracks_quoted_price_not_model_pv() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     // Compute model PV for reference (should differ from at least one of the quoted prices)
@@ -135,10 +135,7 @@ fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
     use finstack_quant_cashflows::accrual::accrued_interest_amount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::YieldCompounding;
-    use finstack_quant_valuations_fixed_income::bond::pricing::ytm_solver::{
-        YtmPricingSpec, solve_ytm,
-    };
+    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_ytm;
 
     let as_of = date!(2025 - 01 - 01);
     let quote_date = as_of;
@@ -178,7 +175,7 @@ fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -206,23 +203,10 @@ fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
         Money::new(1_000_000.0 + accrued_on_call, Currency::USD).expect("valid money fixture"),
     ));
 
-    let expected_call_yield = solve_ytm(
-        &call_flows,
-        quote_date,
-        Money::new(1_050_000.0, Currency::USD).expect("valid money fixture"),
-        YtmPricingSpec {
-            day_count: bond.cashflow_spec.day_count(),
-            notional: bond.notional,
-            coupon_rate: 0.05,
-            compounding: YieldCompounding::Street,
-            frequency: bond.cashflow_spec.frequency(),
-        },
-    )
-    .unwrap();
-
+    let repriced_dirty = price_from_ytm(&bond, &call_flows, quote_date, ytw).unwrap();
     assert!(
-        (ytw - expected_call_yield).abs() < 1e-10,
-        "YTW should include accrued interest in off-cycle street call redemption: ytw={ytw}, expected={expected_call_yield}"
+        (repriced_dirty - 1_050_000.0).abs() < 1e-6,
+        "YTW should reprice off-cycle street call flows (including accrued) to 1,050,000: ytw={ytw}, repriced={repriced_dirty}"
     );
 }
 
@@ -289,9 +273,9 @@ fn test_ytw_floating_bond_matches_ytm_from_price() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
 
     let mut bond = Bond::floating(
@@ -378,7 +362,7 @@ fn test_ytw_amortizing_bond_matches_ytm_from_price() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let step_date = date!(2026 - 01 - 01);
@@ -470,7 +454,7 @@ fn test_ytw_characterization_example_callable() {
         .build()
         .expect("discount curve should build");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond

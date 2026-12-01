@@ -168,7 +168,7 @@ struct WorkoutPathCache(Option<WorkoutPath>);
 /// * `registry` - The metric registry to register bond metrics into
 pub(crate) fn register_bond_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use crate::bond::pricing::quote_conversions::YieldCompounding;
     use finstack_quant_valuations_core::metrics::sensitivities::cross_factor::{
         CrossFactorCalculator, make_credit_bumper, make_rates_bumper,

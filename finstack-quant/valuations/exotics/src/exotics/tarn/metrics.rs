@@ -8,7 +8,7 @@ use finstack_quant_valuations_core::metrics::MetricRegistry;
 /// Register TARN metrics with the registry.
 pub(crate) fn register_tarn_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
         Dv01CalculatorConfig, UnifiedDv01Calculator,
     };

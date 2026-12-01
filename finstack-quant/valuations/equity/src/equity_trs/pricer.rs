@@ -305,33 +305,14 @@ pub(crate) fn net_cashflows(
 ) -> Result<FinancingLegFlows> {
     trs.validate()?;
     let (params, model) = total_return_leg(trs, context, as_of)?;
-    let sign = trs.side.sign();
-    let mut flows = std::collections::BTreeMap::<Date, f64>::new();
-    for (date, amount) in
-        TrsEngine::cashflows_total_return_leg_with_model(params, context, as_of, &model)?
-    {
-        *flows.entry(date).or_default() += sign * amount.amount();
-    }
-    let (financing, fixings) = TrsEngine::cashflows_financing_leg_with_fixings(
+    TrsEngine::net_cashflows_with_model(
+        params,
         &trs.financing_leg,
-        &trs.schedule,
-        trs.notional,
+        trs.side,
         context,
         as_of,
-    )?;
-    for (date, amount) in financing {
-        *flows.entry(date).or_default() -= sign * amount.amount();
-    }
-    let flows = flows
-        .into_iter()
-        .map(|(date, amount)| {
-            Ok((
-                date,
-                Money::from_model_value(amount, trs.notional.currency())?,
-            ))
-        })
-        .collect::<Result<_>>()?;
-    Ok((flows, fixings))
+        &model,
+    )
 }
 
 /// Total-return leg inputs and return model shared by PV and cashflow
@@ -414,7 +395,7 @@ mod tests {
             .build()
             .expect("curve");
         let market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
@@ -453,7 +434,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let context = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let mut trs = EquityTotalReturnSwap::example().expect("example TRS");
@@ -510,7 +491,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let context = MarketContext::new()
-            .try_insert(disc.clone())
+            .insert(disc.clone())
             .expect("insert market curve");
 
         let dividend = 5.0;
@@ -591,7 +572,7 @@ mod tests {
             .build()
             .expect("discount curve");
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
             .insert_price(
                 "SPX-SPOT",
@@ -724,7 +705,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let context = MarketContext::new().try_insert(disc).expect("curve");
+        let context = MarketContext::new().insert(disc).expect("curve");
 
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
@@ -765,7 +746,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let context = MarketContext::new().try_insert(disc).expect("curve");
+        let context = MarketContext::new().insert(disc).expect("curve");
 
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
@@ -799,7 +780,7 @@ mod tests {
         let period_start = date(2025, 2, 1);
         let period_end = date(2025, 3, 1);
         let context = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("DISC")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)

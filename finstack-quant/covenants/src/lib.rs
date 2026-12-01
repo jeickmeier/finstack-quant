@@ -1,14 +1,11 @@
-//! Covenant evaluation, breach tracking, consequence application, and forward
-//! compliance forecasting.
+//! Covenant evaluation, breach tracking, and forward compliance forecasting.
 //!
 //! [`CovenantEngine`] evaluates [`CovenantSpec`] values from a
 //! [`CovenantMetricSource`]. [`ThresholdSchedule`] supports step-down limits,
 //! [`forecast_covenant_generic`] projects future compliance from any
 //! [`ModelTimeSeries`] ([`forecast_covenant`] from plain dated rows), and
 //! [`templates::covenant_template`] builds standard packages from a
-//! [`templates::CovenantTemplate`], and the JSON entry points
-//! ([`evaluate_engine`], [`validate_covenant_spec_json`], ...) provide the
-//! serde-first binding surface.
+//! [`templates::CovenantTemplate`].
 //!
 //! # Conventions
 //!
@@ -73,7 +70,6 @@
 
 pub(crate) mod engine;
 pub(crate) mod forward;
-pub(crate) mod json;
 pub(crate) mod metric;
 pub(crate) mod report;
 pub(crate) mod schedule;
@@ -83,19 +79,13 @@ pub(crate) mod series;
 pub mod templates;
 
 pub use engine::covenant_engine::{CovenantAssessment, CovenantAssessmentState, CovenantEngine};
-pub use engine::evaluation::InstrumentMutator;
 pub use engine::types::{
-    BoundKind, ConsequenceApplication, Covenant, CovenantBreach, CovenantConsequence,
-    CovenantScope, CovenantSpec, CovenantType, CovenantWaiver, CovenantWindow, SpringingCondition,
-    ThresholdTest,
+    BoundKind, Covenant, CovenantBreach, CovenantConsequence, CovenantScope, CovenantSpec,
+    CovenantType, CovenantWaiver, CovenantWindow, SpringingCondition, ThresholdTest,
 };
 pub use forward::{
     CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,
     forecast_breaches_generic, forecast_covenant_generic,
-};
-pub use json::{
-    evaluate_engine, evaluate_engine_with_source, validate_covenant_engine_json,
-    validate_covenant_report_json, validate_covenant_spec_json,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
 pub use report::{CovenantReport, reports_table};

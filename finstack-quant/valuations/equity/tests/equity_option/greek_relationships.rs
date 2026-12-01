@@ -128,7 +128,7 @@ fn create_market_context(
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface)
         .insert_price(

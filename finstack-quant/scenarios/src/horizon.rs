@@ -656,7 +656,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
         Ok(MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve"))
     }
 
@@ -1186,7 +1186,7 @@ mod tests {
             }
             let instrument: Arc<dyn Instrument> = Arc::new(bond);
             let market = MarketContext::new()
-                .try_insert(
+                .insert(
                     DiscountCurve::builder("USD-OIS")
                         .base_date(origin)
                         .knots([(0.0, 1.0), (1.0, 0.95), (2.0, 0.9)])
@@ -1198,7 +1198,7 @@ mod tests {
                         .build()?,
                 )
                 .expect("insert market curve")
-                .try_insert(ForwardCurve::flat(
+                .insert(ForwardCurve::flat(
                     "USD-SOFR-3M",
                     origin,
                     0.03,

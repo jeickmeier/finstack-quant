@@ -228,7 +228,7 @@ mod tests {
         .expect("fixing series");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
             .insert_series(fixings)
     }
@@ -401,7 +401,7 @@ mod production_mortgage_audit {
         let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
         mbs.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
@@ -432,7 +432,7 @@ mod production_mortgage_audit {
         let as_of = date!(2024 - 01 - 15);
         let mbs = AgencyMbsPassthrough::example().expect("mbs");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])
@@ -465,7 +465,7 @@ mod production_mortgage_audit {
         let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
         mbs.prepayment_spec = PrepaymentModelSpec::psa(0.0);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (40.0, (-0.04_f64 * 40.0).exp())])

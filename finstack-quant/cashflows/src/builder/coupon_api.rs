@@ -599,7 +599,7 @@ impl CashFlowBuilder {
     /// };
     ///
     /// // Projecting the floating leg needs a forward curve for the index.
-    /// let market = MarketContext::new().try_insert(
+    /// let market = MarketContext::new().insert(
     ///     ForwardCurve::builder("USD-SOFR")
     ///         .base_date(issue)
     ///         .day_count(DayCount::Act360)

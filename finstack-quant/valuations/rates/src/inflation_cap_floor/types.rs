@@ -120,7 +120,7 @@ pub struct InflationCapFloor {
     pub day_count: DayCount,
     /// Schedule stub convention.
     #[builder(default = StubKind::ShortFront)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Business day convention for schedule and payments.
     #[builder(default = BusinessDayConvention::ModifiedFollowing)]

@@ -6,7 +6,7 @@ use finstack_quant_valuations_core::pricer::InstrumentType;
 /// Register commodity option metrics with the registry.
 pub(crate) fn register_commodity_spot_option_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: InstrumentType::CommoditySpotOption,

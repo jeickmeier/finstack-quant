@@ -29,7 +29,7 @@ fn run_rounding_test(amount: f64, rounding: RoundingConvention) -> f64 {
     .unwrap();
     let market = MarketContext::new();
 
-    let waterfall = Waterfall::builder(currency)
+    let waterfall = Waterfall::new(currency)
         .add_tier(
             WaterfallTier::new("tier1", 1, PaymentType::Fee).add_recipient(Recipient::new(
                 "recipient",
@@ -42,7 +42,7 @@ fn run_rounding_test(amount: f64, rounding: RoundingConvention) -> f64 {
                 },
             )),
         )
-        .build()
+        .validated()
         .expect("build waterfall");
 
     let context = WaterfallContext {

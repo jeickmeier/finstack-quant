@@ -30,7 +30,7 @@ fn test_fx_shock() {
     // Setup empty model
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -99,7 +99,7 @@ fn test_fx_shock_preserves_other_quotes() {
     let mut market = MarketContext::new().insert_fx(fx_matrix);
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![],
         )
@@ -164,7 +164,7 @@ fn test_rate_binding() {
         .unwrap();
 
     let mut market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     // Setup model with interest rate node
@@ -172,7 +172,7 @@ fn test_rate_binding() {
     let periods = period_plan.into_periods();
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods.clone(),
         )

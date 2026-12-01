@@ -387,7 +387,7 @@ impl CommoditySwap {
             period.accrual_end,
             finstack_quant_core::dates::DayCount::Act365F,
             None,
-            finstack_quant_core::dates::DayCountContextState::try_new(
+            finstack_quant_core::dates::DayCountContextState::new(
                 self.calendar_id.as_deref().map(str::to_owned),
                 None,
                 None,
@@ -593,9 +593,9 @@ mod tests {
             .expect("Valid price curve");
 
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve")
     }
 
@@ -607,7 +607,7 @@ mod tests {
         let maturity = date!(2025 - 05 - 31);
         let payment = date!(2025 - 06 - 02);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (1.0, 1.0)])
@@ -618,7 +618,7 @@ mod tests {
                     .expect("discount curve"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 PriceCurve::builder("NG-SPOT-AVG")
                     .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -997,9 +997,9 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve");
 
         // Swap starts 2025-01-01; the first monthly period (Jan-Feb) is fully
@@ -1064,9 +1064,9 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve");
 
         let swap = CommoditySwap::builder()
@@ -1173,9 +1173,9 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve");
 
         let npv = swap.value(&market, as_of).expect("should price").amount();
@@ -1219,9 +1219,9 @@ mod tests {
             .build()
             .expect("discount curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(price_curve)
+            .insert(price_curve)
             .expect("insert market curve");
 
         let err = swap
@@ -1365,9 +1365,9 @@ mod tests {
                 .build()
                 .expect("price curve");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("disc")
-            .try_insert(sub_curve)
+            .insert(sub_curve)
             .expect("fwd");
 
         let res = swap

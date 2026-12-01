@@ -335,9 +335,9 @@ mod tests {
             .build()
             .expect("surface");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
             .insert_surface(surface)
     }
@@ -395,7 +395,7 @@ mod tests {
             .build()
             .expect("steep forward");
         let market = market(as_of)
-            .try_insert(steep_forward)
+            .insert(steep_forward)
             .expect("insert market curve");
         caplet
             .validate_for_pricing()
@@ -616,7 +616,7 @@ mod tests {
         caplet.forward_curve_id = "TEST-TERM-3M".into();
         let period = caplet.pricing_periods().expect("periods").remove(0);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
@@ -627,7 +627,7 @@ mod tests {
                     .expect("discount"),
             )
             .expect("insert market curve")
-            .try_insert({
+            .insert({
                 let mut pts = if period.accrual_start > as_of {
                     vec![(as_of, 1.0), (period.accrual_start, 1.0)]
                 } else {
@@ -666,9 +666,7 @@ mod tests {
 
         let forward = ForwardCurve::flat("FIXING:USD-SOFR-OIS", as_of, 0.04, DayCount::Act360)
             .expect("forward");
-        let market = market(as_of)
-            .try_insert(forward)
-            .expect("insert market curve");
+        let market = market(as_of).insert(forward).expect("insert market curve");
 
         let err = resolve_optioned_coupon(&caplet, &period, &market, as_of)
             .expect_err("malformed fixing index id must propagate Validation");

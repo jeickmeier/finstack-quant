@@ -1,20 +1,11 @@
 {
   "artifacts": [
     {
-      "$id": "https://finstack_quant.dev/schemas/covenants/1/consequence_application.schema.json",
-      "bytes": 868,
-      "kind": "component",
-      "path": "schemas/covenants/1/consequence_application.schema.json",
-      "summary": "Result of applying a covenant consequence.",
-      "title": "ConsequenceApplication",
-      "type_name": "ConsequenceApplication"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
-      "bytes": 28023,
+      "bytes": 28015,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_engine.schema.json",
-      "summary": "Covenant engine for evaluation and consequence application.",
+      "summary": "Covenant engine for evaluation and breach tracking.",
       "title": "CovenantEngine",
       "type_name": "CovenantEngine"
     },

@@ -11,7 +11,7 @@ use finstack_quant_models::volatility::{
 use std::sync::Arc;
 
 fn eurusd_pair() -> CurrencyPair {
-    CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("EUR/USD pair must be valid")
+    CurrencyPair::new(Currency::EUR, Currency::USD).expect("EUR/USD pair must be valid")
 }
 
 fn build_surface_3pt(

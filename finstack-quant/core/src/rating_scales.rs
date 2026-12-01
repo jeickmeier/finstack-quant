@@ -50,7 +50,7 @@ impl TryFrom<RatingLevelWire> for RatingLevel {
     type Error = Error;
 
     fn try_from(wire: RatingLevelWire) -> Result<Self> {
-        Self::try_new(wire.name, wire.score, wire.min_score)
+        Self::new(wire.name, wire.score, wire.min_score)
     }
 }
 
@@ -70,7 +70,7 @@ impl RatingLevel {
     ///
     /// Returns [`Error::Validation`] if the label is blank or reserved, a
     /// score is non-finite or outside `[0, 100]`, or `score < min_score`.
-    pub fn try_new(name: impl Into<String>, score: f64, min_score: f64) -> Result<Self> {
+    pub fn new(name: impl Into<String>, score: f64, min_score: f64) -> Result<Self> {
         let level = Self {
             name: name.into().trim().to_string(),
             score,
@@ -132,7 +132,7 @@ impl TryFrom<ScorecardScaleWire> for ScorecardScale {
     type Error = Error;
 
     fn try_from(wire: ScorecardScaleWire) -> Result<Self> {
-        Self::try_new(wire.scale_name, wire.ratings, wire.description)
+        Self::new(wire.scale_name, wire.ratings, wire.description)
     }
 }
 
@@ -157,7 +157,7 @@ impl ScorecardScale {
     /// Returns [`Error::Validation`] if the name is blank, the band list is
     /// empty, labels collide, the order is not strictly best-to-worst, the
     /// worst minimum is not `0`, or a representative falls outside its band.
-    pub fn try_new(
+    pub fn new(
         scale_name: impl Into<String>,
         ratings: Vec<RatingLevel>,
         description: Option<String>,
@@ -298,7 +298,7 @@ impl TryFrom<RatingScaleEntryWire> for RatingScaleEntry {
     type Error = Error;
 
     fn try_from(wire: RatingScaleEntryWire) -> Result<Self> {
-        Self::try_new(wire.id, wire.source, wire.scale)
+        Self::new(wire.id, wire.source, wire.scale)
     }
 }
 
@@ -317,7 +317,7 @@ impl RatingScaleEntry {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if the normalized id or the source is blank.
-    pub fn try_new(
+    pub fn new(
         id: impl Into<String>,
         source: impl Into<String>,
         scale: ScorecardScale,
@@ -381,7 +381,7 @@ impl TryFrom<RatingScaleRegistryWire> for RatingScaleRegistry {
                 wire.schema
             )));
         }
-        Self::try_new(wire.rating_scales)
+        Self::new(wire.rating_scales)
     }
 }
 
@@ -396,7 +396,7 @@ impl RatingScaleRegistry {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if the list is empty or ids repeat.
-    pub fn try_new(rating_scales: Vec<RatingScaleEntry>) -> Result<Self> {
+    pub fn new(rating_scales: Vec<RatingScaleEntry>) -> Result<Self> {
         if rating_scales.is_empty() {
             return Err(Error::Validation(
                 "rating scale registry contains no scales".to_string(),
@@ -613,11 +613,11 @@ mod tests {
     use super::*;
 
     fn level(name: &str, score: f64, min_score: f64) -> RatingLevel {
-        RatingLevel::try_new(name, score, min_score).expect("valid level")
+        RatingLevel::new(name, score, min_score).expect("valid level")
     }
 
     fn scale() -> ScorecardScale {
-        ScorecardScale::try_new(
+        ScorecardScale::new(
             "Internal",
             vec![
                 level("A", 90.0, 80.0),
@@ -643,34 +643,34 @@ mod tests {
     #[test]
     fn level_trims_and_rejects_blank_reserved_and_inverted() {
         assert_eq!(level(" BBB ", 70.0, 65.0).get_name(), "BBB");
-        assert!(RatingLevel::try_new("  ", 70.0, 65.0).is_err());
-        assert!(RatingLevel::try_new("Not Rated", 70.0, 65.0).is_err());
-        assert!(RatingLevel::try_new("nr", 70.0, 65.0).is_err());
-        assert!(RatingLevel::try_new("BBB", 170.0, 65.0).is_err());
-        assert!(RatingLevel::try_new("BBB", 70.0, f64::NAN).is_err());
-        assert!(RatingLevel::try_new("BBB", 60.0, 65.0).is_err());
+        assert!(RatingLevel::new("  ", 70.0, 65.0).is_err());
+        assert!(RatingLevel::new("Not Rated", 70.0, 65.0).is_err());
+        assert!(RatingLevel::new("nr", 70.0, 65.0).is_err());
+        assert!(RatingLevel::new("BBB", 170.0, 65.0).is_err());
+        assert!(RatingLevel::new("BBB", 70.0, f64::NAN).is_err());
+        assert!(RatingLevel::new("BBB", 60.0, 65.0).is_err());
     }
 
     #[test]
     fn scale_requires_order_coverage_and_representative_membership() {
-        assert!(ScorecardScale::try_new("empty", Vec::new(), None).is_err());
-        assert!(ScorecardScale::try_new(" ", vec![level("A", 50.0, 0.0)], None).is_err());
-        let gap = ScorecardScale::try_new("gap", vec![level("A", 90.0, 80.0)], None);
+        assert!(ScorecardScale::new("empty", Vec::new(), None).is_err());
+        assert!(ScorecardScale::new(" ", vec![level("A", 50.0, 0.0)], None).is_err());
+        let gap = ScorecardScale::new("gap", vec![level("A", 90.0, 80.0)], None);
         assert!(gap.is_err(), "worst minimum above 0 leaves a gap");
-        let shuffled = ScorecardScale::try_new(
+        let shuffled = ScorecardScale::new(
             "shuffled",
             vec![level("B", 70.0, 0.0), level("A", 90.0, 80.0)],
             None,
         );
         assert!(shuffled.is_err());
-        let collide = ScorecardScale::try_new(
+        let collide = ScorecardScale::new(
             "collide",
             vec![level("Aa", 90.0, 80.0), level(" AA ", 70.0, 0.0)],
             None,
         );
         assert!(collide.is_err());
         // Representative 95 is not below the preceding minimum 95.
-        let outside = ScorecardScale::try_new(
+        let outside = ScorecardScale::new(
             "outside",
             vec![level("AAA", 100.0, 95.0), level("AA+", 95.0, 0.0)],
             None,

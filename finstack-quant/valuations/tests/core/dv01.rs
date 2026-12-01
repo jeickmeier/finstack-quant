@@ -39,7 +39,7 @@ fn collect_curves_never_duplicates_a_dual_role_curve_id() {
         .build()
         .expect("valid discount curve");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let calc = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined());
@@ -92,7 +92,7 @@ fn seasoned_discount_key_rate_is_anchored_at_valuation() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve");
-    let market = MarketContext::new().try_insert(curve).expect("market");
+    let market = MarketContext::new().insert(curve).expect("market");
     let conditioned = market.condition(valuation).expect("condition at valuation");
     let bump = BumpSpec::triangular_key_rate_bucket_bp(Some(0.5), 1.0, Some(2.0), 1.0);
     let mut seasoned_bumped = market.clone();

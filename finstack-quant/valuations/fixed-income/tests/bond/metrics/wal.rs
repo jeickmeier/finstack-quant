@@ -26,7 +26,7 @@ fn flat_curve(as_of: Date) -> MarketContext {
         .build()
         .unwrap();
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

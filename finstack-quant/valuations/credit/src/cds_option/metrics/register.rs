@@ -73,7 +73,7 @@ impl crate::cs01::CdsCs01Conventions for crate::cds_option::CdsOption {
 /// Register all CDS Option metrics with the registry
 pub(crate) fn register_cds_option_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
 
     finstack_quant_valuations_core::register_metrics! {
@@ -167,7 +167,7 @@ impl MetricCalculator for UnderlyingSpreadDv01Calculator {
             .curves
             .as_ref()
             .clone()
-            .try_insert(bumped_hazard.as_ref().clone())?;
+            .insert(bumped_hazard.as_ref().clone())?;
         let base_pv = cds.value(&context.curves, context.as_of)?.amount();
         let bumped_pv = cds.value(&bumped_market, context.as_of)?.amount();
         Ok(bumped_pv - base_pv)

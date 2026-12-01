@@ -106,7 +106,7 @@ mod tests {
                 index.index_factor = factor;
                 index.protection_leg.recovery_rate = 0.4;
                 let market = MarketContext::new()
-                    .try_insert(hazard(index.protection_leg.credit_curve_id.as_str(), rate))
+                    .insert(hazard(index.protection_leg.credit_curve_id.as_str(), rate))
                     .expect("insert market curve");
                 let expected = index.notional.amount() * factor * 0.6 * -(-rate).exp_m1();
                 let mut ctx = context(index.clone(), market.clone(), date!(2025 - 01 - 01));
@@ -143,9 +143,9 @@ mod tests {
             },
         ];
         let market = MarketContext::new()
-            .try_insert(hazard("FIRST-HZ", 0.02))
+            .insert(hazard("FIRST-HZ", 0.02))
             .expect("insert market curve")
-            .try_insert(hazard("SECOND-HZ", 0.04))
+            .insert(hazard("SECOND-HZ", 0.04))
             .expect("insert market curve");
         let expected = index.notional.amount()
             * 0.75

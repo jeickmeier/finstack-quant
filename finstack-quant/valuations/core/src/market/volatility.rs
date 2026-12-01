@@ -81,7 +81,7 @@ mod tests {
     }
 
     fn test_fx_delta_surface(id: &str) -> FxDeltaVolSurface {
-        let pair = CurrencyPair::try_new(Currency::EUR, Currency::USD).expect("valid pair");
+        let pair = CurrencyPair::new(Currency::EUR, Currency::USD).expect("valid pair");
         FxDeltaVolSurface::builder(id, pair)
             .delta_convention(FxDeltaConvention::ForwardUnadjusted)
             .atm_convention(FxAtmConvention::DeltaNeutralStraddle)

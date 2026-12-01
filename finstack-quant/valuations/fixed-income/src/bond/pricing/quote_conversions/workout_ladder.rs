@@ -270,7 +270,7 @@ pub(crate) fn workout_dirty_target(
 ///     .interp(InterpStyle::Linear)
 ///     .extrapolation(ExtrapolationPolicy::Extend)
 ///     .build()?;
-/// let market = MarketContext::new().try_insert(curve).expect("insert market curve");
+/// let market = MarketContext::new().insert(curve).expect("insert market curve");
 ///
 /// let ladder = bond_workout_ladder(&bond, &market, as_of)?;
 /// assert_eq!(ladder.rows.iter().filter(|row| row.is_worst).count(), 1);

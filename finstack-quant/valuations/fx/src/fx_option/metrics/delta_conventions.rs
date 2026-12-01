@@ -70,7 +70,7 @@ mod tests {
         let mut market = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(provider), None));
         for (id, rate) in [("USD-OIS", 0.03_f64), ("EUR-OIS", 0.01_f64)] {
             market = market
-                .try_insert(
+                .insert(
                     DiscountCurve::builder(id)
                         .base_date(as_of)
                         .knots([(0.0, 1.0), (1.0, (-rate).exp())])

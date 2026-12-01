@@ -16,29 +16,15 @@ pub(super) struct PreparedMarketState<'a> {
 }
 
 impl<'a> PreparedMarketState<'a> {
-    pub(super) fn borrowed(
+    pub(super) fn new(
         id: MarketStateId,
-        market: &'a MarketContext,
+        market: Cow<'a, MarketContext>,
         as_of: Date,
         config: &FinstackConfig,
     ) -> Self {
         Self {
             id,
-            market: Cow::Borrowed(market),
-            as_of,
-            pricing_options: state_pricing_options(config),
-        }
-    }
-
-    pub(super) fn owned(
-        id: MarketStateId,
-        market: MarketContext,
-        as_of: Date,
-        config: &FinstackConfig,
-    ) -> Self {
-        Self {
-            id,
-            market: Cow::Owned(market),
+            market,
             as_of,
             pricing_options: state_pricing_options(config),
         }
@@ -51,18 +37,8 @@ pub(super) struct PreparedPortfolioState<'a> {
 }
 
 impl<'a> PreparedPortfolioState<'a> {
-    pub(super) fn borrowed(id: PortfolioStateId, portfolio: &'a Portfolio) -> Self {
-        Self {
-            id,
-            portfolio: Cow::Borrowed(portfolio),
-        }
-    }
-
-    pub(super) fn owned(id: PortfolioStateId, portfolio: Portfolio) -> Self {
-        Self {
-            id,
-            portfolio: Cow::Owned(portfolio),
-        }
+    pub(super) fn new(id: PortfolioStateId, portfolio: Cow<'a, Portfolio>) -> Self {
+        Self { id, portfolio }
     }
 }
 

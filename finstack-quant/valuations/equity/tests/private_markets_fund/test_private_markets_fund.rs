@@ -16,14 +16,24 @@ fn test_date(year: i32, month: u8, day: u8) -> Date {
 
 /// Create a simple 2x return scenario for testing.
 fn simple_2x_scenario() -> (PeFundWaterfallSpec, Vec<FundEvent>) {
-    let spec = PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .preferred_irr(0.08) // 8% hurdle
-        .catch_up(1.0) // 100% to GP catch-up
-        .promote_tier(0.0, 0.8, 0.2) // 80/20 split after catch-up
-        .build()
-        .unwrap();
+    let spec = {
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::European,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.08 },
+                PeFundWaterfallTranche::CatchUp { gp_share: 1.0 },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2
+                }
+            ],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    }
+    .unwrap();
 
     let events = vec![
         FundEvent::contribution(
@@ -153,10 +163,14 @@ fn test_promote_split() {
 
 #[test]
 fn test_currency_mismatch_error() {
-    let spec = PeFundWaterfallSpec::builder()
-        .return_of_capital()
-        .build()
-        .unwrap();
+    let spec = {
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![PeFundWaterfallTranche::ReturnOfCapital],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    }
+    .unwrap();
 
     let mixed_currency_events = vec![
         FundEvent::contribution(
@@ -208,23 +222,43 @@ fn test_american_vs_european_style() {
     ];
 
     // European style - aggregate at fund level
-    let euro_spec = PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .promote_tier(0.0, 0.8, 0.2)
-        .build()
-        .unwrap();
+    let euro_spec = {
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::European,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2
+                }
+            ],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    }
+    .unwrap();
 
     let euro_engine = EquityWaterfallEngine::new(&euro_spec);
     let euro_ledger = euro_engine.run(&events).unwrap();
 
     // American style - allocate per deal
-    let american_spec = PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::American)
-        .return_of_capital()
-        .promote_tier(0.0, 0.8, 0.2)
-        .build()
-        .unwrap();
+    let american_spec = {
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::American,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2
+                }
+            ],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    }
+    .unwrap();
 
     let american_engine = EquityWaterfallEngine::new(&american_spec);
     let american_ledger = american_engine.run(&events).unwrap();
@@ -265,11 +299,21 @@ fn test_american_vs_european_style() {
 #[test]
 fn test_waterfall_spec_validation() {
     // Valid spec should pass
-    let valid_spec = PeFundWaterfallSpec::builder()
-        .return_of_capital()
-        .preferred_irr(0.08)
-        .promote_tier(0.0, 0.8, 0.2)
-        .build();
+    let valid_spec = {
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.08 },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2
+                }
+            ],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    };
     assert!(valid_spec.is_ok());
 
     // Invalid promote shares (don't sum to 1.0)
@@ -403,15 +447,29 @@ fn property_gp_carry_monotonic() {
 /// Test complex waterfall with multiple tiers.
 #[test]
 fn test_multi_tier_waterfall() {
-    let spec = PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .preferred_irr(0.08) // 8% hurdle
-        .catch_up(1.0) // 100% catch-up
-        .promote_tier(0.12, 0.8, 0.2) // 80/20 up to 12% IRR
-        .promote_tier(0.15, 0.7, 0.3) // 70/30 above 15% IRR
-        .build()
-        .unwrap();
+    let spec = {
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::European,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.08 },
+                PeFundWaterfallTranche::CatchUp { gp_share: 1.0 },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.12,
+                    lp_share: 0.8,
+                    gp_share: 0.2
+                },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.15,
+                    lp_share: 0.7,
+                    gp_share: 0.3
+                }
+            ],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    }
+    .unwrap();
 
     let events = vec![
         FundEvent::contribution(
@@ -443,17 +501,27 @@ fn test_multi_tier_waterfall() {
 /// Golden test: serialize and deserialize waterfall spec.
 #[test]
 fn test_waterfall_spec_serde_stability() {
-    let spec = PeFundWaterfallSpec::builder()
-        .style(WaterfallStyle::European)
-        .return_of_capital()
-        .preferred_irr(0.08)
-        .catch_up(1.0)
-        .promote_tier(0.0, 0.8, 0.2)
-        .clawback(ClawbackSpec {
-            holdback_decimal: Some(0.1),
-        })
-        .build()
-        .unwrap();
+    let spec = {
+        let spec = PeFundWaterfallSpec {
+            style: WaterfallStyle::European,
+            clawback: Some(ClawbackSpec {
+                holdback_decimal: Some(0.1),
+            }),
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.08 },
+                PeFundWaterfallTranche::CatchUp { gp_share: 1.0 },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2
+                }
+            ],
+            ..Default::default()
+        };
+        spec.validate().map(|()| spec)
+    }
+    .unwrap();
 
     // Serialize to JSON
     let json = serde_json::to_string(&spec).unwrap();

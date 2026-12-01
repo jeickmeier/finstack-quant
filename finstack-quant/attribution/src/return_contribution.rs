@@ -2,6 +2,7 @@
 
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::validation::require_finite_f64;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -228,10 +229,6 @@ struct BrinsonGroup {
 
 /// Compute return contribution attribution from a typed specification.
 ///
-/// This is the canonical entry point. Use
-/// [`attribute_return_contribution_json`] only at wire boundaries that must
-/// exchange JSON documents.
-///
 /// # Arguments
 ///
 /// * `spec` - Return-contribution positions, weights, returns, and optional
@@ -306,58 +303,6 @@ pub fn attribute_return_contribution(
     })
 }
 
-/// Compute return contribution attribution from a JSON specification.
-///
-/// Wire-boundary wrapper over [`attribute_return_contribution`].
-///
-/// # Arguments
-///
-/// * `spec_json` - UTF-8 JSON document encoding return-contribution positions,
-///   weights, returns, and optional benchmark inputs.
-///
-/// # Errors
-///
-/// Returns a validation error when the JSON is malformed, a derived weight,
-/// contribution, or aggregate is non-finite, or the specification violates the
-/// weighting/benchmark invariants, including a Brinson group with zero net weight
-/// but nonzero contribution. Split offsetting long/short positions into distinct
-/// groups before requesting benchmark-relative attribution.
-pub fn attribute_return_contribution_json(spec_json: &str) -> Result<String> {
-    let spec = parse_return_contribution_spec(spec_json)?;
-    let result = attribute_return_contribution(&spec)?;
-    serde_json::to_string(&result)
-        .map_err(|err| Error::Internal(format!("failed to serialize return contribution: {err}")))
-}
-
-/// Validate a return contribution JSON specification and return its canonical form.
-///
-/// # Arguments
-///
-/// * `spec_json` - UTF-8 JSON document to parse and execute for structural and
-///   weighting-invariant validation.
-///
-/// # Errors
-///
-/// Returns a validation error when the JSON is malformed or cannot be executed.
-///
-/// # Returns
-///
-/// The canonical compact JSON re-serialization of the accepted spec.
-pub fn validate_return_contribution_json(spec_json: &str) -> Result<String> {
-    let spec = parse_return_contribution_spec(spec_json)?;
-    attribute_return_contribution(&spec)?;
-    serde_json::to_string(&spec).map_err(|err| {
-        Error::Validation(format!(
-            "failed to canonicalize return contribution spec: {err}"
-        ))
-    })
-}
-
-fn parse_return_contribution_spec(spec_json: &str) -> Result<ReturnContributionSpec> {
-    serde_json::from_str(spec_json)
-        .map_err(|err| Error::Validation(format!("invalid return contribution JSON: {err}")))
-}
-
 fn overflow_error(quantity: &str) -> Error {
     Error::Validation(format!(
         "return contribution {quantity} must remain finite; arithmetic overflow occurred"
@@ -365,11 +310,7 @@ fn overflow_error(quantity: &str) -> Error {
 }
 
 fn finite(value: f64, quantity: &str) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(overflow_error(quantity))
-    }
+    require_finite_f64(value, quantity).map_err(|_| overflow_error(quantity))
 }
 
 fn add_finite(acc: &mut NeumaierAccumulator, value: f64, quantity: &str) -> Result<()> {
@@ -383,6 +324,21 @@ fn total_finite(acc: &NeumaierAccumulator, quantity: &str) -> Result<f64> {
 }
 
 impl ReturnContributionSpec {
+    /// Validate structural, finiteness, weighting-mode, and benchmark-mode
+    /// invariants without executing the attribution calculation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `as_of` or any position/factor ID is
+    /// empty, `positions` is empty, any numeric input is non-finite, positions
+    /// mix `market_value` and `weight` inputs, or benchmark fields are
+    /// partially populated.
+    pub fn validate(&self) -> Result<()> {
+        self.validate_shape()?;
+        self.validate_benchmark_mode()?;
+        Ok(())
+    }
+
     fn validate_shape(&self) -> Result<()> {
         if self.as_of.trim().is_empty() {
             return Err(Error::Validation(

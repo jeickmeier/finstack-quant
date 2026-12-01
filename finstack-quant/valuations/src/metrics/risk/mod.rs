@@ -13,6 +13,5 @@ pub use finstack_quant_valuations_core::metrics::risk::{
     VarConfig, VarMethod,
 };
 pub(crate) use hvar::register_risk_metrics;
-pub use hvar::{GenericExpectedShortfall, GenericHVar};
 pub(crate) use market_history::same_grid_coordinate;
 pub use market_history::{apply_market_scenario, market_history_to_table};

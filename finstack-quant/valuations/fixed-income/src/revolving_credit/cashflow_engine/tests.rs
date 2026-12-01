@@ -53,11 +53,9 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
         .build()
         .expect("facility");
     let market = MarketContext::new()
-        .try_insert(
-            ForwardCurve::flat("TERM", start, 0.04, DayCount::Act365F).expect("forward curve"),
-        )
+        .insert(ForwardCurve::flat("TERM", start, 0.04, DayCount::Act365F).expect("forward curve"))
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .day_count(DayCount::Act365F)
@@ -266,7 +264,7 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                 .map(|day| (*day - start).whole_days() as f64 / 365.0)
                 .collect();
             let market = MarketContext::new()
-                .try_insert(term_fwd)
+                .insert(term_fwd)
                 .expect("insert market curve");
             let engine =
                 CashflowEngine::new(&facility, Some(&market), start, None).expect("engine");

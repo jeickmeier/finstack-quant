@@ -15,7 +15,7 @@ use finstack_quant_valuations_core::pricer::InstrumentType;
 /// * `registry` — Metric registry to add FI TRS metrics to
 pub(crate) fn register_fi_trs_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: InstrumentType::FiIndexTotalReturnSwap,

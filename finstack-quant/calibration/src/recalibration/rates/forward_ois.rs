@@ -402,7 +402,7 @@ pub(crate) fn bump_market_via_rate_quote_shock(
     } else {
         bump_discount_curve_from_rate_calibration(discount.as_ref(), discount_cal, market, bump)?
     };
-    let target_market = market.clone().try_insert(bumped_discount.clone())?;
+    let target_market = market.clone().insert(bumped_discount.clone())?;
 
     let bumped_forward = if linked_single_curve {
         let bumped_discount = target_market.get_discount(discount_curve_id.as_str())?;
@@ -418,8 +418,8 @@ pub(crate) fn bump_market_via_rate_quote_shock(
     };
     market
         .clone()
-        .try_insert(bumped_discount)?
-        .try_insert(bumped_forward)
+        .insert(bumped_discount)?
+        .insert(bumped_forward)
 }
 
 /// Shock one executed OIS yield quote in its shared discount and projection representations.
@@ -463,7 +463,7 @@ pub fn bump_linked_ois_rate_quote(
         Some(discount_curve_id.clone()),
     )?;
     let projection = rebuild_linked_ois_projection(&forward, &bumped)?;
-    market.clone().try_insert(bumped)?.try_insert(projection)
+    market.clone().insert(bumped)?.insert(projection)
 }
 
 pub(super) fn verify_linked_projection(
@@ -538,7 +538,7 @@ pub(crate) fn bump_single_ois_market_via_rate_quote_shock(
         RateQuoteShock::Bucket(bump),
         Some(curve_id.clone()),
     )?;
-    market.clone().try_insert(bumped)
+    market.clone().insert(bumped)
 }
 
 pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(

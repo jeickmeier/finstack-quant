@@ -105,7 +105,7 @@ fn calibrated_market(index: Option<InflationIndex>, base_cpi: f64) -> (MarketCon
         convention: InflationSwapConventionId::new("USD"),
     })];
     let mut source_market = MarketContext::new()
-        .try_insert(create_discount_curve(base_date))
+        .insert(create_discount_curve(base_date))
         .expect("insert market curve");
     let index = index.unwrap_or_else(|| {
         finstack_quant_valuations_test_support::inflation::simple_index(
@@ -228,7 +228,7 @@ fn inflation_calibration_preserves_explicit_contract_denominator() {
         convention: InflationSwapConventionId::new("USD"),
     })];
     let source_market = MarketContext::new()
-        .try_insert(create_discount_curve(base_date))
+        .insert(create_discount_curve(base_date))
         .expect("insert market curve")
         .insert_inflation_index(create_us_cpi_fixings());
     let (prior, mut market_data) = cal_utils::split_market_context(&source_market);
@@ -356,7 +356,7 @@ fn lag_calibration_params(lag: &str, method: CalibrationMethod) -> InflationCurv
 
 fn lag_calibration_market() -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("GBP-SONIA")
                 .base_date(time::macros::date!(2025 - 01 - 15))
                 .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
@@ -474,7 +474,7 @@ fn inflation_month_lags_preserve_leap_day_and_monthly_anchor_contracts() {
     let base = time::macros::date!(2028 - 02 - 29);
     let maturity = time::macros::date!(2032 - 02 - 29);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("GBP-SONIA")
                 .base_date(base)
                 .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])

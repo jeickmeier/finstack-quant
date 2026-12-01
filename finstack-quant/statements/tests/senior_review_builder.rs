@@ -15,7 +15,7 @@ fn failed_model_setters_preserve_state_and_allow_retry() {
     assert!(
         retry
             .periods_explicit(
-                finstack_quant_core::dates::PeriodPlan::try_new(
+                finstack_quant_core::dates::PeriodPlan::new(
                     finstack_quant_core::dates::PeriodCalendar::Gregorian,
                     Vec::new()
                 )

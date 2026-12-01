@@ -111,8 +111,7 @@ fn prepared_plan_rejects_embedded_identity_and_timeline_mutations() {
     let mut rows = model.periods.to_vec();
     rows[0].is_actual = !rows[0].is_actual;
     changed_period.periods =
-        finstack_quant_core::dates::PeriodPlan::try_new(model.periods.get_calendar(), rows)
-            .unwrap();
+        finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();
     assert!(evaluator.evaluate_prepared(&changed_period, &plan).is_err());
 }
 
@@ -413,7 +412,6 @@ fn prepared_plans_are_reused_only_for_payload_edits_in_existing_slots() {
     let mut rows = timeline.periods.to_vec();
     rows[1].is_actual = true;
     timeline.periods =
-        finstack_quant_core::dates::PeriodPlan::try_new(timeline.periods.get_calendar(), rows)
-            .unwrap();
+        finstack_quant_core::dates::PeriodPlan::new(timeline.periods.get_calendar(), rows).unwrap();
     rejected(&mut evaluator, &timeline, "a changed timeline");
 }

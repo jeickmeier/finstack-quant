@@ -736,19 +736,3 @@ pub struct CovenantBreach {
     /// Successfully applied prefix of `consequences`; retries resume after it.
     pub applied_consequences: Vec<CovenantConsequence>,
 }
-
-/// Result of applying a covenant consequence.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct ConsequenceApplication {
-    /// Type of consequence applied
-    pub consequence_type: String,
-    /// Date when applied
-    #[cfg_attr(
-        feature = "json-schema",
-        schemars(with = "finstack_quant_core::wire::DateWire")
-    )]
-    pub applied_date: Date,
-    /// Details about the application
-    pub details: String,
-}

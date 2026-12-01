@@ -50,11 +50,11 @@ fn build_flat_curves(disc_rate: f64, fwd_rate: f64, base_date: Date) -> MarketCo
     .expect("fixings series");
 
     MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve_6m)
+        .insert(fwd_curve_6m)
         .expect("insert market curve")
         .insert_series(fixings)
 }
@@ -170,9 +170,9 @@ fn test_forward_starting_swap() {
     let fwd_curve = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.05, DayCount::Act360).unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve");
 
     let swap = InterestRateSwap {
@@ -296,9 +296,9 @@ fn test_swap_seasoned() {
     .expect("fixings series");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(fixings);
 

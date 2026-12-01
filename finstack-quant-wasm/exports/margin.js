@@ -22,6 +22,24 @@ const computeMva = (imProfile, fundingSpread, discountCurve, ownSurvival) => {
     : wasm.computeMvaWithSurvival(imProfile, fundingSpread, discountCurve, ownSurvival);
 };
 
+// Rust `CsaSpec::regulatory` takes an optional `FinstackConfig`. wasm-bindgen
+// cannot borrow an optional handle, so the two raw exports are one Rust call
+// each and the published function picks between them.
+/**
+ * Regulatory CSA specification for any supported base currency.
+ * @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
+ * @param id - Identifier stamped on the specification; must be non-empty.
+ * @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+ * @param config - Optional `FinstackConfig` handle whose `"margin.registry.v1"` extension overlays the embedded margin registry.
+ * @returns The `CsaSpec` as a plain object.
+ * @throws Error if `currency` is unknown, `id` or `collateralCurve` is empty, or the registry/overlay fails validation.
+ * @facadeType (currency: string, id: string, collateralCurve: string, config?: FinstackConfig | null) => CsaSpec
+ */
+const csaSpecRegulatory = (currency, id, collateralCurve, config) =>
+  config == null
+    ? wasm.csaSpecRegulatory(currency, id, collateralCurve)
+    : wasm.csaSpecRegulatoryWithConfig(currency, id, collateralCurve, config);
+
 /**
  * Namespaced TypeScript entry points for margin calculations and types.
  * @example
@@ -56,8 +74,7 @@ export const margin = {
   csaSpecToBuilder: wasm.csaSpecToBuilder,
   csaSpecApplyImTerms: wasm.csaSpecApplyImTerms,
   csaSpecEurRegulatory: wasm.csaSpecEurRegulatory,
-  csaSpecRegulatory: wasm.csaSpecRegulatory,
-  csaSpecRegulatoryFromConfig: wasm.csaSpecRegulatoryFromConfig,
+  csaSpecRegulatory,
   csaSpecRequiresIm: wasm.csaSpecRequiresIm,
   csaSpecUsdRegulatory: wasm.csaSpecUsdRegulatory,
   csaSpecValidate: wasm.csaSpecValidate,

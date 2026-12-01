@@ -68,7 +68,7 @@ fn hazard_preflight_rejects_entity_mismatch() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let quote = MarketQuote::Cds(CdsQuote::CdsParSpread {
@@ -113,7 +113,7 @@ fn inflation_preflight_rejects_invalid_observation_lag() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let quote = MarketQuote::Inflation(InflationQuote::InflationSwap {
@@ -163,7 +163,7 @@ fn inflation_preflight_rejects_day_based_observation_lag() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let quote = MarketQuote::Inflation(InflationQuote::InflationSwap {
@@ -242,7 +242,7 @@ fn swaption_vol_preflight_rejects_invalid_shift() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let step = CalibrationStep {
@@ -300,9 +300,9 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
         .expect("credit index data");
 
     let source_market = MarketContext::new()
-        .try_insert(hazard.as_ref().clone())
+        .insert(hazard.as_ref().clone())
         .expect("insert market curve")
-        .try_insert(base_corr.as_ref().clone())
+        .insert(base_corr.as_ref().clone())
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG", index_data)
         .expect("credit index dependencies");
@@ -356,7 +356,7 @@ fn base_correlation_preflight_requires_credit_index_data() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
@@ -436,9 +436,9 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
         .expect("credit index data");
 
     let source_market = MarketContext::new()
-        .try_insert(hazard_clone)
+        .insert(hazard_clone)
         .expect("insert market curve")
-        .try_insert(base_corr_clone)
+        .insert(base_corr_clone)
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG", index_data)
         .expect("credit index dependencies");
@@ -495,7 +495,7 @@ fn inflation_preflight_requires_release_facts_for_unobserved_anchors() {
         .expect("empty explicitly selected snapshot");
 
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve")
         .insert_inflation_index(index);
 
@@ -543,7 +543,7 @@ fn forward_preflight_requires_quotes() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let step = CalibrationStep {
@@ -576,7 +576,7 @@ fn vol_surface_requires_quotes_even_when_params_valid() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
     let source_market = MarketContext::new()
-        .try_insert(discount)
+        .insert(discount)
         .expect("insert market curve");
 
     let step = CalibrationStep {

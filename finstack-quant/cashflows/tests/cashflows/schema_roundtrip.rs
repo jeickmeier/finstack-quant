@@ -201,11 +201,13 @@ fn canonical_build_spec(
 
 #[test]
 fn test_json_bridge_build_validate_flows_and_accrual() {
-    let spec_json = fixed_schedule_build_spec().to_string();
-    let schedule_json =
-        finstack_quant_cashflows::build_cashflow_schedule_json(&spec_json, None, None)
-            .expect("schedule should build from JSON");
+    let spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(fixed_schedule_build_spec()).expect("spec should deserialize");
+    let schedule = spec
+        .build(None, None)
+        .expect("schedule should build from spec");
 
+    let schedule_json = serde_json::to_string(&schedule).expect("schedule should serialize");
     let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
         serde_json::from_str(&schedule_json).expect("schedule JSON should deserialize");
     assert!(schedule.get_flows().iter().any(|flow| matches!(
@@ -220,16 +222,8 @@ fn test_json_bridge_build_validate_flows_and_accrual() {
         Some(time::macros::date!(2024 - 08 - 31))
     );
 
-    let validated = finstack_quant_cashflows::validate_cashflow_schedule_json(&schedule_json)
-        .expect("schedule should validate");
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&schedule_json).expect("schedule value"),
-        serde_json::from_str::<serde_json::Value>(&validated).expect("validated value")
-    );
-
-    let dated = finstack_quant_cashflows::dated_flows_json(&schedule_json).expect("dated flows");
-    let dated_flows: Vec<finstack_quant_cashflows::DatedFlowJson> =
-        serde_json::from_str(&dated).expect("dated flow JSON");
+    schedule.validate().expect("schedule should validate");
+    let dated_flows = schedule.dated_flows().expect("dated flows");
     assert_eq!(dated_flows.len(), schedule.get_flows().len());
 
     let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
@@ -242,29 +236,23 @@ fn test_json_bridge_build_validate_flows_and_accrual() {
 }
 
 #[test]
-fn test_dated_flows_validates_the_schedule_like_its_json_twin() {
-    let spec_json = fixed_schedule_build_spec().to_string();
-    let schedule_json =
-        finstack_quant_cashflows::build_cashflow_schedule_json(&spec_json, None, None)
-            .expect("schedule should build from JSON");
-    let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_str(&schedule_json).expect("schedule JSON should deserialize");
+fn test_dated_flows_validates_the_schedule() {
+    let spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(fixed_schedule_build_spec()).expect("spec should deserialize");
+    let schedule = spec.build(None, None).expect("schedule should build");
+    let schedule_json = serde_json::to_string(&schedule).expect("serialize");
     let typed = schedule.dated_flows().expect("valid schedule");
     assert_eq!(typed.len(), schedule.get_flows().len());
 
     // Moving the issue date after the first coupon makes the schedule invalid;
-    // the typed and JSON entry points must both reject it.
+    // `dated_flows` must reject it.
     let mut bad: serde_json::Value = serde_json::from_str(&schedule_json).expect("value");
     bad["meta"]["issue_date"] = json!("2025-12-01");
-    let bad_json = bad.to_string();
     let bad_schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_str(&bad_json).expect("serde accepts the shape");
+        serde_json::from_value(bad).expect("serde accepts the shape");
     let typed_error = bad_schedule
         .dated_flows()
         .expect_err("typed dated_flows must validate");
-    let json_error = finstack_quant_cashflows::dated_flows_json(&bad_json)
-        .expect_err("dated_flows_json must validate");
-    assert_eq!(typed_error.to_string(), json_error.to_string());
     assert!(typed_error.to_string().contains("before issue date"));
 }
 
@@ -273,10 +261,10 @@ fn test_json_bridge_validates_pre_issue_principal_and_fee_flows() {
     // Delayed-funding structures legitimately carry principal-type flows and
     // fees dated before the issue date; the validator must accept them while
     // still rejecting interest-bearing flows before issue.
-    let spec_json = fixed_schedule_build_spec().to_string();
-    let schedule_json =
-        finstack_quant_cashflows::build_cashflow_schedule_json(&spec_json, None, None)
-            .expect("schedule should build from JSON");
+    let spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(fixed_schedule_build_spec()).expect("spec should deserialize");
+    let schedule = spec.build(None, None).expect("schedule should build");
+    let schedule_json = serde_json::to_string(&schedule).expect("serialize");
 
     let mut schedule_value: serde_json::Value =
         serde_json::from_str(&schedule_json).expect("schedule JSON parses");
@@ -303,10 +291,16 @@ fn test_json_bridge_validates_pre_issue_principal_and_fee_flows() {
     flows.insert(0, pre_issue_notional);
 
     // Build -> validate round-trip succeeds with pre-issue principal/fee flows.
-    let validated =
-        finstack_quant_cashflows::validate_cashflow_schedule_json(&schedule_value.to_string())
-            .expect("pre-issue principal and fee flows should validate");
-    assert!(validated.contains("\"2024-08-15\""));
+    let parsed: finstack_quant_cashflows::builder::CashFlowSchedule =
+        serde_json::from_value(schedule_value).expect("valid schedule shape");
+    parsed
+        .validate()
+        .expect("pre-issue principal and fee flows should validate");
+    assert!(
+        serde_json::to_string(&parsed)
+            .expect("serialize")
+            .contains("\"2024-08-15\"")
+    );
 
     // Interest-bearing flows before issue are still rejected.
     let mut bad_schedule: serde_json::Value =
@@ -321,7 +315,10 @@ fn test_json_bridge_validates_pre_issue_principal_and_fee_flows() {
         .as_array_mut()
         .expect("flows array")
         .insert(0, pre_issue_coupon);
-    let err = finstack_quant_cashflows::validate_cashflow_schedule_json(&bad_schedule.to_string())
+    let parsed_bad: finstack_quant_cashflows::builder::CashFlowSchedule =
+        serde_json::from_value(bad_schedule).expect("parses shape");
+    let err = parsed_bad
+        .validate()
         .expect_err("pre-issue interest-bearing flow must be rejected");
     assert!(
         format!("{err}").contains("before issue date"),
@@ -337,11 +334,11 @@ fn test_json_bridge_amortizing_schedule_build() {
         "linear_to": {"final_notional": {"amount": "0", "currency": "USD"}}
     });
 
-    let schedule_json =
-        finstack_quant_cashflows::build_cashflow_schedule_json(&spec.to_string(), None, None)
-            .expect("amortizing schedule should build");
-    let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_str(&schedule_json).expect("schedule JSON should deserialize");
+    let build_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(spec).expect("spec should deserialize");
+    let schedule = build_spec
+        .build(None, None)
+        .expect("amortizing schedule should build");
     assert!(schedule.get_flows().iter().any(|flow| matches!(
         flow.get_kind(),
         finstack_quant_core::cashflow::CFKind::Amortization
@@ -658,7 +655,7 @@ fn test_json_bridge_seasoned_floating_schedule_with_fixing_series() {
     )
     .expect("fixing series builds");
     let market = MarketContext::new()
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(series);
     let market_json = serde_json::to_string(&market).expect("market context serializes");
@@ -695,14 +692,13 @@ fn test_json_bridge_seasoned_floating_schedule_with_fixing_series() {
         }]
     });
 
-    let schedule_json = finstack_quant_cashflows::build_cashflow_schedule_json(
-        &spec.to_string(),
-        Some(&market_json),
-        None,
-    )
-    .expect("seasoned floating schedule builds from JSON with fixing series");
-    let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_str(&schedule_json).expect("schedule JSON deserializes");
+    let build_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(spec).expect("spec deserializes");
+    let market: finstack_quant_core::market_data::context::MarketContext =
+        serde_json::from_str(&market_json).expect("market deserializes");
+    let schedule = build_spec
+        .build(Some(&market), None)
+        .expect("seasoned floating schedule builds from JSON with fixing series");
 
     let first_coupon = schedule
         .get_flows()
@@ -808,11 +804,11 @@ fn canonical_coupon_and_payment_programs_build_nontrivial_schedule() {
         }]
     });
 
-    let schedule_json =
-        finstack_quant_cashflows::build_cashflow_schedule_json(&spec.to_string(), None, None)
-            .expect("canonical programs build");
-    let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-        serde_json::from_str(&schedule_json).expect("schedule deserializes");
+    let build_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(spec).expect("spec deserializes");
+    let schedule = build_spec
+        .build(None, None)
+        .expect("canonical programs build");
     assert!(
         schedule
             .get_flows()
@@ -976,11 +972,11 @@ fn every_canonical_coupon_variant_dispatches_to_the_builder() {
 
     for (name, coupon_program) in programs {
         let spec = canonical_build_spec(coupon_program, Vec::new());
-        let schedule =
-            finstack_quant_cashflows::build_cashflow_schedule_json(&spec.to_string(), None, None)
-                .unwrap_or_else(|err| panic!("build {name}: {err}"));
-        let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-            serde_json::from_str(&schedule).unwrap_or_else(|err| panic!("parse {name}: {err}"));
+        let build_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+            serde_json::from_value(spec).unwrap_or_else(|err| panic!("parse spec {name}: {err}"));
+        let schedule = build_spec
+            .build(None, None)
+            .unwrap_or_else(|err| panic!("build {name}: {err}"));
         assert!(schedule.get_flows().len() > 2, "{name} emitted no coupons");
     }
 }
@@ -1000,10 +996,14 @@ fn canonical_payment_window_dispatches_and_overlap_errors() {
             "split": "pik"
         })],
     );
-    let schedule =
-        finstack_quant_cashflows::build_cashflow_schedule_json(&valid.to_string(), None, None)
-            .expect("payment window builds");
-    assert!(schedule.contains("\"kind\":\"pik\""));
+    let valid_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(valid).expect("valid spec");
+    let schedule = valid_spec.build(None, None).expect("payment window builds");
+    assert!(
+        serde_json::to_string(&schedule)
+            .expect("serialize")
+            .contains("\"kind\":\"pik\"")
+    );
 
     let overlapping = canonical_build_spec(
         fixed,
@@ -1022,12 +1022,11 @@ fn canonical_payment_window_dispatches_and_overlap_errors() {
             }),
         ],
     );
-    let error = finstack_quant_cashflows::build_cashflow_schedule_json(
-        &overlapping.to_string(),
-        None,
-        None,
-    )
-    .expect_err("overlapping payment windows fail");
+    let overlapping_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+        serde_json::from_value(overlapping).expect("overlapping spec parses");
+    let error = overlapping_spec
+        .build(None, None)
+        .expect_err("overlapping payment windows fail");
     assert!(error.to_string().contains("overlapping payment windows"));
 }
 

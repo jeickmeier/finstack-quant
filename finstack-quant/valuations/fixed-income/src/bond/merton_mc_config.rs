@@ -232,7 +232,10 @@ impl MertonMcConfig {
     /// Returns a validation error when `recovery_rate` is non-finite or lies
     /// outside `[0, 1]`.
     pub fn new(merton: MertonModel, recovery_rate: f64) -> finstack_quant_core::Result<Self> {
-        validate_recovery_rate(recovery_rate)?;
+        finstack_quant_core::validation::validate_f64_unit_interval(
+            recovery_rate,
+            "MertonMcConfig recovery_rate",
+        )?;
         let barrier_crossing = match merton.barrier_type() {
             MertonBarrierType::FirstPassage { .. } => BarrierCrossing::BrownianBridge,
             MertonBarrierType::Terminal => BarrierCrossing::Discrete,
@@ -322,7 +325,10 @@ impl MertonMcConfig {
     /// Returns a validation error when `recovery_rate` is non-finite or lies
     /// outside `[0, 1]`.
     pub fn recovery_rate(mut self, recovery_rate: f64) -> finstack_quant_core::Result<Self> {
-        validate_recovery_rate(recovery_rate)?;
+        finstack_quant_core::validation::validate_f64_unit_interval(
+            recovery_rate,
+            "MertonMcConfig recovery_rate",
+        )?;
         self.recovery_rate = recovery_rate;
         Ok(self)
     }
@@ -341,19 +347,11 @@ impl MertonMcConfig {
     /// Returns a validation error when `recovery_rate` is non-finite or lies
     /// outside `[0, 1]`.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        validate_recovery_rate(self.recovery_rate)
+        finstack_quant_core::validation::validate_f64_unit_interval(
+            self.recovery_rate,
+            "MertonMcConfig recovery_rate",
+        )
     }
-}
-
-fn validate_recovery_rate(recovery_rate: f64) -> finstack_quant_core::Result<()> {
-    finstack_quant_core::validation::require_with(
-        recovery_rate.is_finite() && (0.0..=1.0).contains(&recovery_rate),
-        || {
-            format!(
-                "MertonMcConfig recovery_rate must be finite and in [0, 1], got {recovery_rate}"
-            )
-        },
-    )
 }
 
 #[cfg(test)]

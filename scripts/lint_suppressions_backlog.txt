@@ -4,11 +4,5 @@
 # is not listed and on an entry that no longer matches one, so this list can
 # only shrink. Do not add to it: remove the suppression instead.
 #
-# Every entry below is the one panicking accessor of an embedded, test-validated
-# data asset (or of the per-family registry built from code), used by `Default`
-# impls and infallible `&'static` accessors. Removing them means either a
-# fallible replacement for each `Default` or generating the assets as Rust
-# constants (the `core/build/generate_reference_data.py` pattern).
-finstack-quant/margin/src/registry/loader.rs: clippy::expect_used: embedded margin registry, read by Default impls
-finstack-quant/models/src/monte_carlo/registry.rs: clippy::expect_used: embedded Monte Carlo defaults, read by pricer-config Default impls
-finstack-quant/statements-analytics/src/analysis/ecl/policy.rs: clippy::expect_used: embedded ECL policy registry, read by EclConfig/StagingConfig/CeclConfig Default
+# Backlog is empty: all embedded registry defaults are generated as compile-time
+# Rust constants via `scripts/generate_embedded_defaults.py`.

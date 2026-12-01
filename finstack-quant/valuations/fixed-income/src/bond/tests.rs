@@ -750,7 +750,7 @@ fn flat_discount_market(rate: f64) -> finstack_quant_core::market_data::context:
         .build()
         .expect("flat curve");
     finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

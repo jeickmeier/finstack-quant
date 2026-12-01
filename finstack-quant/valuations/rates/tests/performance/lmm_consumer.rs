@@ -88,7 +88,7 @@ fn fixture(two_exercises: bool, seed: u64) -> Fixture {
         .build()
         .expect("single-curve market");
     let market = MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
     let curve = market.get_discount("D").expect("discount curve");
     let params = BermudanSwaptionLmmPricer::build_lmm_params(&option, curve.as_ref(), as_of, 0.15)

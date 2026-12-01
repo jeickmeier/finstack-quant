@@ -30,10 +30,6 @@ const GOLDEN = JSON.parse(
 test('attributeReturnContribution returns the Python ReturnContributionResult document', () => {
   const result = attribution.attributeReturnContribution(GOLDEN.spec);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), GOLDEN.result);
-  assert.deepEqual(
-    JSON.parse(attribution.attributeReturnContributionJson(GOLDEN.spec)),
-    GOLDEN.result
-  );
   for (const key of Object.keys(result)) {
     assert.ok(GOLDEN.properties.includes(key), `${key} is a ReturnContributionResult property`);
   }

@@ -1,7 +1,7 @@
 //! Convertible pricing pipeline and public pricing helpers.
 
 use finstack_quant_core::InputError;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, adjust};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
@@ -893,8 +893,8 @@ pub fn calculate_parity(bond: &ConvertibleBond, current_spot: f64) -> Result<f64
 /// Compute the settlement date for a convertible bond.
 ///
 /// If `settlement_days` is set, advances on the coupon schedule's holiday
-/// calendar and applies its business-day convention. Otherwise returns
-/// `as_of` unchanged.
+/// calendar, applies its business-day convention, and clamps the result to
+/// `bond.issue_date`. Otherwise returns `as_of.max(bond.issue_date)`.
 ///
 /// # Arguments
 ///
@@ -907,19 +907,12 @@ pub fn calculate_parity(bond: &ConvertibleBond, current_spot: f64) -> Result<f64
 /// Returns an error if `settlement_days` exceeds the supported signed range,
 /// the configured calendar is unknown, or business-day adjustment fails.
 pub fn settlement_date(bond: &ConvertibleBond, as_of: Date) -> Result<Date> {
-    let Some(days) = bond.settlement_days.filter(|days| *days > 0) else {
-        return Ok(as_of);
-    };
-    let days = i32::try_from(days).map_err(|_| {
-        Error::Validation(format!(
-            "convertible settlement_days {days} exceeds the supported range"
-        ))
-    })?;
-    let schedule = bond.cashflow_spec.schedule();
-    let calendar =
-        finstack_quant_core::dates::calendar_by_id_strict(schedule.calendar_id.as_str())?;
-    let advanced = as_of.add_business_days(days, calendar)?;
-    adjust(advanced, schedule.business_day_convention, calendar)
+    crate::bond::pricing::settlement::resolve_settlement_date(
+        bond.settlement_days,
+        bond.cashflow_spec.schedule(),
+        bond.issue_date,
+        as_of,
+    )
 }
 
 /// Forward a valuation-date PV to the buyer's settlement-date dirty price.
@@ -933,7 +926,7 @@ pub(crate) fn settlement_dirty_price(
     model: ConvertibleModel,
 ) -> Result<f64> {
     let settle = settlement_date(bond, as_of)?;
-    if settle == as_of {
+    if settle <= as_of {
         return Ok(present_value);
     }
     let discount = market.get_discount(bond.discount_curve_id.as_str())?;

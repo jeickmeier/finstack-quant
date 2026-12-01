@@ -6,7 +6,8 @@ use finstack_quant_core::currency::Currency;
 
 #[test]
 fn calibration_engine_rejects_invalid_solver_controls_before_execution() {
-    use finstack_quant_calibration::api::engine::{ExecutionStage, calibrate_from_json};
+    use finstack_quant_calibration::api::engine::{ExecuteError, ExecutionStage};
+    use finstack_quant_calibration::api::validate::parse_envelope;
 
     for solver in [
         serde_json::json!({"tolerance": 0.0}),
@@ -24,8 +25,9 @@ fn calibration_engine_rejects_invalid_solver_controls_before_execution() {
             "market_data": [],
             "prior_market": []
         });
-        let error =
-            calibrate_from_json(&envelope.to_string()).expect_err("invalid solver controls");
+        let error = ExecuteError::from(
+            parse_envelope(&envelope.to_string()).expect_err("invalid solver controls"),
+        );
         // `SolverConfig` validates while deserializing, so invalid controls
         // are rejected at ingestion, before the configuration stage.
         assert_eq!(error.details().stage, ExecutionStage::Ingestion);
@@ -34,7 +36,8 @@ fn calibration_engine_rejects_invalid_solver_controls_before_execution() {
 
 #[test]
 fn calibration_engine_rejects_invalid_discount_controls_before_execution() {
-    use finstack_quant_calibration::api::engine::{ExecutionStage, calibrate_from_json};
+    use finstack_quant_calibration::api::engine::{ExecutionStage, calibrate};
+    use finstack_quant_calibration::api::validate::parse_envelope;
 
     for discount_curve in [
         serde_json::json!({"df_hard_min": 2.0, "df_hard_max": 1.0}),
@@ -57,8 +60,8 @@ fn calibration_engine_rejects_invalid_discount_controls_before_execution() {
             "market_data": [],
             "prior_market": []
         });
-        let error =
-            calibrate_from_json(&envelope.to_string()).expect_err("invalid discount controls");
+        let parsed = parse_envelope(&envelope.to_string()).expect("valid envelope syntax");
+        let error = calibrate(&parsed).expect_err("invalid discount controls");
         assert_eq!(error.details().stage, ExecutionStage::Configuration);
     }
 }

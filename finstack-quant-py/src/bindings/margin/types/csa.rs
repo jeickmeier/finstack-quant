@@ -215,28 +215,18 @@ impl PyCsaSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.regulatory")]
     #[staticmethod]
-    #[pyo3(signature = (currency, id, collateral_curve))]
-    fn regulatory(currency: &Bound<'_, PyAny>, id: &str, collateral_curve: &str) -> PyResult<Self> {
-        let inner =
-            fm::types::CsaSpec::regulatory(extract_currency(currency)?, id, collateral_curve)
-                .map_err(core_to_py)?;
-        Ok(Self { inner })
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.regulatory_from_config")]
-    #[staticmethod]
-    #[pyo3(signature = (config, currency, id, collateral_curve))]
-    fn regulatory_from_config(
-        config: PyRef<'_, PyFinstackConfig>,
+    #[pyo3(signature = (currency, id, collateral_curve, config=None))]
+    fn regulatory(
         currency: &Bound<'_, PyAny>,
         id: &str,
         collateral_curve: &str,
+        config: Option<PyRef<'_, PyFinstackConfig>>,
     ) -> PyResult<Self> {
-        let inner = fm::types::CsaSpec::regulatory_from_config(
-            &config.inner,
+        let inner = fm::types::CsaSpec::regulatory(
             extract_currency(currency)?,
             id,
             collateral_curve,
+            config.as_deref().map(|cfg| &cfg.inner),
         )
         .map_err(core_to_py)?;
         Ok(Self { inner })

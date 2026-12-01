@@ -23,7 +23,7 @@ pub(super) fn build_cashflow_schedule(
         crate::bindings::json_bridge::py_to_serde(py, spec, "CashflowScheduleBuildSpec")?;
     let market = market.map(|market| market.inner.clone());
     let as_of = opt_py_to_date(as_of)?;
-    py.detach(move || spec.build_as_of(market.as_ref(), as_of))
+    py.detach(move || spec.build(market.as_ref(), as_of))
         .map(PyCashFlowSchedule::from_inner)
         .map_err(crate::errors::core_to_py)
 }

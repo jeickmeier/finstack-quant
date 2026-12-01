@@ -7,7 +7,7 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_models::trees::tree_framework::{
-    CallCap, NodeClaim, NodeState, TreeDiscounting, TreeValuator,
+    CallCap, NodeClaim, NodeState, TreeValuator, tree_df, tree_to_continuous,
 };
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 
@@ -101,7 +101,7 @@ impl BondValuator {
                 // The HW tree's backward_induction already discounts by the
                 // short rate r(step, node). Apply the OAS as additional
                 // discounting over this step's (possibly non-uniform) interval.
-                let oas_df = comp.tree_df(oas_rate, hw_tree.dt_at_step(step));
+                let oas_df = tree_df(comp, oas_rate, hw_tree.dt_at_step(step));
                 for value in values.iter_mut() {
                     *value *= oas_df;
                 }
@@ -121,7 +121,7 @@ impl BondValuator {
             let num_nodes = hw_tree.num_nodes(step);
             let mut row = Vec::with_capacity(num_nodes);
             for node_idx in 0..num_nodes {
-                let continuous = comp.tree_to_continuous(hw_tree.rate_at_node(step, node_idx), dt);
+                let continuous = tree_to_continuous(comp, hw_tree.rate_at_node(step, node_idx), dt);
                 row.push(oas_compounding.continuous_spread_shift(continuous, oas_rate)?);
             }
             node_shifts.push(row);

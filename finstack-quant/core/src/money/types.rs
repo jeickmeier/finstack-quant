@@ -945,9 +945,8 @@ impl Money {
     /// # Errors
     ///
     /// Returns `InputError::InvalidFxRate` for a rate that is not strictly
-    /// positive, `InputError::NonUnitSameCurrencyRate` for a same-currency
-    /// rate other than one, or the [`Self::checked_mul`] overflow/underflow
-    /// errors.
+    /// positive, a validation error for a same-currency rate other than one,
+    /// or the [`Self::checked_mul`] overflow/underflow errors.
     pub fn convert_at_rate(self, to: Currency, rate: rust_decimal::Decimal) -> crate::Result<Self> {
         if rate <= rust_decimal::Decimal::ZERO {
             return Err(InputError::InvalidFxRate {
@@ -959,7 +958,9 @@ impl Money {
         }
         if self.currency == to {
             if rate != rust_decimal::Decimal::ONE {
-                return Err(InputError::NonUnitSameCurrencyRate { currency: to, rate }.into());
+                return Err(crate::Error::Validation(format!(
+                    "Same-currency conversion for {to} requires rate exactly 1, got {rate}"
+                )));
             }
             return Ok(self);
         }

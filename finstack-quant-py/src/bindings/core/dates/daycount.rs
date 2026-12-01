@@ -151,7 +151,7 @@ impl PyDayCountContext {
             .map(|(s, e)| Ok::<_, PyErr>((py_to_date(&s)?, py_to_date(&e)?)))
             .transpose()?;
         let frequency = frequency.map(extract_tenor).transpose()?;
-        let inner = DayCountContextState::try_new(
+        let inner = DayCountContextState::new(
             calendar_id,
             frequency,
             bus_basis,
@@ -245,7 +245,7 @@ impl PyVolatilityClock {
         let reference = py_to_date(reference_date)?;
         let convention = extract_day_count(day_count)?;
         let ctx = context.map(|c| c.inner.clone()).unwrap_or_default();
-        let inner = VolatilityClock::try_new(reference, convention, ctx).map_err(core_to_py)?;
+        let inner = VolatilityClock::new(reference, convention, ctx).map_err(core_to_py)?;
         Ok(Self { inner })
     }
 

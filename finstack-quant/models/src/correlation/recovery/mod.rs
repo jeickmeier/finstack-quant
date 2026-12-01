@@ -40,7 +40,6 @@ mod tests;
 use super::error::Result;
 pub(crate) use constant::ConstantRecovery;
 pub(crate) use correlated::CorrelatedRecovery;
-pub(crate) use spec::RecoveryModel;
 #[cfg(test)]
 pub(super) use spec::RecoverySpec;
 use spec::{validate_correlated_inputs, validate_finite_recovery_input, validate_recovery_input};

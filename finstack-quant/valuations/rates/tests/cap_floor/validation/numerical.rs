@@ -99,16 +99,16 @@ fn test_black_model_symmetry() {
     let vol_surface2 = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market1 = MarketContext::new()
-        .try_insert(disc_curve1)
+        .insert(disc_curve1)
         .expect("insert market curve")
-        .try_insert(fwd1)
+        .insert(fwd1)
         .expect("insert market curve")
         .insert_surface(vol_surface1);
 
     let market2 = MarketContext::new()
-        .try_insert(disc_curve2)
+        .insert(disc_curve2)
         .expect("insert market curve")
-        .try_insert(fwd2)
+        .insert(fwd2)
         .expect("insert market curve")
         .insert_surface(vol_surface2);
 
@@ -163,9 +163,9 @@ fn test_vega_gamma_relation() {
     let vol_surface = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
@@ -240,23 +240,23 @@ fn test_delta_by_finite_difference() {
     let vol_surface3 = build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL");
 
     let market_down = MarketContext::new()
-        .try_insert(disc_curve1)
+        .insert(disc_curve1)
         .expect("insert market curve")
-        .try_insert(fwd_down)
+        .insert(fwd_down)
         .expect("insert market curve")
         .insert_surface(vol_surface1);
 
     let market_base = MarketContext::new()
-        .try_insert(disc_curve2)
+        .insert(disc_curve2)
         .expect("insert market curve")
-        .try_insert(fwd_base)
+        .insert(fwd_base)
         .expect("insert market curve")
         .insert_surface(vol_surface2);
 
     let market_up = MarketContext::new()
-        .try_insert(disc_curve3)
+        .insert(disc_curve3)
         .expect("insert market curve")
-        .try_insert(fwd_up)
+        .insert(fwd_up)
         .expect("insert market curve")
         .insert_surface(vol_surface3);
 
@@ -343,23 +343,23 @@ fn test_vega_by_finite_difference() {
     let fwd_curve3 = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
 
     let market_down = MarketContext::new()
-        .try_insert(disc_curve1)
+        .insert(disc_curve1)
         .expect("insert market curve")
-        .try_insert(fwd_curve1)
+        .insert(fwd_curve1)
         .expect("insert market curve")
         .insert_surface(vol_down);
 
     let market_up = MarketContext::new()
-        .try_insert(disc_curve2)
+        .insert(disc_curve2)
         .expect("insert market curve")
-        .try_insert(fwd_curve2)
+        .insert(fwd_curve2)
         .expect("insert market curve")
         .insert_surface(vol_up);
 
     let market_mid = MarketContext::new()
-        .try_insert(disc_curve3)
+        .insert(disc_curve3)
         .expect("insert market curve")
-        .try_insert(fwd_curve3)
+        .insert(fwd_curve3)
         .expect("insert market curve")
         .insert_surface(vol_mid);
 
@@ -436,9 +436,9 @@ fn test_numerical_stability_extreme_params() {
     let vol_surface = build_flat_vol_surface(0.50, as_of, "USD_CAP_VOL");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_surface(vol_surface);
 

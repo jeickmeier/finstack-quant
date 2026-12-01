@@ -10,24 +10,14 @@ use finstack_quant_core::{Error, Result};
 /// Reject negative, NaN, or infinite numeric inputs (rates, risk weights,
 /// vega weights, concentration thresholds, etc.).
 pub(super) fn validate_non_negative(name: &str, v: f64) -> Result<()> {
-    if !v.is_finite() || v < 0.0 {
-        return Err(Error::Validation(format!(
-            "invalid value '{name}': must be finite and >= 0"
-        )));
-    }
-    Ok(())
+    finstack_quant_core::validation::validate_f64_non_negative(v, name)
 }
 
 /// Reject haircuts outside the closed unit interval `[0, 1]`. Haircuts
 /// outside this range either understate (negative) or fully consume
 /// (>1) collateral value and are always operator errors.
 pub(super) fn validate_haircut(name: &str, v: f64) -> Result<()> {
-    if !v.is_finite() || !(0.0..=1.0).contains(&v) {
-        return Err(Error::Validation(format!(
-            "invalid haircut '{name}': must be in [0,1]"
-        )));
-    }
-    Ok(())
+    finstack_quant_core::validation::validate_f64_unit_interval(v, name)
 }
 
 /// Wrap a `serde_json::Error` in [`Error::Validation`] with the

@@ -1049,7 +1049,7 @@ mod tests {
             .hw1f_mean_reversion = Some(0.1);
         future.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.02);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(future.discount_curve_id.clone())
                     .base_date(base)
                     .knots([(0.0, 1.0), (1.0, 0.96)])
@@ -1060,7 +1060,7 @@ mod tests {
                     .expect("discount"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat(
                     future.forward_curve_id.clone(),
                     base,
@@ -1369,7 +1369,7 @@ mod tests {
             .build()
             .expect("future");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (1.0, 0.97)])
@@ -1380,7 +1380,7 @@ mod tests {
                     .expect("discount curve"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat("USD-SOFR", as_of, 0.05, DayCount::Act360)
                     .expect("forward curve"),
             )
@@ -1444,7 +1444,7 @@ mod tests {
 
         let normal_vol = 0.01;
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(curve_base)
                     .knots(vec![(0.0, 1.0), (2.0, (-0.03_f64 * 2.0).exp())])
@@ -1455,7 +1455,7 @@ mod tests {
                     .expect("discount curve"),
             )
             .expect("insert market curve")
-            .try_insert(
+            .insert(
                 ForwardCurve::flat("USD-SOFR-3M", curve_base, 0.04, DayCount::Act360)
                     .expect("forward curve"),
             )
@@ -1525,7 +1525,7 @@ mod tests {
             .build()
             .expect("future");
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 ForwardCurve::flat(
                     "USD-SOFR-3M",
                     date!(2025 - 02 - 01),
@@ -1574,7 +1574,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("disc");
-        let market = MarketContext::new().try_insert(disc).expect("insert");
+        let market = MarketContext::new().insert(disc).expect("insert");
         let res = future
             .price_with_metrics(&market, as_of, &[MetricId::Dv01], PricingOptions::default())
             .expect("DV01 on quoted overnight future without HW1F must succeed");

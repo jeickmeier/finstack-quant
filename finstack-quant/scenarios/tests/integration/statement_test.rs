@@ -26,7 +26,7 @@ fn test_statement_forecast_percent() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods.clone(),
         )
@@ -114,7 +114,7 @@ fn test_statement_forecast_assign() {
 
     let mut model = FinancialModelSpec::new(
         "test",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods.clone(),
         )
@@ -185,7 +185,7 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
         let mut market = MarketContext::new();
         let mut model = FinancialModelSpec::new(
             "revenue",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods.clone(),
             )
@@ -282,7 +282,7 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
         (untenored, Compounding::Continuous, "index_tenor"),
     ] {
         let mut market = MarketContext::new()
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve");
         let initial_values = IndexMap::from([
             (periods[0].id, AmountOrScalar::Scalar(0.02)),
@@ -290,7 +290,7 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
         ]);
         let mut model = FinancialModelSpec::new(
             "rates",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods.clone(),
             )
@@ -365,11 +365,11 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
         let forward =
             ForwardCurve::flat("FWD", as_of, 0.04, DayCount::Act365F).expect("forward curve");
         let mut market = MarketContext::new()
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve");
         let mut model = FinancialModelSpec::new(
             "expenses",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 periods.clone(),
             )

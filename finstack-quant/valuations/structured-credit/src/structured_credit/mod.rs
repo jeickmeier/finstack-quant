@@ -28,7 +28,7 @@ pub(crate) mod pricing;
 pub(crate) mod types;
 pub(crate) mod utils;
 
-pub use utils::validation::{ValidationError, validate_tiers};
+pub use utils::validation::validate_tiers;
 
 pub use types::borrowing_base::{
     AdvanceRate, BorrowingBaseReport, BorrowingBaseRules, ConcentrationLimit, ConcentrationScope,
@@ -63,7 +63,6 @@ pub use types::results::{TrancheAccrualPeriod, TrancheCashflows};
 pub use types::setup::{DealFees, IncentiveFeeSpec};
 pub use types::tranche_view::StructuredCreditTranche;
 pub use types::tranches::{CoverageTrigger, Tranche, TrancheBuilder, TrancheStructure};
-pub use types::waterfall::builder::WaterfallBuilder;
 pub use types::waterfall::coverage::{
     CccBucketRule, CoveragePlacement, CoverageRules, CoverageTestAction, CoverageTestSpec,
     CoverageTestType, DefaultedValuation, DiscountObligationRule,

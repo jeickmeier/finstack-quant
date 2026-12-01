@@ -86,7 +86,7 @@ pub struct CdsTranche {
     /// Stub convention of a bespoke coupon schedule; the standard regime owns
     /// its own stub. Defaults to `short_front`.
     #[builder(default = StubKind::ShortFront)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Optional upfront payment (date, amount). Positive means paid by protection buyer.
     #[serde(default)]

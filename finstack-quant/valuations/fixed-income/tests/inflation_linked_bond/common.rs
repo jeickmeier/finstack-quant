@@ -128,9 +128,9 @@ pub fn market_context_with_index() -> (MarketContext, InflationIndex) {
 
     let ctx = MarketContext::new()
         .insert_surface(zero_floor_vol())
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(index_projection(&index))
+        .insert(index_projection(&index))
         .expect("insert market curve")
         .insert_inflation_index(index.clone());
 
@@ -182,9 +182,9 @@ pub fn market_context_with_curve() -> (MarketContext, InflationCurve) {
                 Currency::USD,
             ),
         )
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     (
@@ -234,9 +234,9 @@ pub fn uk_market_context() -> (MarketContext, InflationIndex) {
 
     let ctx = MarketContext::new()
         .insert_surface(zero_floor_vol())
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(index_projection(&index))
+        .insert(index_projection(&index))
         .expect("insert market curve")
         .insert_inflation_index(index.clone());
 

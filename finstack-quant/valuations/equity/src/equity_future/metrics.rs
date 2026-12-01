@@ -42,7 +42,7 @@ impl MetricCalculator for Delta {
 /// Register fair price, basis, spot delta, and curve DV01 for equity futures.
 pub(crate) fn register_equity_future_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,
         instrument: finstack_quant_valuations_core::pricer::InstrumentType::EquityFuture,

@@ -57,22 +57,22 @@ pub(crate) fn build_initial_context(
     for obj in prior {
         match obj {
             PriorMarketObject::DiscountCurve(c) => {
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::ForwardCurve(c) => {
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::HazardCurve(c) => {
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::InflationCurve(c) => {
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::BaseCorrelationCurve(c) => {
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::ParametricCurve(c) => {
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::PriceCurve(c) | PriorMarketObject::VolatilityIndexCurve(c) => {
                 // The outer calibration tag must match the declared level family.
@@ -88,7 +88,7 @@ pub(crate) fn build_initial_context(
                         c.kind()
                     )));
                 }
-                ctx.try_insert_mut(c.clone())?;
+                ctx.insert_mut(c.clone())?;
             }
             PriorMarketObject::VolSurface(s) => {
                 ctx.insert_surface_mut(s.clone());
@@ -157,7 +157,7 @@ pub(crate) fn build_initial_context(
                 "FX spot quotes require an explicit `fx` configuration (pivot_currency, or null for direct quotes only)".to_string(),
             )
         })?;
-        let matrix = FxMatrix::try_with_config(Arc::new(SimpleFxProvider::new()), config)?;
+        let matrix = FxMatrix::with_config(Arc::new(SimpleFxProvider::new()), config)?;
         matrix.set_quotes(&fx_quotes)?;
         ctx.insert_fx_mut(matrix);
     }

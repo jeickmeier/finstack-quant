@@ -41,9 +41,7 @@ pub struct Hw1fMcConfig {
 
 impl Default for Hw1fMcConfig {
     fn default() -> Self {
-        let defaults = &crate::monte_carlo::registry::embedded_defaults_or_panic()
-            .rust
-            .hw1f;
+        let defaults = &crate::monte_carlo::generated_defaults::HW1F_DEFAULTS;
         Self {
             num_paths: defaults.num_paths,
             seed: defaults.seed,

@@ -450,9 +450,9 @@ mod tests {
             .expect("forward curve");
         let _ = (forward_rate, &forward);
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
     }
 
@@ -482,9 +482,9 @@ mod tests {
         let forward =
             ForwardCurve::from_discount_curve("USD-SOFR-6M", &discount, Some(Tenor::semi_annual()));
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(forward)
+            .insert(forward)
             .expect("insert market curve")
     }
 
@@ -895,9 +895,9 @@ mod tests {
         let fwd_3m =
             ForwardCurve::from_discount_curve("USD-SOFR-3M", &disc, Some(Tenor::quarterly()));
         let curves = MarketContext::new()
-            .try_insert(disc.clone())
+            .insert(disc.clone())
             .expect("disc")
-            .try_insert(fwd_3m.clone())
+            .insert(fwd_3m.clone())
             .expect("fwd");
 
         let mut inst = test_inverse_floater();

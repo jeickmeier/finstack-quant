@@ -126,7 +126,7 @@ mod tests {
     use time::macros::date;
 
     fn test_clock(as_of: Date) -> VolatilityClock {
-        VolatilityClock::try_new(as_of, DayCount::Act365F, DayCountContextState::default())
+        VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
             .expect("valid Act/365F clock")
     }
 
@@ -212,7 +212,7 @@ mod tests {
         let mut market = MarketContext::new().insert_surface(surface);
         let mut model = finstack_quant_statements::types::FinancialModelSpec::new(
             "test",
-            finstack_quant_core::dates::PeriodPlan::try_new(
+            finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 vec![],
             )

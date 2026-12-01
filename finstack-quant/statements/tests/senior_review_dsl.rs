@@ -232,7 +232,7 @@ fn rank_rejects_invalid_arity_at_compilation_and_standalone_evaluation() {
     for args in [Vec::new(), vec![Expr::literal(1.0); 3]] {
         let mut context = EvaluationContext::new(
             PeriodId::quarter(2025, 1).expect("quarter"),
-            &finstack_quant_core::dates::PeriodPlan::try_new(
+            &finstack_quant_core::dates::PeriodPlan::new(
                 finstack_quant_core::dates::PeriodCalendar::Gregorian,
                 Vec::new(),
             )

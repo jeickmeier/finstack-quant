@@ -22,7 +22,7 @@ use time::macros::date;
 fn b17_fixed_inflation_leg_compounds_one_per_annual_period() {
     let as_of = date!(2024 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (40.0, 1.0)])
@@ -61,7 +61,7 @@ fn b17_fixed_inflation_leg_compounds_one_per_annual_period() {
 fn fixed_inflation_leg_counts_a_stub_as_a_fraction_of_a_year() {
     let as_of = date!(2024 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (40.0, 1.0)])
@@ -126,7 +126,7 @@ fn monthly_cpi_has_the_same_reference_month_in_index_and_hybrid_sources() {
     let historical = MarketContext::new().insert_inflation_index(index);
     let hybrid = historical
         .clone()
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(date!(2024 - 11 - 01))
                 .day_count(DayCount::Act365F)
@@ -150,7 +150,7 @@ fn monthly_cpi_has_the_same_reference_month_in_index_and_hybrid_sources() {
 fn m20_historical_inflation_requires_an_observation() {
     let as_of = date!(2025 - 01 - 15);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (10.0, 1.0)])
@@ -161,7 +161,7 @@ fn m20_historical_inflation_requires_an_observation() {
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
@@ -291,7 +291,7 @@ fn b17_projected_inflation_uses_contract_month_interpolation_weights() {
             .expect("clock")
     };
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (5.0, 1.0)])
@@ -302,7 +302,7 @@ fn b17_projected_inflation_uses_contract_month_interpolation_weights() {
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             InflationCurve::builder("US-CPI")
                 .base_date(origin)
                 .day_count(DayCount::Act365F)

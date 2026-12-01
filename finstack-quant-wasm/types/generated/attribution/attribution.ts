@@ -2193,15 +2193,6 @@ export type ClosedUnitIntervalF64Wire = number;
  */
 export type CorrelationWire = number;
 /**
- * Controls where attribution repricing work spends parallelism.
- *
- * `Serial` is the default: typical standalone factor sets are small enough
- * that inner Rayon costs more than it saves. `Parallel` opts into Rayon for
- * independent factor repricings when the caller is not already parallelizing
- * an outer portfolio or batch loop.
- */
-export type ExecutionPolicy = "parallel" | "serial";
-/**
  * A single level in the credit factor hierarchy.
  *
  * Built-in variants (`Rating`, `Region`, `Sector`) have canonical tag keys.
@@ -2456,6 +2447,15 @@ export type VolModel =
         variance: number;
       };
     };
+/**
+ * Controls where attribution repricing work spends parallelism.
+ *
+ * `Serial` is the default: typical standalone factor sets are small enough
+ * that inner Rayon costs more than it saves. `Parallel` opts into Rayon for
+ * independent factor repricings when the caller is not already parallelizing
+ * an outer portfolio or batch loop.
+ */
+export type ExecutionPolicy = "parallel" | "serial";
 /**
  * Canonical tagged union of all supported instrument serde types.
  */
@@ -7371,7 +7371,7 @@ export interface FloatingRateSpec {
    * EURIBOR curve) and owns the quoted tenor. Projection is
    * `fwd.rate(reset_date)`, not a FRA-style average over
    * `[reset, reset + tenor]`. The builder and
-   * [`RateSpec::try_rate_for_period`](crate::builder::RateSpec::try_rate_for_period)
+   * [`RateSpec::rate_for_period`](crate::builder::RateSpec::rate_for_period)
    * reject schedules when it disagrees with the resolved curve's tenor by
    * more than 10%; the curve remains authoritative. Ignored for
    * overnight-compounded legs.
@@ -9433,11 +9433,48 @@ export interface AttributeFilter {
   tags?: string[];
 }
 /**
- * Optional configuration for attribution runs.
- *
- * Allows overriding default tolerances and metrics for attribution calculations.
+ * Complete specification for P&L attribution runs with instrument and market snapshots
  */
-export interface AttributionConfig {
+export interface AttributionEnvelope {
+  /**
+   * The attribution specification
+   */
+  attribution: AttributionSpec;
+  /**
+   * Schema version identifier (currently "finstack_quant.attribution/1")
+   */
+  schema: AttributionSchema;
+}
+/**
+ * Attribution specification for a single P&L attribution run.
+ *
+ * Contains all data needed to perform attribution: instrument, market snapshots,
+ * dates, and methodology.
+ */
+export interface AttributionSpec {
+  /**
+   * Valuation date at T₀
+   */
+  as_of_t0: DateWire;
+  /**
+   * Valuation date at T₁
+   */
+  as_of_t1: DateWire;
+  /**
+   * Detail/payload options for `credit_factor_detail`. Inert when
+   * `credit_factor_model` is `None`.
+   */
+  credit_factor_detail_options?: CreditFactorDetailOptions;
+  /**
+   * Optional calibrated credit factor model. When present (and the
+   * instrument has a recognizable issuer + credit-curve exposure), the
+   * returned `PnlAttribution` carries a `credit_factor_detail` field with
+   * generic / per-level / adder P&L additively decomposing
+   * `credit_curves_pnl`. Parallel and waterfall populate the detail via
+   * the reprice cascade; metrics-based and Taylor back-solve it after
+   * the linear decomposition.
+   */
+  credit_factor_model?: CreditFactorModel | null;
   /**
    * Controls whether attribution's per-factor repricings run in parallel.
    *
@@ -9447,10 +9484,34 @@ export interface AttributionConfig {
    */
   execution_policy?: ExecutionPolicy | null;
   /**
-   * Metrics to compute for metrics-based attribution (optional)
-   * If not provided, a default set will be used
+   * Option to compute all 36 cross-factor pairs when enabled
+   */
+  full_cross_attribution?: boolean;
+  /**
+   * Instrument payload to attribute, without its instrument envelope.
+   */
+  instrument: InstrumentJson;
+  /**
+   * Market context at T₀
+   */
+  market_t0: MarketContextState;
+  /**
+   * Market context at T₁
+   */
+  market_t1: MarketContextState;
+  /**
+   * Attribution methodology
+   */
+  method: AttributionMethod;
+  /**
+   * Metrics to compute for metrics-based attribution (optional).
+   * If not provided, a default set will be used.
    */
   metrics?: string[] | null;
+  /**
+   * Optional model parameters at T₀ (for attributing parameter changes)
+   */
+  model_params_t0?: ModelParamsSnapshot | null;
   /**
    * Rate bump size in basis points for sensitivities
    */
@@ -9492,78 +9553,6 @@ export interface AttributionConfig {
    * Percentage tolerance for residual validation (optional)
    */
   tolerance_pct?: number | null;
-}
-/**
- * Complete specification for P&L attribution runs with instrument and market snapshots
- */
-export interface AttributionEnvelope {
-  /**
-   * The attribution specification
-   */
-  attribution: AttributionSpec;
-  /**
-   * Schema version identifier (currently "finstack_quant.attribution/1")
-   */
-  schema: AttributionSchema;
-}
-/**
- * Attribution specification for a single P&L attribution run.
- *
- * Contains all data needed to perform attribution: instrument, market snapshots,
- * dates, and methodology.
- */
-export interface AttributionSpec {
-  /**
-   * Valuation date at T₀
-   */
-  as_of_t0: DateWire;
-  /**
-   * Valuation date at T₁
-   */
-  as_of_t1: DateWire;
-  /**
-   * Optional configuration overrides (defaults to FinstackConfig::default())
-   */
-  config?: AttributionConfig | null;
-  /**
-   * Detail/payload options for `credit_factor_detail`. Inert when
-   * `credit_factor_model` is `None`.
-   */
-  credit_factor_detail_options?: CreditFactorDetailOptions;
-  /**
-   * Optional calibrated credit factor model. When present (and the
-   * instrument has a recognizable issuer + credit-curve exposure), the
-   * returned `PnlAttribution` carries a `credit_factor_detail` field with
-   * generic / per-level / adder P&L additively decomposing
-   * `credit_curves_pnl`. Parallel and waterfall populate the detail via
-   * the reprice cascade; metrics-based and Taylor back-solve it after
-   * the linear decomposition.
-   */
-  credit_factor_model?: CreditFactorModel | null;
-  /**
-   * Option to compute all 36 cross-factor pairs when enabled
-   */
-  full_cross_attribution?: boolean;
-  /**
-   * Instrument payload to attribute, without its instrument envelope.
-   */
-  instrument: InstrumentJson;
-  /**
-   * Market context at T₀
-   */
-  market_t0: MarketContextState;
-  /**
-   * Market context at T₁
-   */
-  market_t1: MarketContextState;
-  /**
-   * Attribution methodology
-   */
-  method: AttributionMethod;
-  /**
-   * Optional model parameters at T₀ (for attributing parameter changes)
-   */
-  model_params_t0?: ModelParamsSnapshot | null;
 }
 /**
  * Options controlling the credit-factor detail emitted by attribution.
@@ -20415,10 +20404,6 @@ export interface AttributionInputs {
    */
   as_of_t1: DateWire;
   /**
-   * Optional configuration overrides (defaults to FinstackConfig::default())
-   */
-  config?: AttributionConfig | null;
-  /**
    * Detail/payload options for `credit_factor_detail`. Inert when
    * `credit_factor_model` is `None`.
    */
@@ -20433,6 +20418,14 @@ export interface AttributionInputs {
    * the linear decomposition.
    */
   credit_factor_model?: CreditFactorModel | null;
+  /**
+   * Controls whether attribution's per-factor repricings run in parallel.
+   *
+   * Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
+   * [`ExecutionPolicy::Parallel`] only when the caller is not already
+   * parallelizing an outer portfolio or batch loop.
+   */
+  execution_policy?: ExecutionPolicy | null;
   /**
    * Option to compute all 36 cross-factor pairs when enabled
    */
@@ -20450,9 +20443,55 @@ export interface AttributionInputs {
    */
   method: AttributionMethod;
   /**
+   * Metrics to compute for metrics-based attribution (optional).
+   * If not provided, a default set will be used.
+   */
+  metrics?: string[] | null;
+  /**
    * Optional model parameters at T₀ (for attributing parameter changes)
    */
   model_params_t0?: ModelParamsSnapshot | null;
+  /**
+   * Rate bump size in basis points for sensitivities
+   */
+  rate_bump_bp?: number | null;
+  /**
+   * Rounding scale override (number of decimal places)
+   */
+  rounding_scale?: number | null;
+  /**
+   * Strict validation mode. When omitted, official spec/execution reports
+   * default to `true` so factor pricing errors fail closed instead of
+   * being zeroed into residual. Set to `false` only for diagnostic runs
+   * that must complete with a soft-failed factor.
+   */
+  strict_validation?: boolean | null;
+  /**
+   * Optional reporting currency for the attribution output.
+   *
+   * When supplied and different from the instrument's native pricing
+   * currency, the per-instrument attribution is computed in native
+   * currency and then translated to `target_currency` via
+   * [`crate::translate_to_target_currency`]. The translation:
+   *
+   * - converts every aggregate factor amount at `market_t1`'s FX,
+   * - emits a new `fx_translation_pnl` field that captures the FX move
+   *   applied to the opening position (`val_t0 × ΔFX`),
+   * - stamps `meta.fx_policy.target_currency` so downstream consumers know the
+   *   report is in a non-native currency.
+   *
+   * When `None` (the default), the attribution stays in
+   * `val_t1.currency()`.
+   */
+  target_currency?: Currency | null;
+  /**
+   * Absolute tolerance for residual validation (optional)
+   */
+  tolerance_abs?: number | null;
+  /**
+   * Percentage tolerance for residual validation (optional)
+   */
+  tolerance_pct?: number | null;
 }
 /**
  * Attribution metadata.
@@ -20595,10 +20634,6 @@ export interface AttributionOptions {
    */
   as_of_t1: DateWire;
   /**
-   * Optional configuration overrides (defaults to FinstackConfig::default())
-   */
-  config?: AttributionConfig | null;
-  /**
    * Detail/payload options for `credit_factor_detail`. Inert when
    * `credit_factor_model` is `None`.
    */
@@ -20614,6 +20649,14 @@ export interface AttributionOptions {
    */
   credit_factor_model?: CreditFactorModel | null;
   /**
+   * Controls whether attribution's per-factor repricings run in parallel.
+   *
+   * Defaults to [`ExecutionPolicy::Serial`] when omitted. Opt into
+   * [`ExecutionPolicy::Parallel`] only when the caller is not already
+   * parallelizing an outer portfolio or batch loop.
+   */
+  execution_policy?: ExecutionPolicy | null;
+  /**
    * Option to compute all 36 cross-factor pairs when enabled
    */
   full_cross_attribution?: boolean;
@@ -20622,9 +20665,55 @@ export interface AttributionOptions {
    */
   method: AttributionMethod;
   /**
+   * Metrics to compute for metrics-based attribution (optional).
+   * If not provided, a default set will be used.
+   */
+  metrics?: string[] | null;
+  /**
    * Optional model parameters at T₀ (for attributing parameter changes)
    */
   model_params_t0?: ModelParamsSnapshot | null;
+  /**
+   * Rate bump size in basis points for sensitivities
+   */
+  rate_bump_bp?: number | null;
+  /**
+   * Rounding scale override (number of decimal places)
+   */
+  rounding_scale?: number | null;
+  /**
+   * Strict validation mode. When omitted, official spec/execution reports
+   * default to `true` so factor pricing errors fail closed instead of
+   * being zeroed into residual. Set to `false` only for diagnostic runs
+   * that must complete with a soft-failed factor.
+   */
+  strict_validation?: boolean | null;
+  /**
+   * Optional reporting currency for the attribution output.
+   *
+   * When supplied and different from the instrument's native pricing
+   * currency, the per-instrument attribution is computed in native
+   * currency and then translated to `target_currency` via
+   * [`crate::translate_to_target_currency`]. The translation:
+   *
+   * - converts every aggregate factor amount at `market_t1`'s FX,
+   * - emits a new `fx_translation_pnl` field that captures the FX move
+   *   applied to the opening position (`val_t0 × ΔFX`),
+   * - stamps `meta.fx_policy.target_currency` so downstream consumers know the
+   *   report is in a non-native currency.
+   *
+   * When `None` (the default), the attribution stays in
+   * `val_t1.currency()`.
+   */
+  target_currency?: Currency | null;
+  /**
+   * Absolute tolerance for residual validation (optional)
+   */
+  tolerance_abs?: number | null;
+  /**
+   * Percentage tolerance for residual validation (optional)
+   */
+  tolerance_pct?: number | null;
 }
 /**
  * Complete attribution result with P&L attribution and metadata.

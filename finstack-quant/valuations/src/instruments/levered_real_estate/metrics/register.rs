@@ -4,7 +4,9 @@ use super::super::{LeveredRealEstateEquity, levered_pricer};
 use crate::instruments::Instrument;
 use crate::metrics::sensitivities::bump_config;
 use crate::metrics::sensitivities::{RfComponentDv01Calculator, RfComponentPriced};
-use crate::metrics::{MetricCalculator, MetricContext, MetricRegistry, MetricRegistryError};
+use crate::metrics::{
+    DuplicateMetricRegistration, MetricCalculator, MetricContext, MetricRegistry,
+};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_equity::real_estate::metrics::{
@@ -55,7 +57,7 @@ impl MetricCalculator for LeveredCapRate01Calculator {
 /// Register levered real estate equity metrics with the registry.
 pub(crate) fn register_levered_real_estate_metrics(
     registry: &mut MetricRegistry,
-) -> std::result::Result<(), MetricRegistryError> {
+) -> std::result::Result<(), DuplicateMetricRegistration> {
     use crate::pricer::InstrumentType;
 
     crate::register_metrics! {

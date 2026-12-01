@@ -567,8 +567,8 @@ pub(crate) struct PerNameDefaultEngine {
     rng: PhiloxRng,
     /// `true` ⇒ second member of an antithetic pair; negate idiosyncratic draws.
     antithetic: bool,
-    /// Shared canonical recovery distribution.
-    recovery_model: Arc<dyn RecoveryModel>,
+    /// Canonical recovery distribution.
+    recovery_model: RecoveryModel,
 }
 
 impl PerNameDefaultEngine {
@@ -577,7 +577,7 @@ impl PerNameDefaultEngine {
         simulator: Arc<PerNameCopulaDefault>,
         granularity: PoolGranularity,
         rng: PhiloxRng,
-        recovery_model: Arc<dyn RecoveryModel>,
+        recovery_model: RecoveryModel,
     ) -> Self {
         Self {
             simulator,
@@ -597,7 +597,7 @@ impl PerNameDefaultEngine {
         simulator: Arc<PerNameCopulaDefault>,
         granularity: PoolGranularity,
         rng: PhiloxRng,
-        recovery_model: Arc<dyn RecoveryModel>,
+        recovery_model: RecoveryModel,
     ) -> Self {
         Self {
             simulator,
@@ -863,12 +863,10 @@ mod recovery_tests {
             },
         ] {
             let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.3).expect("copula"));
-            let recovery: Arc<dyn RecoveryModel> = Arc::from(
-                RecoverySpec::market_correlated(0.4, 0.25, 0.4)
-                    .expect("spec")
-                    .build()
-                    .expect("model"),
-            );
+            let recovery = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
+                .expect("spec")
+                .build()
+                .expect("model");
             for z in [-1.0, 0.0, 1.0] {
                 let mut reference_rng = PhiloxRng::new(1921);
                 let probability = simulator
@@ -880,7 +878,7 @@ mod recovery_tests {
                     Arc::clone(&simulator),
                     PoolGranularity::PerName,
                     PhiloxRng::new(1921),
-                    Arc::clone(&recovery),
+                    recovery,
                 );
                 let n = 200_000;
                 let mut defaults = Vec::new();
@@ -913,19 +911,19 @@ mod recovery_tests {
             RecoverySpec::market_correlated(0.4, 0.25, 1.0).expect("spec"),
             RecoverySpec::market_correlated(0.0, 0.25, 0.4).expect("spec"),
         ] {
-            let model: Arc<dyn RecoveryModel> = Arc::from(spec.build().expect("model"));
+            let model = spec.build().expect("model");
             let mut rng = PhiloxRng::new(1921);
             let mut ordinary = PerNameDefaultEngine::new(
                 Arc::clone(&simulator),
                 PoolGranularity::PerName,
                 rng.clone(),
-                Arc::clone(&model),
+                model,
             );
             let mut antithetic = PerNameDefaultEngine::new_antithetic(
                 Arc::clone(&simulator),
                 PoolGranularity::PerName,
                 rng.clone(),
-                Arc::clone(&model),
+                model,
             );
             for _ in 0..20 {
                 let eps = if model.has_idiosyncratic_dispersion() {

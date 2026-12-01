@@ -9,7 +9,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 /// Registers all IRS metrics into a provided registry.
 pub(crate) fn register_irs_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
-) -> std::result::Result<(), finstack_quant_valuations_core::metrics::MetricRegistryError> {
+) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use finstack_quant_valuations_core::pricer::InstrumentType;
     finstack_quant_valuations_core::register_metrics! {
         registry: registry,

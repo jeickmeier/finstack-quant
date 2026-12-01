@@ -58,7 +58,7 @@ fn test_commitment_fee_proportional_to_undrawn() {
 
     let disc_curve = flat_discount_curve(0.03, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act

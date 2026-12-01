@@ -334,9 +334,9 @@ mod tests {
         let hazard_zero = build_flat_hazard("USD-CREDIT", issue, 0.0, 0.4);
 
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard_zero)
+            .insert(hazard_zero)
             .expect("insert market curve");
 
         let pv_rf =
@@ -387,9 +387,9 @@ mod tests {
         let disc = build_flat_discount(issue);
         let hazard_zero = build_flat_hazard("USD-CREDIT", issue, 0.0, 0.4);
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard_zero)
+            .insert(hazard_zero)
             .expect("insert market curve");
 
         // The unified settlement convention excludes the on-`as_of` coupon
@@ -424,7 +424,7 @@ mod tests {
 
         let bond = build_test_bond(issue, maturity);
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve");
 
         let err = price(&bond, &market, issue)
@@ -451,9 +451,9 @@ mod tests {
             puts: Vec::new(),
         });
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
             .expect("insert market curve");
 
         let err = price_raw(&callable, &market, issue)
@@ -487,7 +487,7 @@ mod tests {
         let (kappa_key, sigma_key) =
             finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
         let discount_only = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
             .insert_price(
                 kappa_key.as_str(),
@@ -500,9 +500,9 @@ mod tests {
                     .expect("valid scalar"),
             );
         let credit_market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
             .expect("insert market curve");
         let registry = crate::FIXED_INCOME.pricers();
         let options = finstack_quant_valuations_core::instruments::PricingOptions::default();
@@ -623,9 +623,9 @@ mod tests {
         });
 
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
             .expect("insert market curve");
         let registry = crate::FIXED_INCOME.pricers();
         let price = |bond: &Bond| {
@@ -685,9 +685,9 @@ mod tests {
         bond.instrument_pricing_overrides.model_config.mc_paths = Some(8);
         bond.instrument_pricing_overrides.model_config.tree_steps = Some(4);
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
             .expect("insert market curve");
 
         let result = crate::FIXED_INCOME
@@ -741,9 +741,9 @@ mod tests {
         bond.instrument_pricing_overrides.model_config.tree_steps = Some(4);
         bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0025);
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
             .expect("insert market curve");
 
         let result = crate::FIXED_INCOME
@@ -816,7 +816,7 @@ mod tests {
             .market_quotes
             .quoted_dirty_price_currency = Some(1_000_000.0);
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve");
         let registry = crate::FIXED_INCOME.pricers();
 
@@ -862,14 +862,14 @@ mod tests {
         let hazard_high = build_flat_hazard("USD-CREDIT", issue, 0.05, 0.4);
 
         let market_low = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(hazard_low)
+            .insert(hazard_low)
             .expect("insert market curve");
         let market_high = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(hazard_high)
+            .insert(hazard_high)
             .expect("insert market curve");
 
         let pv_low = price(&bond, &market_low, issue).expect("Low hazard price succeeds");
@@ -893,14 +893,14 @@ mod tests {
         let hazard_high_recovery = build_flat_hazard("USD-CREDIT", issue, 0.03, 1.0);
 
         let market_low_r = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(hazard_low_recovery)
+            .insert(hazard_low_recovery)
             .expect("insert market curve");
         let market_high_r = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(hazard_high_recovery)
+            .insert(hazard_high_recovery)
             .expect("insert market curve");
 
         let pv_low_r =
@@ -925,9 +925,9 @@ mod tests {
 
         let bond = build_test_bond(issue, maturity);
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4))
             .expect("insert market curve");
 
         // Use a simple clean price quote; the quote engine should handle bonds
@@ -964,9 +964,9 @@ mod tests {
         let hazard_zero = build_flat_hazard("USD-CREDIT", issue, 0.0, 0.4);
 
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard_zero)
+            .insert(hazard_zero)
             .expect("insert market curve");
 
         let pv_rf =
@@ -995,9 +995,9 @@ mod tests {
         let lambda = 0.05;
         let recovery = 0.4;
         let market = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, lambda, recovery))
+            .insert(build_flat_hazard("USD-CREDIT", issue, lambda, recovery))
             .expect("insert market curve");
 
         let pv_cash = price(&cash_bond, &market, issue).expect("Cash bond price succeeds");
@@ -1005,9 +1005,9 @@ mod tests {
 
         // With zero recovery, isolate the alive-leg difference.
         let market_no_rec = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, lambda, 0.0))
+            .insert(build_flat_hazard("USD-CREDIT", issue, lambda, 0.0))
             .expect("insert market curve");
 
         let pv_cash_norec =
@@ -1038,14 +1038,14 @@ mod tests {
         let bond = build_pik_bond(issue, maturity);
 
         let market_low = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.01, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.01, 0.4))
             .expect("insert market curve");
         let market_high = MarketContext::new()
-            .try_insert(build_flat_discount(issue))
+            .insert(build_flat_discount(issue))
             .expect("insert market curve")
-            .try_insert(build_flat_hazard("USD-CREDIT", issue, 0.05, 0.4))
+            .insert(build_flat_hazard("USD-CREDIT", issue, 0.05, 0.4))
             .expect("insert market curve");
 
         let pv_low = price(&bond, &market_low, issue).expect("Low hazard price succeeds");
@@ -1089,9 +1089,9 @@ mod tests {
         // lambda = 10/year, FlatForward extrapolation. S(80y) = exp(-800) = 0.
         let hazard = build_flat_hazard("USD-CREDIT", issue, 10.0, 0.4);
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(hazard)
+            .insert(hazard)
             .expect("insert market curve");
 
         let result = price(&bond, &market, as_of);

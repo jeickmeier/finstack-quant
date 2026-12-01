@@ -148,13 +148,6 @@ is anchored to the **original** breach date, and metric recovery on or before
 that deadline marks the episode cured rather than opening a new one. Inactive
 and waived tests are not recovery evidence. Cure terms and consequences are
 captured from the effective specification, including window-only covenants.
-
-`apply_consequences(&mut instrument, &breaches, as_of)` resolves snapshots to
-current history and acts only on uncured breaches after their cure deadline.
-Each successful action is recorded individually, so retries resume at the first
-unfinished action. The target implements `InstrumentMutator + Clone`: each
-action is committed from a clone only after success. Unsupported collateral
-requirements remain outstanding instead of being reported as applied.
 `CovenantConsequence` variants:
 
 | Variant | Payload |
@@ -218,13 +211,11 @@ or a leverage ratio on negative EBITDA.
 
 ## JSON surface
 
-`json` is the serde-first boundary used by the language bindings:
-`evaluate_engine`, the validators (`validate_covenant_spec_json`,
-`validate_covenant_report_json`, `validate_covenant_engine_json`).
-
-Inbound JSON denies unknown fields and runs domain validation on top of the
-schema: non-negative cure periods, finite thresholds, valid waiver dates,
-non-overlapping windows, and valid threshold schedules.
+Inbound JSON deserializes directly into [`CovenantSpec`], [`CovenantReport`],
+and [`CovenantEngine`] (`#[serde(deny_unknown_fields)]`) and validates domain
+invariants through `validate()` / `from_json`: non-negative cure periods,
+finite thresholds, valid waiver dates, non-overlapping windows, and valid
+threshold schedules.
 
 ## Conventions
 
@@ -263,13 +254,11 @@ non-overlapping windows, and valid threshold schedules.
   (`CovenantTemplate.lbo_standard(...)` and the other variants) and
   `covenant_template`;
   DataFrame-backed `forecast_covenant` / `forecast_breaches` with
-  `CovenantForecastConfig`, `CovenantForecast`, `FutureBreach`; plus the JSON
-  surface (`evaluate_engine` and the three `validate_covenant_*_json`
-  functions).
+  `CovenantForecastConfig`, `CovenantForecast`, `FutureBreach`.
 - **WASM** — `covenants` namespace in
-  `finstack-quant-wasm/exports/covenants.js`: `evaluateEngine`, the
-  `validate*Json` validators, and `covenantTemplate` over a `CovenantTemplate`
-  object.
+  `finstack-quant-wasm/exports/covenants.js`: `CovenantEngine` (`fromJson`,
+  `evaluate`, `toJson`), forecasting, and `covenantTemplate` over a
+  `CovenantTemplate` object.
 
 ## Verification
 

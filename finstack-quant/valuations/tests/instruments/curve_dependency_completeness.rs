@@ -61,13 +61,13 @@ fn build_minimal_market(disc_ids: &[&str], hazard_ids: &[&str]) -> MarketContext
 
     for &id in disc_ids {
         market = market
-            .try_insert(build_discount_curve(id, 0.04))
+            .insert(build_discount_curve(id, 0.04))
             .expect("insert market curve");
     }
 
     for &id in hazard_ids {
         market = market
-            .try_insert(build_hazard_curve(id, 0.02))
+            .insert(build_hazard_curve(id, 0.02))
             .expect("insert market curve");
     }
 

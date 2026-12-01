@@ -156,9 +156,9 @@ mod inflation_swap_inflation01_tests {
             .build()
             .expect("inflation curve");
         MarketContext::new()
-            .try_insert(discount)
+            .insert(discount)
             .expect("insert market curve")
-            .try_insert(inflation)
+            .insert(inflation)
             .expect("insert market curve")
             .insert_inflation_index(
                 finstack_quant_valuations_test_support::inflation::simple_index(

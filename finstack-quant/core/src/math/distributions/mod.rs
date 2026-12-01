@@ -44,12 +44,11 @@
 //! ```
 //! use finstack_quant_core::math::distributions::sample_beta;
 //! use finstack_quant_core::math::random::Pcg64Rng;
-//! use finstack_quant_core::math::random::RandomNumberGenerator;
 //!
 //! let mut rng = Pcg64Rng::new(42, 0);
 //!
 //! // Recovery rate ~ Beta(4, 2), peaked around 65%
-//! let recovery = sample_beta(&mut rng as &mut dyn RandomNumberGenerator, 4.0, 2.0)?;
+//! let recovery = sample_beta(&mut rng, 4.0, 2.0)?;
 //! assert!((0.0..=1.0).contains(&recovery));
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```

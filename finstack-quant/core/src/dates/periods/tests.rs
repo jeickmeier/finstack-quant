@@ -915,7 +915,7 @@ fn canonical_plans_are_nonempty_exact_and_contiguous() {
     fiscal.validate_canonical().expect("fiscal plan");
 
     let plan = build_periods("2025Q1..Q4", None).expect("range");
-    let rebuilt = |periods: Vec<Period>| PeriodPlan::try_new(plan.get_calendar(), periods);
+    let rebuilt = |periods: Vec<Period>| PeriodPlan::new(plan.get_calendar(), periods);
 
     let empty = rebuilt(Vec::new())
         .expect("an empty plan constructs")
@@ -960,14 +960,14 @@ fn daily_plan_rejects_a_duplicate_substituted_for_january_second() {
     assert!(serde_json::from_value::<PeriodPlan>(wire).is_err());
     let mut rows = plan.to_vec();
     rows.remove(1);
-    let sparse = PeriodPlan::try_new(plan.get_calendar(), rows).unwrap();
+    let sparse = PeriodPlan::new(plan.get_calendar(), rows).unwrap();
     let target = plan.last().unwrap().id;
     let window = super::ltm_window(target, &sparse).unwrap();
     assert_eq!((window.missing, window.slots.len()), (1, 364));
     let mut rows = plan.to_vec();
     rows.swap(0, 1);
-    assert!(PeriodPlan::try_new(plan.get_calendar(), rows).is_err());
+    assert!(PeriodPlan::new(plan.get_calendar(), rows).is_err());
     let mut rows = plan.to_vec();
     rows[1].end = rows[1].start;
-    assert!(PeriodPlan::try_new(plan.get_calendar(), rows).is_err());
+    assert!(PeriodPlan::new(plan.get_calendar(), rows).is_err());
 }

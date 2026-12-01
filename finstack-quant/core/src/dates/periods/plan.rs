@@ -177,7 +177,7 @@ impl TryFrom<PeriodPlanWire> for PeriodPlan {
     type Error = crate::Error;
 
     fn try_from(wire: PeriodPlanWire) -> crate::Result<Self> {
-        Self::try_new(wire.calendar, wire.periods)
+        Self::new(wire.calendar, wire.periods)
     }
 }
 
@@ -195,7 +195,7 @@ impl PeriodPlan {
     ///
     /// Returns `Error::Validation` when a period's identifier does not belong
     /// to `calendar`.
-    pub fn try_new(calendar: PeriodCalendar, periods: Vec<Period>) -> crate::Result<Self> {
+    pub fn new(calendar: PeriodCalendar, periods: Vec<Period>) -> crate::Result<Self> {
         if let Some(period) = periods
             .iter()
             .find(|period| period.id.is_fiscal() != calendar.is_fiscal())
@@ -261,7 +261,7 @@ impl PeriodPlan {
     ///
     /// let mut periods = plan.to_vec();
     /// periods.remove(1);
-    /// let gap = PeriodPlan::try_new(plan.get_calendar(), periods)?;
+    /// let gap = PeriodPlan::new(plan.get_calendar(), periods)?;
     /// assert!(gap.validate_canonical().is_err());
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```

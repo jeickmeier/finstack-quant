@@ -71,7 +71,7 @@ fn build_market(vol: f64) -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
         .insert_surface(surface)
         .insert_price(

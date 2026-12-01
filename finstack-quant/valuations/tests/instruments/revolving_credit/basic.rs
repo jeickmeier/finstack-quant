@@ -64,7 +64,7 @@ fn test_revolving_credit_basic_pricing() {
 
     let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = facility.value(&market, val_date).unwrap();
@@ -124,7 +124,7 @@ fn test_revolving_credit_with_draws_and_repayments() {
 
     let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let pv = facility.value(&market, val_date).unwrap();
@@ -165,7 +165,7 @@ fn test_revolving_credit_utilization_metrics() {
 
     let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Test utilization rate metric
@@ -229,7 +229,7 @@ fn test_revolving_credit_standard_metrics() {
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
 
     let source = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
     let hazard_curve = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source,
@@ -239,9 +239,7 @@ fn test_revolving_credit_standard_metrics() {
         "USD-OIS",
     )
     .expect("hazard calibration should succeed");
-    let market = source
-        .try_insert(hazard_curve)
-        .expect("insert market curve");
+    let market = source.insert(hazard_curve).expect("insert market curve");
 
     // Test rate, canonical par-spread, and time-decay metrics.
     let result = facility
@@ -328,7 +326,7 @@ fn test_revolving_credit_cs01_z_spread_fallback_without_credit_curve() {
 
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let result = facility
@@ -401,7 +399,7 @@ fn test_revolving_credit_cs01_stochastic_without_credit_curve_errors() {
 
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let err = facility
@@ -444,7 +442,7 @@ fn test_revolving_credit_bucketed_dv01() {
 
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Test bucketed DV01
@@ -527,9 +525,9 @@ fn test_term_forward_with_floor() {
     let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
 
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve")
-        .try_insert(fwd_curve)
+        .insert(fwd_curve)
         .expect("insert market curve")
         .insert_series(
             ScalarTimeSeries::new(
@@ -734,10 +732,8 @@ fn test_deterministic_with_credit_risk() {
         .unwrap();
 
     let mut market = MarketContext::new();
-    market = market.try_insert(disc_curve).expect("insert market curve");
-    market = market
-        .try_insert(hazard_curve)
-        .expect("insert market curve");
+    market = market.insert(disc_curve).expect("insert market curve");
+    market = market.insert(hazard_curve).expect("insert market curve");
 
     // Price both facilities
     let npv_risky = facility_risky.value(&market, val_date).unwrap();
@@ -862,10 +858,8 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .unwrap();
 
     let mut market = MarketContext::new();
-    market = market.try_insert(disc_curve).expect("insert market curve");
-    market = market
-        .try_insert(hazard_curve)
-        .expect("insert market curve");
+    market = market.insert(disc_curve).expect("insert market curve");
+    market = market.insert(hazard_curve).expect("insert market curve");
 
     // Price both facilities
     let npv_det = facility_det.value(&market, val_date).unwrap();

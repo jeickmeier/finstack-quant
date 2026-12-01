@@ -125,13 +125,19 @@ finstack_quant_valuations_core::validate_on_deserialize!(
     PeFundWaterfallSpec::validate
 );
 
-impl PeFundWaterfallSpec {
-    /// Create a new waterfall specification builder.
-    #[must_use]
-    pub fn builder() -> WaterfallSpecBuilder {
-        WaterfallSpecBuilder::default()
+impl Default for PeFundWaterfallSpec {
+    fn default() -> Self {
+        Self {
+            style: WaterfallStyle::default(),
+            tranches: SmallVec::new(),
+            clawback: None,
+            day_count: default_day_count(),
+            catch_up_mode: CatchUpMode::default(),
+        }
     }
+}
 
+impl PeFundWaterfallSpec {
     /// Validate the waterfall specification.
     ///
     /// # Errors
@@ -209,130 +215,5 @@ impl PeFundWaterfallSpec {
         }
 
         Ok(())
-    }
-}
-
-/// Builder for waterfall specifications.
-pub struct WaterfallSpecBuilder {
-    style: WaterfallStyle,
-    tranches: SmallVec<[PeFundWaterfallTranche; 8]>,
-    clawback: Option<ClawbackSpec>,
-    day_count: DayCount,
-    catch_up_mode: CatchUpMode,
-}
-
-impl Default for WaterfallSpecBuilder {
-    fn default() -> Self {
-        Self {
-            style: WaterfallStyle::default(),
-            tranches: SmallVec::new(),
-            clawback: None,
-            day_count: default_day_count(),
-            catch_up_mode: CatchUpMode::default(),
-        }
-    }
-}
-
-impl WaterfallSpecBuilder {
-    /// style.
-    pub fn style(mut self, style: WaterfallStyle) -> Self {
-        self.style = style;
-        self
-    }
-
-    /// Set the IRR / hurdle-compounding day count.
-    ///
-    /// # Arguments
-    ///
-    /// * `day_count` - Day count for LP IRR year fractions and hurdle
-    ///   compounding (default Act/365F).
-    pub fn day_count(mut self, day_count: DayCount) -> Self {
-        self.day_count = day_count;
-        self
-    }
-
-    /// Set the catch-up mode.
-    ///
-    /// # Arguments
-    ///
-    /// * `mode` - Full (GP takes 100% of catch-up dollars) or partial (GP
-    ///   takes the tranche's `gp_share`).
-    pub fn catch_up_mode(mut self, mode: CatchUpMode) -> Self {
-        self.catch_up_mode = mode;
-        self
-    }
-
-    /// return of capital.
-    pub fn return_of_capital(mut self) -> Self {
-        self.tranches.push(PeFundWaterfallTranche::ReturnOfCapital);
-        self
-    }
-
-    /// Append a preferred-return tranche.
-    ///
-    /// # Arguments
-    ///
-    /// * `irr` - Annual preferred-return hurdle as a decimal rate (`0.08` =
-    ///   8%), compounded per the spec's `day_count` day count. Must be finite;
-    ///   `build()` rejects non-finite rates.
-    pub fn preferred_irr(mut self, irr: f64) -> Self {
-        self.tranches
-            .push(PeFundWaterfallTranche::PreferredIrr { hurdle_irr: irr });
-        self
-    }
-
-    /// Append a GP catch-up tranche.
-    ///
-    /// # Arguments
-    ///
-    /// * `gp_share` - GP share of each catch-up dollar as a decimal in
-    ///   `[0, 1]` (see [`PeFundWaterfallTranche::CatchUp`] for mode-dependent semantics);
-    ///   `build()` rejects values outside that range.
-    pub fn catch_up(mut self, gp_share: f64) -> Self {
-        self.tranches
-            .push(PeFundWaterfallTranche::CatchUp { gp_share });
-        self
-    }
-
-    /// Append a promote tier with an IRR hurdle and LP/GP split.
-    ///
-    /// See [`PeFundWaterfallTranche::PromoteTier`] for the hard-hurdle gating semantics:
-    /// the LP is paid at 100% until `hurdle_irr` is reached, then cash
-    /// splits `lp_share`/`gp_share`.
-    ///
-    /// # Arguments
-    ///
-    /// * `hurdle_irr` - Annual IRR hurdle as a decimal rate (`0.12` = 12%)
-    ///   the LP must reach before the split activates. Must be finite.
-    /// * `lp_share` - LP share of each split dollar, in `[0, 1]`; must sum
-    ///   to 1 with `gp_share`.
-    /// * `gp_share` - GP share of each split dollar, in `[0, 1]`; must sum
-    ///   to 1 with `lp_share`.
-    pub fn promote_tier(mut self, hurdle_irr: f64, lp_share: f64, gp_share: f64) -> Self {
-        self.tranches.push(PeFundWaterfallTranche::PromoteTier {
-            hurdle_irr,
-            lp_share,
-            gp_share,
-        });
-        self
-    }
-
-    /// clawback.
-    pub fn clawback(mut self, spec: ClawbackSpec) -> Self {
-        self.clawback = Some(spec);
-        self
-    }
-
-    /// build.
-    pub fn build(self) -> finstack_quant_core::Result<PeFundWaterfallSpec> {
-        let spec = PeFundWaterfallSpec {
-            style: self.style,
-            tranches: self.tranches,
-            clawback: self.clawback,
-            day_count: self.day_count,
-            catch_up_mode: self.catch_up_mode,
-        };
-        spec.validate()?;
-        Ok(spec)
     }
 }

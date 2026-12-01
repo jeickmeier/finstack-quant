@@ -45,7 +45,7 @@ fn test_ytm_par_loan() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -112,7 +112,7 @@ fn test_ytm_discount_loan() {
 
     let disc_curve = flat_discount_curve(0.06, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     // Act
@@ -161,7 +161,7 @@ fn test_ytm_uses_quoted_clean_price_pct_when_present() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let base = loan
@@ -239,7 +239,7 @@ fn test_ytm_quoted_price_applies_to_outstanding_not_commitment() {
 
     let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let result = loan
@@ -342,9 +342,9 @@ fn test_ytm_current_period_coupon_uses_fixing() {
         )
         .unwrap();
         MarketContext::new()
-            .try_insert(disc_curve)
+            .insert(disc_curve)
             .expect("insert market curve")
-            .try_insert(fwd_curve)
+            .insert(fwd_curve)
             .expect("insert market curve")
             .insert_series(fixings)
     };

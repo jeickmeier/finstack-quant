@@ -886,20 +886,9 @@ impl SimmSensitivities {
                 other.base_currency, self.base_currency
             )));
         }
-        self.merge_unchecked(other);
-        Ok(())
-    }
-
-    /// Merge another set of sensitivities without checking its base currency.
-    ///
-    /// For callers that have already expressed both sets in one currency.
-    ///
-    /// # Arguments
-    ///
-    /// * `other` - Sensitivities whose raw amounts are added into `self`.
-    pub fn merge_unchecked(&mut self, other: &SimmSensitivities) {
         amount_maps!(merge self, other);
         self.curvature.extend(other.curvature.iter().cloned());
+        Ok(())
     }
 
     /// Return a copy of these sensitivities re-expressed in `target_currency`.

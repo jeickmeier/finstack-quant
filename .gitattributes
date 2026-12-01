@@ -7,6 +7,9 @@
 # Rust-generated JSON Schemas, reference data and contract fixtures
 finstack-quant/*/schemas/** linguist-generated=true
 finstack-quant/core/src/generated/** linguist-generated=true
+finstack-quant/margin/src/registry/generated_defaults.rs linguist-generated=true
+finstack-quant/models/src/monte_carlo/generated_defaults.rs linguist-generated=true
+finstack-quant/statements-analytics/src/analysis/ecl/generated_defaults.rs linguist-generated=true
 finstack-quant/valuations/tests/instruments/json_examples/** linguist-generated=true
 finstack-quant/valuations/tests/data/registry_snapshot.json linguist-generated=true
 

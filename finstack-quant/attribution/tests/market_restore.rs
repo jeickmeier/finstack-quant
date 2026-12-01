@@ -270,10 +270,10 @@ fn base_correlation_curve(corr_7pct: f64) -> BaseCorrelationCurve {
 fn waterfall_price_curve_pnl_lands_in_market_scalars_not_residual() {
     let instrument = RestoreTestInstrument::build("WTI-FWD-1", Kind::PriceCurve);
     let market_t0 = MarketContext::new()
-        .try_insert(price_curve(3.00))
+        .insert(price_curve(3.00))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(price_curve(3.30))
+        .insert(price_curve(3.30))
         .expect("insert market curve");
     let config = FinstackConfig::default();
 
@@ -317,10 +317,10 @@ fn waterfall_price_curve_pnl_lands_in_market_scalars_not_residual() {
 fn parallel_price_curve_pnl_lands_in_market_scalars_not_residual() {
     let instrument = RestoreTestInstrument::build("WTI-FWD-2", Kind::PriceCurve);
     let market_t0 = MarketContext::new()
-        .try_insert(price_curve(3.00))
+        .insert(price_curve(3.00))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(price_curve(3.30))
+        .insert(price_curve(3.30))
         .expect("insert market curve");
     let config = FinstackConfig::default();
 
@@ -359,18 +359,18 @@ fn parallel_price_curve_pnl_lands_in_market_scalars_not_residual() {
 #[test]
 fn restore_market_moves_all_eight_curve_storage_families() {
     let market_t0 = MarketContext::new()
-        .try_insert(price_curve(3.00))
+        .insert(price_curve(3.00))
         .expect("insert market curve")
-        .try_insert(vol_index_curve(15.0))
+        .insert(vol_index_curve(15.0))
         .expect("insert market curve")
-        .try_insert(parametric_curve(0.045))
+        .insert(parametric_curve(0.045))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(price_curve(3.30))
+        .insert(price_curve(3.30))
         .expect("insert market curve")
-        .try_insert(vol_index_curve(19.0))
+        .insert(vol_index_curve(19.0))
         .expect("insert market curve")
-        .try_insert(parametric_curve(0.050))
+        .insert(parametric_curve(0.050))
         .expect("insert market curve");
 
     let snapshot_t1 = MarketSnapshot::extract(&market_t1, MarketRestoreFlags::all());
@@ -468,10 +468,10 @@ fn parallel_vol_cube_only_market_receives_vol_pnl() {
 fn waterfall_stamps_executed_factor_order_into_notes() {
     let instrument = RestoreTestInstrument::build("WTI-FWD-3", Kind::PriceCurve);
     let market_t0 = MarketContext::new()
-        .try_insert(price_curve(3.00))
+        .insert(price_curve(3.00))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(price_curve(3.30))
+        .insert(price_curve(3.30))
         .expect("insert market curve");
     let config = FinstackConfig::default();
 
@@ -516,14 +516,14 @@ fn waterfall_stamps_executed_factor_order_into_notes() {
 fn parallel_default_cross_pairs_include_rates_inflation() {
     let instrument = RestoreTestInstrument::build("LINKER-1", Kind::RatesInflation);
     let market_t0 = MarketContext::new()
-        .try_insert(forward_curve(0.02))
+        .insert(forward_curve(0.02))
         .expect("insert market curve")
-        .try_insert(inflation_curve(102.0))
+        .insert(inflation_curve(102.0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(forward_curve(0.03))
+        .insert(forward_curve(0.03))
         .expect("insert market curve")
-        .try_insert(inflation_curve(106.0))
+        .insert(inflation_curve(106.0))
         .expect("insert market curve");
     let config = FinstackConfig::default();
 
@@ -565,14 +565,14 @@ fn parallel_default_cross_pairs_include_rates_inflation() {
 fn parallel_default_cross_pairs_include_credit_correlations() {
     let instrument = RestoreTestInstrument::build("TRANCHE-1", Kind::CreditCorrelation);
     let market_t0 = MarketContext::new()
-        .try_insert(hazard_curve(0.005))
+        .insert(hazard_curve(0.005))
         .expect("insert market curve")
-        .try_insert(base_correlation_curve(0.40))
+        .insert(base_correlation_curve(0.40))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .try_insert(hazard_curve(0.008))
+        .insert(hazard_curve(0.008))
         .expect("insert market curve")
-        .try_insert(base_correlation_curve(0.50))
+        .insert(base_correlation_curve(0.50))
         .expect("insert market curve");
     let config = FinstackConfig::default();
 
@@ -611,34 +611,34 @@ fn parallel_default_cross_pairs_include_credit_correlations() {
 #[test]
 fn broad_snapshot_respects_narrow_restore_flags() {
     let opening = MarketContext::new()
-        .try_insert(price_curve(3.0))
+        .insert(price_curve(3.0))
         .expect("insert market curve")
-        .try_insert(vol_index_curve(15.0))
+        .insert(vol_index_curve(15.0))
         .expect("insert market curve")
-        .try_insert(parametric_curve(0.045))
+        .insert(parametric_curve(0.045))
         .expect("insert market curve")
-        .try_insert(forward_curve(0.04))
+        .insert(forward_curve(0.04))
         .expect("insert market curve")
-        .try_insert(hazard_curve(0.02))
+        .insert(hazard_curve(0.02))
         .expect("insert market curve")
-        .try_insert(inflation_curve(105.0))
+        .insert(inflation_curve(105.0))
         .expect("insert market curve")
-        .try_insert(base_correlation_curve(0.2))
+        .insert(base_correlation_curve(0.2))
         .expect("insert market curve");
     let closing = MarketContext::new()
-        .try_insert(price_curve(3.3))
+        .insert(price_curve(3.3))
         .expect("insert market curve")
-        .try_insert(vol_index_curve(19.0))
+        .insert(vol_index_curve(19.0))
         .expect("insert market curve")
-        .try_insert(parametric_curve(0.05))
+        .insert(parametric_curve(0.05))
         .expect("insert market curve")
-        .try_insert(forward_curve(0.05))
+        .insert(forward_curve(0.05))
         .expect("insert market curve")
-        .try_insert(hazard_curve(0.03))
+        .insert(hazard_curve(0.03))
         .expect("insert market curve")
-        .try_insert(inflation_curve(110.0))
+        .insert(inflation_curve(110.0))
         .expect("insert market curve")
-        .try_insert(base_correlation_curve(0.3))
+        .insert(base_correlation_curve(0.3))
         .expect("insert market curve");
     let snapshot = MarketSnapshot::extract(&opening, MarketRestoreFlags::all());
     for flag in [

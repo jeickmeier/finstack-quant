@@ -2,6 +2,7 @@
 
 use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
+use finstack_quant_core::validation::validate_tail_confidence;
 use finstack_quant_core::{Error, Result};
 
 use super::Performance;
@@ -9,7 +10,7 @@ use crate::drawdown::{
     deepest, max_drawdown_duration, mean_drawdown, mean_episode_drawdown, pain_index, ulcer_index,
     worst_episode_depths,
 };
-use crate::returns::{comp_total, validate_cash, validate_confidence};
+use crate::returns::{comp_total, validate_cash};
 use crate::risk_metrics::{self, CagrDayCount};
 
 const SUMMARY_METRICS: [&str; 22] = [
@@ -240,7 +241,7 @@ impl Performance {
     ///
     /// Rejects invalid confidence and unrepresentable requested estimates.
     pub fn value_at_risk(&self, confidence: f64) -> Result<Vec<f64>> {
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| risk_metrics::value_at_risk(self.active_returns(i), confidence))
     }
 
@@ -259,7 +260,7 @@ impl Performance {
     ///
     /// Rejects invalid confidence and unrepresentable requested tail averages.
     pub fn expected_shortfall(&self, confidence: f64) -> Result<Vec<f64>> {
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
             risk_metrics::expected_shortfall(self.active_returns(i), confidence)
         })
@@ -280,7 +281,7 @@ impl Performance {
     ///
     /// Rejects invalid confidence and numerical calculation failures.
     pub fn tail_ratio(&self, confidence: f64) -> Result<Vec<f64>> {
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| risk_metrics::tail_ratio(self.active_returns(i), confidence))
     }
 
@@ -448,7 +449,7 @@ impl Performance {
         confidence: f64,
         horizon_periods: Option<u64>,
     ) -> Result<Vec<f64>> {
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
             risk_metrics::parametric_var(self.active_returns(i), confidence, horizon_periods)
         })
@@ -476,7 +477,7 @@ impl Performance {
         confidence: f64,
         horizon_periods: Option<u64>,
     ) -> Result<Vec<f64>> {
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
             risk_metrics::cornish_fisher_var(self.active_returns(i), confidence, horizon_periods)
         })
@@ -630,7 +631,7 @@ impl Performance {
     ///
     /// Rejects invalid confidence and propagates requested-estimator failures.
     pub fn cdar(&self, confidence: f64) -> Result<Vec<f64>> {
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
             let mut path = self.active_drawdown_values(i).to_vec();
             if path.is_empty() {
@@ -662,7 +663,7 @@ impl Performance {
     /// numerical failures without substituting another tail model.
     pub fn modified_sharpe(&self, risk_free_rate: f64, confidence: f64) -> Result<Vec<f64>> {
         validate_cash(risk_free_rate)?;
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         let ann = self.ann()?;
         self.try_map_tickers(|i| {
             risk_metrics::modified_sharpe(self.active_returns(i), risk_free_rate, confidence, ann)
@@ -698,7 +699,7 @@ impl Performance {
         confidence: f64,
     ) -> Result<TableEnvelope> {
         validate_cash(risk_free_rate)?;
-        validate_confidence(confidence)?;
+        validate_tail_confidence(confidence, "confidence")?;
         if !mar.is_finite() || !omega_threshold.is_finite() {
             return Err(Error::Validation(
                 "summary MAR and Omega threshold must be finite".into(),
@@ -869,7 +870,10 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
             return Err(bad());
         }
     }
-    validate_confidence(metadata["confidence"].as_f64().ok_or_else(bad)?)?;
+    validate_tail_confidence(
+        metadata["confidence"].as_f64().ok_or_else(bad)?,
+        "confidence",
+    )?;
     metadata["frequency"]
         .as_str()
         .ok_or_else(bad)?

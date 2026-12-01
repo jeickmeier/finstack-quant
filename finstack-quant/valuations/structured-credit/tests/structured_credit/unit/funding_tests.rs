@@ -41,7 +41,7 @@ fn market(as_of: Date) -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -229,7 +229,7 @@ fn interest_then_principal_tier_tops_up_the_senior_coupon_from_principal() {
         if let Some(source) = source {
             tier = tier.funding(source);
         }
-        Waterfall::builder(Currency::USD)
+        Waterfall::new(Currency::USD)
             .add_tier(tier)
             .add_tier(WaterfallTier::coverage_tests(
                 "a_coverage",
@@ -240,7 +240,7 @@ fn interest_then_principal_tier_tops_up_the_senior_coupon_from_principal() {
                 WaterfallTier::new("principal", 3, PaymentType::Principal)
                     .add_recipient(Recipient::tranche_principal("a_prin", "A", None)),
             )
-            .build()
+            .validated()
             .expect("waterfall")
     };
 

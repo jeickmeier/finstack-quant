@@ -33,7 +33,7 @@ fn maturity() -> Date {
 
 fn market() -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(close())
                 .knots((0..=10).map(|i| (f64::from(i), (-0.04 * f64::from(i)).exp())))

@@ -38,7 +38,7 @@ fn test_duration_zero_coupon() {
             .build()
             .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let result = bond
@@ -93,7 +93,7 @@ fn test_yield_duration_convexity_act_act_isma() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let res = bond
@@ -142,7 +142,7 @@ fn test_modified_duration_matches_macaulay_over_yield() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let res = bond
@@ -189,7 +189,7 @@ fn test_convexity_matches_numerical_second_derivative() {
         .build()
         .unwrap();
     let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve");
 
     let res = bond
@@ -278,7 +278,7 @@ fn callable_risk_market(
         .build()
         .unwrap();
     finstack_quant_core::market_data::context::MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 

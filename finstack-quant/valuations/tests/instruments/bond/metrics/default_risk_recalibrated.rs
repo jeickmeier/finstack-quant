@@ -42,7 +42,7 @@ fn bond_with_coupon(coupon: f64) -> Bond {
 
 fn discount_only() -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(AS_OF)
                 .knots([(0.0, 1.0), (5.0, 0.86), (10.0, 0.74)])
@@ -82,7 +82,7 @@ fn recovery01_is_the_central_difference_across_recalibrated_curves() {
     let pv_at = |recovery: f64| {
         bond.value_raw(
             &discount_only()
-                .try_insert(hazard_at(recovery))
+                .insert(hazard_at(recovery))
                 .expect("insert market curve"),
             AS_OF,
         )
@@ -91,7 +91,7 @@ fn recovery01_is_the_central_difference_across_recalibrated_curves() {
     let expected = (pv_at(0.41) - pv_at(0.39)) / 2.0;
 
     let market = discount_only()
-        .try_insert(hazard_at(0.40))
+        .insert(hazard_at(0.40))
         .expect("insert market curve");
     let recalibrated = bond
         .price_with_metrics(&market, AS_OF, &[MetricId::Recovery01], pricing_options())
@@ -109,10 +109,7 @@ fn recovery01_is_the_central_difference_across_recalibrated_curves() {
         let pv = |recovery: f64| {
             let curve = up.with_recovery_rate(recovery).expect("curve");
             bond.value_raw(
-                &market
-                    .clone()
-                    .try_insert(curve)
-                    .expect("insert market curve"),
+                &market.clone().insert(curve).expect("insert market curve"),
                 AS_OF,
             )
             .expect("pv")
@@ -126,7 +123,7 @@ fn recovery01_is_the_central_difference_across_recalibrated_curves() {
 #[test]
 fn a_recipe_with_no_recalibration_provider_is_an_error_not_a_frozen_bump() {
     let market = discount_only()
-        .try_insert(hazard_at(0.40))
+        .insert(hazard_at(0.40))
         .expect("insert market curve");
     let error = bond()
         .price_with_metrics(
@@ -143,7 +140,7 @@ fn a_recipe_with_no_recalibration_provider_is_an_error_not_a_frozen_bump() {
 #[test]
 fn a_premium_bond_loses_when_recovery_rises_at_fixed_spreads() {
     let market = discount_only()
-        .try_insert(hazard_at(0.40))
+        .insert(hazard_at(0.40))
         .expect("insert market curve");
     let recovery01 = bond_with_coupon(0.12)
         .price_with_metrics(&market, AS_OF, &[MetricId::Recovery01], pricing_options())

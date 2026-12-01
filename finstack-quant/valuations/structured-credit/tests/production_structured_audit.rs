@@ -12,7 +12,7 @@ use time::macros::date;
 
 fn market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (20.0, (-0.03_f64 * 20.0).exp())])

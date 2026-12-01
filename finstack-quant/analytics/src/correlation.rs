@@ -223,7 +223,14 @@ pub(crate) fn estimate(
             if coefficient.abs() <= f64::EPSILON.sqrt() * absolute_products {
                 // Reconstruct the same covariance from exact binary inputs when
                 // cancellation can expose information lost while centering.
-                coefficient = crate::exact::pearson(columns[i], columns[j])?;
+                coefficient =
+                    finstack_quant_core::math::stats::exact::pearson(columns[i], columns[j])?
+                        .ok_or_else(|| {
+                            Error::Validation(
+                                "correlation is undefined for a constant common-sample column"
+                                    .into(),
+                            )
+                        })?;
             }
             if !coefficient.is_finite() || coefficient.abs() > 1.0 + 1e-12 {
                 return Err(Error::Internal(
@@ -252,7 +259,13 @@ pub(crate) fn estimate(
     for i in 0..n {
         matrix[i][i] = 1.0;
         for j in i + 1..n {
-            let coefficient = crate::exact::pearson(columns[i], columns[j])?;
+            let coefficient =
+                finstack_quant_core::math::stats::exact::pearson(columns[i], columns[j])?
+                    .ok_or_else(|| {
+                        Error::Validation(
+                            "correlation is undefined for a constant common-sample column".into(),
+                        )
+                    })?;
             matrix[i][j] = coefficient;
             matrix[j][i] = coefficient;
         }

@@ -1721,7 +1721,7 @@ export interface D_7Fbd5A62C7C39Ad98666 {
  * };
  * use finstack_quant_core::money::fx::CurrencyPair;
  *
- * let pair = CurrencyPair::try_new(Currency::EUR, Currency::USD)?;
+ * let pair = CurrencyPair::new(Currency::EUR, Currency::USD)?;
  * let surface = FxDeltaVolSurface::builder("EURUSD-DELTA-VOL", pair)
  *     .delta_convention(FxDeltaConvention::ForwardUnadjusted)
  *     .atm_convention(FxAtmConvention::DeltaNeutralStraddle)
@@ -1836,7 +1836,7 @@ export interface DA154A0F59B6758A0E791 {
  * use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
  * use time::macros::date;
  *
- * let clock = VolatilityClock::try_new(
+ * let clock = VolatilityClock::new(
  *     date!(2025 - 01 - 15),
  *     DayCount::Act365F,
  *     DayCountContextState::default(),

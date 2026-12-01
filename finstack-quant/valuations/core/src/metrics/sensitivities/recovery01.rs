@@ -30,6 +30,7 @@ use crate::recalibration::{
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::types::CurveId;
 use std::sync::Arc;
 
@@ -126,6 +127,54 @@ impl RecoveryReplayTerms {
     }
 }
 
+/// Re-bootstrap `hazard` at a bumped `recovery` rate against `market`.
+///
+/// # Arguments
+///
+/// * `context` - Metric context holding the recalibration provider.
+/// * `market` - Market holding the calibration inputs.
+/// * `hazard` - Hazard curve carrying a stored calibration recipe to replay.
+/// * `recovery` - New curve recovery rate, as a decimal in `[0, 1)`.
+/// * `terms` - Deal terms of the re-bootstrap.
+/// * `label` - Prefix of the re-bootstrap error message.
+///
+/// # Errors
+///
+/// Returns a calibration error when the re-bootstrap fails; never silently
+/// falls back to a frozen curve.
+pub fn rebootstrap_hazard_at_recovery(
+    context: &MetricContext,
+    market: &Arc<MarketContext>,
+    hazard: Arc<HazardCurve>,
+    recovery: f64,
+    terms: &RecoveryReplayTerms,
+    label: &str,
+) -> Result<Arc<HazardCurve>> {
+    let hazard_id = hazard.id().as_str().to_owned();
+    context
+        .rebuild_hazard_curve(
+            HazardRecalibrationRequest {
+                hazard,
+                source_market: Arc::clone(market),
+                target_market: Arc::clone(market),
+                discount_curve_id: terms.discount_curve_id.clone(),
+                doc_clause: terms.doc_clause,
+                cds_valuation_convention: terms.cds_valuation_convention,
+                deal_quote_override: terms.deal_quote_override,
+                action: HazardRecalibrationAction::RecoveryRateReplay {
+                    recovery_rate: recovery,
+                },
+            },
+            "recovery01",
+        )
+        .map_err(|e| finstack_quant_core::Error::Calibration {
+            message: format!(
+                "{label}: recovery re-bootstrap failed for curve '{hazard_id}' ({e}); refusing silent frozen-curve fallback"
+            ),
+            category: "recovery01_rebootstrap".to_string(),
+        })
+}
+
 /// `market` with hazard curve `hazard_id` re-expressed at `recovery`: a full
 /// par-spread re-bootstrap when the curve carries its calibration recipe, a
 /// frozen-curve recovery realignment (λ knots unchanged) otherwise.
@@ -159,34 +208,14 @@ pub fn market_with_recovery(
         // the (trade, curve) pair; the λ knots are untouched so the priced PV
         // is exactly the documented LGD-only sensitivity.
         let frozen = hazard.with_recovery_rate(recovery)?;
-        return market.as_ref().clone().try_insert(frozen);
+        return market.as_ref().clone().insert(frozen);
     }
-    let recalibrated = context
-        .rebuild_hazard_curve(
-            HazardRecalibrationRequest {
-                hazard,
-                source_market: Arc::clone(market),
-                target_market: Arc::clone(market),
-                discount_curve_id: terms.discount_curve_id.clone(),
-                doc_clause: terms.doc_clause,
-                cds_valuation_convention: terms.cds_valuation_convention,
-                deal_quote_override: terms.deal_quote_override,
-                action: HazardRecalibrationAction::RecoveryRateReplay {
-                    recovery_rate: recovery,
-                },
-            },
-            "recovery01",
-        )
-        .map_err(|e| finstack_quant_core::Error::Calibration {
-            message: format!(
-                "{label}: recovery re-bootstrap failed for curve '{hazard_id}' ({e}); refusing silent frozen-curve fallback"
-            ),
-            category: "recovery01_rebootstrap".to_string(),
-        })?;
+    let recalibrated =
+        rebootstrap_hazard_at_recovery(context, market, hazard, recovery, terms, label)?;
     market
         .as_ref()
         .clone()
-        .try_insert(recalibrated.as_ref().clone())
+        .insert(recalibrated.as_ref().clone())
 }
 
 /// Recovery01 of a non-CDS instrument priced on hazard curve `hazard_id`, by

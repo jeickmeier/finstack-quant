@@ -216,8 +216,7 @@ mod tests {
             for count in [below, above].into_iter().flatten() {
                 let mut context = EvaluationContext::new(
                     PeriodId::quarter(2025, 1).expect("quarter"),
-                    &PeriodPlan::try_new(PeriodCalendar::Gregorian, Vec::new())
-                        .expect("empty plan"),
+                    &PeriodPlan::new(PeriodCalendar::Gregorian, Vec::new()).expect("empty plan"),
                     Arc::new(IndexMap::new()),
                     Arc::new(IndexMap::new()),
                 );

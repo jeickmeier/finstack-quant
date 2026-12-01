@@ -102,10 +102,10 @@ const BISECTION_STEPS: usize = 20;
 /// |-----------|-------|
 /// | `forward ≤ 0` or non-finite | [`InputError::NonPositiveValue`] |
 /// | `strike ≤ 0` or non-finite | [`InputError::NonPositiveValue`] |
-/// | `t ≤ 0` or non-finite | [`InputError::InvalidTimeToExpiry`] |
+/// | `t ≤ 0` or non-finite | [`finstack_quant_core::Error::Validation`] |
 /// | `price < 0` or non-finite | [`InputError::NegativeValue`] |
-/// | `price < intrinsic` (arbitrage) | [`InputError::InvalidVolatility`] |
-/// | `price ≥ F` (call) or `≥ K` (put) | [`InputError::InvalidVolatility`] |
+/// | `price < intrinsic` (arbitrage) | [`finstack_quant_core::Error::Validation`] |
+/// | `price ≥ F` (call) or `≥ K` (put) | [`finstack_quant_core::Error::Validation`] |
 /// | Solver non-convergence | [`InputError::VolatilityConversionFailed`] |
 ///
 /// # Example
@@ -155,7 +155,9 @@ pub fn implied_vol_black(
 
     // Price below intrinsic → negative time value → arbitrage violation
     if price < intrinsic - f64::EPSILON * scale {
-        return Err(InputError::InvalidVolatility { value: -1.0 }.into());
+        return Err(finstack_quant_core::Error::Validation(
+            "Invalid volatility: expected positive finite value, got -1".to_string(),
+        ));
     }
     // Price at intrinsic → vol is zero
     if price <= intrinsic {
@@ -165,10 +167,9 @@ pub fn implied_vol_black(
     // Upper bound: Call ≤ F, Put ≤ K (Black-76 property as σ → ∞)
     let upper = if is_call { forward } else { strike };
     if price >= upper - f64::EPSILON * scale {
-        return Err(InputError::InvalidVolatility {
-            value: f64::INFINITY,
-        }
-        .into());
+        return Err(finstack_quant_core::Error::Validation(
+            "Invalid volatility: expected positive finite value, got inf".to_string(),
+        ));
     }
 
     let (otm_price, otm_is_call) = to_otm(price, forward, strike, is_call);
@@ -261,9 +262,9 @@ pub fn implied_vol_black(
 /// | Condition | Error |
 /// |-----------|-------|
 /// | Forward or strike non-finite | [`Error::Validation`](finstack_quant_core::Error::Validation) |
-/// | `t ≤ 0` or non-finite | [`InputError::InvalidTimeToExpiry`] |
+/// | `t ≤ 0` or non-finite | [`finstack_quant_core::Error::Validation`] |
 /// | `price < 0` or non-finite | [`InputError::NegativeValue`] |
-/// | `price < intrinsic` (arbitrage) | [`InputError::InvalidVolatility`] |
+/// | `price < intrinsic` (arbitrage) | [`finstack_quant_core::Error::Validation`] |
 /// | Solver non-convergence | [`InputError::VolatilityConversionFailed`] |
 ///
 /// # Example
@@ -312,7 +313,9 @@ pub fn implied_vol_bachelier(
     };
 
     if price < intrinsic - f64::EPSILON * scale {
-        return Err(InputError::InvalidVolatility { value: -1.0 }.into());
+        return Err(finstack_quant_core::Error::Validation(
+            "Invalid volatility: expected positive finite value, got -1".to_string(),
+        ));
     }
     if price <= intrinsic + f64::EPSILON * scale {
         return Ok(0.0);
@@ -393,7 +396,9 @@ fn validate_positive(value: f64) -> finstack_quant_core::Result<()> {
 #[inline]
 fn validate_time(t: f64) -> finstack_quant_core::Result<()> {
     if !t.is_finite() || t <= 0.0 {
-        return Err(InputError::InvalidTimeToExpiry { value: t }.into());
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid time to expiry: expected non-negative, got {t:.6}"
+        )));
     }
     Ok(())
 }

@@ -159,7 +159,7 @@ mod tests {
             .build()
             .expect("Valid curve");
         MarketContext::new()
-            .try_insert(discount_curve)
+            .insert(discount_curve)
             .expect("insert market curve")
     }
 
@@ -541,7 +541,7 @@ mod tests {
             .with_hazard_sigma(0.0)
             .with_tree_steps(16);
         let market = create_test_market()
-            .try_insert(
+            .insert(
                 HazardCurve::builder("USD-CREDIT")
                     .base_date(as_of)
                     .recovery_rate(0.4)

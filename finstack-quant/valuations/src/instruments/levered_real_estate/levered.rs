@@ -346,7 +346,7 @@ mod tests {
             .build()
             .expect("EUR discount curve should build");
         let market = MarketContext::new()
-            .try_insert(eur_curve)
+            .insert(eur_curve)
             .expect("insert EUR curve");
 
         let assert_usd_eur_mismatch = |err: &Error, label: &str| {

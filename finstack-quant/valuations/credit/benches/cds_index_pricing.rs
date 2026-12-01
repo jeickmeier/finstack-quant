@@ -100,9 +100,9 @@ fn create_market_single_curve() -> MarketContext {
         .unwrap();
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve")
 }
 
@@ -124,7 +124,7 @@ fn create_market_constituents(num_names: usize) -> MarketContext {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
             .unwrap();
-        market = market.try_insert(hazard).expect("insert market curve");
+        market = market.insert(hazard).expect("insert market curve");
     }
 
     market

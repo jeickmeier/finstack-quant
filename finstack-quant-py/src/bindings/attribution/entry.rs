@@ -5,7 +5,7 @@ use crate::bindings::attribution::result_envelope::PyAttributionResultEnvelope;
 use crate::bindings::attribution::return_contribution::{
     PyReturnContributionResult, extract_return_contribution_spec,
 };
-use crate::bindings::core::currency::extract_currency;
+use crate::bindings::core::currency::{PyCurrency, extract_currency};
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
@@ -54,15 +54,65 @@ pub(in crate::bindings) fn extract_attribution_method(
     skip_from_py_object
 )]
 pub(super) struct PyAttributionInputs {
-    inner: AttributionInputs,
+    market_t0: MarketContext,
+    market_t1: MarketContext,
+    options: AttributionOptions,
 }
 
-serde_repr!(PyAttributionInputs, "AttributionInputs");
+impl PyAttributionInputs {
+    fn to_wire(&self) -> PyResult<AttributionInputs> {
+        let market_t0 = MarketContextState::try_from(&self.market_t0).map_err(|error| {
+            value_error(format!(
+                "invalid AttributionInputs market snapshot: {error}"
+            ))
+        })?;
+        let market_t1 = MarketContextState::try_from(&self.market_t1).map_err(|error| {
+            value_error(format!(
+                "invalid AttributionInputs market snapshot: {error}"
+            ))
+        })?;
+        Ok(AttributionInputs {
+            market_t0,
+            market_t1,
+            options: self.options.clone(),
+        })
+    }
+
+    fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
+        let wire = py.detach(|| self.to_wire())?;
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &wire,
+            "failed to serialize AttributionInputs",
+        )
+    }
+
+    fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let wire: AttributionInputs = crate::bindings::json_bridge::deserialize_json_with_context(
+            json,
+            "invalid AttributionInputs JSON",
+        )?;
+        let (market_t0, market_t1) = py
+            .detach(|| {
+                Ok::<_, finstack_quant_core::Error>((
+                    MarketContext::try_from(wire.market_t0)?,
+                    MarketContext::try_from(wire.market_t1)?,
+                ))
+            })
+            .map_err(core_to_py)?;
+        Ok(Self {
+            market_t0,
+            market_t1,
+            options: wire.options,
+        })
+    }
+}
+
 wire_methods!(
     PyAttributionInputs,
-    AttributionInputs,
     "AttributionInputs",
-    module = "finstack_quant.attribution._entry"
+    module = "finstack_quant.attribution._entry",
+    encode = encode_json,
+    decode = decode_json
 );
 
 #[pymethods]
@@ -71,7 +121,7 @@ impl PyAttributionInputs {
     #[new]
     #[pyo3(
         signature = (market_t0, market_t1, as_of_t0, as_of_t1, method, **options),
-        text_signature = "(market_t0, market_t1, as_of_t0, as_of_t1, method, *, config=None, model_params_t0=None, credit_factor_model=None, credit_factor_detail_options=None, full_cross_attribution=False)"
+        text_signature = "(market_t0, market_t1, as_of_t0, as_of_t1, method, *, model_params_t0=None, tolerance_abs=None, tolerance_pct=None, metrics=None, strict_validation=None, rounding_scale=None, rate_bump_bp=None, target_currency=None, execution_policy=None, credit_factor_model=None, credit_factor_detail_options=None, full_cross_attribution=False)"
     )]
     fn new<'py>(
         market_t0: &Bound<'py, PyMarketContext>,
@@ -84,20 +134,8 @@ impl PyAttributionInputs {
         let py = method.py();
         let as_of_t0 = py_to_date(as_of_t0)?;
         let as_of_t1 = py_to_date(as_of_t1)?;
-        let market_t0 = &market_t0.try_borrow()?.inner;
-        let market_t1 = &market_t1.try_borrow()?.inner;
-        let (market_t0, market_t1) = py
-            .detach(|| {
-                Ok::<_, finstack_quant_core::Error>((
-                    MarketContextState::try_from(market_t0)?,
-                    MarketContextState::try_from(market_t1)?,
-                ))
-            })
-            .map_err(|error| {
-                value_error(format!(
-                    "invalid AttributionInputs market snapshot: {error}"
-                ))
-            })?;
+        let market_t0 = market_t0.try_borrow()?.inner.clone();
+        let market_t1 = market_t1.try_borrow()?.inner.clone();
         let mut controls = AttributionOptions::new(
             as_of_t0,
             as_of_t1,
@@ -108,9 +146,23 @@ impl PyAttributionInputs {
             let label = format!("AttributionInputs.{key}");
             let supplied = Some(&value);
             match key.as_str() {
-                "config" => controls.config = opt_py_to_serde(py, supplied, &label)?,
                 "model_params_t0" => {
                     controls.model_params_t0 = opt_py_to_serde(py, supplied, &label)?
+                }
+                "tolerance_abs" => controls.tolerance_abs = opt_py_to_serde(py, supplied, &label)?,
+                "tolerance_pct" => controls.tolerance_pct = opt_py_to_serde(py, supplied, &label)?,
+                "metrics" => controls.metrics = opt_py_to_serde(py, supplied, &label)?,
+                "strict_validation" => {
+                    controls.strict_validation = opt_py_to_serde(py, supplied, &label)?
+                }
+                "rounding_scale" => {
+                    controls.rounding_scale = opt_py_to_serde(py, supplied, &label)?
+                }
+                "rate_bump_bp" => controls.rate_bump_bp = opt_py_to_serde(py, supplied, &label)?,
+                "target_currency" if value.is_none() => controls.target_currency = None,
+                "target_currency" => controls.target_currency = Some(extract_currency(&value)?),
+                "execution_policy" => {
+                    controls.execution_policy = opt_py_to_serde(py, supplied, &label)?
                 }
                 "credit_factor_model" if value.is_none() => {}
                 "credit_factor_model" => {
@@ -138,34 +190,38 @@ impl PyAttributionInputs {
             }
         }
         Ok(Self {
-            inner: AttributionInputs {
-                market_t0,
-                market_t1,
-                options: controls,
-            },
+            market_t0,
+            market_t1,
+            options: controls,
         })
+    }
+
+    fn __repr__(&self) -> String {
+        crate::bindings::repr_support::repr_id_first_from_serde("AttributionInputs", &self.options)
     }
 }
 
 py_getters!(PyAttributionInputs("AttributionInputs", module = "finstack_quant.attribution._entry") |s| {
-    market_t0 -> PyResult<PyMarketContext> = MarketContext::try_from(s.inner.market_t0.clone())
-        .map(PyMarketContext::from_inner)
-        .map_err(core_to_py);
-    market_t1 -> PyResult<PyMarketContext> = MarketContext::try_from(s.inner.market_t1.clone())
-        .map(PyMarketContext::from_inner)
-        .map_err(core_to_py);
+    market_t0 -> PyMarketContext = PyMarketContext::from_inner(s.market_t0.clone());
+    market_t1 -> PyMarketContext = PyMarketContext::from_inner(s.market_t1.clone());
+    tolerance_abs -> Option<f64> = s.options.tolerance_abs;
+    tolerance_pct -> Option<f64> = s.options.tolerance_pct;
+    metrics -> Option<Vec<String>> = s.options.metrics.clone();
+    strict_validation -> Option<bool> = s.options.strict_validation;
+    rounding_scale -> Option<u32> = s.options.rounding_scale;
+    rate_bump_bp -> Option<f64> = s.options.rate_bump_bp;
+    target_currency -> Option<PyCurrency> = s.options.target_currency.map(PyCurrency::from_inner);
     credit_factor_model -> Option<PyCreditFactorModel> = s
-        .inner
         .options
         .credit_factor_model
         .as_deref()
         .cloned()
         .map(PyCreditFactorModel::from_inner);
-    full_cross_attribution -> bool = s.inner.options.full_cross_attribution;
+    full_cross_attribution -> bool = s.options.full_cross_attribution;
 });
 py_py_getters!(PyAttributionInputs("AttributionInputs", module = "finstack_quant.attribution._entry") |s, py, 'py| {
-    as_of_t0 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.options.as_of_t0);
-    as_of_t1 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.options.as_of_t1);
+    as_of_t0 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.options.as_of_t0);
+    as_of_t1 -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.options.as_of_t1);
 });
 serde_getters!(
     PyAttributionInputs(
@@ -173,10 +229,10 @@ serde_getters!(
         module = "finstack_quant.attribution._entry"
     ) | s
         | {
-            method = &s.inner.options.method;
-            config = &s.inner.options.config;
-            model_params_t0 = &s.inner.options.model_params_t0;
-            credit_factor_detail_options = &s.inner.options.credit_factor_detail_options;
+            method = &s.options.method;
+            model_params_t0 = &s.options.model_params_t0;
+            execution_policy = &s.options.execution_policy;
+            credit_factor_detail_options = &s.options.credit_factor_detail_options;
         }
 );
 
@@ -211,7 +267,7 @@ impl PyAttributionEnvelope {
         Ok(Self {
             inner: AttributionEnvelope::new(AttributionSpec {
                 instrument,
-                inputs: inputs.inner.clone(),
+                inputs: inputs.to_wire()?,
             }),
         })
     }
@@ -226,16 +282,25 @@ pub(super) fn attribute_pnl(
     inputs: &PyAttributionInputs,
 ) -> PyResult<PyPnlAttribution> {
     let instrument = prepare_instrument(instrument)?;
-    let inputs = &inputs.inner;
     // Execution turns a Rust panic into `Error::Internal` so it
     // surfaces as a catchable `RuntimeError` rather than a
     // `pyo3_runtime.PanicException` (a `BaseException`).
-    let result = py
-        .detach(|| inputs.attribute_pnl(instrument))
+    let mut rows = py
+        .detach(|| {
+            finstack_quant_attribution::attribute_pnl_many(
+                &inputs.options,
+                &inputs.market_t0,
+                &inputs.market_t1,
+                vec![instrument],
+            )
+        })
         .map_err(core_to_py)?;
-    Ok(PyPnlAttribution {
-        inner: result.attribution,
-    })
+    let inner = rows.pop().ok_or_else(|| {
+        core_to_py(finstack_quant_core::Error::Internal(
+            "single-instrument attribution returned no result".into(),
+        ))
+    })?;
+    Ok(PyPnlAttribution { inner })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.attribution._entry", "attribute_pnl_many")]
@@ -250,9 +315,15 @@ pub(super) fn attribute_pnl_many(
         .iter()
         .map(prepare_instrument)
         .collect::<PyResult<Vec<_>>>()?;
-    let inputs = &inputs.inner;
     let attributions = py
-        .detach(|| finstack_quant_attribution::attribute_pnl_many(inputs, payloads))
+        .detach(|| {
+            finstack_quant_attribution::attribute_pnl_many(
+                &inputs.options,
+                &inputs.market_t0,
+                &inputs.market_t1,
+                payloads,
+            )
+        })
         .map_err(core_to_py)?;
     wide_attribution_table(&attributions)
 }

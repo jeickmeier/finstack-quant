@@ -503,6 +503,7 @@ run = [
 description = "Regenerate every checked-in generated file (schemas, fixtures, TypeScript bindings, UI files, facade surface, registry snapshot, schema parity golden)"
 run = [
   "uv run --no-project python finstack-quant/core/build/generate_reference_data.py",
+  "uv run --no-project python scripts/generate_embedded_defaults.py",
   # Build only the generators: the gen_* binaries and the generate_contracts
   # example, together (an example build turns on dev-dependency features, so
   # building them apart compiles the workspace twice). `cargo run` cannot select
@@ -577,6 +578,7 @@ hide = true
 run = '''
 set -eu
 uv run --no-project python finstack-quant/core/build/generate_reference_data.py --check
+uv run --no-project python scripts/generate_embedded_defaults.py --check
 uv run --no-sync python scripts/check_generated_instrument_fixtures.py \
   || (echo 'Generated instrument fixtures do not match the registry manifest'; exit 1)
 '''

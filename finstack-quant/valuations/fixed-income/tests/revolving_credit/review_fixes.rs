@@ -135,7 +135,7 @@ fn notional_sum(schedule: &finstack_quant_cashflows::builder::CashFlowSchedule) 
 #[test]
 fn seasoned_stochastic_facility_prices_and_conserves_principal() {
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
 
@@ -322,9 +322,9 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
     )
     .expect("forward curve");
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let monthly = Tenor::new(1, TenorUnit::Months).expect("tenor");
 
@@ -424,9 +424,9 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, curve_rate, DayCount::Act360)
         .expect("forward curve");
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve");
     let hull_white = McConfig {
         correlation_matrix: None,
@@ -510,9 +510,9 @@ fn leq_prices_the_draw_at_default() {
         .build()
         .expect("hazard");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let build = |id: &str, leq: f64| {
@@ -589,7 +589,7 @@ fn leq_prices_the_draw_at_default() {
 #[test]
 fn stochastic_funding_leg_conserves_cash_for_small_draws() {
     let market = MarketContext::new()
-        .try_insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
     let f = facility(
@@ -627,7 +627,7 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
     let event_date = date!(2025 - 02 - 01);
     let end = date!(2025 - 03 - 01);
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(start)
                 .day_count(DayCount::Act365F)
@@ -638,7 +638,7 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
                 .expect("discount"),
         )
         .expect("insert market curve")
-        .try_insert(
+        .insert(
             HazardCurve::builder("USD-HZ")
                 .base_date(start)
                 .knots([(1.0, 0.12), (5.0, 0.12)])

@@ -249,7 +249,7 @@ pub fn apply_market_scenario(
                         deal_quote_override: None,
                         action: HazardRecalibrationAction::DependencyMarketReplay,
                     })?;
-                    bumped_market.try_insert_mut(rebuilt.as_ref().clone())?;
+                    bumped_market.insert_mut(rebuilt.as_ref().clone())?;
                 }
             }
         }
@@ -271,7 +271,7 @@ pub fn apply_market_scenario(
                 deal_quote_override: None,
                 action: HazardRecalibrationAction::SpreadBump(QuoteBump::TenorsBp(targets)),
             })?;
-            bumped_market.try_insert_mut(rebuilt.as_ref().clone())?;
+            bumped_market.insert_mut(rebuilt.as_ref().clone())?;
         }
     }
     Ok(bumped_market)
@@ -464,7 +464,7 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?;
         let base_market = MarketContext::new()
-            .try_insert(curve)
+            .insert(curve)
             .expect("insert market curve");
 
         let scenario = MarketScenario::new(
@@ -508,7 +508,7 @@ mod tests {
             .build()?;
 
         let base_market = MarketContext::new()
-            .try_insert(base_curve)
+            .insert(base_curve)
             .expect("insert market curve");
 
         let scenario = MarketScenario::new(

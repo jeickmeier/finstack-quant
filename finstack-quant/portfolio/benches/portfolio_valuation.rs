@@ -107,7 +107,7 @@ fn create_selective_benchmark_market() -> MarketContext {
     .into_iter()
     .fold(create_market_context(), |market, curve_id| {
         market
-            .try_insert(
+            .insert(
                 DiscountCurve::builder(curve_id)
                     .base_date(base_date())
                     .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.80)])

@@ -52,35 +52,35 @@ pub fn standard_market_context(base: Date) -> MarketContext {
     );
 
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hz)
+        .insert(hz)
         .expect("insert market curve")
 }
 
 /// Create a standard single-curve market with replayable CDS par quotes.
 pub fn replayable_standard_market_context(base: Date) -> MarketContext {
     let source = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", base, 0.03))
+        .insert(flat_discount_curve("USD-OIS", base, 0.03))
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, base, "HZ-INDEX", "INDEX", "USD-OIS",
     )
     .expect("index hazard calibration should succeed");
-    source.try_insert(hazard).expect("insert market curve")
+    source.insert(hazard).expect("insert market curve")
 }
 
 /// Create a market context with multiple constituents
 pub fn multi_constituent_market_context(base: Date, num_constituents: usize) -> MarketContext {
     let disc = flat_discount_curve("USD-OIS", base, 0.03);
     let mut ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     for i in 0..num_constituents {
         let hz_id = format!("HZ{}", i + 1);
         let hz = flat_hazard_curve(&hz_id, base, STANDARD_RECOVERY_SENIOR, STANDARD_HAZARD_RATE);
-        ctx = ctx.try_insert(hz).expect("insert market curve");
+        ctx = ctx.insert(hz).expect("insert market curve");
     }
 
     // Add index-level hazard
@@ -90,7 +90,7 @@ pub fn multi_constituent_market_context(base: Date, num_constituents: usize) -> 
         STANDARD_RECOVERY_SENIOR,
         STANDARD_HAZARD_RATE,
     );
-    ctx = ctx.try_insert(hz_index).expect("insert market curve");
+    ctx = ctx.insert(hz_index).expect("insert market curve");
 
     ctx
 }
@@ -101,7 +101,7 @@ pub fn replayable_multi_constituent_market_context(
     num_constituents: usize,
 ) -> MarketContext {
     let mut market = MarketContext::new()
-        .try_insert(flat_discount_curve("USD-OIS", base, 0.03))
+        .insert(flat_discount_curve("USD-OIS", base, 0.03))
         .expect("insert market curve");
 
     for index in 1..=num_constituents {
@@ -115,16 +115,14 @@ pub fn replayable_multi_constituent_market_context(
             "USD-OIS",
         )
         .expect("constituent hazard calibration should succeed");
-        market = market.try_insert(hazard).expect("insert market curve");
+        market = market.insert(hazard).expect("insert market curve");
     }
 
     let index_hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &market, base, "HZ-INDEX", "INDEX", "USD-OIS",
     )
     .expect("index hazard calibration should succeed");
-    market
-        .try_insert(index_hazard)
-        .expect("insert market curve")
+    market.insert(index_hazard).expect("insert market curve")
 }
 
 /// Create standard CDX IG preset.

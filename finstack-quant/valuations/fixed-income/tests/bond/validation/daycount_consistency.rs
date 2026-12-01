@@ -91,7 +91,7 @@ fn test_ytm_uses_bond_daycount() {
 
     let disc = build_flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     // Price both bonds at par (same price)
@@ -160,7 +160,7 @@ fn test_ytm_par_equals_coupon_for_matching_daycount() {
 
         let disc = build_flat_discount_curve(0.05, as_of, "USD-OIS");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let mut bond_at_par = bond.clone();
@@ -201,7 +201,7 @@ fn test_duration_consistent_with_ytm() {
 
     let disc = build_flat_discount_curve(0.05, as_of, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let mut bond_quoted = bond;
@@ -251,7 +251,7 @@ fn test_accrued_interest_uses_bond_daycount() {
 
     let disc = build_flat_discount_curve(0.05, issue, "USD-OIS");
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let result_act365 = bond_act365
@@ -311,7 +311,7 @@ fn test_dirty_clean_price_consistency() {
 
         let disc = build_flat_discount_curve(0.05, issue, "USD-OIS");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         let result = bond

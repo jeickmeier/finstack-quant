@@ -51,7 +51,7 @@ fn market(base: Date) -> MarketContext {
         .build()
         .expect("curve");
     MarketContext::new()
-        .try_insert(curve)
+        .insert(curve)
         .expect("insert market curve")
 }
 
@@ -395,7 +395,7 @@ fn p5_oc_cure_is_sized_for_an_interest_funded_paydown() {
         ),
     ])
     .expect("structure");
-    let waterfall = Waterfall::builder(Currency::USD)
+    let waterfall = Waterfall::new(Currency::USD)
         .add_tier(
             WaterfallTier::new("interest", 1, PaymentType::Interest)
                 .add_recipient(Recipient::tranche_interest("a_int", "A"))
@@ -419,7 +419,7 @@ fn p5_oc_cure_is_sized_for_an_interest_funded_paydown() {
                 PaymentCalculation::ResidualCash,
             )),
         )
-        .build()
+        .validated()
         .expect("waterfall");
     let market = MarketContext::new();
     let result = execute_waterfall(

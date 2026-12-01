@@ -156,11 +156,11 @@ impl EclConfig {
     /// parameters. Scenario weights are validated
     /// where PD sources are supplied.
     ///
-    /// `EclConfig` exposes public fields and can be constructed directly
-    /// (bypassing [`EclConfigBuilder`]), so every public entry point that
-    /// consumes a config — [`compute_ecl_from_curve`] and the functions that
-    /// delegate to it — validates first. A zero `bucket_width_years` would
-    /// otherwise produce an unbounded bucket loop.
+    /// `EclConfig` exposes public fields and can be constructed directly, so
+    /// every public entry point that consumes a config —
+    /// [`compute_ecl_from_curve`] and the functions that delegate to it —
+    /// validates first. A zero `bucket_width_years` would otherwise produce an
+    /// unbounded bucket loop.
     ///
     /// # Errors
     ///
@@ -221,141 +221,6 @@ impl EclConfig {
             }
         }
         Ok(())
-    }
-}
-
-/// Builder for [`EclConfig`].
-///
-/// Validates configuration on `build()`:
-/// - Bucket width must be finite and at least 0.0001 years
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_statements_analytics::analysis::{
-///     EclConfigBuilder, LgdType,
-/// };
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let config = EclConfigBuilder::new()
-///     .bucket_width(0.25)
-///     .lgd_type(LgdType::PointInTime)
-///     .build()?;
-///
-/// assert_eq!(config.bucket_width_years, 0.25);
-/// # Ok(())
-/// # }
-/// ```
-pub struct EclConfigBuilder {
-    config: EclConfig,
-}
-
-impl EclConfigBuilder {
-    /// Create a new builder with default configuration.
-    ///
-    /// # Returns
-    ///
-    /// A builder initialized with quarterly buckets, default IFRS 9 staging
-    /// thresholds, and point-in-time LGD.
-    pub fn new() -> Self {
-        Self {
-            config: EclConfig::default(),
-        }
-    }
-
-    /// Set the time bucket width in years.
-    ///
-    /// # Arguments
-    ///
-    /// * `years` - Width of each ECL integration bucket in years.
-    ///
-    /// # Returns
-    ///
-    /// The updated builder.
-    pub fn bucket_width(mut self, years: f64) -> Self {
-        self.config.bucket_width_years = years;
-        self
-    }
-
-    /// Set the staging configuration.
-    ///
-    /// # Arguments
-    ///
-    /// * `staging` - IFRS 9 staging thresholds and curing settings.
-    ///
-    /// # Returns
-    ///
-    /// The updated builder.
-    pub fn staging(mut self, staging: StagingConfig) -> Self {
-        self.config.staging = staging;
-        self
-    }
-
-    /// Set the LGD methodology.
-    ///
-    /// `build()` validates that the companion field each variant requires is
-    /// present (and that no other variant's field is set); see [`LgdType`]
-    /// for the formulas and requirements.
-    ///
-    /// # Arguments
-    ///
-    /// * `lgd_type` - LGD methodology label to store in the configuration.
-    ///
-    /// # Returns
-    ///
-    /// The updated builder.
-    pub fn lgd_type(mut self, lgd_type: LgdType) -> Self {
-        self.config.lgd_type = lgd_type;
-        self
-    }
-
-    /// Set the cycle-average LGD used with [`LgdType::ThroughTheCycle`].
-    ///
-    /// # Arguments
-    ///
-    /// * `lgd` - Cycle-average LGD in `[0, 1]`; validated on `build()`.
-    ///
-    /// # Returns
-    ///
-    /// The updated builder.
-    pub fn ttc_lgd(mut self, lgd: f64) -> Self {
-        self.config.ttc_lgd = Some(lgd);
-        self
-    }
-
-    /// Set the downturn LGD adjuster used with [`LgdType::Downturn`].
-    ///
-    /// # Arguments
-    ///
-    /// * `adjuster` - Core downturn adjuster (stressed or regulatory-floor).
-    ///
-    /// # Returns
-    ///
-    /// The updated builder.
-    pub fn downturn_lgd(mut self, adjuster: DownturnLgd) -> Self {
-        self.config.downturn_lgd = Some(adjuster);
-        self
-    }
-
-    /// Validate and build the configuration.
-    ///
-    /// # Returns
-    ///
-    /// A validated [`EclConfig`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a bucket width below 0.0001 years or non-finite,
-    /// incompatible LGD methodology settings, or an invalid recovery horizon.
-    pub fn build(self) -> Result<EclConfig> {
-        self.config.validate()?;
-        Ok(self.config)
-    }
-}
-
-impl Default for EclConfigBuilder {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -601,7 +466,8 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 ///
 /// ```rust
 /// use finstack_quant_statements_analytics::analysis::{
-///     compute_ecl_from_curve, EclConfig, Exposure, QualitativeFlags, RawPdCurve, Stage,
+///     compute_ecl_from_curve, EclConfig, Exposure, PdTermStructure, QualitativeFlags, RawPdCurve,
+///     Stage,
 /// };
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -622,7 +488,7 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 ///     undrawn: 0.0,
 ///     ccf: 0.75,
 /// };
-/// let pd_curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?;
+/// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
 ///
 /// let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &pd_curve, &EclConfig::default())?;
 /// assert!(result.ecl > 0.0);
@@ -637,7 +503,7 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 pub fn compute_ecl_from_curve(
     exposure: &Exposure,
     stage: Stage,
-    pd_source: &dyn PdTermStructure,
+    pd_source: &PdTermStructure,
     config: &EclConfig,
 ) -> Result<EclResult> {
     exposure.validate()?;
@@ -803,10 +669,9 @@ pub fn compute_ecl_from_curve(
 ///     undrawn: 0.0,
 ///     ccf: 0.75,
 /// };
-/// let pd_curve = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?;
+/// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
 /// let scenario = MacroScenario { id: "base".to_string(), weight: finstack_quant_core::wire::DecimalWire("1.0".parse()?), lgd_override: None };
-/// let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-///     vec![(&scenario, &pd_curve)];
+/// let pd_sources = vec![(&scenario, &pd_curve)];
 ///
 /// let result = compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &EclConfig::default())?;
 /// assert_eq!(result.scenario_breakdown.len(), 1);
@@ -820,7 +685,7 @@ pub fn compute_ecl_from_curve(
 pub fn compute_ecl_weighted_from_curves(
     exposure: &Exposure,
     stage: Stage,
-    pd_sources: &[(&MacroScenario, &dyn PdTermStructure)],
+    pd_sources: &[(&MacroScenario, &PdTermStructure)],
     config: &EclConfig,
 ) -> Result<WeightedEclResult> {
     let available = pd_sources
@@ -833,7 +698,7 @@ pub fn compute_ecl_weighted_from_curves(
 pub(super) fn measure_weighted(
     exposure: &Exposure,
     stage: Stage,
-    pd_sources: &[(&MacroScenario, Option<&dyn PdTermStructure>)],
+    pd_sources: &[(&MacroScenario, Option<&PdTermStructure>)],
     config: &EclConfig,
 ) -> Result<WeightedEclResult> {
     use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -991,8 +856,8 @@ mod tests {
     /// then measure ECL under a single base scenario on `current`.
     fn stage_and_measure(
         exposure: &Exposure,
-        current: &dyn PdTermStructure,
-        origination: &dyn PdTermStructure,
+        current: &PdTermStructure,
+        origination: &PdTermStructure,
         elapsed_years: f64,
     ) -> Staged {
         let config = EclConfig::default();
@@ -1009,7 +874,7 @@ mod tests {
             &config.staging,
         )
         .unwrap();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, current)];
+        let pd_sources = vec![(&scenario, current)];
         let ecl_result =
             compute_ecl_weighted_from_curves(exposure, stage_result.stage, &pd_sources, &config)
                 .unwrap();
@@ -1039,17 +904,23 @@ mod tests {
         }
     }
 
-    fn make_pd_curve() -> RawPdCurve {
-        RawPdCurve::new(
-            "BBB",
-            vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+    fn make_pd_curve() -> PdTermStructure {
+        PdTermStructure::Curve(
+            RawPdCurve::new(
+                "BBB",
+                vec![(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)],
+            )
+            .expect("valid BBB PD curve"),
         )
-        .expect("valid BBB PD curve")
     }
 
     #[test]
-    fn test_ecl_config_builder_valid() {
-        let config = EclConfigBuilder::new().bucket_width(0.5).build().unwrap();
+    fn test_ecl_config_valid() {
+        let config = EclConfig {
+            bucket_width_years: 0.5,
+            ..Default::default()
+        };
+        config.validate().unwrap();
         assert_eq!(config.bucket_width_years, 0.5);
     }
 
@@ -1071,9 +942,12 @@ mod tests {
     }
 
     #[test]
-    fn test_ecl_config_builder_invalid_bucket_width() {
-        let config = EclConfigBuilder::new().bucket_width(0.0).build();
-        assert!(config.is_err());
+    fn test_ecl_config_invalid_bucket_width() {
+        let config = EclConfig {
+            bucket_width_years: 0.0,
+            ..Default::default()
+        };
+        assert!(config.validate().is_err());
     }
 
     #[test]
@@ -1112,8 +986,14 @@ mod tests {
         exposure.lgd = 0.5;
         exposure.ead_schedule = Some(vec![(0.0, 100.0), (0.4, 60.0), (0.75, 60.0)]);
         let rating = exposure.current_rating.as_deref().unwrap_or("NR");
-        let curve = RawPdCurve::new(rating, vec![(0.0, 0.0), (0.3, 0.03), (0.75, 0.06)]).unwrap();
-        let config = EclConfigBuilder::new().bucket_width(0.5).build().unwrap();
+        let curve = PdTermStructure::Curve(
+            RawPdCurve::new(rating, vec![(0.0, 0.0), (0.3, 0.03), (0.75, 0.06)]).unwrap(),
+        );
+        let config = EclConfig {
+            bucket_width_years: 0.5,
+            ..Default::default()
+        };
+        config.validate().unwrap();
         let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &curve, &config).unwrap();
         let ends = result
             .buckets
@@ -1171,8 +1051,11 @@ mod tests {
 
     #[test]
     fn lgd_type_downturn_without_adjuster_rejected() {
-        let config = EclConfigBuilder::new().lgd_type(LgdType::Downturn).build();
-        assert!(config.is_err());
+        let config = EclConfig {
+            lgd_type: LgdType::Downturn,
+            ..Default::default()
+        };
+        assert!(config.validate().is_err());
     }
 
     fn lgd_test_exposure() -> Exposure {
@@ -1186,8 +1069,8 @@ mod tests {
         }
     }
 
-    fn one_year_2pct_curve() -> RawPdCurve {
-        RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap()
+    fn one_year_2pct_curve() -> PdTermStructure {
+        PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)]).unwrap())
     }
 
     #[test]
@@ -1205,11 +1088,12 @@ mod tests {
         .ecl;
         assert!((pit_ecl - 900.0).abs() < 1e-9, "got {pit_ecl}");
 
-        let ttc = EclConfigBuilder::new()
-            .lgd_type(LgdType::ThroughTheCycle)
-            .ttc_lgd(0.40)
-            .build()
-            .unwrap();
+        let ttc = EclConfig {
+            lgd_type: LgdType::ThroughTheCycle,
+            ttc_lgd: Some(0.40),
+            ..Default::default()
+        };
+        ttc.validate().unwrap();
         let ttc_ecl = compute_ecl_from_curve(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1228,11 +1112,12 @@ mod tests {
         //   ECL = 0.02 × 0.53 × 100,000 = 1,060.
         let adjuster =
             finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.25).unwrap();
-        let config = EclConfigBuilder::new()
-            .lgd_type(LgdType::Downturn)
-            .downturn_lgd(adjuster)
-            .build()
-            .unwrap();
+        let config = EclConfig {
+            lgd_type: LgdType::Downturn,
+            downturn_lgd: Some(adjuster),
+            ..Default::default()
+        };
+        config.validate().unwrap();
         let ecl = compute_ecl_from_curve(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1259,11 +1144,12 @@ mod tests {
             "hand check: {expected_lgd}"
         );
 
-        let config = EclConfigBuilder::new()
-            .lgd_type(LgdType::Downturn)
-            .downturn_lgd(adjuster)
-            .build()
-            .unwrap();
+        let config = EclConfig {
+            lgd_type: LgdType::Downturn,
+            downturn_lgd: Some(adjuster),
+            ..Default::default()
+        };
+        config.validate().unwrap();
         let ecl = compute_ecl_from_curve(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1293,18 +1179,19 @@ mod tests {
         // different number, so this assertion also pins the precedence.
         let adjuster =
             finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.10).unwrap();
-        let config = EclConfigBuilder::new()
-            .lgd_type(LgdType::Downturn)
-            .downturn_lgd(adjuster)
-            .build()
-            .unwrap();
+        let config = EclConfig {
+            lgd_type: LgdType::Downturn,
+            downturn_lgd: Some(adjuster),
+            ..Default::default()
+        };
+        config.validate().unwrap();
         let scenario = MacroScenario {
             id: "base".to_string(),
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: Some(0.30),
         };
         let curve = one_year_2pct_curve();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, &curve)];
+        let pd_sources = vec![(&scenario, &curve)];
         let result = compute_ecl_weighted_from_curves(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1323,31 +1210,51 @@ mod tests {
     fn lgd_type_validation_matrix() {
         // TTC requires ttc_lgd.
         assert!(
-            EclConfigBuilder::new()
-                .lgd_type(LgdType::ThroughTheCycle)
-                .build()
-                .is_err()
+            EclConfig {
+                lgd_type: LgdType::ThroughTheCycle,
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
         );
         // Downturn requires downturn_lgd.
         assert!(
-            EclConfigBuilder::new()
-                .lgd_type(LgdType::Downturn)
-                .build()
-                .is_err()
+            EclConfig {
+                lgd_type: LgdType::Downturn,
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
         );
         // ttc_lgd out of range.
         assert!(
-            EclConfigBuilder::new()
-                .lgd_type(LgdType::ThroughTheCycle)
-                .ttc_lgd(1.5)
-                .build()
-                .is_err()
+            EclConfig {
+                lgd_type: LgdType::ThroughTheCycle,
+                ttc_lgd: Some(1.5),
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
         );
         // Symmetric inert-config guard: PIT with a set-but-unused knob is rejected.
-        assert!(EclConfigBuilder::new().ttc_lgd(0.4).build().is_err());
+        assert!(
+            EclConfig {
+                ttc_lgd: Some(0.4),
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
         let adj =
             finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.05, 0.25).unwrap();
-        assert!(EclConfigBuilder::new().downturn_lgd(adj).build().is_err());
+        assert!(
+            EclConfig {
+                downturn_lgd: Some(adj),
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]
@@ -1362,14 +1269,15 @@ mod tests {
         // Start from a config that serializes/deserializes cleanly (so this
         // test doesn't hand-roll every nested field of StagingConfig), then
         // swap in a malformed `downturn_lgd` payload before re-parsing.
-        let base = EclConfigBuilder::new()
-            .lgd_type(LgdType::Downturn)
-            .downturn_lgd(
+        let base = EclConfig {
+            lgd_type: LgdType::Downturn,
+            downturn_lgd: Some(
                 finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.25)
                     .unwrap(),
-            )
-            .build()
-            .unwrap();
+            ),
+            ..Default::default()
+        };
+        base.validate().unwrap();
         let mut json = serde_json::to_value(&base).expect("serialize");
         json["downturn_lgd"] = serde_json::json!({
             "method": {
@@ -1394,18 +1302,19 @@ mod tests {
 
     #[test]
     fn ttc_conflicts_with_scenario_lgd_override() {
-        let config = EclConfigBuilder::new()
-            .lgd_type(LgdType::ThroughTheCycle)
-            .ttc_lgd(0.40)
-            .build()
-            .unwrap();
+        let config = EclConfig {
+            lgd_type: LgdType::ThroughTheCycle,
+            ttc_lgd: Some(0.40),
+            ..Default::default()
+        };
+        config.validate().unwrap();
         let scenario = MacroScenario {
             id: "base".to_string(),
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: Some(0.60),
         };
         let curve = one_year_2pct_curve();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![(&scenario, &curve)];
+        let pd_sources = vec![(&scenario, &curve)];
         let result = compute_ecl_weighted_from_curves(
             &lgd_test_exposure(),
             Stage::Stage1,
@@ -1448,8 +1357,10 @@ mod tests {
     fn test_ecl_hand_computed() {
         // Simple 2-bucket test with known marginal PDs.
         // Curve: cumulative PD at t=0 is 0, at t=0.5 is 0.01, at t=1.0 is 0.02
-        let curve = RawPdCurve::new("TEST", vec![(0.0, 0.0), (0.5, 0.01), (1.0, 0.02)])
-            .expect("valid TEST PD curve");
+        let curve = PdTermStructure::Curve(
+            RawPdCurve::new("TEST", vec![(0.0, 0.0), (0.5, 0.01), (1.0, 0.02)])
+                .expect("valid TEST PD curve"),
+        );
         let exposure = Exposure {
             id: "HAND".to_string(),
             segments: vec![],
@@ -1468,7 +1379,11 @@ mod tests {
             ccf: 0.75,
         };
 
-        let config = EclConfigBuilder::new().bucket_width(0.5).build().unwrap();
+        let config = EclConfig {
+            bucket_width_years: 0.5,
+            ..Default::default()
+        };
+        config.validate().unwrap();
 
         let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &curve, &config).unwrap();
 
@@ -1503,8 +1418,7 @@ mod tests {
             weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
             lgd_override: None,
         };
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> =
-            vec![(&scenario, &curve as &dyn PdTermStructure)];
+        let pd_sources = vec![(&scenario, &curve)];
         let weighted =
             compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &config)
                 .unwrap();
@@ -1533,10 +1447,7 @@ mod tests {
         };
         let config = EclConfig::default();
 
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = vec![
-            (&base_scenario, &curve as &dyn PdTermStructure),
-            (&down_scenario, &curve as &dyn PdTermStructure),
-        ];
+        let pd_sources = vec![(&base_scenario, &curve), (&down_scenario, &curve)];
 
         let result =
             compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &config)
@@ -1565,7 +1476,7 @@ mod tests {
     #[test]
     fn test_compute_ecl_weighted_rejects_empty_pd_sources() {
         let exposure = make_exposure();
-        let pd_sources: Vec<(&MacroScenario, &dyn PdTermStructure)> = Vec::new();
+        let pd_sources: Vec<(&MacroScenario, &PdTermStructure)> = Vec::new();
         let result = compute_ecl_weighted_from_curves(
             &exposure,
             Stage::Stage1,
@@ -1624,9 +1535,12 @@ mod tests {
 
     #[test]
     fn unchanged_rating_uses_origination_risk_snapshot_in_engine() {
-        let current = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.04), (5.0, 0.20)]).unwrap();
-        let origination =
-            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.002), (5.0, 0.01)]).unwrap();
+        let current = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.04), (5.0, 0.20)]).unwrap(),
+        );
+        let origination = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.002), (5.0, 0.01)]).unwrap(),
+        );
         let exposure = Exposure {
             ead: 100.0,
             eir: 0.0,
@@ -1648,12 +1562,16 @@ mod tests {
 
     #[test]
     fn aged_exposure_compares_the_conditional_origination_window() {
-        let current = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.025), (2.0, 0.05)]).unwrap();
-        let origination = RawPdCurve::new(
-            "BBB",
-            vec![(0.0, 0.0), (2.0, 0.10), (3.0, 0.14), (5.0, 0.16)],
-        )
-        .unwrap();
+        let current = PdTermStructure::Curve(
+            RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.025), (2.0, 0.05)]).unwrap(),
+        );
+        let origination = PdTermStructure::Curve(
+            RawPdCurve::new(
+                "BBB",
+                vec![(0.0, 0.0), (2.0, 0.10), (3.0, 0.14), (5.0, 0.16)],
+            )
+            .unwrap(),
+        );
         let exposure = Exposure {
             ead: 100.0,
             eir: 0.0,

@@ -71,7 +71,7 @@ pub struct PremiumLegSpec {
     pub frequency: Tenor,
     /// Stub convention of a bespoke schedule; the standard regime owns its
     /// own stub.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::stub_short_front")]
+    #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Business day convention.
     #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]

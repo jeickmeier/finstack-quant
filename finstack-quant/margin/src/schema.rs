@@ -782,14 +782,3 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     .with_examples(examples::xva_result)
     .with_packager(package_margin_schema),
 ];
-
-/// Generate the published margin schema exactly as it is checked in.
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Internal`] if schemars output cannot
-/// be represented as a JSON object.
-#[cfg(feature = "json-schema")]
-pub fn generated_margin_schema() -> finstack_quant_core::Result<Value> {
-    ARTIFACTS[0].generate()
-}

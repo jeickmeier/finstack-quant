@@ -256,15 +256,6 @@ pub(crate) fn lower_return_floor(
         }
     }
     let outstanding_by_date = schedule.outstanding_by_date()?;
-    let outstanding_on = |date: Date| {
-        let index = outstanding_by_date.partition_point(|(event_date, _)| *event_date <= date);
-        if index == 0 {
-            bond.notional.amount()
-        } else {
-            outstanding_by_date[index - 1].1.amount()
-        }
-        .max(0.0)
-    };
 
     let (window_start, window_end) = protection_window_bounds(spec.window, issue, bond.maturity)?;
     let candidate_start = window_start.max(as_of);
@@ -310,7 +301,12 @@ pub(crate) fn lower_return_floor(
             }
         }
         counted_through = Some(date);
-        let outstanding = outstanding_on(date);
+        let outstanding = finstack_quant_cashflows::builder::outstanding_on(
+            &outstanding_by_date,
+            date,
+            bond.notional.amount(),
+        )
+        .max(0.0);
         if outstanding > 0.0 {
             let dirty_required = match target {
                 Target::Moic(multiple) => multiple * v0 - cash_through,
@@ -825,7 +821,7 @@ mod tests {
             .build()
             .expect("flat discount curve for smoke test");
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
 
         // A floored bond must route through the base_value hook and return Ok with a
@@ -885,9 +881,9 @@ mod tests {
         // MarketContext must carry BOTH the discount curve and the forward curve so that
         // Bond::full_cashflow_schedule can project the floating coupons.
         let curves = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
-            .try_insert(fwd)
+            .insert(fwd)
             .expect("insert market curve");
 
         let spec = bond.return_floor.as_ref().unwrap();
@@ -942,7 +938,7 @@ mod tests {
             .build()
             .expect("flat discount curve");
         MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve")
     }
 
@@ -1201,9 +1197,9 @@ mod tests {
             .expect("flat forward curve for FRN test");
 
             let market = MarketContext::new()
-                .try_insert(disc)
+                .insert(disc)
                 .expect("insert market curve")
-                .try_insert(fwd)
+                .insert(fwd)
                 .expect("insert market curve");
 
             let sched = lower_return_floor(&bond, spec, &market, as_of)

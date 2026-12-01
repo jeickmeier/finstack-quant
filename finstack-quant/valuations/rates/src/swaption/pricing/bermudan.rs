@@ -1046,7 +1046,7 @@ mod lsmc_diagnostics_tests {
         model.hw1f_sigma = Some(0.012);
         model.mc_paths = Some(64);
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 DiscountCurve::flat(
                     "USD-OIS",
                     as_of,
@@ -1125,7 +1125,7 @@ mod lsmc_diagnostics_tests {
             .build()
             .expect("short discount curve");
         let market = MarketContext::new()
-            .try_insert(short_curve)
+            .insert(short_curve)
             .expect("insert short curve");
 
         let error = BermudanSwaptionPricer::lsmc()

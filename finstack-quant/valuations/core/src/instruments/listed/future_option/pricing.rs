@@ -25,26 +25,6 @@ enum OptionLifecycleState {
     Live,
 }
 
-fn ensure_finite_greek(name: &str, value: f64) -> finstack_quant_core::Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "FutureOptionTerms {name} produced non-finite value {value}"
-        )))
-    }
-}
-
-fn validate_positive_bump(name: &str, value: f64) -> finstack_quant_core::Result<f64> {
-    if value.is_finite() && value > 0.0 {
-        Ok(value)
-    } else {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "FutureOptionTerms {name} must be finite and positive, got {value}"
-        )))
-    }
-}
-
 impl FutureOptionTerms {
     /// Resolve the flat option volatility for a live (unexercised) option.
     fn live_volatility(implied_volatility: Option<f64>) -> finstack_quant_core::Result<f64> {
@@ -54,11 +34,10 @@ impl FutureOptionTerms {
                     .to_string(),
             )
         })?;
-        if !volatility.is_finite() || volatility < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "instrument_pricing_overrides.market_quotes.implied_volatility must be finite and non-negative, got {volatility}"
-            )));
-        }
+        finstack_quant_core::validation::validate_f64_non_negative(
+            volatility,
+            "instrument_pricing_overrides.market_quotes.implied_volatility",
+        )?;
         Ok(volatility)
     }
 
@@ -454,9 +433,9 @@ impl FutureOptionTerms {
                         })?;
                         Ok(0.0)
                     } else if self.is_in_the_money(exercise.futures_price) {
-                        ensure_finite_greek(
-                            "delta",
+                        finstack_quant_core::validation::require_finite_f64(
                             self.exercise_direction() * self.contracts * self.multiplier,
+                            "FutureOptionTerms delta",
                         )
                     } else {
                         Ok(0.0)
@@ -465,7 +444,11 @@ impl FutureOptionTerms {
                 _ => Ok(0.0),
             },
             OptionLifecycleState::Live => {
-                let rel_bump = validate_positive_bump("spot bump", relative_spot_bump)?;
+                finstack_quant_core::validation::validate_f64_positive(
+                    relative_spot_bump,
+                    "FutureOptionTerms spot bump",
+                )?;
+                let rel_bump = relative_spot_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let bump = self.finite_difference_bump(rel_bump, rel_bump.min(1e-4));
                 let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
@@ -483,7 +466,10 @@ impl FutureOptionTerms {
                     volatility,
                     steps,
                 )?;
-                ensure_finite_greek("delta", self.position_scale() * (up - down) / (2.0 * bump))
+                finstack_quant_core::validation::require_finite_f64(
+                    self.position_scale() * (up - down) / (2.0 * bump),
+                    "FutureOptionTerms delta",
+                )
             }
         }
     }
@@ -525,7 +511,11 @@ impl FutureOptionTerms {
         match self.lifecycle_state(None, as_of)? {
             OptionLifecycleState::Terminal | OptionLifecycleState::PostExercise(_) => Ok(0.0),
             OptionLifecycleState::Live => {
-                let rel_bump = validate_positive_bump("spot bump", relative_spot_bump)?;
+                finstack_quant_core::validation::validate_f64_positive(
+                    relative_spot_bump,
+                    "FutureOptionTerms spot bump",
+                )?;
+                let rel_bump = relative_spot_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let bump = self.finite_difference_bump(rel_bump, rel_bump.min(1e-3));
                 let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
@@ -545,9 +535,9 @@ impl FutureOptionTerms {
                     volatility,
                     steps,
                 )?;
-                ensure_finite_greek(
-                    "gamma",
+                finstack_quant_core::validation::require_finite_f64(
                     self.position_scale() * (up - 2.0 * base + down) / (bump * bump),
+                    "FutureOptionTerms gamma",
                 )
             }
         }
@@ -586,7 +576,11 @@ impl FutureOptionTerms {
         match self.lifecycle_state(None, as_of)? {
             OptionLifecycleState::Terminal | OptionLifecycleState::PostExercise(_) => Ok(0.0),
             OptionLifecycleState::Live => {
-                let bump = validate_positive_bump("volatility bump", vol_bump)?;
+                finstack_quant_core::validation::validate_f64_positive(
+                    vol_bump,
+                    "FutureOptionTerms volatility bump",
+                )?;
+                let bump = vol_bump;
                 let volatility = Self::live_volatility(implied_volatility)?;
                 let steps = Some(tree_steps.unwrap_or(RISK_TREE_STEPS));
                 let base =
@@ -598,7 +592,10 @@ impl FutureOptionTerms {
                     volatility + bump,
                     steps,
                 )?;
-                ensure_finite_greek("vega", self.position_scale() * (up - base) * (0.01 / bump))
+                finstack_quant_core::validation::require_finite_f64(
+                    self.position_scale() * (up - base) * (0.01 / bump),
+                    "FutureOptionTerms vega",
+                )
             }
         }
     }
@@ -657,7 +654,10 @@ impl FutureOptionTerms {
                     self.live_unit_price(market, as_of, self.futures_price, volatility, steps)?;
                 let next =
                     self.live_unit_price(market, next_date, self.futures_price, volatility, steps)?;
-                ensure_finite_greek("theta", self.position_scale() * (next - base))
+                finstack_quant_core::validation::require_finite_f64(
+                    self.position_scale() * (next - base),
+                    "FutureOptionTerms theta",
+                )
             }
         }
     }

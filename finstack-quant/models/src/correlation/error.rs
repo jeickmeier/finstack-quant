@@ -109,15 +109,25 @@ pub enum Error {
 impl From<Error> for finstack_quant_core::Error {
     /// Fold a correlation error into the canonical core error taxonomy.
     ///
-    /// Matrix failures use core's `From<CorrelationError>` (iterative
-    /// failures such as `DidNotConverge` become computation errors), and wrapped
-    /// core errors retain their original kind. Every other variant is an input-validation failure and maps to
-    /// [`finstack_quant_core::Error::Validation`] with the full message.
+    /// Matrix and Cholesky failures delegate to their core `From` impls so
+    /// numerical/iterative failures preserve [`finstack_quant_core::ErrorKind::Computation`],
+    /// wrapped core errors retain their original kind, and domain input-validation
+    /// variants map explicitly to [`finstack_quant_core::Error::Validation`].
     fn from(error: Error) -> Self {
         match error {
             Error::Matrix(matrix) => matrix.into(),
+            Error::Cholesky(cholesky) => cholesky.into(),
             Error::Core(core) => core,
-            other => finstack_quant_core::Error::Validation(other.to_string()),
+            Error::InvalidMeanReversion { .. }
+            | Error::InvalidFactorCount { .. }
+            | Error::VolatilityLengthMismatch { .. }
+            | Error::InvalidVolatility { .. }
+            | Error::InvalidRecoveryInput { .. }
+            | Error::FactorDrawLengthMismatch { .. }
+            | Error::InvalidStudentTDegreesOfFreedom { .. }
+            | Error::InvalidLoadingVolatility { .. } => {
+                finstack_quant_core::Error::Validation(error.to_string())
+            }
         }
     }
 }
@@ -161,5 +171,38 @@ mod tests {
         })
         .into();
         assert_eq!(err.kind(), ErrorKind::Validation);
+    }
+
+    #[test]
+    fn cholesky_failures_preserve_computation_and_validation_kinds() {
+        let not_pd: finstack_quant_core::Error =
+            Error::Cholesky(CholeskyError::NotPositiveDefinite { diag: -0.1, row: 1 }).into();
+        assert_eq!(not_pd.kind(), ErrorKind::Computation);
+        assert!(not_pd.to_string().contains("not positive semi-definite"));
+
+        let singular: finstack_quant_core::Error = Error::Cholesky(CholeskyError::Singular {
+            value: 1e-18,
+            row: 2,
+            col: 2,
+            threshold: 1e-12,
+        })
+        .into();
+        assert_eq!(singular.kind(), ErrorKind::Computation);
+
+        let non_finite_out: finstack_quant_core::Error =
+            Error::Cholesky(CholeskyError::NonFiniteOutput {
+                value: f64::INFINITY,
+                row: 0,
+            })
+            .into();
+        assert_eq!(non_finite_out.kind(), ErrorKind::Computation);
+
+        let dim_mismatch: finstack_quant_core::Error =
+            Error::Cholesky(CholeskyError::DimensionMismatch {
+                expected: 3,
+                actual: 4,
+            })
+            .into();
+        assert_eq!(dim_mismatch.kind(), ErrorKind::Validation);
     }
 }

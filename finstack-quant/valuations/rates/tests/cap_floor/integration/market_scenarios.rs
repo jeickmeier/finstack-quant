@@ -150,9 +150,9 @@ fn test_realistic_usd_cap_pricing() {
     };
 
     let market = MarketContext::new()
-        .try_insert(build_realistic_discount_curve(as_of))
+        .insert(build_realistic_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(build_realistic_forward_curve(as_of))
+        .insert(build_realistic_forward_curve(as_of))
         .expect("insert market curve")
         .insert_surface(build_realistic_vol_surface(as_of));
 
@@ -205,9 +205,9 @@ fn test_realistic_otm_floor_pricing() {
     };
 
     let market = MarketContext::new()
-        .try_insert(build_realistic_discount_curve(as_of))
+        .insert(build_realistic_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(build_realistic_forward_curve(as_of))
+        .insert(build_realistic_forward_curve(as_of))
         .expect("insert market curve")
         .insert_surface(build_realistic_vol_surface(as_of));
 
@@ -285,9 +285,9 @@ fn test_semi_annual_vs_quarterly_frequency() {
     };
 
     let market = MarketContext::new()
-        .try_insert(build_realistic_discount_curve(as_of))
+        .insert(build_realistic_discount_curve(as_of))
         .expect("insert market curve")
-        .try_insert(build_realistic_forward_curve(as_of))
+        .insert(build_realistic_forward_curve(as_of))
         .expect("insert market curve")
         .insert_surface(build_realistic_vol_surface(as_of));
 

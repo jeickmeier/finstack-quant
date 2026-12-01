@@ -336,8 +336,8 @@ fn rating_downgrade_notches(orig: &str, curr: &str, config: &StagingConfig) -> O
 /// qualitative, and curing triggers still apply.
 pub fn classify_stage_from_curves(
     exposure: &Exposure,
-    current_pd_source: &dyn PdTermStructure,
-    origination_pd_source: &dyn PdTermStructure,
+    current_pd_source: &PdTermStructure,
+    origination_pd_source: &PdTermStructure,
     elapsed_years: f64,
     config: &StagingConfig,
 ) -> Result<StageResult> {
@@ -571,17 +571,19 @@ mod tests {
     use crate::analysis::ecl::types::{QualitativeFlags, RatingPdMap, RawPdCurve};
     use indexmap::IndexMap;
 
-    fn make_pd_curve() -> RawPdCurve {
+    fn make_pd_curve() -> PdTermStructure {
         // A simple BBB curve: cumulative PD increases over time
-        RawPdCurve::new(
-            "BBB",
-            vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
+        PdTermStructure::Curve(
+            RawPdCurve::new(
+                "BBB",
+                vec![(0.0, 0.0), (1.0, 0.02), (5.0, 0.10), (10.0, 0.20)],
+            )
+            .expect("valid BBB PD curve"),
         )
-        .expect("valid BBB PD curve")
     }
 
-    fn make_multi_rating_curves() -> RatingPdMap {
-        RatingPdMap::new(indexmap::IndexMap::from([
+    fn make_multi_rating_curves() -> PdTermStructure {
+        PdTermStructure::ByRating(RatingPdMap::new(indexmap::IndexMap::from([
             (
                 "A".to_string(),
                 RawPdCurve::new(
@@ -614,7 +616,7 @@ mod tests {
                 )
                 .expect("valid B PD curve"),
             ),
-        ]))
+        ])))
     }
 
     fn base_exposure() -> Exposure {
@@ -723,7 +725,7 @@ mod tests {
 
         // PD-delta comparison needs curves for the custom labels: reuse the "A"
         // and "BB" knots under the custom names.
-        let pd = RatingPdMap::new(IndexMap::from([
+        let pd = PdTermStructure::ByRating(RatingPdMap::new(IndexMap::from([
             (
                 "Strong".to_string(),
                 RawPdCurve::new("Strong", vec![(0.0, 0.0), (1.0, 0.005), (10.0, 0.06)])
@@ -734,7 +736,7 @@ mod tests {
                 RawPdCurve::new("Weak", vec![(0.0, 0.0), (1.0, 0.05), (10.0, 0.40)])
                     .expect("valid Weak PD curve"),
             ),
-        ]));
+        ])));
         let result = classify_stage_from_curves(&exposure, &pd, &pd, 0.0, &config).unwrap();
         assert_eq!(result.stage, Stage::Stage2);
         assert!(result.triggers.iter().any(|t| matches!(
@@ -1126,7 +1128,8 @@ mod tests {
         for age in [-0.1, f64::NAN, f64::INFINITY] {
             assert!(classify_stage_from_curves(&exposure, &curve, &curve, age, &config).is_err());
         }
-        let exhausted = RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 1.0)]).unwrap();
+        let exhausted =
+            PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 1.0)]).unwrap());
         assert!(classify_stage_from_curves(&exposure, &curve, &exhausted, 1.0, &config).is_err());
     }
 
@@ -1181,7 +1184,7 @@ mod tests {
 
     #[test]
     fn rating_pd_map_fires_pd_delta_across_ratings() {
-        let map = RatingPdMap::new(IndexMap::from([
+        let map = PdTermStructure::ByRating(RatingPdMap::new(IndexMap::from([
             (
                 "A".to_string(),
                 RawPdCurve::new(
@@ -1198,7 +1201,7 @@ mod tests {
                 )
                 .unwrap(),
             ),
-        ]));
+        ])));
         let config = StagingConfig::default();
         let mut exposure = base_exposure();
         exposure.origination_rating = Some("A".to_string());

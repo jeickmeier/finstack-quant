@@ -1,5 +1,4 @@
 use super::types::{BoundKind, CovenantSpec, CovenantType, ThresholdTest};
-use finstack_quant_core::dates::Date;
 
 pub(super) struct SpecEvaluation {
     pub(super) untriggered: bool,
@@ -111,43 +110,4 @@ pub(crate) fn validated_ratio_value(
     } else {
         value
     }
-}
-
-/// Trait for instruments that can be mutated by covenant consequences.
-pub trait InstrumentMutator: Send + Sync {
-    /// Set default status.
-    fn set_default_status(
-        &mut self,
-        is_default: bool,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<()>;
-
-    /// Increase interest rate.
-    fn increase_rate(&mut self, increase: f64) -> finstack_quant_core::Result<()>;
-
-    /// Set cash sweep percentage.
-    fn set_cash_sweep(&mut self, percentage: f64) -> finstack_quant_core::Result<()>;
-
-    /// Block distributions.
-    fn set_distribution_block(&mut self, blocked: bool) -> finstack_quant_core::Result<()>;
-
-    /// Record or execute an additional collateral requirement.
-    ///
-    /// # Arguments
-    ///
-    /// * `description` - Contractual collateral requirement to record on the target.
-    /// * `as_of` - Effective date of the requirement.
-    ///
-    /// # Errors
-    ///
-    /// Return an error when the target cannot represent the requirement; the
-    /// engine then leaves this consequence outstanding for a later retry.
-    fn require_collateral(
-        &mut self,
-        description: &str,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<()>;
-
-    /// Change maturity date.
-    fn set_maturity(&mut self, new_maturity: Date) -> finstack_quant_core::Result<()>;
 }

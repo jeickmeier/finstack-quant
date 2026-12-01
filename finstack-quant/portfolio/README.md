@@ -64,7 +64,7 @@ through its module path. See the rustdoc for detail
 | `excess_return` | `excess_returns`, `cell_returns_from_curves`, `cell_returns_from_reference` |
 | `performance` | `twrr_modified_dietz`, `twrr_linked`, `mwr_xirr` |
 | `factor_model` | `FactorModel` (`assign_factors` / `compute_sensitivities` / `analyze`), `decompose_factors`, `allocate_weights` |
-| `sensitivity` | `DeltaBasedEngine`, `FullRepricingEngine` + `ScenarioGrid`, `FactorSensitivityEngine` |
+| `sensitivity` | `DeltaBasedEngine`, `FullRepricingEngine` + `ScenarioGrid` |
 | `optimization` | `PortfolioOptimizationProblem`, `optimize`, `optimize_portfolio`, `PortfolioOptimizationResult` |
 | `margin` | `portfolio_margin`, `PortfolioMarginResult`, `NettingSetMargin` — see [`src/margin/README.md`](src/margin/README.md) |
 | `scenarios` | `apply_scenario_and_revalue`, `scenario_pnl` |
@@ -104,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .interp(InterpStyle::Linear)
         .extrapolation(ExtrapolationPolicy::Extend)
         .build()?;
-    let market = MarketContext::new().try_insert(discount_curve)?;
+    let market = MarketContext::new().insert(discount_curve)?;
     let config = FinstackConfig::default();
 
     let deposit = Deposit::builder()

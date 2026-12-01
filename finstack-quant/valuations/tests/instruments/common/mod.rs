@@ -34,9 +34,9 @@ pub(super) fn calibrated_discount(
           "interpolation":"log_linear", "extrapolation":"extend", "conventions":{"curve_day_count":"act_365f"}}]},
         "market_data":deposits
     });
-    let result =
-        finstack_quant_calibration::api::engine::calibrate_from_json(&envelope.to_string())
-            .unwrap();
+    let parsed =
+        finstack_quant_calibration::api::validate::parse_envelope(&envelope.to_string()).unwrap();
+    let result = finstack_quant_calibration::api::engine::calibrate(&parsed).unwrap();
     let market = MarketContext::try_from(result.result.final_market).unwrap();
     market.get_discount(id).unwrap().as_ref().clone()
 }

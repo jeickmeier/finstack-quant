@@ -130,9 +130,8 @@ pub use checks::suites::{credit_underwriting_checks, lbo_model_checks, three_sta
 
 pub use ecl::cecl::{CeclConfig, CeclEngine, CeclMethodology, CeclResult, ReversionMethod};
 pub use ecl::engine::{
-    EclBucket, EclConfig, EclConfigBuilder, EclResult, EclScenarioMeasurement, EclScenarioOutcome,
-    LgdType, MacroScenario, WeightedEclResult, compute_ecl_from_curve,
-    compute_ecl_weighted_from_curves,
+    EclBucket, EclConfig, EclResult, EclScenarioMeasurement, EclScenarioOutcome, LgdType,
+    MacroScenario, WeightedEclResult, compute_ecl_from_curve, compute_ecl_weighted_from_curves,
 };
 pub use ecl::recovery::{
     ImpairedEclMeasurement, ImpairedEclOutcome, ImpairedEclResult, ImpairedEclScenario,

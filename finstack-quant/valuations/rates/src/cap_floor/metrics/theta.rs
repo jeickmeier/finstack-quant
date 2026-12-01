@@ -197,7 +197,7 @@ mod tests {
             spread_compounding: OvernightSpreadCompounding::Exclude,
         });
         let market = MarketContext::new()
-            .try_insert(
+            .insert(
                 ForwardCurve::flat("USD-SOFR-OIS", as_of, 0.05, DayCount::Act360).expect("forward"),
             )
             .expect("insert market curve");
@@ -300,13 +300,9 @@ mod tests {
             .build()
             .expect("surface");
         let market = MarketContext::new()
-            .try_insert(
-                DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("disc"),
-            )
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("disc"))
             .expect("insert disc")
-            .try_insert(
-                ForwardCurve::flat("TEST-TERM-3M", as_of, 0.05, DayCount::Act360).expect("fwd"),
-            )
+            .insert(ForwardCurve::flat("TEST-TERM-3M", as_of, 0.05, DayCount::Act360).expect("fwd"))
             .expect("insert fwd")
             .insert_surface(surface);
 

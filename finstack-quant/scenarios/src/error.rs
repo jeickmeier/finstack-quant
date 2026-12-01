@@ -54,10 +54,6 @@ pub enum Error {
     #[error(transparent)]
     Statements(#[from] finstack_quant_statements::Error),
 
-    /// Valuations pricing error.
-    #[error(transparent)]
-    Valuations(#[from] finstack_quant_valuations::pricer::PricingError),
-
     /// General validation error.
     #[error("Validation error: {0}")]
     Validation(String),
@@ -119,8 +115,8 @@ impl Error {
     /// Classify this error for host-language exception mapping; agrees with
     /// the `From<Error> for finstack_quant_core::Error` fold.
     ///
-    /// Wrapped `Core`, `Statements` and `Valuations` errors keep their own
-    /// kind. `MarketDataNotFound`, `NodeNotFound`, `TenorNotFound` are not-found errors, `Internal` a computation
+    /// Wrapped `Core` and `Statements` errors keep their own kind.
+    /// `MarketDataNotFound`, `NodeNotFound`, `TenorNotFound` are not-found errors, `Internal` a computation
     /// error, and every other variant a validation error.
     #[must_use]
     pub fn kind(&self) -> finstack_quant_core::ErrorKind {
@@ -128,7 +124,6 @@ impl Error {
         match self {
             Error::Core(error) => error.kind(),
             Error::Statements(error) => error.kind(),
-            Error::Valuations(error) => error.kind(),
             Error::MarketDataNotFound { .. }
             | Error::NodeNotFound { .. }
             | Error::TenorNotFound { .. } => ErrorKind::NotFound,
@@ -150,7 +145,6 @@ impl From<Error> for finstack_quant_core::Error {
         match err {
             Error::Core(core) => core,
             Error::Statements(statements) => statements.into(),
-            Error::Valuations(valuations) => valuations.into(),
             Error::Internal(message) => finstack_quant_core::Error::Internal(message),
             Error::MarketDataNotFound { id } => {
                 finstack_quant_core::Error::Input(InputError::NotFound { id })

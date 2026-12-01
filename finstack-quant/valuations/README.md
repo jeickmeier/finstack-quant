@@ -113,7 +113,7 @@ fn main() -> finstack_quant_core::Result<()> {
     let as_of = date!(2025 - 01 - 15);
     let bond = Bond::example()?; // 10y USD Treasury-style, discounts off "USD-TREASURY"
 
-    let market = MarketContext::new().try_insert(
+    let market = MarketContext::new().insert(
         DiscountCurve::builder("USD-TREASURY")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -277,7 +277,7 @@ let bond = Bond::with_convention(
     "USD-OIS",
 )?;
 
-let market = MarketContext::new().try_insert(
+let market = MarketContext::new().insert(
     DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -324,7 +324,7 @@ let swap = InterestRateSwap::example()?;
 // A seasoned swap needs a discount curve, a projection curve for the
 // floating leg, and the historical fixings its past resets already consumed.
 let market = MarketContext::new()
-    .try_insert(
+    .insert(
         DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -333,7 +333,7 @@ let market = MarketContext::new()
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()?,
     )?
-    .try_insert(
+    .insert(
         ForwardCurve::builder("USD-SOFR-3M")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act360)
@@ -399,7 +399,7 @@ let option = EquityOption::european(
 
 // `european` binds USD-OIS, SPX-SPOT, and SPX-VOL.
 let market = MarketContext::new()
-    .try_insert(
+    .insert(
         DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -465,7 +465,7 @@ let option = EquityOption::european(
     OptionType::Call,
 )?;
 let market = MarketContext::new()
-    .try_insert(
+    .insert(
         DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)

@@ -107,10 +107,10 @@ impl BondMarkets {
         let as_of_t1 = calendar_date(2025, 1, 16);
         Self {
             market_t0: MarketContext::new()
-                .try_insert(build_flat_curve(USD_OIS, as_of_t0, BASE_RATE))
+                .insert(build_flat_curve(USD_OIS, as_of_t0, BASE_RATE))
                 .expect("insert market curve"),
             market_t1: MarketContext::new()
-                .try_insert(build_flat_curve(
+                .insert(build_flat_curve(
                     USD_OIS,
                     as_of_t1,
                     BASE_RATE + shift_bp / 10_000.0,
@@ -163,9 +163,9 @@ pub fn rich_markets(shift_bp: f64) -> BondMarkets {
     BondMarkets {
         market_t0: lean
             .market_t0
-            .try_insert(hazard_t0)
+            .insert(hazard_t0)
             .expect("insert market curve")
-            .try_insert(cpi_t0)
+            .insert(cpi_t0)
             .expect("insert market curve")
             .insert_fx(fx_t0)
             .insert_price(
@@ -174,9 +174,9 @@ pub fn rich_markets(shift_bp: f64) -> BondMarkets {
             ),
         market_t1: lean
             .market_t1
-            .try_insert(hazard_t1)
+            .insert(hazard_t1)
             .expect("insert market curve")
-            .try_insert(cpi_t1)
+            .insert(cpi_t1)
             .expect("insert market curve")
             .insert_fx(fx_t1)
             .insert_price(
@@ -222,11 +222,11 @@ pub fn eur_fx_markets(shift_bp: f64) -> BondMarkets {
     let fx_t1 = FxMatrix::new(Arc::new(StaticFx { eur_usd: 1.12 }), None);
     BondMarkets {
         market_t0: MarketContext::new()
-            .try_insert(build_flat_curve(EUR_OIS, as_of_t0, BASE_RATE))
+            .insert(build_flat_curve(EUR_OIS, as_of_t0, BASE_RATE))
             .expect("insert market curve")
             .insert_fx(fx_t0),
         market_t1: MarketContext::new()
-            .try_insert(build_flat_curve(
+            .insert(build_flat_curve(
                 EUR_OIS,
                 as_of_t1,
                 BASE_RATE + shift_bp / 10_000.0,
@@ -254,14 +254,14 @@ pub fn equity_markets() -> BondMarkets {
     let disc_t1 = build_flat_curve(USD_OIS, as_of_t1, BASE_RATE);
     BondMarkets {
         market_t0: MarketContext::new()
-            .try_insert(disc_t0)
+            .insert(disc_t0)
             .expect("insert market curve")
             .insert_price(
                 "AAPL-SPOT",
                 MarketScalar::price(Money::new(180.0, Currency::USD).expect("valid money fixture")),
             ),
         market_t1: MarketContext::new()
-            .try_insert(disc_t1)
+            .insert(disc_t1)
             .expect("insert market curve")
             .insert_price(
                 "AAPL-SPOT",
@@ -280,9 +280,9 @@ pub fn multi_curve_market(n: usize) -> (MarketContext, MarketContext, Date) {
     let mut t1 = MarketContext::new();
     for i in 0..n {
         let id = format!("USD-OIS-{i}");
-        t0.try_insert_mut(build_flat_curve(&id, as_of, BASE_RATE))
+        t0.insert_mut(build_flat_curve(&id, as_of, BASE_RATE))
             .expect("insert market curve");
-        t1.try_insert_mut(build_flat_curve(&id, as_of, BASE_RATE + 0.0001))
+        t1.insert_mut(build_flat_curve(&id, as_of, BASE_RATE + 0.0001))
             .expect("insert market curve");
     }
     (t0, t1, as_of)
@@ -344,16 +344,11 @@ pub fn parallel_spec_envelope(shift_bp: f64) -> AttributionEnvelope {
         inputs: finstack_quant_attribution::AttributionInputs {
             market_t0,
             market_t1,
-            options: finstack_quant_attribution::AttributionOptions {
-                as_of_t0: markets.as_of_t0,
-                as_of_t1: markets.as_of_t1,
-                method: AttributionMethod::Parallel,
-                config: None,
-                model_params_t0: None,
-                credit_factor_model: None,
-                credit_factor_detail_options: CreditFactorDetailOptions::default(),
-                full_cross_attribution: false,
-            },
+            options: finstack_quant_attribution::AttributionOptions::new(
+                markets.as_of_t0,
+                markets.as_of_t1,
+                AttributionMethod::Parallel,
+            ),
         },
     })
 }

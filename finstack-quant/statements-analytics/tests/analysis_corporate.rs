@@ -167,7 +167,7 @@ fn test_cs_cashflows_populated_on_statement_result() {
         .build()
         .expect("curve should build");
     let market_ctx = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let mut evaluator = Evaluator::new();
@@ -786,7 +786,7 @@ fn usd_discount_curve_does_not_mix_discounting_bases() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(usd_discount)
+        .insert(usd_discount)
         .expect("insert market curve");
 
     let net_debt = 50_000.0;
@@ -911,7 +911,7 @@ fn evaluate_dcf_uses_curve_for_cs_interest() {
         .build()
         .expect("curve");
     let market = MarketContext::new()
-        .try_insert(disc_curve)
+        .insert(disc_curve)
         .expect("insert market curve");
 
     let mut model = {

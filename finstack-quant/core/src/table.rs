@@ -163,6 +163,20 @@ impl TableEnvelope {
     pub fn column(&self, name: &str) -> Option<&TableColumn> {
         self.columns.iter().find(|column| column.name == name)
     }
+
+    /// Build standard table metadata tagging its `layout` and `source`.
+    ///
+    /// # Arguments
+    ///
+    /// * `layout` - Table orientation tag (e.g., `"long"` or `"wide"`).
+    /// * `source` - Canonical result source label (e.g., `"statement_result"`).
+    #[must_use]
+    pub fn metadata_with_layout(layout: &str, source: &str) -> IndexMap<String, serde_json::Value> {
+        let mut metadata = IndexMap::new();
+        metadata.insert("layout".to_string(), Value::String(layout.to_string()));
+        metadata.insert("source".to_string(), Value::String(source.to_string()));
+        metadata
+    }
 }
 
 /// A single named column in a [`TableEnvelope`].
@@ -199,6 +213,40 @@ impl TableColumn {
             role: None,
             metadata: IndexMap::new(),
         }
+    }
+
+    /// Create a nullable string column from optional string-like cells.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label for table lookup and export.
+    /// * `values` - Ordered `Option<S>` cells where `None` becomes a null cell.
+    #[must_use]
+    pub fn nullable_string<S: Into<String>>(
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = Option<S>>,
+    ) -> Self {
+        let values = values
+            .into_iter()
+            .map(|value| value.map(Into::into))
+            .collect();
+        Self::new(name, TableColumnData::NullableString(values))
+    }
+
+    /// Create a nullable string column whose cells are all present.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label for table lookup and export.
+    /// * `values` - Ordered string-like cells stored as present values in a
+    ///   [`TableColumnData::NullableString`] column.
+    #[must_use]
+    pub fn nullable_string_values<S: Into<String>>(
+        name: impl Into<String>,
+        values: impl IntoIterator<Item = S>,
+    ) -> Self {
+        let values = values.into_iter().map(|value| Some(value.into())).collect();
+        Self::new(name, TableColumnData::NullableString(values))
     }
 
     /// Create a nullable float column that treats non-finite observations as missing.

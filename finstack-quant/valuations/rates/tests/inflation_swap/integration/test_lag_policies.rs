@@ -23,9 +23,9 @@ fn test_missing_lag_is_not_inherited_from_sources() {
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(infl_curve)
+        .insert(infl_curve)
         .expect("insert market curve")
         .insert_inflation_index(index);
 
@@ -76,9 +76,9 @@ fn test_different_lag_durations() {
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(infl_curve)
+        .insert(infl_curve)
         .expect("insert market curve")
         .insert_inflation_index(index);
 
@@ -127,9 +127,9 @@ fn test_lag_in_days_vs_months() {
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
 
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(infl_curve)
+        .insert(infl_curve)
         .expect("insert market curve")
         .insert_inflation_index(index);
 
@@ -189,9 +189,9 @@ fn test_historical_observation_requires_fixing_or_explicit_contract_base() {
 
     // Context without inflation index
     let ctx = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(infl_curve)
+        .insert(infl_curve)
         .expect("insert market curve");
 
     let swap = InflationSwap::builder()

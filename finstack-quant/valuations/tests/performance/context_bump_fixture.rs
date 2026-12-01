@@ -74,11 +74,11 @@ pub fn market(unrelated_curves: usize) -> MarketContext {
             .expect("valid CCM curve")
     };
     let mut market = MarketContext::new()
-        .try_insert(make_curve("CCM-USD-OIS".into()))
+        .insert(make_curve("CCM-USD-OIS".into()))
         .expect("insert market curve");
     for index in 0..unrelated_curves {
         market
-            .try_insert_mut(make_curve(format!("CCM-UNUSED-{index}")))
+            .insert_mut(make_curve(format!("CCM-UNUSED-{index}")))
             .expect("insert market curve");
     }
     market.insert_surface_mut(

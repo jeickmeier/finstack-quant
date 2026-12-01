@@ -57,9 +57,9 @@ fn test_zero_notional() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -84,9 +84,9 @@ fn test_zero_spread() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -117,9 +117,9 @@ fn test_negative_spread() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -152,9 +152,9 @@ fn test_very_high_spread() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -198,9 +198,9 @@ fn test_zero_recovery_rate() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -245,9 +245,9 @@ fn test_full_recovery_rate_is_rejected() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -289,9 +289,9 @@ fn test_very_short_tenor() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -316,9 +316,9 @@ fn test_maturity_equals_valuation_date() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -348,9 +348,9 @@ fn test_valuation_after_maturity() {
     let (disc, hazard) = build_curves(start);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -395,9 +395,9 @@ fn test_very_high_hazard_rate() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -441,9 +441,9 @@ fn test_zero_hazard_rate() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -473,13 +473,13 @@ fn test_metrics_with_zero_notional() {
     let (disc, _) = build_curves(as_of);
 
     let source = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
         &source, as_of, "CORP", "CORP", "USD_OIS",
     )
     .expect("hazard calibration should succeed");
-    let market = source.try_insert(hazard).expect("insert market curve");
+    let market = source.insert(hazard).expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
         "ZERO_METRICS",
@@ -526,7 +526,7 @@ fn test_par_spread_with_mismatched_curves_errors() {
 
     let market = MarketContext::new()
         // Intentionally insert under IDs that *do not* match the instrument's curve IDs.
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD_OIS_ACTUAL")
                 .base_date(as_of)
                 .day_count(DayCount::Act360)
@@ -537,7 +537,7 @@ fn test_par_spread_with_mismatched_curves_errors() {
                 .unwrap(),
         )
         .expect("insert discount curve")
-        .try_insert(
+        .insert(
             HazardCurve::builder("CORP_ACTUAL")
                 .base_date(as_of)
                 .recovery_rate(0.40)
@@ -580,9 +580,9 @@ fn test_numerical_stability_with_extreme_dates() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -610,9 +610,9 @@ fn test_very_small_notional() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -649,7 +649,7 @@ fn test_missing_discount_curve_error() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -683,7 +683,7 @@ fn test_missing_hazard_curve_error() {
         .unwrap();
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve");
 
     let cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -708,9 +708,9 @@ fn test_settlement_delay_zero_is_valid() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
@@ -738,9 +738,9 @@ fn test_recovery_rate_bounds_not_enforced() {
     let (disc, hazard) = build_curves(as_of);
 
     let market = MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(hazard)
+        .insert(hazard)
         .expect("insert market curve");
 
     // Test with negative recovery (invalid)

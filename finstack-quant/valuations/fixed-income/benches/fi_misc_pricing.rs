@@ -328,9 +328,9 @@ fn revolving_credit_market(as_of: Date) -> MarketContext {
     )
     .expect("revolver reset fixing");
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings)
 }
@@ -344,7 +344,7 @@ fn bench_term_loan_pv(c: &mut Criterion) {
             |b, years| {
                 let as_of = as_of();
                 let market = MarketContext::new()
-                    .try_insert(discount_forward_curve_support::flat_discount(
+                    .insert(discount_forward_curve_support::flat_discount(
                         "USD-OIS", as_of, 0.05,
                     ))
                     .expect("insert market curve");
@@ -463,7 +463,7 @@ fn bench_term_loan_tree(c: &mut Criterion) {
         let as_of = as_of();
         let disc = discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05);
         let market = MarketContext::new()
-            .try_insert(disc)
+            .insert(disc)
             .expect("insert market curve");
         let mut loan = term_loan(Date::from_calendar_date(2030, Month::January, 1).unwrap());
         loan.call_schedule = Some(LoanCallSchedule {
@@ -536,7 +536,7 @@ fn bench_agency_mbs_pv(c: &mut Criterion) {
     group.bench_function("passthrough_example", |b| {
         let as_of = as_of();
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount(
+            .insert(discount_forward_curve_support::flat_discount(
                 "USD-OIS", as_of, 0.05,
             ))
             .expect("insert market curve");
@@ -561,7 +561,7 @@ fn bench_agency_mbs_pv(c: &mut Criterion) {
     group.bench_function("tba_example", |b| {
         let as_of = as_of();
         let market = MarketContext::new()
-            .try_insert(discount_forward_curve_support::flat_discount(
+            .insert(discount_forward_curve_support::flat_discount(
                 "USD-OIS", as_of, 0.05,
             ))
             .expect("insert market curve");
@@ -591,7 +591,7 @@ fn bench_agency_mbs_metrics(c: &mut Criterion) {
         group.bench_function(label, |b| {
             let as_of = as_of();
             let market = MarketContext::new()
-                .try_insert(discount_forward_curve_support::flat_discount(
+                .insert(discount_forward_curve_support::flat_discount(
                     "USD-OIS", as_of, 0.05,
                 ))
                 .expect("insert market curve");
@@ -779,7 +779,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .build()
                 .expect("B4 flat discount curve");
             let market = MarketContext::new()
-                .try_insert(discount)
+                .insert(discount)
                 .expect("insert market curve");
             let metrics = [MetricId::Oas];
             support::bench(
@@ -891,9 +891,9 @@ fn fi_trs_market(as_of: Date) -> MarketContext {
     )
     .unwrap();
     MarketContext::new()
-        .try_insert(disc)
+        .insert(disc)
         .expect("insert market curve")
-        .try_insert(fwd)
+        .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings)
         .insert_price(
@@ -975,7 +975,7 @@ fn bench_dollar_roll_pv(c: &mut Criterion) {
             |b, drop_bp| {
                 let as_of = as_of();
                 let market = MarketContext::new()
-                    .try_insert(discount_forward_curve_support::flat_discount(
+                    .insert(discount_forward_curve_support::flat_discount(
                         "USD-OIS", as_of, 0.05,
                     ))
                     .expect("insert market curve");

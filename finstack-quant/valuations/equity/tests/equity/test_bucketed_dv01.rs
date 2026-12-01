@@ -56,7 +56,7 @@ fn test_equity_bucketed_dv01_computed() {
 
     let usd_curve = build_flat_curve(0.05, as_of, "USD");
     let market = MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
         .insert_price(
             "AAPL",
@@ -103,7 +103,7 @@ fn test_equity_bucketed_dv01_with_market_price() {
 
     let usd_curve = build_flat_curve(0.03, as_of, "USD");
     let market = MarketContext::new()
-        .try_insert(usd_curve)
+        .insert(usd_curve)
         .expect("insert market curve")
         .insert_price(
             "MSFT",

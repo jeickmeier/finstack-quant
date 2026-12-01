@@ -649,7 +649,7 @@ fn waterfall_rules_round_trip_and_price_through_json() {
 
     // Price through the entry point the Python/WASM bindings wrap.
     let market = MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(closing)
                 .knots(vec![(0.0, 1.0), (5.0, 0.90)])

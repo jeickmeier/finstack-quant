@@ -21,7 +21,7 @@ fn fixture_plan(periods: Vec<Period>) -> finstack_quant_core::dates::PeriodPlan 
     } else {
         finstack_quant_core::dates::PeriodCalendar::Gregorian
     };
-    finstack_quant_core::dates::PeriodPlan::try_new(calendar, periods).expect("valid period plan")
+    finstack_quant_core::dates::PeriodPlan::new(calendar, periods).expect("valid period plan")
 }
 
 fn date(year: i32, month: Month, day: u8) -> Date {
@@ -615,7 +615,7 @@ fn rollup_rejects_incomplete_years_and_invalid_targets() {
     let results = Evaluator::new().evaluate(&model).expect("evaluation");
 
     let mut trimmed = model.clone();
-    trimmed.periods = finstack_quant_core::dates::PeriodPlan::try_new(
+    trimmed.periods = finstack_quant_core::dates::PeriodPlan::new(
         trimmed.periods.get_calendar(),
         trimmed.periods[1..].to_vec(),
     )

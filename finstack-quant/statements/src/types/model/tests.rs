@@ -23,7 +23,7 @@ fn period(id: PeriodId, is_actual: bool) -> Period {
 fn model_with_periods(periods: Vec<Period>) -> FinancialModelSpec {
     let mut model = FinancialModelSpec::new(
         "timeline",
-        finstack_quant_core::dates::PeriodPlan::try_new(
+        finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             periods,
         )
@@ -104,7 +104,7 @@ fn out_of_order_periods_are_rejected() {
         period(PeriodId::quarter(2024, 2).unwrap(), true),
         period(PeriodId::quarter(2024, 1).unwrap(), true),
     ];
-    let err = finstack_quant_core::dates::PeriodPlan::try_new(
+    let err = finstack_quant_core::dates::PeriodPlan::new(
         finstack_quant_core::dates::PeriodCalendar::Gregorian,
         rows,
     )

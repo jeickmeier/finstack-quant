@@ -534,7 +534,7 @@ mod lifecycle_tests {
             .expect("should succeed");
 
         MarketContext::new()
-            .try_insert(discount_curve)
+            .insert(discount_curve)
             .expect("insert market curve")
     }
 

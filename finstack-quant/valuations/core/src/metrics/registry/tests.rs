@@ -162,7 +162,7 @@ fn duplicate_registration_is_rejected_and_replace_is_explicit() {
         .expect_err("duplicate metric registration must fail");
     assert_eq!(
         error,
-        MetricRegistryError::DuplicateRegistration {
+        DuplicateMetricRegistration {
             metric: MetricId::Dv01,
             instrument: None,
         }
@@ -272,7 +272,7 @@ fn dv01_rejects_one_missing_forward_curve() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
-    let market = MarketContext::new().try_insert(forward).unwrap();
+    let market = MarketContext::new().insert(forward).unwrap();
     let err = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
         .collect_curves(&instrument, &market)
         .unwrap_err();

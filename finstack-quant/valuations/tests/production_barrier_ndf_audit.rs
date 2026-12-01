@@ -21,7 +21,7 @@ use time::macros::date;
 
 fn market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .try_insert(
+        .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, 1.0)])
@@ -136,7 +136,7 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
     let as_of = date!(2025 - 01 - 02);
     let expiry = date!(2026 - 01 - 02);
     let market = market(as_of)
-        .try_insert(
+        .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .knots([(0.0, 1.0), (2.0, (-0.2_f64).exp())])

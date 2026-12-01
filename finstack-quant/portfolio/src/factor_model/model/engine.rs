@@ -4,8 +4,7 @@ use super::super::assignment::{FactorAssignmentReport, assign_position_factors};
 use super::super::dependencies::factor_dependencies;
 use crate::error::{Error, Result};
 use crate::sensitivity::{
-    DeltaBasedEngine, FactorSensitivityEngine, exact_factor_market_keys, portfolio_rows,
-    uses_assignment_driven_credit_shock,
+    DeltaBasedEngine, exact_factor_market_keys, portfolio_rows, uses_assignment_driven_credit_shock,
 };
 use crate::{Portfolio, dependencies::MarketFactorKey};
 use finstack_quant_calibration::api::schema::HazardCurveParams;
@@ -37,7 +36,7 @@ pub struct FactorModel {
     pub(super) factors: Vec<FactorDefinition>,
     pub(crate) covariance: FactorCovarianceMatrix,
     pub(super) matcher: Box<dyn finstack_quant_factor::FactorMatcher>,
-    pub(super) sensitivity_engine: Box<dyn FactorSensitivityEngine>,
+    pub(super) sensitivity_engine: DeltaBasedEngine,
     pub(crate) risk_measure: RiskMeasure,
     pub(super) unmatched_policy: UnmatchedPolicy,
     pub(super) bump_config: BumpSizeConfig,
@@ -70,8 +69,7 @@ impl FactorModel {
 
         let matcher = config.matching.build_matcher();
         let bump_config = config.bump_config.clone().unwrap_or_default();
-        let sensitivity_engine = Box::new(DeltaBasedEngine::new(bump_config.clone()))
-            as Box<dyn FactorSensitivityEngine>;
+        let sensitivity_engine = DeltaBasedEngine::new(bump_config.clone());
         Ok(FactorModel {
             credit_idiosyncratic_variance: credit_idiosyncratic_variance(&config.matching),
             factors: config.factors,
@@ -82,16 +80,6 @@ impl FactorModel {
             unmatched_policy: config.unmatched_policy.unwrap_or_default(),
             bump_config,
         })
-    }
-
-    /// Replace the sensitivity engine for module tests.
-    #[cfg(test)]
-    pub(crate) fn with_custom_sensitivity_engine(
-        mut self,
-        sensitivity_engine: impl FactorSensitivityEngine + 'static,
-    ) -> Self {
-        self.sensitivity_engine = Box::new(sensitivity_engine);
-        self
     }
 
     /// Borrow the factor definitions configured on the model.
@@ -767,8 +755,8 @@ impl<'a> CreditBumpContexts<'a> {
             self.contexts.insert(
                 key.clone(),
                 (
-                    self.base.clone().try_insert(up_curve)?,
-                    self.base.clone().try_insert(down_curve)?,
+                    self.base.clone().insert(up_curve)?,
+                    self.base.clone().insert(down_curve)?,
                 ),
             );
         }
@@ -828,7 +816,7 @@ pub(super) fn shift_credit_curves(
             continue;
         }
         let bumped = bump_credit_spreads(&out, curve_id, scaled)?;
-        out.try_insert_mut(bumped)?;
+        out.insert_mut(bumped)?;
     }
     Ok(out)
 }
