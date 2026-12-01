@@ -279,14 +279,13 @@ pub fn analytics_to_py(e: finstack_quant_core::Error) -> PyErr {
 }
 
 /// Convert a `finstack_quant_scenarios::Error` into a Python exception by its
-/// Rust-owned kind. Wrapped core, statements and valuations errors keep their
-/// own message rendering.
+/// Rust-owned kind. Wrapped core and statements errors keep their own message
+/// rendering.
 pub fn scenarios_to_py(e: finstack_quant_scenarios::Error) -> PyErr {
     use finstack_quant_scenarios::Error as SErr;
     match e {
         SErr::Core(core) => core_to_py(core),
         SErr::Statements(inner) => statements_to_py(inner),
-        SErr::Valuations(inner) => core_to_py(inner.into()),
         err => kind_to_py(err.kind(), format_chain(&err)),
     }
 }

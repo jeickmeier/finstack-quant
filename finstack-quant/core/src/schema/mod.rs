@@ -26,6 +26,5 @@ pub use registry::{
 };
 #[cfg(feature = "jsonschema-validate")]
 pub use validator::{
-    ValidatorCache, build_trimmed_validator, collect_external_refs, format_validation_result,
-    reachable_resource_ids,
+    ValidatorCache, build_trimmed_validator, collect_external_refs, reachable_resource_ids,
 };

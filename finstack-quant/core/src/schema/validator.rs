@@ -129,41 +129,6 @@ where
         .map_err(|error| Error::Internal(format!("compile schema: {error}")))
 }
 
-/// Format structured validation failures into the canonical `Error::Validation`
-/// message returned by envelope and per-type validators.
-///
-/// # Arguments
-///
-/// * `failures` - Structured violations returned by [`collect_failures`] or
-///   [`ValidatorCache::validate_artifact`].
-/// * `context` - Human-readable schema label prefixed onto the summary line
-///   (for example `"instrument envelope"` or `"bond"`).
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] listing each violation (prefixed by its JSON
-/// Pointer when non-empty) whenever `failures` is non-empty.
-pub fn format_validation_result(failures: &[Failure], context: &str) -> Result<()> {
-    if failures.is_empty() {
-        return Ok(());
-    }
-    let errors: Vec<String> = failures
-        .iter()
-        .map(|failure| {
-            if failure.pointer.is_empty() {
-                failure.message.clone()
-            } else {
-                format!("{}: {}", failure.pointer, failure.message)
-            }
-        })
-        .collect();
-    Err(Error::Validation(format!(
-        "{context} validation failed with {} error(s):\n  {}",
-        errors.len(),
-        errors.join("\n  ")
-    )))
-}
-
 struct CachedArtifactEntry {
     artifact: &'static SchemaArtifact,
     document: OnceLock<Result<Value>>,

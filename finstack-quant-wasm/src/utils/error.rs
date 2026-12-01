@@ -92,7 +92,6 @@ impl IntoJsError for finstack_quant_scenarios::Error {
         match self {
             Error::Core(error) => error.js_message(),
             Error::Statements(error) => error.js_message(),
-            Error::Valuations(error) => error.js_message(),
             other => finstack_quant_core::format_chain(other),
         }
     }
