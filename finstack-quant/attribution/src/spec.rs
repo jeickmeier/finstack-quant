@@ -296,47 +296,6 @@ pub fn default_attribution_metrics() -> Vec<MetricId> {
     AttributionMethod::MetricsBased.required_metrics()
 }
 
-/// Validate an attribution specification JSON payload and return it canonicalized.
-///
-/// This is the canonical validation entry point shared by the Python and WASM
-/// bindings. It deserializes the input against the strict
-/// [`AttributionEnvelope`] schema (unknown fields denied), applies the same
-/// schema-version gate that [`attribute_pnl_envelope`] relies on — so a
-/// payload that validates here cannot later be rejected at execution for a
-/// version mismatch — and re-serializes the envelope to compact canonical JSON.
-///
-/// # Arguments
-///
-/// * `json` - JSON-serialized [`AttributionEnvelope`] to validate.
-///
-/// # Returns
-///
-/// The canonical compact JSON re-serialization of the validated envelope.
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] when `json` is malformed,
-/// violates the exact envelope schema, or carries an unsupported schema
-/// version marker, and [`finstack_quant_core::Error::Internal`] if the
-/// validated envelope cannot be re-serialized.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_attribution::validate_attribution_json;
-///
-/// // An empty object is missing every required envelope field.
-/// assert!(validate_attribution_json("{}").is_err());
-/// ```
-pub fn validate_attribution_json(json: &str) -> Result<String> {
-    let envelope = AttributionEnvelope::from_json(json)?;
-    serde_json::to_string(&envelope).map_err(|e| {
-        finstack_quant_core::Error::Internal(format!(
-            "failed to re-serialize validated attribution envelope: {e}"
-        ))
-    })
-}
-
 /// Complete attribution result with P&L attribution and metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -609,17 +568,16 @@ mod tests {
         let pretty =
             serde_json::to_string_pretty(&envelope).expect("envelope should serialize in test");
 
-        // Valid envelope: canonical compact JSON comes back and re-parses.
-        let canonical = validate_attribution_json(&pretty).expect("valid envelope must validate");
+        // Valid envelope: round-trips cleanly through `AttributionEnvelope::from_json`.
+        let reparsed = AttributionEnvelope::from_json(&pretty).expect("valid envelope must parse");
+        assert_eq!(reparsed.schema, AttributionSchema::Attribution);
+        let canonical = serde_json::to_string(&reparsed).expect("serialize canonical");
         assert!(canonical.contains("finstack_quant.attribution/1"));
         assert!(!canonical.contains('\n'), "canonical form is compact");
-        let reparsed: AttributionEnvelope =
-            serde_json::from_str(&canonical).expect("canonical output must re-parse");
-        assert_eq!(reparsed.schema, AttributionSchema::Attribution);
 
         // Malformed and empty payloads are rejected as validation errors.
         for bad in ["not json", "{}"] {
-            let err = validate_attribution_json(bad).expect_err("must reject invalid JSON");
+            let err = AttributionEnvelope::from_json(bad).expect_err("must reject invalid JSON");
             assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
         }
 
@@ -628,7 +586,7 @@ mod tests {
             "finstack_quant.attribution/1",
             "finstack_quant.attribution/999",
         );
-        let err = validate_attribution_json(&wrong_version)
+        let err = AttributionEnvelope::from_json(&wrong_version)
             .expect_err("unsupported schema versions must be rejected");
         assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
     }

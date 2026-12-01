@@ -13,9 +13,9 @@ mod fixtures;
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, MarketRestoreFlags, MarketSnapshot,
-    TaylorAttributionConfig, attribute_pnl, attribute_pnl_metrics_based,
-    attribute_return_contribution, attribute_return_contribution_json, default_waterfall_order,
-    long_rows::pnl_attribution_long_rows, pnl_bridge, translate_to_target_currency,
+    ReturnContributionSpec, TaylorAttributionConfig, attribute_pnl, attribute_pnl_metrics_based,
+    attribute_return_contribution, default_waterfall_order, long_rows::pnl_attribution_long_rows,
+    pnl_bridge, translate_to_target_currency,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations::instruments::Instrument;
@@ -405,7 +405,9 @@ fn bench_hot_paths(c: &mut Criterion) {
 
     group.bench_function("return_contribution_json_1k", |b| {
         b.iter(|| {
-            let json = attribute_return_contribution_json(black_box(&rc_json)).unwrap();
+            let spec: ReturnContributionSpec = serde_json::from_str(black_box(&rc_json)).unwrap();
+            let result = attribute_return_contribution(&spec).unwrap();
+            let json = serde_json::to_string(&result).unwrap();
             black_box(json);
         });
     });

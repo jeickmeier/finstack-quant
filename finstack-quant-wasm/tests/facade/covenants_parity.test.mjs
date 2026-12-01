@@ -267,10 +267,15 @@ test('covenantTemplate expands each package and the engine agrees with the JSON 
     covenants.covenantTemplate({ kind: 'cov_lite', max_leverage: 7.0, max_senior_leverage: 4.5 }),
     (engine) => {
       const metrics = { total_leverage: 5.0, senior_leverage: 3.0 };
-      assert.deepEqual(
-        engine.evaluate(metrics, '2026-03-31'),
-        covenants.evaluateEngine(engine.toJson(), metrics, '2026-03-31')
-      );
+      const reloaded = covenants.CovenantEngine.fromJson(engine.toJson());
+      try {
+        assert.deepEqual(
+          engine.evaluate(metrics, '2026-03-31'),
+          reloaded.evaluate(metrics, '2026-03-31')
+        );
+      } finally {
+        reloaded.free();
+      }
       assert.equal(engine.addSpec(leverageSpec()), undefined);
       assert.equal(engine.specs.length, 4);
     }

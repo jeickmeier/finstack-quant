@@ -1964,21 +1964,6 @@ export interface AttributionNamespace {
    */
   readonly attributePnlEnvelopeJson: typeof wasm.attributePnlEnvelopeJson;
   /**
-   * Validate an attribution specification JSON.
-   *
-   * Deserializes against the `AttributionEnvelope` schema, checks the
-   * `schema` version tag used by `attributePnlEnvelope` and returns canonical
-   * JSON.
-   *
-   * # Errors
-   *
-   * Rejects malformed, schema-incompatible, or unsupported-version `json`, or
-   * failure to serialize the canonical attribution envelope.
-   * @param json - Canonical JSON string defining the object to deserialize or normalize.
-   * @returns Canonical attribution-envelope JSON after schema validation.
-   */
-  readonly validateAttributionJson: typeof wasm.validateAttributionJson;
-  /**
    * Return the default waterfall factor ordering as canonical snake-case values.
    *
    * # Errors
@@ -2087,34 +2072,6 @@ export interface AttributionNamespace {
    * weight but nonzero contribution).
    */
   readonly attributeReturnContribution: typeof wasm.attributeReturnContribution;
-  /**
-   * Compute return-contribution attribution and return wire JSON.
-   *
-   * Wire twin of `attributeReturnContribution` (Rust
-   * `attribute_return_contribution_json`).
-   * @param specJson - `ReturnContributionSpec` (object or JSON).
-   * @returns Canonical `ReturnContributionResult` JSON text.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if the spec is malformed or violates the
-   * weighting/benchmark invariants.
-   */
-  readonly attributeReturnContributionJson: typeof wasm.attributeReturnContributionJson;
-  /**
-   * Validate a return-contribution specification and return its canonical JSON.
-   *
-   * Wraps Rust `validate_return_contribution_json`: the spec is parsed and
-   * executed, so a spec that validates here also computes.
-   * @param specJson - `ReturnContributionSpec` (object or JSON).
-   * @returns Canonical compact spec JSON.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if the spec is malformed or violates the
-   * weighting/benchmark invariants.
-   */
-  readonly validateReturnContributionJson: typeof wasm.validateReturnContributionJson;
   /**
    * Human-readable tree explanation of an attribution's factor breakdown.
    *
@@ -2833,12 +2790,12 @@ export interface CashflowsSchemaNamespace {
  * `CashFlowSchedule`, `CashFlowBuilder` and `AccrualIndex` are handles. Specs,
  * flows and aggregations cross as plain objects that mirror the canonical Rust
  * serde model (types under `./types`), with their Rust constructors and
- * methods as free functions. The `*Json` functions are the JSON-string bridge.
+ * methods as free functions.
  * @example
  * ```typescript
  * import init, { cashflows } from "finstack-quant-wasm";
  * await init();
- * const spec = JSON.stringify({
+ * const schedule = cashflows.buildCashflowSchedule({
  *   notional: { initial: { amount: "1000000", currency: "USD" }, amort: "none" },
  *   issue_date: "2026-01-02",
  *   maturity: "2027-01-02",
@@ -2857,8 +2814,8 @@ export interface CashflowsSchemaNamespace {
  *     }
  *   }]
  * });
- * const schedule = cashflows.buildCashflowScheduleJson(spec);
- * console.log(JSON.parse(cashflows.datedFlowsJson(schedule)).length);
+ * console.log(schedule.datedFlows().length);
+ * schedule.free();
  * ```
  */
 export interface CashflowsNamespace {
@@ -2920,9 +2877,6 @@ export interface CashflowsNamespace {
   /**
    * Build a cashflow schedule from a build spec.
    *
-   * Typed twin of `buildCashflowScheduleJson`: the same spec, returning a
-   * `CashFlowSchedule` handle.
-   *
    * @param spec - `CashflowScheduleBuildSpec` wire object or JSON: notional, issue and maturity dates, coupon program, fees and principal events.
    * @param market - Optional `MarketContext` handle holding the forward curves and fixings the floating legs reference; omitted means floating coupons that need a forward curve use their fallback policy.
    * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; resets before the cutoff require historical fixings.
@@ -2930,43 +2884,6 @@ export interface CashflowsNamespace {
    * @throws If `spec` does not match the build-spec schema (kind `invalid_type` or `validation`), `asOf` is not an ISO-8601 date string, a referenced curve or fixing is missing (kind `not_found`), or schedule construction fails (kind `validation`).
    */
   readonly buildCashflowSchedule: (spec: generated.cashflows.CashflowScheduleBuildSpec | string, market?: MarketContext | null, asOf?: string | null) => CashFlowSchedule;
-  /**
-   * Build a cashflow schedule from a JSON spec and return canonical schedule JSON.
-   *
-   * The IMM roll rule rolls on third Wednesdays at the supplied frequency and
-   * stub, keeps the contractual maturity through a terminal stub and rejects
-   * end-of-month rolling; ACT/ACT ICMA rejects it. Plain ACT/ACT ICMA end-of-month
-   * schedules require a month-end regular anchor (maturity for front stubs,
-   * start otherwise); the opposite endpoint may be irregular. Negative payment
-   * and reset lags are rejected.
-   *
-   * Every floating coupon needs its forward curve, even when the supplied
-   * fixing observations cover it, unless an explicit fallback applies. An
-   * explicit fallback replaces the whole coupon when its projection fails
-   * (missing curve, absent fixing series, a reset before the curve base date,
-   * or a projection day-count error). Supplied historical gaps before a
-   * resolved curve's base date always fail.
-   *
-   * @param specJson - JSON-encoded `CashflowScheduleBuildSpec`. Optional
-   *   `principal_exchange` is `"none"` or `"initial_and_final"` (default).
-   *   `principal_events` entries require both economic `date` and cash `payment_date`.
-   *   `linear_between` amortization uses coupon accrual boundaries in `(start, end]`;
-   *   `end` must be an actual boundary no later than the terminal accrual date.
-   *   Installments use outstanding after start-date PIK and principal movements,
-   *   and the final installment clears the live balance. Cash settles on the
-   *   corresponding adjusted, lagged payment dates.
-   *   Term legs observe one fixing per coupon period at its lagged accrual start;
-   *   `rate_spec.reset_frequency` and `index_tenor` do not add intraperiod resets
-   *   or override the named forward curve's index tenor. Overnight legs use daily
-   *   observations; `overnight_index_constraints` selects daily or final-period
-   *   index bounds. Final-period index and all-in rate adjustments are allocated
-   *   uniformly over contractual accrual time when principal changes.
-   * @param marketJson - Optional JSON-encoded market context for floating-rate lookups.
-   * @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; resets before the cutoff require historical fixings.
-   * @returns JSON-encoded `CashFlowSchedule`.
-   * @throws If the spec or market JSON is malformed, `asOf` is not an ISO-8601 date string, or schedule construction fails.
-   */
-  readonly buildCashflowScheduleJson: typeof wasm.buildCashflowScheduleJson;
   /**
    * Group dated cashflows into a calendar-year non-principal / principal / PV ladder.
    *
@@ -2999,21 +2916,6 @@ export interface CashflowsNamespace {
    * @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
    */
   readonly couponTypeGetPikFraction: typeof wasm.couponTypeGetPikFraction;
-  /**
-   * Extract dated flows from a cashflow schedule JSON string.
-   *
-   * @param scheduleJson - JSON-encoded `CashFlowSchedule`.
-   * @returns JSON array of settlement cash entries. PIK and
-   *   `DefaultedNotional` state rows and zero-cash principal markers are omitted.
-   *   Native currencies are retained without conversion or netting; parse the
-   *   full schedule JSON when flow classification is required.
-   * @throws If the schedule JSON, flow amounts, accrual metadata, row currencies,
-   *   or dates are invalid, or a single-currency principal path fails balance
-   *   reconciliation (kind `"validation"`). Composite principal paths in
-   *   multiple currencies receive structural validation without scalar balance
-   *   reconciliation.
-   */
-  readonly datedFlowsJson: typeof wasm.datedFlowsJson;
   /**
    * Cumulative defaults through a seasoning month as a fraction of the original
    * balance (Rust `DefaultModelSpec::cumulative_default_fraction`).
@@ -3335,14 +3237,6 @@ export interface CashflowsNamespace {
    * @throws If `params` is not a `ScheduleParams`, its `calendar_id` names no registered holiday calendar (other than `"weekends_only"`), or its payment lag is negative (kind `validation`).
    */
   readonly scheduleParamsValidate: typeof wasm.scheduleParamsValidate;
-  /**
-   * Validate a cashflow schedule JSON string and return it canonicalized.
-   *
-   * @param scheduleJson - JSON-encoded `CashFlowSchedule`.
-   * @returns Canonicalized JSON-encoded `CashFlowSchedule`.
-   * @throws If the schedule JSON is malformed or fails validation.
-   */
-  readonly validateCashflowScheduleJson: typeof wasm.validateCashflowScheduleJson;
   readonly schema: CashflowsSchemaNamespace;
 }
 
@@ -3353,7 +3247,7 @@ export interface CashflowsNamespace {
  * `CovenantEngine` is a handle. Covenant definitions, reports and forecasts
  * cross as plain objects that mirror the canonical Rust serde model (types
  * under `./types`), with their Rust constructors and methods as free
- * functions. The `*Json` functions are the JSON-string bridge.
+ * functions.
  * @example
  * ```typescript
  * import init, { covenants } from "finstack-quant-wasm";
@@ -3365,12 +3259,13 @@ export interface CashflowsNamespace {
  *   fixed_charge_coverage: 1.5,
  *   max_capex: 50_000_000,
  * });
- * const reports = covenants.evaluateEngine(
- *   JSON.stringify({ specs }),
- *   JSON.stringify({ debt_to_ebitda: 4.5, interest_coverage: 3, fixed_charge_coverage: 2, capex: 1e7 }),
+ * const engine = covenants.CovenantEngine.fromJson(JSON.stringify({ specs }));
+ * const reports = engine.evaluate(
+ *   { debt_to_ebitda: 4.5, interest_coverage: 3, fixed_charge_coverage: 2, capex: 1e7 },
  *   "2026-03-31"
  * );
  * console.log(Object.values(reports).every((report) => report.passed));
+ * engine.free();
  * ```
  */
 export interface CovenantsNamespace {
@@ -3458,28 +3353,6 @@ export interface CovenantsNamespace {
    */
   readonly covenantTypeGetThreshold: typeof wasm.covenantTypeGetThreshold;
   /**
-   * Evaluate a covenant engine JSON string against a JSON metric map.
-   *
-   * Returns a plain JavaScript object keyed by the engine's stable covenant
-   * instance key, each value a covenant report carrying `covenant_type`,
-   * `covenant_id`, `passed`, `actual_value`, `threshold`, `details`,
-   * `headroom`, and `meta`. This mirrors the Python binding, which returns
-   * `dict[str, CovenantReport]` from the same Rust entry point.
-   *
-   * @param engineJson - JSON-serialized covenant engine and its covenant definitions.
-   * @param metricsJson - JSON object of financial metrics referenced by the covenant engine.
-   * @param asOf - ISO-8601 covenant test date; selects the active covenant window, applicable waivers, threshold-schedule step and cure-period state.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if either JSON input is malformed or has the
-   * wrong schema, a metric is non-numeric, `asOf` is not a valid ISO date, the
-   * engine or required metrics fail validation, or the reports cannot be
-   * serialized to JavaScript.
-   * @returns A plain object keyed by covenant instance key, each value a `CovenantReport`.
-   */
-  readonly evaluateEngine: typeof wasm.evaluateEngine;
-  /**
    * Forecast every breach of an engine's covenants over dated metric projections.
    *
    * Effective windows, waivers and threshold schedules are honored;
@@ -3521,41 +3394,6 @@ export interface CovenantsNamespace {
    * @throws If `schedule` has a non-finite threshold or repeats a date (kind `validation`), or `testDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
    */
   readonly thresholdScheduleThresholdFor: typeof wasm.thresholdScheduleThresholdFor;
-  /**
-   * Validate and canonicalize a covenant engine JSON string.
-   * @param engineJson - JSON-serialized covenant engine and its covenant definitions.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `engineJson` is malformed, does not match the
-   * covenant-engine schema, contains an invalid covenant package, violates engine
-   * invariants, or cannot be serialized to canonical JSON.
-   * @returns Canonical covenant-engine JSON after schema validation.
-   */
-  readonly validateCovenantEngineJson: typeof wasm.validateCovenantEngineJson;
-  /**
-   * Validate and canonicalize a covenant report JSON string.
-   * @param reportJson - JSON-serialized covenant evaluation report to validate.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `reportJson` is malformed, does not match the
-   * covenant-report schema, or cannot be serialized to canonical JSON.
-   * @returns Canonical covenant-report JSON after schema validation.
-   */
-  readonly validateCovenantReportJson: typeof wasm.validateCovenantReportJson;
-  /**
-   * Validate and canonicalize a covenant spec JSON string.
-   * @param specJson - JSON-serialized covenant specification to validate.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `specJson` is malformed, does not match the
-   * covenant-spec schema, violates covenant threshold or frequency invariants, or
-   * cannot be serialized to canonical JSON.
-   * @returns Canonical covenant-spec JSON after schema validation.
-   */
-  readonly validateCovenantSpecJson: typeof wasm.validateCovenantSpecJson;
 }
 
 /**

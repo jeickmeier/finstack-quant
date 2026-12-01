@@ -30,9 +30,8 @@ The flow types themselves (`CashFlow`, `CFKind`, `CashFlowAccrual`) live in
 `finstack_quant_core::cashflow`.
 
 Crate-root exports also include `CashflowScheduleSource`, `CashflowProvider`,
-`ScheduleBuildOpts`, the `schedule_from_*` adapters, the serde JSON surface
-(`CashflowScheduleBuildSpec`, `build_cashflow_schedule_json`,
-`validate_cashflow_schedule_json`, `dated_flows_json`). Dated amounts use
+`ScheduleBuildOpts`, the `schedule_from_*` adapters, and the serde build-spec
+surface (`CashflowScheduleBuildSpec`). Dated amounts use
 `(Date, Money)` tuples, collected as `Vec<(Date, Money)>` for schedules.
 
 ## Building a schedule
@@ -170,7 +169,7 @@ before it have zero PV, and discount curves are supplied per row.
 - `CFKind` is `#[non_exhaustive]`; downstream `match` needs a catch-all arm.
 - `CFKind::is_cash_settlement` is the guard for "is this dated cash": `Pik` is a
   capitalization event and `DefaultedNotional` is a write-down, so both return
-  `false` and are excluded from `dated_flows_json`.
+  `false` and are excluded from `CashFlowSchedule::dated_flows`.
 - Prepayment/default rate conversions (`annual_to_monthly`, `monthly_to_annual`) live in the private `builder::credit_rates`
   module and are re-exported from `builder`. They validate their inputs and
   return `Result`.
@@ -186,7 +185,7 @@ bindings: `notional`, `issue_date`, `maturity`, plus optional `coupon_program`,
 (`time::Date` serde; schema type `finstack_quant_core::wire::DateWire`).
 
 ```rust
-use finstack_quant_cashflows::{build_cashflow_schedule_json, dated_flows_json};
+use finstack_quant_cashflows::CashflowScheduleBuildSpec;
 
 let spec_json = r#"{
   "notional": {
@@ -198,13 +197,13 @@ let spec_json = r#"{
   "coupon_program": []
 }"#;
 
-let schedule_json = build_cashflow_schedule_json(spec_json, None, None).unwrap();
-let flows_json = dated_flows_json(&schedule_json).unwrap();
-assert!(!flows_json.is_empty());
+let spec: CashflowScheduleBuildSpec = serde_json::from_str(spec_json).unwrap();
+let schedule = spec.build(None, None).unwrap();
+let flows = schedule.dated_flows().unwrap();
+assert!(!flows.is_empty());
 ```
 
-`validate_cashflow_schedule_json` parses, validates, and re-serializes a
-schedule payload; for an in-memory schedule call `CashFlowSchedule::validate`.
+For an in-memory or deserialized schedule, call `CashFlowSchedule::validate`.
 
 Fourteen schemas, one per entry of `schema::ARTIFACTS`, are checked in under
 [`schemas/cashflow/1/`](schemas/cashflow/1): the inputs `accrual_config`,
@@ -224,9 +223,8 @@ stability rules.
 ## Bindings
 
 - **Python** — typed submodules under `finstack_quant.cashflows`:
-  `builder`, `accrual`, `aggregation`, `fixings`, `schema`, plus the JSON
-  bridge (`build_cashflow_schedule_json`, `validate_cashflow_schedule_json`,
-  `dated_flows_json`) on the package root; the rate conversions live on
+  `builder`, `accrual`, `aggregation`, `fixings`, `schema`, plus
+  `build_cashflow_schedule` on the package root; the rate conversions live on
   `builder`. The `CashFlow`, `CFKind` and `CashFlowAccrual` row types are
   `finstack_quant.core.cashflow`.
 - **WASM** — the `cashflows` namespace in

@@ -344,14 +344,19 @@ test('namespace results match their published result types', () => {
     fixed_charge_coverage: 1.2,
     max_capex: 10_000_000.0,
   });
-  const engine = covenants.validateCovenantEngineJson(
+  const engine = covenants.CovenantEngine.fromJson(
     JSON.stringify({ specs: [specs[0]], breach_history: [], windows: [], waivers: [] })
   );
-  declarations.push([
-    'covenant_reports',
-    'Record<string, fq.CovenantReport>',
-    covenants.evaluateEngine(engine, JSON.stringify({ debt_to_ebitda: 4.0 }), '2026-03-31'),
-  ]);
+  try {
+    engine.validate();
+    declarations.push([
+      'covenant_reports',
+      'Record<string, fq.CovenantReport>',
+      engine.evaluate({ debt_to_ebitda: 4.0 }, '2026-03-31'),
+    ]);
+  } finally {
+    engine.free();
+  }
 
   // features
   declarations.push([

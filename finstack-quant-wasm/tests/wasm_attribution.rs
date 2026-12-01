@@ -1,7 +1,7 @@
 //! wasm-bindgen-test suite for `api::attribution`.
 //!
 //! Covers the JSON pipeline (`attributePnl` / `attributePnlJson`),
-//! `validateAttributionJson`, and the default helpers.
+//! `attributePnlEnvelope`, and the default helpers.
 
 #![cfg(target_arch = "wasm32")]
 
@@ -276,15 +276,15 @@ fn canonicalize_numbers(value: serde_json::Value) -> serde_json::Value {
 }
 
 #[wasm_bindgen_test]
-fn validate_attribution_json_rejects_wrong_schema() {
+fn attribute_pnl_envelope_rejects_wrong_schema() {
     let envelope = format!(
-        r#"{{"schema":"finstack_quant.attribution/99","spec":{{"instrument":{},"market_t0":{},"market_t1":{},"as_of_t0":"2025-01-15","as_of_t1":"2025-01-16","method":"parallel"}}}}"#,
+        r#"{{"schema":"finstack_quant.attribution/99","attribution":{{"instrument":{},"market_t0":{},"market_t1":{},"as_of_t0":"2025-01-15","as_of_t1":"2025-01-16","method":"parallel"}}}}"#,
         bond_json(),
         market_json(time::macros::date!(2025 - 01 - 15), 0.04),
         market_json(time::macros::date!(2025 - 01 - 16), 0.042),
     );
-    let err = validate_attribution_json(JsValue::from(&envelope))
-        .expect_err("wrong schema must be rejected by validation, not just by execute");
+    let envelope = js_sys::JSON::parse(&envelope).expect("valid JSON test fixture");
+    let err = attribute_pnl_envelope(envelope).expect_err("wrong schema must be rejected");
     let msg: String = err
         .dyn_into::<js_sys::Error>()
         .expect("validation errors should be JavaScript Error objects")

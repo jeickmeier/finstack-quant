@@ -105,26 +105,6 @@ pub fn attribute_pnl_envelope_json(
     serde_json::to_string(&result).map_err(to_js_err)
 }
 
-/// Validate an attribution specification JSON.
-///
-/// Deserializes against the `AttributionEnvelope` schema, checks the
-/// `schema` version tag used by `attributePnlEnvelope` and returns canonical
-/// JSON.
-///
-/// # Errors
-///
-/// Rejects malformed, schema-incompatible, or unsupported-version `json`, or
-/// failure to serialize the canonical attribution envelope.
-/// @param json - Canonical JSON string defining the object to deserialize or normalize.
-/// @returns Canonical attribution-envelope JSON after schema validation.
-#[wasm_bindgen(js_name = validateAttributionJson)]
-pub fn validate_attribution_json(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
-) -> Result<String, JsValue> {
-    let json: &str = &json_text(&json, "json")?;
-    finstack_quant_attribution::validate_attribution_json(json).map_err(to_js_err)
-}
-
 /// Return the default waterfall factor ordering as canonical snake-case values.
 ///
 /// # Errors
@@ -368,46 +348,4 @@ pub fn attribute_return_contribution(
     let result =
         finstack_quant_attribution::attribute_return_contribution(&spec).map_err(to_js_err)?;
     crate::utils::to_js_value(&result)
-}
-
-/// Compute return-contribution attribution and return wire JSON.
-///
-/// Wire twin of `attributeReturnContribution` (Rust
-/// `attribute_return_contribution_json`).
-/// @param specJson - `ReturnContributionSpec` (object or JSON).
-/// @returns Canonical `ReturnContributionResult` JSON text.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if the spec is malformed or violates the
-/// weighting/benchmark invariants.
-#[wasm_bindgen(js_name = attributeReturnContributionJson)]
-pub fn attribute_return_contribution_json(
-    #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
-) -> Result<String, JsValue> {
-    finstack_quant_attribution::attribute_return_contribution_json(&json_text(
-        &spec_json, "specJson",
-    )?)
-    .map_err(to_js_err)
-}
-
-/// Validate a return-contribution specification and return its canonical JSON.
-///
-/// Wraps Rust `validate_return_contribution_json`: the spec is parsed and
-/// executed, so a spec that validates here also computes.
-/// @param specJson - `ReturnContributionSpec` (object or JSON).
-/// @returns Canonical compact spec JSON.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if the spec is malformed or violates the
-/// weighting/benchmark invariants.
-#[wasm_bindgen(js_name = validateReturnContributionJson)]
-pub fn validate_return_contribution_json(
-    #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
-) -> Result<String, JsValue> {
-    finstack_quant_attribution::validate_return_contribution_json(&json_text(
-        &spec_json, "specJson",
-    )?)
-    .map_err(to_js_err)
 }

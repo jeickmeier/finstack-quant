@@ -1556,22 +1556,22 @@ mod slice3_regressions {
             })
         };
 
+        let market: MarketContext = serde_json::from_str(&market_json).unwrap();
         // Jan-15..Apr-15 reset is 2025-01-13 (< as_of 2025-04-15), missing from fixings -> fails.
-        let spec = float_spec("2025-04-15", "2025-01-15", "2025-07-15");
-        let err = cf::build_cashflow_schedule_json(&spec.to_string(), Some(&market_json), None)
+        let spec: cf::CashflowScheduleBuildSpec =
+            serde_json::from_value(float_spec("2025-04-15", "2025-01-15", "2025-07-15")).unwrap();
+        let err = spec
+            .build(Some(&market), None)
             .expect_err("spec.as_of requires Jan-13 historical fixing");
         assert!(err.to_string().contains("2025-01-13"));
 
         // Overriding `as_of` on a schedule whose only past reset IS supplied (Apr-15..Jul-15):
-        let apr_spec = float_spec("2025-01-01", "2025-04-15", "2025-10-15");
+        let apr_spec: cf::CashflowScheduleBuildSpec =
+            serde_json::from_value(float_spec("2025-01-01", "2025-04-15", "2025-10-15")).unwrap();
         // Explicit `as_of = 2025-05-01` overrides `spec.as_of = 2025-01-01` and selects the 0.032 fixing!
-        let sched_json = cf::build_cashflow_schedule_json(
-            &apr_spec.to_string(),
-            Some(&market_json),
-            Some(d(2025, Month::May, 1)),
-        )
-        .unwrap();
-        let sched: CashFlowSchedule = serde_json::from_str(&sched_json).unwrap();
+        let sched = apr_spec
+            .build(Some(&market), Some(d(2025, Month::May, 1)))
+            .unwrap();
         let first_float = sched
             .get_flows()
             .iter()
@@ -1580,22 +1580,10 @@ mod slice3_regressions {
         assert!((first_float.get_rate().unwrap() - 0.032).abs() < 1e-12);
 
         // `as_of` with `market = None` on floating schedule fails; on fixed schedule succeeds.
-        assert!(
-            cf::build_cashflow_schedule_json(
-                &apr_spec.to_string(),
-                None,
-                Some(d(2025, Month::May, 1)),
-            )
-            .is_err()
-        );
-        assert!(
-            cf::build_cashflow_schedule_json(
-                &super::spec("2025-01-15", "2025-07-15").to_string(),
-                None,
-                Some(d(2025, Month::May, 1)),
-            )
-            .is_ok()
-        );
+        assert!(apr_spec.build(None, Some(d(2025, Month::May, 1))).is_err());
+        let fixed_spec: cf::CashflowScheduleBuildSpec =
+            serde_json::from_value(super::spec("2025-01-15", "2025-07-15")).unwrap();
+        assert!(fixed_spec.build(None, Some(d(2025, Month::May, 1))).is_ok());
     }
 
     #[test]

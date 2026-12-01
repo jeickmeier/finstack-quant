@@ -116,11 +116,18 @@ const covenantRequest = {
   metricsJson: '{"debt_to_ebitda":6}',
   asOf: "2026-03-31",
 };
-const reports = native.evaluateEngine(
+const covenantEngine = native.CovenantEngine.fromJson(
   covenantRequest.engineJson,
-  covenantRequest.metricsJson,
-  covenantRequest.asOf,
 );
+let reports;
+try {
+  reports = covenantEngine.evaluate(
+    covenantRequest.metricsJson,
+    covenantRequest.asOf,
+  );
+} finally {
+  covenantEngine.free();
+}
 const output = {
   description:
     "Actual native results. Decode resultJson through the canonical wire codec, which yields the facade transport (bigint for schema int64/uint64 fields); tests compare with a fresh native call.",

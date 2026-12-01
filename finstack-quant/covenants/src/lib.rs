@@ -6,9 +6,7 @@
 //! [`forecast_covenant_generic`] projects future compliance from any
 //! [`ModelTimeSeries`] ([`forecast_covenant`] from plain dated rows), and
 //! [`templates::covenant_template`] builds standard packages from a
-//! [`templates::CovenantTemplate`], and the JSON entry points
-//! ([`evaluate_engine`], [`validate_covenant_spec_json`], ...) provide the
-//! serde-first binding surface.
+//! [`templates::CovenantTemplate`].
 //!
 //! # Conventions
 //!
@@ -73,7 +71,6 @@
 
 pub(crate) mod engine;
 pub(crate) mod forward;
-pub(crate) mod json;
 pub(crate) mod metric;
 pub(crate) mod report;
 pub(crate) mod schedule;
@@ -92,10 +89,6 @@ pub use engine::types::{
 pub use forward::{
     CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,
     forecast_breaches_generic, forecast_covenant_generic,
-};
-pub use json::{
-    evaluate_engine, validate_covenant_engine_json, validate_covenant_report_json,
-    validate_covenant_spec_json,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
 pub use report::{CovenantReport, reports_table};

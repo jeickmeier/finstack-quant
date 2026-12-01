@@ -1,10 +1,38 @@
 //! Tests for the surrounding crate component and its documented behavior.
 //!
 use finstack_quant_attribution::{
-    ReturnContributionResult, attribute_return_contribution_json, validate_return_contribution_json,
+    ReturnContributionResult, ReturnContributionSpec, attribute_return_contribution,
 };
 use finstack_quant_core::table::TableColumnData;
 use serde_json::{Value, json};
+
+fn attribute_return_contribution_json(spec_json: &str) -> finstack_quant_core::Result<String> {
+    let spec: ReturnContributionSpec = serde_json::from_str(spec_json)
+        .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?;
+    let result = attribute_return_contribution(&spec)?;
+    serde_json::to_string(&result)
+        .map_err(|err| finstack_quant_core::Error::Internal(err.to_string()))
+}
+
+#[test]
+fn return_contribution_spec_validate_checks_invariants_without_running_attribution() {
+    let valid: ReturnContributionSpec = serde_json::from_value(json!({
+        "as_of": "2026-09-29",
+        "positions": [{"id": "A", "weight": 1.0, "return": 0.02}],
+    }))
+    .expect("valid spec shape");
+    valid.validate().expect("valid spec passes validation");
+
+    let mixed_benchmark: ReturnContributionSpec = serde_json::from_value(json!({
+        "as_of": "2026-09-29",
+        "positions": [
+            {"id": "A", "weight": 0.5, "return": 0.01, "benchmark_weight": 0.5, "benchmark_return": 0.01},
+            {"id": "B", "weight": 0.5, "return": 0.02}
+        ]
+    }))
+    .expect("parses");
+    assert!(mixed_benchmark.validate().is_err());
+}
 
 #[test]
 fn return_contribution_rejects_derived_numeric_overflow() {
@@ -33,14 +61,10 @@ fn return_contribution_rejects_derived_numeric_overflow() {
     for mut spec in cases {
         spec["as_of"] = json!("2026-09-29");
         let spec_json = spec.to_string();
-        for result in [
-            attribute_return_contribution_json(&spec_json),
-            validate_return_contribution_json(&spec_json),
-        ] {
-            let error = result.expect_err("derived non-finite quantities must be rejected");
-            assert!(matches!(error, finstack_quant_core::Error::Validation(_)));
-            assert!(error.to_string().contains("finite"), "{error}");
-        }
+        let error = attribute_return_contribution_json(&spec_json)
+            .expect_err("derived non-finite quantities must be rejected");
+        assert!(matches!(error, finstack_quant_core::Error::Validation(_)));
+        assert!(error.to_string().contains("finite"), "{error}");
     }
 }
 

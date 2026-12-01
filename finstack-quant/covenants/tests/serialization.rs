@@ -5,7 +5,7 @@ use finstack_quant_covenants::{
     BoundKind, ConsequenceApplication, Covenant, CovenantBreach, CovenantConsequence,
     CovenantEngine, CovenantForecast, CovenantForecastConfig, CovenantMetricId, CovenantReport,
     CovenantScope, CovenantSpec, CovenantType, CovenantWindow, FutureBreach, SpringingCondition,
-    ThresholdSchedule, ThresholdTest, validate_covenant_engine_json, validate_covenant_report_json,
+    ThresholdSchedule, ThresholdTest,
 };
 use time::Month;
 
@@ -253,7 +253,7 @@ fn validate_engine_json_rejects_unknown_top_level_and_nested_fields() {
         "waviers": []
     })
     .to_string();
-    assert!(validate_covenant_engine_json(&top_level_typo).is_err());
+    assert!(serde_json::from_str::<CovenantEngine>(&top_level_typo).is_err());
 
     let waiver_typo = serde_json::json!({
         "specs": [],
@@ -268,7 +268,7 @@ fn validate_engine_json_rejects_unknown_top_level_and_nested_fields() {
         }]
     })
     .to_string();
-    assert!(validate_covenant_engine_json(&waiver_typo).is_err());
+    assert!(serde_json::from_str::<CovenantEngine>(&waiver_typo).is_err());
 }
 
 #[test]
@@ -279,7 +279,7 @@ fn validate_report_json_rejects_unknown_fields() {
         "surprise": true
     })
     .to_string();
-    assert!(validate_covenant_report_json(&report).is_err());
+    assert!(serde_json::from_str::<CovenantReport>(&report).is_err());
 }
 
 #[test]
@@ -291,7 +291,11 @@ fn validate_report_json_returns_core_canonical_order() {
         "actual_value": 3.5
     }"#;
 
-    let canonical = validate_covenant_report_json(report).expect("valid report");
+    let parsed: CovenantReport = serde_json::from_str(report).expect("valid report");
+    let canonical = String::from_utf8(
+        finstack_quant_core::canonical::to_canonical_bytes(&parsed).expect("canonical report"),
+    )
+    .expect("canonical UTF-8");
 
     // `meta` is the default audit stamp filled in by `#[serde(default)]`; it
     // carries the library version, so render it rather than hard-coding it.

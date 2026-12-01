@@ -58,9 +58,8 @@ impl HashMapMetricSource {
 
     /// Parse a JSON object mapping metric ids to numeric values.
     ///
-    /// This is the one metric-map parser shared by
-    /// [`evaluate_engine`](crate::evaluate_engine) and host bindings that
-    /// accept a JSON metric map.
+    /// This is the one metric-map parser shared by host bindings that accept a
+    /// JSON metric map.
     ///
     /// # Arguments
     ///

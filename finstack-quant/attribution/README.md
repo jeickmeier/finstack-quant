@@ -149,8 +149,8 @@ let result = &result_envelope.result; // AttributionResult { attribution, result
 ```
 
 `AttributionSpec::from_json_inputs` is the binding-friendly constructor used by
-the Python and WASM layers, and `validate_attribution_json` checks a payload
-without executing it.
+the Python and WASM layers, and `AttributionEnvelope::from_json` validates a
+payload without executing it.
 
 Two schema artifacts are checked in under
 [`schemas/attribution/1/`](schemas/attribution/1) — `attribution.schema.json`
@@ -174,8 +174,8 @@ Two schema artifacts are checked in under
 | `AttributionInputs` | `spec` | Shared markets, dates and options for instrument batches |
 | `pnl_attribution_wide_row`, `PnlAttributionWideRow` | `long_rows` | Single-row aggregate projection used by Python `to_dataframe` |
 | `CreditFactorDetailOptions` | `credit_factor` | Controls optional per-issuer and per-bucket detail emitted by the canonical attribution methods |
-| `AttributionEnvelope`, `AttributionSpec`, `AttributionInputs`, `AttributionSchema`, `AttributionConfig`, `AttributionResult`, `AttributionResultEnvelope`, `default_attribution_metrics`, `validate_attribution_json` | `spec` | JSON contract |
-| `attribute_return_contribution`, `attribute_return_contribution_json`, `validate_return_contribution_json`, `ReturnContributionSpec`, `ReturnContributionResult`, `ReturnContributionPosition`, `ReturnContributionFactor`, `ReturnContributionWeighting`, `InstrumentContribution`, `GroupContribution`, `FactorContribution`, `BenchmarkRelativeContribution` | `return_contribution` | Single-period weight × return contribution |
+| `AttributionEnvelope`, `AttributionSpec`, `AttributionInputs`, `AttributionSchema`, `AttributionConfig`, `AttributionResult`, `AttributionResultEnvelope`, `default_attribution_metrics` | `spec` | JSON contract |
+| `attribute_return_contribution`, `ReturnContributionSpec`, `ReturnContributionResult`, `ReturnContributionPosition`, `ReturnContributionFactor`, `ReturnContributionWeighting`, `InstrumentContribution`, `GroupContribution`, `FactorContribution`, `BenchmarkRelativeContribution` | `return_contribution` | Single-period weight × return contribution |
 | `pnl_attribution_long_rows`, `pnl_attribution_carry_rows`, `pnl_attribution_credit_factor_rows`, `LongDetailRow` | `long_rows` | Long-format projection of a `PnlAttribution`, consumed by the Python DataFrame exports |
 | `ARTIFACTS` | `schema` | Published JSON Schema artifacts |
 
@@ -232,15 +232,15 @@ Hosts reach attribution through string-dispatched and JSON entry points; the
 large typed decomposition API is deliberately Rust-only.
 
 - **Python** — `finstack_quant.attribution` binds `attribute_pnl`,
-  `attribute_pnl_envelope` (typed `AttributionResultEnvelope`, with `.to_json()` for canonical wire JSON), `validate_attribution_json`,
-  `attribute_return_contribution`, `validate_return_contribution_json`, the
+  `attribute_pnl_envelope` (typed `AttributionResultEnvelope`, with `.to_json()` for canonical wire JSON),
+  `attribute_return_contribution`, the
   `default_waterfall_order` / `default_attribution_metrics` helpers, and the
   `PnlAttribution` / `ReturnContributionResult` wrappers. Detail structs are
   reachable as serde payloads on `PnlAttribution` detail getters.
   `finstack_quant.attribution.schema` exposes `index` / `get` / `validate`.
 - **WASM** — [`exports/attribution.js`](../../finstack-quant-wasm/exports/attribution.js)
   exposes `attributePnl`, `attributePnlJson`, `attributePnlEnvelope`,
-  `attributePnlEnvelopeJson`, `validateAttributionJson`, `defaultWaterfallOrder`,
+  `attributePnlEnvelopeJson`, `defaultWaterfallOrder`,
   `defaultAttributionMetrics`, `attributePnlMany`, schema validation and return contribution.
   Single calls take a canonical `AttributionSpec` object or JSON; batches take
   `AttributionInputs` without an instrument and an ordered envelope array.

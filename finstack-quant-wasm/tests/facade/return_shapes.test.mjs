@@ -60,13 +60,7 @@ const memberName = (key) => key.split('#').at(-1);
 
 // A `Json`-suffixed export generally returns a JSON string.
 test('Json-suffixed exports declare their wire return shape', () => {
-  for (const key of [
-    'validateCovenantSpecJson',
-    'validateCovenantReportJson',
-    'validateCovenantEngineJson',
-    'valuationResultToJson',
-    'attributePnlEnvelopeJson',
-  ])
+  for (const key of ['valuationResultToJson', 'attributePnlEnvelopeJson'])
     assert.equal(declared(key), 'string', `${key} is Json-suffixed but returns ${declared(key)}`);
   // Scenario validation takes JSON text and returns a typed report.
   assert.equal(

@@ -340,7 +340,8 @@ mod tests {
             .expect_err("over-amortization must fail");
         assert!(error.to_string().contains("repayments exceed outstanding"));
         let wire = serde_json::to_string(&schedule).expect("serialize schedule");
-        assert!(crate::dated_flows_json(&wire).is_err());
+        let reparsed: CashFlowSchedule = serde_json::from_str(&wire).expect("parse schedule");
+        assert!(reparsed.dated_flows().is_err());
 
         // Foreign fees and zero principal placeholders must not disable
         // reconciliation of the actual USD principal path.
@@ -416,9 +417,12 @@ mod tests {
             schedule.dated_flows().expect("native settlements"),
             expected
         );
-        let wire = serde_json::to_string(&schedule).expect("serialize schedule");
-        let json = crate::dated_flows_json(&wire).expect("native JSON settlements");
-        let decoded: Vec<crate::DatedFlowJson> = serde_json::from_str(&json).expect("dated rows");
+        let decoded: Vec<crate::DatedFlowJson> = schedule
+            .dated_flows()
+            .expect("native settlements")
+            .into_iter()
+            .map(crate::DatedFlowJson::from)
+            .collect();
         assert_eq!(
             decoded
                 .into_iter()
@@ -469,9 +473,11 @@ mod tests {
 
         let typed = schedule.dated_flows().expect("valid schedule");
         assert_eq!(typed, vec![(date, Money::from((10_i64, Currency::USD)))]);
-        let wire = serde_json::to_string(&schedule).expect("serialize schedule");
-        let json = crate::dated_flows_json(&wire).expect("valid JSON extraction");
-        let decoded: Vec<crate::DatedFlowJson> = serde_json::from_str(&json).expect("dated rows");
+        let decoded: Vec<crate::DatedFlowJson> = typed
+            .iter()
+            .copied()
+            .map(crate::DatedFlowJson::from)
+            .collect();
         assert_eq!(
             decoded
                 .into_iter()

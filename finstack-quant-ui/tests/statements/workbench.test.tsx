@@ -189,8 +189,15 @@ beforeEach(() => {
         );
       case "covenantTemplate":
         return native.covenantTemplate(arg);
-      case "validateCovenantEngine":
-        return native.validateCovenantEngineJson(arg);
+      case "validateCovenantEngine": {
+        const engine = native.CovenantEngine.fromJson(arg);
+        try {
+          engine.validate();
+          return engine.toJson();
+        } finally {
+          engine.free();
+        }
+      }
       case "assessStatementCovenants": {
         const engine = native.CovenantEngine.fromJson(arg.engineJson);
         try {

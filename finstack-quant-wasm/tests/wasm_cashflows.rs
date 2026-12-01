@@ -229,19 +229,53 @@ fn floating_market_context_json() -> String {
     serde_json::to_string(&ctx).unwrap()
 }
 
+fn build_schedule_json(
+    spec_json: &str,
+    market_json: Option<&str>,
+    as_of: Option<&str>,
+) -> Result<String, JsValue> {
+    let as_of = as_of.map(JsValue::from);
+    let schedule = match market_json {
+        Some(market_json) => {
+            let market =
+                finstack_quant_wasm::api::core::market_context::JsMarketContext::from_json(
+                    JsValue::from(market_json),
+                )?;
+            cashflows::schedule::build_cashflow_schedule_with_market(
+                JsValue::from(spec_json),
+                &market,
+                as_of,
+            )?
+        }
+        None => cashflows::schedule::build_cashflow_schedule(JsValue::from(spec_json), as_of)?,
+    };
+    schedule.to_json()
+}
+
+fn validate_schedule_json(schedule_json: &str) -> Result<String, JsValue> {
+    let schedule =
+        cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(schedule_json))?;
+    schedule.validate()?;
+    schedule.to_json()
+}
+
+fn dated_flows_json(schedule_json: &str) -> Result<String, JsValue> {
+    let schedule =
+        cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(schedule_json))?;
+    let flows = schedule.dated_flows()?;
+    js_sys::JSON::stringify(&flows).map(String::from)
+}
+
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
     let schedule_json =
-        cashflows::build_cashflow_schedule_json(JsValue::from(&cashflow_spec_json()), None, None)
-            .expect("schedule should build");
-    let validated = cashflows::validate_cashflow_schedule_json(JsValue::from(&schedule_json))
-        .expect("valid schedule");
+        build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
+    let validated = validate_schedule_json(&schedule_json).expect("valid schedule");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&schedule_json).unwrap(),
         serde_json::from_str::<serde_json::Value>(&validated).unwrap()
     );
-    let flows_json =
-        cashflows::dated_flows_json(JsValue::from(&schedule_json)).expect("dated flows");
+    let flows_json = dated_flows_json(&schedule_json).expect("dated flows");
     let flows: Vec<serde_json::Value> = serde_json::from_str(&flows_json).unwrap();
     let schedule: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
     assert_eq!(flows.len(), schedule["flows"].as_array().unwrap().len());
@@ -278,12 +312,10 @@ fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
 
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_builds_floating_schedule_with_market_json() {
-    let schedule_json = cashflows::build_cashflow_schedule_json(
-        JsValue::from(&floating_cashflow_spec_json()),
-        Some(JsValue::from(floating_market_context_json())),
-        None,
-    )
-    .expect("floating schedule should build with market");
+    let market_json = floating_market_context_json();
+    let schedule_json =
+        build_schedule_json(&floating_cashflow_spec_json(), Some(&market_json), None)
+            .expect("floating schedule should build with market");
     let schedule: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
     let float_flows: Vec<_> = schedule["flows"]
         .as_array()
@@ -302,12 +334,8 @@ fn cashflows_json_bridge_builds_floating_schedule_with_market_json() {
 
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_builds_step_up_with_payment_program() {
-    let schedule_json = cashflows::build_cashflow_schedule_json(
-        JsValue::from(&step_up_cashflow_spec_json()),
-        None,
-        None,
-    )
-    .expect("step-up schedule builds");
+    let schedule_json =
+        build_schedule_json(&step_up_cashflow_spec_json(), None, None).expect("step-up builds");
     let schedule: serde_json::Value =
         serde_json::from_str(&schedule_json).expect("schedule JSON parses");
     assert!(
@@ -334,8 +362,7 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
         serde_json::json!([]),
     );
     let schedule =
-        cashflows::build_cashflow_schedule_json(JsValue::from(&fixed_to_float), None, None)
-            .expect("fixed-to-float schedule builds");
+        build_schedule_json(&fixed_to_float, None, None).expect("fixed-to-float schedule builds");
     let schedule: serde_json::Value = serde_json::from_str(&schedule).expect("schedule parses");
     let kinds: std::collections::HashSet<_> = schedule["flows"]
         .as_array()
@@ -371,7 +398,7 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
         ]),
         serde_json::json!([]),
     );
-    cashflows::build_cashflow_schedule_json(JsValue::from(&explicit_windows), None, None)
+    build_schedule_json(&explicit_windows, None, None)
         .expect("explicit fixed/floating windows build");
 }
 
@@ -405,16 +432,15 @@ fn cashflows_json_bridge_reports_overlapping_payment_windows() {
             },
         ]),
     );
-    let error = cashflows::build_cashflow_schedule_json(JsValue::from(&spec), None, None)
-        .expect_err("overlapping payment windows fail");
+    let error =
+        build_schedule_json(&spec, None, None).expect_err("overlapping payment windows fail");
     assert!(format!("{error:?}").contains("overlapping payment windows"));
 }
 
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_accepts_config_and_missing_quoted_clean_price_pct() {
     let schedule_json =
-        cashflows::build_cashflow_schedule_json(JsValue::from(&cashflow_spec_json()), None, None)
-            .expect("schedule should build");
+        build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
     let config_json = serde_json::json!({
         "method": "linear",
         "include_pik": true,
@@ -442,18 +468,16 @@ fn cashflows_json_bridge_accepts_config_and_missing_quoted_clean_price_pct() {
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_rejects_bad_inputs() {
     let schedule_json =
-        cashflows::build_cashflow_schedule_json(JsValue::from(&cashflow_spec_json()), None, None)
-            .expect("schedule should build");
+        build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
 
-    assert!(cashflows::validate_cashflow_schedule_json(JsValue::from("{not json")).is_err());
+    assert!(validate_schedule_json("{not json").is_err());
     assert!(accrued_interest(&schedule_json, "2025-02-30", None).is_err());
 }
 
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_rejects_amortization_over_notional() {
     let schedule_json =
-        cashflows::build_cashflow_schedule_json(JsValue::from(&cashflow_spec_json()), None, None)
-            .expect("schedule should build");
+        build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
     let mut schedule: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
     schedule["flows"]
         .as_array_mut()
@@ -467,7 +491,5 @@ fn cashflows_json_bridge_rejects_amortization_over_notional() {
             "rate": null,
         }));
 
-    assert!(
-        cashflows::validate_cashflow_schedule_json(JsValue::from(&schedule.to_string())).is_err()
-    );
+    assert!(validate_schedule_json(&schedule.to_string()).is_err());
 }

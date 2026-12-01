@@ -1270,7 +1270,7 @@ export interface CovenantsApi {
   covenantTemplate(
     request: CovenantTemplateRequest,
   ): Promise<Envelope<CovenantSpec[]>>;
-  /** covenants.validateCovenantEngineJson: canonical CovenantEngine text. */
+  /** covenants.CovenantEngine.fromJson + validate + toJson: canonical CovenantEngine text. */
   validateCovenantEngine(json: string): Promise<Envelope<string>>;
   /** Qualified covenant evidence and native outcomes on the selected reporting dates. */
   assessStatementCovenants(

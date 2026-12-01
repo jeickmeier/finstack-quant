@@ -523,8 +523,10 @@ fn metric_less_spec_shares_net_leverage_denominator_and_round_trips_through_json
         CovenantSpec::with_metric(covenant, "lev").denominator_metric_id
     );
     let json = serde_json::to_string(&spec).expect("serialize spec");
-    validate_covenant_spec_json(&json).expect("metric-less net-leverage spec is valid");
     let parsed: CovenantSpec = serde_json::from_str(&json).expect("parse spec");
+    parsed
+        .validate()
+        .expect("metric-less net-leverage spec is valid");
     assert_eq!(parsed, spec);
 }
 

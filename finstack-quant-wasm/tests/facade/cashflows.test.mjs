@@ -47,6 +47,39 @@ function accruedInterest(scheduleJson, asOf, configJson) {
   }
 }
 
+function buildScheduleJson(spec, marketJson = null, asOf = undefined) {
+  const market = marketJson == null ? null : core.MarketContext.fromJson(marketJson);
+  try {
+    const schedule = cashflows.buildCashflowSchedule(spec, market, asOf);
+    try {
+      return schedule.toJson();
+    } finally {
+      schedule.free();
+    }
+  } finally {
+    market?.free();
+  }
+}
+
+function validateScheduleJson(scheduleJson) {
+  const schedule = cashflows.CashFlowSchedule.fromJson(scheduleJson);
+  try {
+    schedule.validate();
+    return schedule.toJson();
+  } finally {
+    schedule.free();
+  }
+}
+
+function datedFlowsJson(scheduleJson) {
+  const schedule = cashflows.CashFlowSchedule.fromJson(scheduleJson);
+  try {
+    return JSON.stringify(schedule.datedFlows());
+  } finally {
+    schedule.free();
+  }
+}
+
 // Same fixture as finstack-quant-py/tests/test_cashflows.py::_cashflow_spec().
 const cashflowSpec = JSON.stringify({
   notional: {
@@ -83,11 +116,9 @@ const EXPORTED_KEYS = [
   'aggregateCashflowsChecked',
   'annualToMonthly',
   'buildCashflowSchedule',
-  'buildCashflowScheduleJson',
   'calendarYearLadder',
   'couponTypeGetCashFraction',
   'couponTypeGetPikFraction',
-  'datedFlowsJson',
   'defaultModelSpecCumulativeDefaultFraction',
   'defaultModelSpecMdr',
   'defaultModelSpecMdrWithSurvival',
@@ -126,7 +157,6 @@ const EXPORTED_KEYS = [
   'scheduleParamsUsdTreasury',
   'scheduleParamsValidate',
   'schema',
-  'validateCashflowScheduleJson',
 ];
 
 test('coupon settlement getters expose exact quoted shares', () => {
@@ -182,7 +212,7 @@ test('cashflows schedules have no generic CDS roll grid', () => {
   // Record CALIBRATION-FRAMEWORK-007 (O7): CDS products select their own date regime.
   const spec = JSON.parse(cashflowSpec);
   spec.coupon_program[0].spec.roll_rule = 'cds_imm';
-  assert.throws(() => cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null));
+  assert.throws(() => buildScheduleJson(JSON.stringify(spec), null));
 });
 
 test('cashflows IMM coupons cover the contractual off-roll maturity', () => {
@@ -198,7 +228,7 @@ test('cashflows IMM coupons cover the contractual off-roll maturity', () => {
     stub: 'short_back',
     roll_rule: 'imm',
   });
-  const schedule = JSON.parse(cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null));
+  const schedule = JSON.parse(buildScheduleJson(JSON.stringify(spec), null));
   const coupons = schedule.flows.filter((flow) => flow.kind === 'fixed' || flow.kind === 'stub');
   assert.equal(coupons.at(-1).accrual.end, spec.maturity);
   const total = coupons.reduce((amount, flow) => amount + Number(flow.amount.amount), 0);
@@ -221,9 +251,9 @@ test('cashflows conserves exact decimal custom repayments through the JSON bridg
       },
     },
   };
-  const scheduleJson = cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null);
-  cashflows.validateCashflowScheduleJson(scheduleJson);
-  const settlements = JSON.parse(cashflows.datedFlowsJson(scheduleJson));
+  const scheduleJson = buildScheduleJson(JSON.stringify(spec), null);
+  validateScheduleJson(scheduleJson);
+  const settlements = JSON.parse(datedFlowsJson(scheduleJson));
   const total = settlements.reduce((amount, flow) => amount + Number(flow.amount.amount), 0);
   assert.ok(Math.abs(total) < 1e-15);
 });
@@ -242,17 +272,17 @@ test('cashflows namespace exposes exactly the contract surface as functions and 
 });
 
 test('cashflows end-to-end build/validate/flows/accrual from JSON spec', () => {
-  const scheduleJson = cashflows.buildCashflowScheduleJson(cashflowSpec, null);
+  const scheduleJson = buildScheduleJson(cashflowSpec, null);
   const schedule = JSON.parse(scheduleJson);
   assert.equal(schedule.meta.issue_date, '2024-08-31');
 
   // Deterministic: a second build from the same spec is byte-identical.
-  assert.equal(cashflows.buildCashflowScheduleJson(cashflowSpec, null), scheduleJson);
+  assert.equal(buildScheduleJson(cashflowSpec, null), scheduleJson);
 
-  const validated = cashflows.validateCashflowScheduleJson(scheduleJson);
+  const validated = validateScheduleJson(scheduleJson);
   assert.deepEqual(JSON.parse(validated), schedule);
 
-  const flows = JSON.parse(cashflows.datedFlowsJson(scheduleJson));
+  const flows = JSON.parse(datedFlowsJson(scheduleJson));
   assert.equal(flows.length, schedule.flows.length);
 
   const accrued = accruedInterest(scheduleJson, '2025-02-28', null);
@@ -313,7 +343,7 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
       },
     ],
   });
-  const built = JSON.parse(cashflows.buildCashflowScheduleJson(fixedToFloat, null));
+  const built = JSON.parse(buildScheduleJson(fixedToFloat, null));
   const kinds = new Set(built.flows.map((flow) => flow.kind));
   assert.ok(kinds.has('fixed'));
   assert.ok(kinds.has('floating'));
@@ -336,10 +366,7 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
       },
     ],
   });
-  assert.throws(
-    () => cashflows.buildCashflowScheduleJson(overlapping, null),
-    /overlapping payment windows/
-  );
+  assert.throws(() => buildScheduleJson(overlapping, null), /overlapping payment windows/);
 });
 
 test('cashflows step-up rates use contractual starts with adjusted accrual dates', () => {
@@ -361,11 +388,7 @@ test('cashflows step-up rates use contractual starts with adjusted accrual dates
       adjust_accrual_dates: true,
       stub: 'short_back',
     });
-    const built = JSON.parse(
-      cashflows.validateCashflowScheduleJson(
-        cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null)
-      )
-    );
+    const built = JSON.parse(validateScheduleJson(buildScheduleJson(JSON.stringify(spec), null)));
     const lastCoupon = built.flows
       .filter((flow) => flow.kind === 'fixed' || flow.kind === 'stub')
       .at(-1);
@@ -401,7 +424,7 @@ test('cashflows rejects principal events after the adjusted terminal accrual dat
       },
     ];
     assert.throws(
-      () => cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null),
+      () => buildScheduleJson(JSON.stringify(spec), null),
       (error) => {
         assert.equal(error.kind, 'validation');
         assert.match(error.message, /effective terminal accrual date 2025-03-28/);
@@ -409,9 +432,7 @@ test('cashflows rejects principal events after the adjusted terminal accrual dat
       }
     );
     spec.coupon_program[0].spec.adjust_accrual_dates = false;
-    cashflows.validateCashflowScheduleJson(
-      cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null)
-    );
+    validateScheduleJson(buildScheduleJson(JSON.stringify(spec), null));
   }
 });
 
@@ -475,13 +496,9 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
     vol_cubes: [],
     hierarchy: null,
   });
-  const unbounded = JSON.parse(cashflows.buildCashflowScheduleJson(JSON.stringify(spec), market));
+  const unbounded = JSON.parse(buildScheduleJson(JSON.stringify(spec), market));
   coupon.rate_spec.index_cap_bp = '600';
-  const capped = JSON.parse(
-    cashflows.validateCashflowScheduleJson(
-      cashflows.buildCashflowScheduleJson(JSON.stringify(spec), market)
-    )
-  );
+  const capped = JSON.parse(validateScheduleJson(buildScheduleJson(JSON.stringify(spec), market)));
   const interest = (schedule) =>
     schedule.flows
       .filter((flow) => flow.kind === 'floating')
@@ -491,7 +508,10 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
 });
 
 test('cashflows rejects malformed schedule JSON', () => {
-  assert.throws(() => cashflows.validateCashflowScheduleJson('{not json'), /invalid/);
+  assert.throws(
+    () => validateScheduleJson('{not json'),
+    (error) => error.kind === 'validation' && /key must be a string/.test(error.message)
+  );
 });
 
 test('cashflows rejects invalid compounded rates and supports valid negative rates', () => {
@@ -510,7 +530,7 @@ test('cashflows rejects invalid compounded rates and supports valid negative rat
   });
   for (const rate of ['-2', '-4']) {
     spec.coupon_program[0].spec.rate = rate;
-    const schedule = cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null);
+    const schedule = buildScheduleJson(JSON.stringify(spec), null);
     assert.throws(
       () => accruedInterest(schedule, '2025-04-01', config),
       (error) => {
@@ -523,7 +543,7 @@ test('cashflows rejects invalid compounded rates and supports valid negative rat
     );
   }
   spec.coupon_program[0].spec.rate = '-0.4';
-  const schedule = cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null);
+  const schedule = buildScheduleJson(JSON.stringify(spec), null);
   const accrued = accruedInterest(schedule, '2025-04-01', config);
   assert.ok(Math.abs(accrued - 1000000 * (Math.sqrt(0.8) - 1)) < 1e-8);
 });
@@ -547,8 +567,8 @@ test('cashflows preserves principal deltas and accrual calendars through JSON', 
       cash: { amount: '98', currency: 'USD' },
     },
   ];
-  const raw = cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null);
-  const built = JSON.parse(cashflows.validateCashflowScheduleJson(raw));
+  const raw = buildScheduleJson(JSON.stringify(spec), null);
+  const built = JSON.parse(validateScheduleJson(raw));
   const draw = built.flows.find((flow) => flow.date === '2025-02-03' && flow.kind === 'notional');
   assert.equal(draw.principal_date, '2025-02-01');
   assert.equal(Number(draw.principal_delta.amount), 100);
@@ -571,7 +591,7 @@ test('cashflows retains earned accrual until the delayed payment', () => {
     business_day_convention: 'unadjusted',
     payment_lag_days: 2,
   });
-  const raw = cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null);
+  const raw = buildScheduleJson(JSON.stringify(spec), null);
   assert.ok(Math.abs(accruedInterest(raw, '2025-07-02', null) - (100000 * 181) / 360) < 1e-8);
   assert.equal(accruedInterest(raw, '2025-07-03', null), 0);
 });
@@ -590,9 +610,7 @@ test('cashflows accrual preserves ICMA reference periods and ISDA termination da
       business_day_convention: 'unadjusted',
       stub: 'long_back',
     });
-    const raw = cashflows.validateCashflowScheduleJson(
-      cashflows.buildCashflowScheduleJson(JSON.stringify(spec), null)
-    );
+    const raw = validateScheduleJson(buildScheduleJson(JSON.stringify(spec), null));
     const cfg = JSON.stringify({
       method: 'linear',
       ex_coupon: null,
@@ -746,12 +764,7 @@ test('buildCashflowSchedule and buildCashflowScheduleJson accept asOf cutoff ove
       /fixing|FIXING/
     );
     assert.throws(
-      () =>
-        cashflows.buildCashflowScheduleJson(
-          JSON.stringify(floatingSpec),
-          market.toJson(),
-          '2025-02-01'
-        ),
+      () => buildScheduleJson(JSON.stringify(floatingSpec), market.toJson(), '2025-02-01'),
       /fixing|FIXING/
     );
 
@@ -761,11 +774,7 @@ test('buildCashflowSchedule and buildCashflowScheduleJson accept asOf cutoff ove
     const schedule = cashflows.buildCashflowSchedule(floatingSpec, market, '2025-02-01');
     try {
       const viaJson = JSON.parse(
-        cashflows.buildCashflowScheduleJson(
-          JSON.stringify(floatingSpec),
-          market.toJson(),
-          '2025-02-01'
-        )
+        buildScheduleJson(JSON.stringify(floatingSpec), market.toJson(), '2025-02-01')
       );
       assert.deepEqual(JSON.parse(schedule.toJson()), viaJson);
       const firstCoupon = schedule.getFlows().find((flow) => flow.kind === 'floating');
