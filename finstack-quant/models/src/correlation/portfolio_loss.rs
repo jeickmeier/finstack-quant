@@ -12,6 +12,7 @@ use super::{Copula, CopulaSpec, RecoveryModel, RecoverySpec};
 use crate::invalid_input;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::RandomStream;
+use finstack_quant_core::math::stats::empirical_upper_tail_mean;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_unit_interval};
 use finstack_quant_core::{Error, Result};
@@ -219,24 +220,7 @@ impl PortfolioLossResult {
             .saturating_sub(1)
             .min(sorted.len() - 1);
         let var = sorted[var_index];
-        let tail_mass = (1.0 - confidence) * sorted.len() as f64;
-        let whole = tail_mass.floor() as usize;
-        let fraction = tail_mass - whole as f64;
-        let tail_start = sorted.len() - whole;
-        // Normalize before summing so finite large losses cannot overflow.
-        let scale = sorted[sorted.len() - 1];
-        let expected_shortfall = if scale == 0.0 {
-            0.0
-        } else {
-            let mut sum = NeumaierAccumulator::new();
-            for &loss in &sorted[tail_start..] {
-                sum.add(loss / scale)?;
-            }
-            if fraction > 0.0 {
-                sum.add(fraction * (sorted[tail_start - 1] / scale))?;
-            }
-            (sum.get_total()? / tail_mass).min(1.0) * scale
-        };
+        let expected_shortfall = empirical_upper_tail_mean(&sorted, 1.0 - confidence)?;
         if !var.is_finite() || !expected_loss.is_finite() || !expected_shortfall.is_finite() {
             return Err(invalid_input("portfolio loss statistics must be finite"));
         }

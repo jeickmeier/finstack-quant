@@ -585,15 +585,21 @@ mod per_name_copula_tests {
         assert_eq!(&losses[2..], &[100.0, 50.0, 10.0, 5.0, 1.0]);
     }
 
-    /// With clean input the measure is unchanged.
+    /// With clean input the measure uses exact fractional Acerbi-Tasche tail weighting.
     #[test]
     fn expected_shortfall_is_unchanged_for_finite_losses() {
         let mut losses = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
-        // 95% confidence over 10 paths -> ceil(0.5) = 1 worst loss.
+        // 95% confidence over 10 paths -> tail mass 0.5 < 1 -> single worst loss (10.0).
         let es = expected_shortfall(&mut losses, 0.95);
         assert!(
             (es - 10.0).abs() < 1e-12,
             "the 95% ES over 10 sorted losses is the single worst (10.0), got {es}"
+        );
+        // 85% confidence over 10 paths -> tail mass 1.5 -> (10.0 + 0.5 * 9.0) / 1.5 = 29/3.
+        let es_fractional = expected_shortfall(&mut losses, 0.85);
+        assert!(
+            (es_fractional - 29.0 / 3.0).abs() < 1e-12,
+            "the 85% ES over 10 sorted losses must weight the fractional boundary, got {es_fractional}"
         );
     }
 

@@ -370,23 +370,17 @@ pub(super) fn expected_shortfall(losses: &mut [f64], confidence: f64) -> f64 {
     if losses.is_empty() {
         return 0.0;
     }
-    // `total_cmp`, not `partial_cmp(..).unwrap_or(Equal)`.
-    //
-    // The old comparator is not a total order when a NaN is present — NaN
-    // compares Equal to everything while the finite values retain their own
-    // ordering — which violates `sort_by`'s contract. Since Rust 1.81 the
-    // standard sort detects that and PANICS rather than producing garbage.
-    // A NaN can reach here through `convert_clamped` (utils/rates.rs), so this
-    // was a live panic path in a pricing loop, not a theoretical one.
-    //
-    // `total_cmp` is a genuine total order over all f64 including NaN, so the
-    // sort is always well-defined. NaN sorts to the front under the reversed
-    // comparator, which is the conservative placement for a tail-loss measure:
-    // a corrupted path shows up as an extreme loss rather than being silently
-    // averaged into the middle of the distribution.
-    losses.sort_by(|a, b| b.total_cmp(a));
+    // `total_cmp` gives a genuine total order over all f64 including NaN.
+    // A corrupted path (NaN or infinity) must sort into the worst tail and
+    // surface NaN rather than being silently averaged into the distribution.
+    if losses.iter().any(|loss| !loss.is_finite()) {
+        losses.sort_by(|a, b| b.total_cmp(a));
+        return f64::NAN;
+    }
+    losses.sort_unstable_by(f64::total_cmp);
     let tail = (1.0 - confidence).clamp(0.0, 1.0);
-    let tail_count = (tail * losses.len() as f64).ceil().max(1.0) as usize;
-    let tail_count = tail_count.min(losses.len());
-    losses.iter().take(tail_count).sum::<f64>() / tail_count as f64
+    if tail == 0.0 {
+        return losses[losses.len() - 1];
+    }
+    finstack_quant_core::math::stats::empirical_upper_tail_mean(losses, tail).unwrap_or(f64::NAN)
 }

@@ -274,6 +274,60 @@ pub fn empirical_tail_mean(sorted: &[f64], p: f64) -> crate::Result<f64> {
     rational_to_f64(&(total / mass))
 }
 
+/// Mean of exactly the highest `p` mass of an equal-weight empirical sample.
+///
+/// Upper-tail twin of [`empirical_tail_mean`] for positive loss distributions.
+/// With `mass = p * sorted.len()`, the calculation includes the largest
+/// `floor(mass)` observations and exactly the required fraction of the next
+/// observation below them. Ties do not expand the tail. Integer counts and
+/// supplied binary64 values are evaluated exactly before the final rounding,
+/// giving the coherent Acerbi-Tasche empirical Expected Shortfall.
+///
+/// # Arguments
+///
+/// * `sorted` - Nonempty finite observations in ascending order. The slice
+///   is validated and is not modified.
+/// * `p` - Strictly positive selected upper-tail probability mass, at most `1.0`
+///   (for example `1.0 - confidence` for loss Expected Shortfall). A mass smaller
+///   than one observation returns the largest observation.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] for an empty, nonfinite or unordered
+/// sample or a probability outside `(0, 1]`. Returns
+/// [`crate::Error::Internal`] for an unrepresentable nonzero requested mean.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::math::stats::empirical_upper_tail_mean;
+/// assert!((empirical_upper_tail_mean(&[0.0, 0.1, 0.2], 0.5)? - 1.0 / 6.0).abs() < 1e-15);
+/// assert_eq!(empirical_upper_tail_mean(&[1.0, 2.0, 10.0], 0.1)?, 10.0);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+pub fn empirical_upper_tail_mean(sorted: &[f64], p: f64) -> crate::Result<f64> {
+    validate_sorted_sample(sorted)?;
+    if !(p > 0.0 && p <= 1.0) {
+        return Err(crate::Error::Validation(
+            "Empirical tail probability must be in (0, 1]".into(),
+        ));
+    }
+    let (whole, fraction) = split_mass(sorted.len(), p)?;
+    if whole == 0 {
+        return Ok(sorted[sorted.len() - 1]);
+    }
+    let tail_start = sorted.len() - whole;
+    let mut total = BigRational::zero();
+    for &value in &sorted[tail_start..] {
+        total += binary_rational(value)?;
+    }
+    if !fraction.is_zero() {
+        total += binary_rational(sorted[tail_start - 1])? * &fraction;
+    }
+    let mass = BigRational::from_integer(BigInt::from(whole)) + fraction;
+    rational_to_f64(&(total / mass))
+}
+
 fn validate_sorted_sample(sorted: &[f64]) -> crate::Result<()> {
     if sorted.is_empty()
         || sorted.len() > MAX_EXACT_COUNT
