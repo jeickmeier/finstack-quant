@@ -3,10 +3,10 @@
 use super::advanced;
 use super::advanced::{drawdown, exponential_decay_weights};
 use crate::types::{
-    f64_param, finite, impl_op_enum, mean, quantile_cont, reject_unknown_params,
-    required_f64_param, sample_std, scaled_centered, usize_param, validate_lengths,
-    validate_output, window_params,
+    f64_param, finite, impl_op_enum, reject_unknown_params, required_f64_param, usize_param,
+    validate_lengths, validate_output, window_params,
 };
+use finstack_quant_core::math::stats;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -431,18 +431,25 @@ fn rolling(
             return Ok(());
         }
         output[idx] = match op {
-            RollingOp::Mean => mean(&finite_values)?,
+            RollingOp::Mean => stats::mean(&finite_values)?,
             RollingOp::Sum => Some(finite_values.iter().sum()),
-            RollingOp::Std => sample_std(&finite_values)?,
+            RollingOp::Std => stats::std_dev(&finite_values)?,
             RollingOp::Min => finite_values.into_iter().reduce(f64::min),
             RollingOp::Max => finite_values.into_iter().reduce(f64::max),
             RollingOp::Zscore => {
                 let current = finite(values[idx]);
-                let (_, centered) = scaled_centered(&finite_values)?;
-                let std = sample_std(&centered)?;
-                match (current, centered.last(), std) {
-                    (Some(_), Some(&diff), Some(std)) if std > 0.0 => Some(diff / std),
-                    (Some(_), _, Some(_)) => Some(0.0),
+                let center = stats::mean(&finite_values)?;
+                let std = stats::std_dev(&finite_values)?;
+                match (current, center, std) {
+                    (Some(val), Some(center), Some(std)) if std > 0.0 => {
+                        let diff = val - center;
+                        Some(if diff.is_finite() {
+                            diff / std
+                        } else {
+                            val / std - center / std
+                        })
+                    }
+                    (Some(_), Some(_), Some(_)) => Some(0.0),
                     _ => None,
                 }
             }
@@ -451,7 +458,7 @@ fn rolling(
             }
             RollingOp::Quantile(q) => {
                 finite_values.sort_by(f64::total_cmp);
-                quantile_cont(&finite_values, q)
+                stats::quantile_sorted(&finite_values, q)?
             }
             RollingOp::Skew => advanced::skewness(&finite_values)?,
             RollingOp::Kurtosis => advanced::excess_kurtosis(&finite_values)?,
@@ -461,8 +468,8 @@ fn rolling(
                 finite_values.sort_by(f64::total_cmp);
                 match (
                     finite(values[idx]),
-                    quantile_cont(&finite_values, lower),
-                    quantile_cont(&finite_values, upper),
+                    stats::quantile_sorted(&finite_values, lower)?,
+                    stats::quantile_sorted(&finite_values, upper)?,
                 ) {
                     (Some(current), Some(lower_bound), Some(upper_bound)) => {
                         Some(current.clamp(lower_bound, upper_bound))
@@ -471,7 +478,7 @@ fn rolling(
                 }
             }
             RollingOp::Hampel(threshold) => {
-                advanced::hampel_value(finite(values[idx]), &mut finite_values, threshold)
+                advanced::hampel_value(finite(values[idx]), &mut finite_values, threshold)?
             }
         };
         Ok(())

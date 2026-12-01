@@ -65,8 +65,8 @@ mod realized;
 mod tests;
 
 pub use moments::{
-    correlation, covariance, finite_count, finite_max, finite_min, mean, mean_var,
-    population_variance, std_dev, variance,
+    correlation, covariance, excess_kurtosis, finite_count, finite_max, finite_min, mean, mean_var,
+    population_std, population_variance, skewness, std_dev, variance,
 };
 pub(crate) use numerics::{MAX_EXACT_COUNT, frexp, frexp_exp, ldexp};
 use numerics::{check_constant_slice, normalize_zero, validate_finite_slice};

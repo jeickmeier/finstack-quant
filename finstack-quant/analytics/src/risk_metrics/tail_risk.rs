@@ -211,13 +211,7 @@ fn moments(returns: &[f64], shape_order: u8) -> Result<Moments> {
 /// Invalid inputs and numerical failures return an error.
 pub(crate) fn skewness(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
-    if returns.len() < 3 {
-        return Ok(f64::NAN);
-    }
-    moments(returns, 3)?
-        .skew
-        .as_ref()
-        .map_or(Ok(f64::NAN), rational_output)
+    Ok(finstack_quant_core::math::stats::exact::skewness(returns)?.unwrap_or(f64::NAN))
 }
 
 /// Fisher-adjusted Type 2 excess kurtosis, with zero as the normal reference.
@@ -230,13 +224,7 @@ pub(crate) fn skewness(returns: &[f64]) -> Result<f64> {
 /// Invalid inputs and numerical failures return an error.
 pub(crate) fn kurtosis(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
-    if returns.len() < 4 {
-        return Ok(f64::NAN);
-    }
-    moments(returns, 4)?
-        .kurt
-        .as_ref()
-        .map_or(Ok(f64::NAN), rational_output)
+    Ok(finstack_quant_core::math::stats::exact::excess_kurtosis(returns)?.unwrap_or(f64::NAN))
 }
 
 fn horizon_quantile(moment: &Moments, z: &BigRational, horizon: f64) -> Result<f64> {

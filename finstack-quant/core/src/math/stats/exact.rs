@@ -189,6 +189,120 @@ pub fn pearson(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
     Ok(Some(normalize_zero(signed)))
 }
 
+fn exact_normalized_deviations(
+    xs: &[f64],
+) -> crate::Result<Option<(BigRational, Vec<BigRational>)>> {
+    let magnitude = xs.iter().map(|x| x.abs()).fold(0.0, f64::max);
+    let exponent = if magnitude == 0.0 {
+        0
+    } else {
+        (((magnitude.to_bits() >> 52) & 0x7ff) as i32 - 1023).max(-1022)
+    };
+    let scale = BigRational::from_integer(BigInt::from(2)).pow(exponent);
+    let data: Vec<BigRational> = xs
+        .iter()
+        .map(|&x| rational(x).map(|r| r / &scale))
+        .collect::<crate::Result<_>>()?;
+    let count = BigRational::from_integer(BigInt::from(xs.len()));
+    let mean = data.iter().cloned().sum::<BigRational>() / &count;
+    let deviations: Vec<BigRational> = data.iter().map(|x| x - &mean).collect();
+    let max_dev = deviations
+        .iter()
+        .map(Signed::abs)
+        .max()
+        .unwrap_or_else(BigRational::zero);
+    if max_dev.is_zero() {
+        return Ok(None);
+    }
+    let normalized = deviations.into_iter().map(|d| d / &max_dev).collect();
+    Ok(Some((count, normalized)))
+}
+
+/// Reconstruct exact binary64-rational Fisher-adjusted (Type 2 / G1) sample skewness.
+///
+/// Returns `Ok(None)` when `xs.len() < 3` or all observations are identical.
+///
+/// # Arguments
+///
+/// * `xs` - Finite observations whose Fisher G1 skewness is required.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   if any observation is non-finite.
+/// * Returns [`crate::Error::Internal`] if reconstruction overflows or underflows
+///   a nonzero result outside the finite binary64 range.
+pub fn skewness(xs: &[f64]) -> crate::Result<Option<f64>> {
+    if xs.len() < 3 {
+        for &x in xs {
+            let _ = rational(x)?;
+        }
+        return Ok(None);
+    }
+    let Some((_, deviations)) = exact_normalized_deviations(xs)? else {
+        return Ok(None);
+    };
+    let mut second = BigRational::zero();
+    let mut third = BigRational::zero();
+    for delta in deviations {
+        let square = &delta * &delta;
+        second += &square;
+        third += &square * &delta;
+    }
+    if third.is_zero() {
+        return Ok(Some(0.0));
+    }
+    let second_sqrt = rational_sqrt(&second)?;
+    let n = xs.len() as f64;
+    let adjustment = n * (n - 1.0).sqrt() / (n - 2.0);
+    let value =
+        rational_to_f64(&(third * rational(adjustment)? / (&second * rational(second_sqrt)?)))?;
+    Ok(Some(normalize_zero(value)))
+}
+
+/// Reconstruct exact binary64-rational Fisher-adjusted (Type 2 / G2) sample excess kurtosis.
+///
+/// Uses zero as the normal reference. Returns `Ok(None)` when `xs.len() < 4`
+/// or all observations are identical.
+///
+/// # Arguments
+///
+/// * `xs` - Finite observations whose Fisher G2 excess kurtosis is required.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   if any observation is non-finite.
+/// * Returns [`crate::Error::Internal`] if reconstruction overflows or underflows
+///   a nonzero result outside the finite binary64 range.
+pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
+    if xs.len() < 4 {
+        for &x in xs {
+            let _ = rational(x)?;
+        }
+        return Ok(None);
+    }
+    let Some((count, deviations)) = exact_normalized_deviations(xs)? else {
+        return Ok(None);
+    };
+    let mut second = BigRational::zero();
+    let mut fourth = BigRational::zero();
+    for delta in deviations {
+        let square = &delta * &delta;
+        second += &square;
+        fourth += &square * &square;
+    }
+    let one = BigRational::one();
+    let two = BigRational::from_integer(BigInt::from(2));
+    let three = BigRational::from_integer(BigInt::from(3));
+    let six = BigRational::from_integer(BigInt::from(6));
+    let ratio = &count * fourth / (&second * &second);
+    let kurt = (&count - &one) * ((&count + &one) * (ratio - &three) + six)
+        / ((&count - &two) * (&count - &three));
+    let value = rational_to_f64(&kurt)?;
+    Ok(Some(normalize_zero(value)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

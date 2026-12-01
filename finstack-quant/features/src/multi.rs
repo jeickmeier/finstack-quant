@@ -9,11 +9,11 @@ use crate::index::{
     partition_by, sorted_indices, try_for_each_entity, try_for_each_trailing_window,
 };
 use crate::types::{
-    bool_param, finite, impl_op_enum, mean, reject_unknown_params, scaled_centered,
-    validate_lengths, validate_output, window_params,
+    bool_param, finite, impl_op_enum, reject_unknown_params, validate_lengths, validate_output,
+    window_params,
 };
 use crate::{CrossSectionalOp, transform_cross_sectional};
-use finstack_quant_core::math::stats::{covariance, variance};
+use finstack_quant_core::math::stats::{correlation, covariance, mean, std_dev};
 use finstack_quant_core::{Error, Result};
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
@@ -364,34 +364,21 @@ fn validate_exposures(primary_len: usize, exposures: &[Vec<Option<f64>>]) -> Res
 }
 
 fn pairwise_value(left: &[f64], right: &[f64], op: PairwiseOp) -> Result<Option<f64>> {
-    let (left_scale, left) = scaled_centered(left)?;
-    let (right_scale, right) = scaled_centered(right)?;
-    let Some(cov) = covariance(&left, &right)? else {
+    if left.len() < 2 {
         return Ok(None);
-    };
+    }
     match op {
-        PairwiseOp::RollingCov => Ok(Some((cov * left_scale) * right_scale)),
-        PairwiseOp::RollingCorr => {
-            let Some(left_var) = variance(&left)? else {
-                return Ok(None);
-            };
-            let Some(right_var) = variance(&right)? else {
-                return Ok(None);
-            };
-            let left_std = left_var.sqrt();
-            let right_std = right_var.sqrt();
-            Ok(Some(if left_std > 0.0 && right_std > 0.0 {
-                ((cov / left_std) / right_std).clamp(-1.0, 1.0)
-            } else {
-                0.0
-            }))
-        }
+        PairwiseOp::RollingCov => covariance(left, right),
+        PairwiseOp::RollingCorr => Ok(Some(correlation(left, right)?.unwrap_or(0.0))),
         PairwiseOp::RollingBeta => {
-            let Some(right_var) = variance(&right)? else {
+            let Some(corr) = correlation(left, right)? else {
+                return Ok(Some(0.0));
+            };
+            let (Some(left_std), Some(right_std)) = (std_dev(left)?, std_dev(right)?) else {
                 return Ok(None);
             };
-            Ok(Some(if right_var > 0.0 {
-                ((cov / right_var) * left_scale) / right_scale
+            Ok(Some(if right_std > 0.0 {
+                corr * (left_std / right_std)
             } else {
                 0.0
             }))
